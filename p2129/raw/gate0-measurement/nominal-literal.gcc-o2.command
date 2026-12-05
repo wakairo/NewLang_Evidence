@@ -1,0 +1,1 @@
+/usr/bin/gcc -std=c17 -Wall -Wextra -Werror -pedantic-errors -O2 -x c /workspace/p1544-6afecbd5/p2095-short-width-local-replace-953984d0/p2119-42bfd17/p2127-native-layout/implementation/repair-c7431711449/p2129-next-increment/raw/gate0-measurement/nominal-literal.c17.stdout -o /dev/shm/p2129-gate0.PKDgr3/native 

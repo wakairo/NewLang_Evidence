@@ -1,0 +1,5 @@
+## P2129 ACTUAL · sole P
+
+Individually GET-verified #2129 and protected `main` `39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24`, tree `28ea63294da2d082ebae97241fd97cbd9231858e`, ordered parents `4c07de94e834339c8bb9c0b63622d53bbd26328c` and `b1c08733eaa852017c9f615020cb253483f2fd92`. The selector at this commit names Draft17.46, blob `1ad646de3c036ac9c83983b6c72d5ba8ba68d5e3`. This is the same sole P from #2127. [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2129) · [CURRENT_SPEC](https://github.com/wakairo/NewLang_Compiler/blob/39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24/docs/reference/CURRENT_SPEC.md)
+
+I will compare the adopted nominal-family boundary with another already selected ordinary source family, anchor each comparison in a real author/caller contract, and record the first actual refusal and available alternatives. The fixed adopted pin, original raw, and existing evidence are the initial reference. I will qualify and publish a Draft within selected authority if a coherent reusable increment meets the release conditions, or return its decision boundary to C.
