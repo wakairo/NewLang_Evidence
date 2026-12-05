@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/p2137-direct-call-rule/../p1863-repair-af098e9f/tools/cmake/data/bin/cmake -S /dev/shm/p2137-prototype.UbRyU9/source -B /dev/shm/p2137-prototype.UbRyU9/build -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc 
