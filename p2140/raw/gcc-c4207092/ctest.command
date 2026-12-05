@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/p1863-repair-af098e9f/tools/cmake/data/bin/ctest --test-dir /dev/shm/p2140-gcc.xs5x58/build --parallel 4 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2140-ordinary-branches/raw/gcc-c4207092/junit.xml 

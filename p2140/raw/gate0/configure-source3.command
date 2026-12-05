@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/p1863-repair-af098e9f/tools/cmake/data/bin/cmake -S source -B local-build -DBUILD_TESTING=ON -DNEWLANG_FRONTEND_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc 
