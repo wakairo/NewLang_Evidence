@@ -1,0 +1,1 @@
+/dev/shm/p2134-gcc.EUjTmx/build/newlangc --check /workspace/p1544-6afecbd5/p2134-next-caller/controls/named-none.nl

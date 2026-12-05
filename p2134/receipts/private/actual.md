@@ -1,0 +1,5 @@
+## P2134 ACTUAL · existing sole P
+
+Individually GET #2134 and protected main `c97b36ed9d8245efb258eb387bb9baafb87a30df`, tree `ddb2c60ebc31caeccbb36ca7e4e2dfeba2654abf`, ordered parents [`39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24`, `fc3674df2cd7f926217de1843f5bed236ecf87af`]. CURRENT_SPEC at this pin selects Draft17.46, specification blob `1ad646de3c036ac9c83983b6c72d5ba8ba68d5e3`. [CURRENT_SPEC](https://github.com/wakairo/NewLang_Compiler/blob/c97b36ed9d8245efb258eb387bb9baafb87a30df/docs/reference/CURRENT_SPEC.md)
+
+#2130 is adopted. #2133 remains a frozen Draft at `471418268463ee2c68b9b0dca83cf40fface312d`. The next private branch will start from actual main. I will document any real production dependency or comparison overlap before combining work, preserve the original source and first raw outcomes, and consider related cases together where they use the same checked proof and failure behavior. Material findings for #2130/#2133 take priority. The successor public ref requires the separate C PUBLIC RELEASE. [P2132 PUBLIC HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2132#issuecomment-7433468670)

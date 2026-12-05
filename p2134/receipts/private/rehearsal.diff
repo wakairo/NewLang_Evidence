@@ -1,0 +1,328 @@
+diff --git a/src/array4.c b/src/array4.c
+index 7663c9092dc0db583e70343c471d1a2043251867..d42b960e1e7d2528c48bf8879d06ce56c802bf2d 100644
+--- a/src/array4.c
++++ b/src/array4.c
+@@ -974,6 +974,77 @@ static bool same_occurrence(const NLSemanticContext *captured,
+            old.current_fact == live.current_fact;
+ }
+ 
++/* After the loan, each selected field is copied exactly once. A field
++ * statement discards that result directly. A binding receives the same
++ * result and its later statement discards a Copy from that actual local. */
++static bool update_post_copies(const NLCheckedFragment *f,
++                               const NLArray4UpdateSource *shape,
++                               NLCheckedNodeId next, NLPlaceId parent,
++                               const NLSemanticPlaceView *target,
++                               Array4Operand *operand)
++{
++    const NLSemanticContext *final = nl_checked_context(f);
++    const NLTypeId u8 = nl_semantic_core_type(final, NL_TYPE_U8);
++    const NLCheckedNodeView *bindings[2] = {NULL};
++    NLValueId values[2] = {0};
++    for (size_t i = 0; i < 2; ++i) {
++        const bool named = shape->post[i].discard != NULL;
++        const NLCheckedNodeView *post = nl_checked_node_view(f, next);
++        if (!matches(post, named ? NL_CHECKED_BINDING : NL_CHECKED_STATEMENT,
++                     nl_syntax_node_view(shape->post[i].item)) ||
++            !normal_unit(post))
++            return false;
++        const NLCheckedNodeView *field =
++            nl_checked_node_view(f, post->initializer);
++        if (!matches(field, NL_CHECKED_FIELD_READ,
++                     nl_syntax_node_view(shape->post[i].field)) ||
++            field->type != u8 || field->value_use != NL_VALUE_COPIED ||
++            !field->field.present || field->field.access != NL_ACCESS_READ ||
++            field->field.base != operand->update.destination ||
++            field->field.parent != parent ||
++            field->field.parent_incarnation != target->incarnation ||
++            field->field.index >= 2 ||
++            field->field.child != target->fixed_fields[field->field.index])
++            return false;
++        const NLSemanticValueView *copy = result_value(final, field);
++        if (!copy || copy->carrier != NL_CARRIER_ENDED ||
++            field->results[0].value == field->field.old_value ||
++            !scalar_payload(*copy, u8, 0))
++            return false;
++        if (named) {
++            bindings[i] = post;
++            values[i] = field->results[0].value;
++            operand->update.copies[i] = post->symbol;
++        }
++        operand->update.indices[i] = field->field.index;
++        next = post->next_item;
++    }
++    if (operand->update.indices[0] == operand->update.indices[1])
++        return false;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedNodeView *binding = bindings[i];
++        if (!binding)
++            continue;
++        const NLSyntaxView *source =
++            nl_syntax_node_view(shape->post[i].discard);
++        const NLCheckedNodeView *drop = nl_checked_node_view(f, next);
++        if (!matches(drop, NL_CHECKED_STATEMENT, source) || !normal_unit(drop))
++            return false;
++        const NLCheckedNodeView *use =
++            nl_checked_node_view(f, drop->initializer);
++        if (!closed_scalar_copy(
++                f->source, final, use,
++                nl_syntax_node_view(source->data.statement.expression),
++                binding->symbol, binding->name, u8, values[i],
++                &final->values[values[i] - 1]) ||
++            final->values[use->results[0].value - 1].carrier !=
++                NL_CARRIER_ENDED)
++            return false;
++        next = drop->next_item;
++    }
++    return next == 0;
++}
++
+ static bool update_graph(const NLCheckedFragment *f,
+                          const NLCheckedNodeView *root,
+                          const NLArray4UpdateSource *shape, Array4Operand *out)
+@@ -1103,7 +1174,6 @@ static bool update_graph(const NLCheckedFragment *f,
+         return false;
+     operand.update.field = effect->index;
+     const NLTypeId u8 = nl_semantic_core_type(before, NL_TYPE_U8);
+-    NLCheckedNodeId next = item->next_item;
+     for (size_t i = 0; i < 2; ++i) {
+         if (!record->fields[i] || record->fields[i] > before->value_count)
+             return false;
+@@ -1115,24 +1185,9 @@ static bool update_graph(const NLCheckedFragment *f,
+         if (!scalar_payload(initial, u8, 0))
+             return false;
+         operand.update.initial[i] = initial.scalar_value;
+-
+-        const NLCheckedNodeView *post = nl_checked_node_view(f, next);
+-        if (!matches(post, NL_CHECKED_BINDING,
+-                     nl_syntax_node_view(shape->copies[i])))
+-            return false;
+-        const NLCheckedNodeView *field =
+-            nl_checked_node_view(f, post->initializer);
+-        if (!field || field->kind != NL_CHECKED_FIELD_READ ||
+-            field->value_use != NL_VALUE_COPIED ||
+-            field->field.base != dst->symbol ||
+-            field->field.parent != received.place || field->field.index >= 2 ||
+-            field->field.child != target.fixed_fields[field->field.index])
+-            return false;
+-        operand.update.copies[i] = post->symbol;
+-        operand.update.indices[i] = field->field.index;
+-        next = post->next_item;
+     }
+-    if (operand.update.indices[0] == operand.update.indices[1])
++    if (!update_post_copies(f, shape, item->next_item, received.place, &target,
++                            &operand))
+         return false;
+     if (out)
+         *out = operand;
+@@ -1539,12 +1594,18 @@ static bool c_text(const NLCheckedFragment *f, size_t count, size_t function,
+             WRITE("        (void)nl_array4_copy;\n");
+         WRITE("    }\n");
+     }
+-    if (operand.update.destination)
+-        for (size_t i = 0; i < 2; ++i)
+-            WRITE("    const uint8_t nl_local_%zu = nl_local_%zu.f%zu;\n"
+-                  "    (void)nl_local_%zu;\n",
+-                  operand.update.copies[i], operand.update.destination,
+-                  operand.update.indices[i], operand.update.copies[i]);
++    if (operand.update.destination) {
++        for (size_t i = 0; i < 2; ++i) {
++            if (operand.update.copies[i])
++                WRITE("    const uint8_t nl_local_%zu = nl_local_%zu.f%zu;\n"
++                      "    (void)nl_local_%zu;\n",
++                      operand.update.copies[i], operand.update.destination,
++                      operand.update.indices[i], operand.update.copies[i]);
++            else
++                WRITE("    (void)nl_local_%zu.f%zu;\n",
++                      operand.update.destination, operand.update.indices[i]);
++        }
++    }
+     WRITE("}\nint main(void) { nl_fn_%zu(); return 0; }\n", function);
+ #undef WRITE
+     *written = used;
+diff --git a/src/array4_source_internal.h b/src/array4_source_internal.h
+index 60ff4884f868fdce8cdc9c5ccd1efa748ffec815..0910b1aaa186e73d7c29c09a8bf2fa7c04fe8d8e 100644
+--- a/src/array4_source_internal.h
++++ b/src/array4_source_internal.h
+@@ -113,7 +113,9 @@ static inline const NLSyntaxView *nl_array4_match_tail(const NLSource *source,
+ typedef struct {
+     NLArray4ReadSource read;
+     const NLSyntaxNode *array, *destination, *loan, *some, *write, *replace;
+-    const NLSyntaxNode *copies[2];
++    struct {
++        const NLSyntaxNode *item, *field, *discard;
++    } post[2];
+ } NLArray4UpdateSource;
+ 
+ typedef enum {
+@@ -219,7 +221,7 @@ static inline bool nl_array4_update_body(const NLSource *source,
+                                          NLArray4UpdateSource *out)
+ {
+     if (!body || body->kind != NL_SYNTAX_BLOCK ||
+-        body->data.block.item_count != 7 ||
++        body->data.block.item_count < 5 || body->data.block.item_count > 7 ||
+         (body->data.block.tail && !nl_array4_unit_tail(source, body)))
+         return false;
+     const NLSyntaxNode *first = body->data.block.items;
+@@ -284,14 +286,22 @@ static inline bool nl_array4_update_body(const NLSource *source,
+         return false;
+     const NLSyntaxNode *n = nl_syntax_next_argument(statement);
+     const NLSyntaxView *fields[2];
+-    const NLSyntaxView *bindings[2];
++    const NLSyntaxView *bindings[2] = {NULL};
+     for (size_t i = 0; i < 2; ++i, n = nl_syntax_next_argument(n)) {
+-        bindings[i] = nl_array4_syntax(n, NL_SYNTAX_BINDING);
+-        if (!bindings[i])
++        const NLSyntaxView *post = nl_syntax_node_view(n);
++        if (!post)
++            return false;
++        shape.post[i].item = n;
++        if (post->kind == NL_SYNTAX_BINDING) {
++            bindings[i] = post;
++            shape.post[i].field = post->data.binding.initializer;
++        } else if (post->kind == NL_SYNTAX_STATEMENT) {
++            shape.post[i].field = post->data.statement.expression;
++        } else {
+             return false;
+-        shape.copies[i] = n;
+-        fields[i] = nl_array4_syntax(bindings[i]->data.binding.initializer,
+-                                     NL_SYNTAX_FIELD_DESIGNATOR);
++        }
++        fields[i] =
++            nl_array4_syntax(shape.post[i].field, NL_SYNTAX_FIELD_DESIGNATOR);
+         if (!fields[i] ||
+             !nl_array4_same_name(source, dst->data.binding.name,
+                                  fields[i]->data.field_designator.base))
+@@ -300,7 +310,9 @@ static inline bool nl_array4_update_body(const NLSource *source,
+     if (nl_array4_same_name(source, fields[0]->data.field_designator.field,
+                             fields[1]->data.field_designator.field))
+         return false;
+-    for (size_t i = 0; i < 2; ++i, n = nl_syntax_next_argument(n)) {
++    for (size_t i = 0; i < 2; ++i) {
++        if (!bindings[i])
++            continue;
+         const NLSyntaxView *drop = nl_array4_syntax(n, NL_SYNTAX_STATEMENT);
+         const NLSyntaxView *use =
+             drop ? nl_array4_syntax(drop->data.statement.expression,
+@@ -309,6 +321,8 @@ static inline bool nl_array4_update_body(const NLSource *source,
+         if (!use || !nl_array4_same_name(source, use->data.name,
+                                          bindings[i]->data.binding.name))
+             return false;
++        shape.post[i].discard = n;
++        n = nl_syntax_next_argument(n);
+     }
+     if (n)
+         return false;
+diff --git a/tests/p2058/run.py b/tests/p2058/run.py
+index 28e74627d4d5ea502f00b4c30503754cc43dd838..a7464242a6e0c065cc27e8151a61d5abf21f393b 100644
+--- a/tests/p2058/run.py
++++ b/tests/p2058/run.py
+@@ -20,7 +20,8 @@ def single(pattern, code):
+     return result[0]
+ 
+ 
+-def observed(code, index, field, destination_first=False):
++def observed(code, index, field, destination_first=False, direct_fields=(),
++             read_order=(0, 1)):
+     array = single(rb"^    nl_array_\d+ (nl_local_\d+) = \{$", code)
+     destination = single(rb"^    nl_type_\d+ (nl_local_\d+) = \{", code)
+     assert (destination.start() < array.start()) == destination_first
+@@ -60,11 +61,19 @@ def observed(code, index, field, destination_first=False):
+     code = code.replace(
+         display, display + b'        printf("display %u\\n", (unsigned)nl_array4_match);\n'
+     )
++    direct = rb"^    \(void\)" + dst.encode() + rb"\.f([01]);$"
++    assert tuple(map(int, re.findall(direct, code, re.M))) == direct_fields
++    for i in direct_fields:
++        access = f"{dst}.f{i}"
++        code = code.replace(
++            f"    (void){access};".encode(),
++            f"    const uint8_t observed_f{i} = {access};\n    (void)observed_f{i};".encode(),
++        )
+     post = list(re.finditer(
+-        rb"^    const uint8_t (nl_local_\d+) = " + dst.encode() + rb"\.f([01]);$",
+-        code, re.M
++        rb"^    const uint8_t (nl_local_\d+|observed_f[01]) = " + dst.encode()
++        + rb"\.f([01]);$", code, re.M
+     ))
+-    assert len(post) == 2 and {match[2] for match in post} == {b"0", b"1"}
++    assert tuple(int(match[2]) for match in post) == read_order
+     bindings = {match[2]: match[1] for match in post}
+     marker = b"    (void)" + post[-1][1] + b";"
+     after = b'\n    printf("post %u %u\\n", (unsigned)' + bindings[b"0"]
+@@ -113,10 +122,29 @@ def main(compiler, probe, faults, host, sanitizer):
+          2, 1, 109, (17, 43), 1, True),
+         ("destination-first-none", destination_first_none, 1, 0, 17, (17, 109), 1, True),
+     )
++    named_pair = """    let mode_after = queue@mode;
++    let reserve_after = queue@reserve;
++    mode_after;
++    reserve_after;
++"""
++    direct_pair = "    queue@mode;\n    queue@reserve;\n"
++    direct_some = changed(source, named_pair, direct_pair)
++    first_direct = changed(source, named_pair,
++                           "    queue@mode;\n    let reserve_after = queue@reserve;\n    reserve_after;\n")
++    second_direct = changed(source, named_pair,
++                            "    let mode_after = queue@mode;\n    queue@reserve;\n    mode_after;\n")
++    cases = tuple((*case, ()) for case in cases) + (
++        ("direct-post-some", direct_some, 2, 0, 17, (43, 109), 1, False, (0, 1)),
++        ("direct-post-none", changed(destination_first_none, named_pair, direct_pair),
++         1, 0, 17, (17, 109), 1, True, (0, 1)),
++        ("first-direct-post", first_direct, 2, 0, 17, (43, 109), 1, False, (0,)),
++        ("second-direct-post", second_direct, 2, 0, 17, (43, 109), 1, False, (1,)),
++    )
+     cases += tuple(
+         ("implicit-entry-" + name, changed(sample, entry_tail, "\n}\n"), *expected)
+         for name, sample, *expected in cases
+-        if name in ("some", "none", "destination-first-some", "destination-first-none")
++        if name in ("some", "none", "destination-first-some", "destination-first-none",
++                    "direct-post-some", "direct-post-none", "first-direct-post", "second-direct-post")
+     )
+     missing = "[P6-EXHAUSTIVENESS]: every variant requires exactly one arm"
+     duplicate = "[P6-EXHAUSTIVENESS]: duplicate variant arm"
+@@ -147,6 +175,14 @@ def main(compiler, probe, faults, host, sanitizer):
+          "ARRAY4-FORM-UNSUPPORTED"),
+         ("destination-after-loan", move_destination(source, "    let mode_after"),
+          "ARRAY4-FORM-UNSUPPORTED"),
++        ("direct-post-bounds", changed(direct_some, "usize(1)", "usize(4)"),
++         "ARRAY4-INDEX-BOUNDS"),
++        ("direct-post-duplicate", changed(direct_some, "    queue@reserve;", "    queue@mode;"),
++         "ARRAY4-FORM-UNSUPPORTED"),
++        ("direct-post-wrong-root", changed(direct_some, "    queue@reserve;", "    cells@reserve;"),
++         "ARRAY4-FORM-UNSUPPORTED"),
++        ("mixed-post-wrong-discard", changed(second_direct, "    mode_after;", "    queue;"),
++         "ARRAY4-FORM-UNSUPPORTED"),
+     )
+     rejects += (
+         ("implicit-entry-bounds",
+@@ -165,7 +201,7 @@ def main(compiler, probe, faults, host, sanitizer):
+             registered = invoke(probe, witness)
+             assert registered.returncode == 0 and not (registered.stdout or registered.stderr), registered
+         emitted = {}
+-        for name, sample, variant, field, old, post, index, dst_first in cases:
++        for name, sample, variant, field, old, post, index, dst_first, direct in cases:
+             path = temp / name
+             path.mkdir()
+             code = emit(compiler, path, sample, True)
+@@ -178,16 +214,18 @@ def main(compiler, probe, faults, host, sanitizer):
+             trace = "actual operand\n"
+             trace += f"Some 43\nwrite {field} {old} 43\n" if variant == 2 else "None\n"
+             trace += f"display 43\npost {post[0]} {post[1]}\n"
+-            native(path, host, sanitizer, observed(code, index, field, dst_first), trace.encode())
++            native(path, host, sanitizer, observed(code, index, field, dst_first, direct), trace.encode())
+             print(name, "owned and native", trace.splitlines())
+         for name, sample, reason in rejects:
+             path = temp / name
+             path.mkdir()
+             refused(compiler, path, sample, reason)
+         for name in ("some", "none", "destination-first-some", "destination-first-none",
++                     "direct-post-some", "direct-post-none", "first-direct-post",
+                      "implicit-entry-some", "implicit-entry-none",
+                      "implicit-entry-destination-first-some",
+-                     "implicit-entry-destination-first-none"):
++                     "implicit-entry-destination-first-none",
++                     "implicit-entry-direct-post-some", "implicit-entry-direct-post-none"):
+             path = temp / name
+             result = invoke(faults, path / "input.nl", path / "fault.c")
+             assert result.returncode == 0 and b"preserved/cleanup; recovery=PASS" in result.stdout, result

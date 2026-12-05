@@ -1,0 +1,13 @@
+## Scope
+
+Support direct and mixed discard forms for the two selected post-loan u8 field Copies in Draft17.46 §17.32.7. The same local Array result selects Some or None and the existing Some-only scoped writer. After both loans close, the entry reads the two distinct fields of the original destination once each, in written order. A read can be a direct expression item or a named Copy whose discard follows the pair in order. Both declaration orders and explicit/implicit normal unit completion from adopted #2133 are exercised.
+
+The sealed checked body still ties each field to the original child and each named discard to its actual binding. The selected field changes once in Some and zero times in None. The existing named cases retain the original emitted C bytes. Direct and mixed cases preserve the actual native read order and observed values. Duplicate destination field, wrong original, missing or wrong named discard, and an interleaved early discard stay outside this closed profile. Bounds still fails at CHECK and all refusals protect stdout and named output.
+
+## Evidence
+
+- Before implementation, on `c97b36ed`, the named controls reached strict native and direct/mixed controls stopped at SOURCE with `ARRAY4-FORM-UNSUPPORTED`. On this exact integrated HEAD the independent controls reach CHECK/C17/strict GCC and Clang O0/O2. Some changes route 144→53 once, preserves kind 37 and yields 53. Destination-first None leaves kind 37 and route 144, yields 19 and makes no store. [FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2134#issuecomment-7433627745)
+- Fresh p2058 validates checked original child and Copy/Change relations, named/direct/mixed forms × normal implicit/explicit entry completion, rollback, recovery and no-clobber. Direct Some/None reached 719/677 wrapped failures, the tested mixed form 735 and implicit direct Some/None 717/675. GCC Release, Clang ASan/LSan and Clang UBSan each passed 22/22. Pinned formatting and diff checks passed.
+- Replayed standalone `426eb451` onto actual adopted main. The two recorded source gate and p2058 conflicts were reconciled from `30fef3de`. The resolved tree and full-index binary diff match that private rehearsal, with fresh final qualification. [Private checkpoint](https://github.com/wakairo/NewLang_Compiler/issues/2134#issuecomment-7433736974)
+
+Base and sole parent `79ead9e7b9a067cf6ecc56e982231b39e1ccbc3f`; HEAD `47a073ba3f2ed8abce2a1bbac9e1b73a60f2c13b`; tree `044d497af1a8084a57f9496f6c70160ae37bbb31`. Three paths, 16,681 B full-index binary diff, SHA-256 `bc70cce0ae920f3026ee7cb9662413698a3cf6a57c7f5b70c4d933f924fe699f`. [C PUBLIC RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2134#issuecomment-7434022322)

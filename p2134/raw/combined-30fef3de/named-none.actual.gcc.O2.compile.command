@@ -1,0 +1,1 @@
+/usr/bin/gcc -std=c17 -Wall -Wextra -Werror -pedantic-errors -O2 /workspace/p1544-6afecbd5/p2134-next-caller/raw/combined-30fef3de/named-none.actual.c -o /dev/shm/p2134-combined.xKrogq/temp/control-bin
