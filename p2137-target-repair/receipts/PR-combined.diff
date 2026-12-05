@@ -1,0 +1,982 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fa46249d261eb6c9d196ad4bf5177a360787e3cd..411f1f546a4245872dfe8ab0a7b4f6635e46bc7e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -257,6 +257,12 @@ include(tests/p1455/CMakeLists.txt)
+     target_include_directories(p2127_registration PRIVATE tests/support)
+     target_link_libraries(p2127_registration PRIVATE newlang_semantic)
+     add_test(NAME p2127_nominal_target_registration.unit COMMAND p2127_registration)
++    add_test(NAME p2137_copy_call_native.integration
++        COMMAND "${Python3_EXECUTABLE}" -B
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/run.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2137_copy_call_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/nested.nl")
+     add_executable(p728_gate_test tests/p728/gate_test.c)
+     target_link_libraries(p728_gate_test PRIVATE newlang_checked_c_node newlang_semantic)
+     add_test(NAME p728_unit_statement_proof.unit COMMAND p728_gate_test
+@@ -919,8 +925,8 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1897/run.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}")
+     add_test(NAME p1900_direct_unit_copy.integration
+-        COMMAND "${Python3_EXECUTABLE}"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1900/run.py"
++        COMMAND "${Python3_EXECUTABLE}" -B
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/legacy_current.py" p1900
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}")
+     add_test(NAME p1907_caller_widening_comparison.integration
+         COMMAND "${Python3_EXECUTABLE}"
+@@ -2492,15 +2498,15 @@ include(tests/p1455/CMakeLists.txt)
+     add_executable(nested_u8_checked_probe tests/integration/nested_u8_checked_probe.c)
+     target_link_libraries(nested_u8_checked_probe PRIVATE newlang_checked_c_node newlang_semantic)
+     add_test(NAME nested_u8_checked_c.integration
+-        COMMAND "${Python3_EXECUTABLE}"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/checked_c_nested_u8_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/legacy_current.py" nested_u8
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:nested_u8_checked_probe>" "${CMAKE_C_COMPILER}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/evidence/p419")
+     add_executable(u8_call_checked_probe tests/integration/u8_call_checked_probe.c)
+     target_link_libraries(u8_call_checked_probe PRIVATE newlang_checked_c_node newlang_semantic)
+     add_test(NAME u8_call_checked_c.integration
+-        COMMAND "${Python3_EXECUTABLE}"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/integration/checked_c_u8_call_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/legacy_current.py" u8_call
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:u8_call_checked_probe>" "${CMAKE_C_COMPILER}")
+     add_test(NAME north_star_v1_checked_c.integration
+         COMMAND "${Python3_EXECUTABLE}"
+@@ -2544,7 +2550,7 @@ include(tests/p1455/CMakeLists.txt)
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p596_public_probe>" "$<TARGET_FILE:p596_gate_test>"
+         "$<TARGET_FILE:p534_semantic_gate>" "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p596" "${NEWLANG_SANITIZER}")
+     add_test(NAME c17_target_model.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p584/target_model_test.py"
++        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p584/target_model_current.py"
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:newlangc_p534>" "${CMAKE_C_COMPILER}"
+         "${CMAKE_CURRENT_SOURCE_DIR}" "${NEWLANG_SANITIZER}"
+         "$<TARGET_FILE:u8_call_checked_probe>" "$<TARGET_FILE:p521_owned_probe>"
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d2347810d140d4218631f84826fae2fab89cddc1
+--- /dev/null
++++ b/src/c17_copy_call_internal.h
+@@ -0,0 +1,399 @@
++#ifndef NEWLANG_C17_COPY_CALL_INTERNAL_H
++#define NEWLANG_C17_COPY_CALL_INTERNAL_H
++
++#include "unchecked_ref_internal.h"
++
++/* Plain u8/usize Copy calls use the registered declaration and the actual
++ * CHECK-owned BODY at every site. This is an internal CLI lowering plan. It
++ * neither issues a receipt nor admits an independently supplied artifact. */
++typedef struct {
++    size_t id;
++    const NLCheckedFragment *body;
++    const NLFunctionEntry *declaration;
++    NLSymbolId first_formal;
++    NLCheckedNodeId ending;
++} CopyCallFunction;
++
++typedef struct {
++    const NLSemanticContext *context;
++    const NLCheckedFragment *visible[NL_SEMANTIC_MAX_ENTRIES];
++    CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
++    size_t count;
++    NLTypeId unit, u8, usize;
++    bool uses_usize;
++} CopyCallPlan;
++
++static bool copy_call_scalar(const CopyCallPlan *plan, NLTypeId type)
++{
++    return type == plan->u8 || type == plan->usize;
++}
++
++static bool copy_call_value(const CopyCallPlan *plan,
++                            const NLCheckedNodeView *node)
++{
++    NLSemanticValueView view;
++    return node && !node->terminates &&
++           (node->type == plan->unit
++                ? node->result_count == 0 && node->results[0].value == 0
++                : copy_call_scalar(plan, node->type) &&
++                      predicate_value_at(plan->context, node, &view));
++}
++
++static bool copy_call_same_result(NLCheckedResult a, NLCheckedResult b)
++{
++    return a.type == b.type && a.value == b.value;
++}
++
++static bool copy_call_expression(CopyCallPlan *, const NLCheckedFragment *,
++                                 NLCheckedNodeId, size_t, size_t *);
++
++static bool copy_call_copy(const CopyCallPlan *plan, const NLCheckedFragment *f,
++                           const NLCheckedNodeView *node)
++{
++    const NLSymbolId symbol = node->symbol;
++    if (node->value_use != NL_VALUE_COPIED || !symbol ||
++        symbol > NL_SEMANTIC_MAX_ENTRIES || plan->visible[symbol - 1] != f)
++        return false;
++    const NLBindingEntry *binding = &plan->context->bindings[symbol - 1];
++    NLSemanticValueView before, after;
++    return binding->view.type == node->type &&
++           binding->view.value != node->results[0].value &&
++           predicate_name(f, node->name, binding->name) &&
++           nl_semantic_value_view(plan->context, binding->view.value,
++                                  &before) &&
++           copy_if_plain(before, node->type) &&
++           predicate_value_at(plan->context, node, &after) &&
++           before.scalar_known == after.scalar_known &&
++           before.scalar_value == after.scalar_value;
++}
++
++static bool copy_call_binding(CopyCallPlan *plan, const NLCheckedFragment *f,
++                              const NLCheckedNodeView *item,
++                              const NLCheckedNodeView *init)
++{
++    const NLCheckedNodeView *receiver =
++        nl_checked_node_view(f, item->first_argument);
++    const NLSymbolId symbol = item->symbol;
++    if (!copy_call_scalar(plan, init->type) || item->argument_count != 1 ||
++        !receiver || receiver->kind != NL_CHECKED_RECEIVER ||
++        receiver->next_argument || receiver->symbol != symbol ||
++        receiver->type != init->type || !symbol ||
++        symbol > plan->context->binding_count || plan->visible[symbol - 1])
++        return false;
++    const NLBindingEntry *binding = &plan->context->bindings[symbol - 1];
++    if (!binding->hidden || binding->view.type != init->type ||
++        binding->view.value != init->results[0].value ||
++        !predicate_name(f, receiver->name, binding->name))
++        return false;
++    plan->visible[symbol - 1] = f;
++    return true;
++}
++
++static bool copy_call_body(CopyCallPlan *plan, CopyCallFunction *fn,
++                           const NLCheckedNodeView *call, size_t depth)
++{
++    const NLCheckedFragment *f = fn->body;
++    const NLCheckedNodeView *root = nl_checked_node_view(f, f->root);
++    const NLSyntaxView *syntax =
++        nl_syntax_node_view(nl_syntax_tree_root(fn->declaration->body->syntax));
++    if (!root || root->kind != NL_CHECKED_BLOCK || !syntax ||
++        syntax->kind != NL_SYNTAX_BLOCK ||
++        root->span.start_byte != syntax->span.start_byte ||
++        root->span.end_byte != syntax->span.end_byte || f->arm_count ||
++        f->custody_continuations[0] || f->custody_continuations[1])
++        return false;
++    const bool unit = call->type == plan->unit;
++    size_t seen = 0, calls = 0;
++    NLCheckedNodeId end = root->tail;
++    for (NLCheckedNodeId id = root->first_item; id;) {
++        const NLCheckedNodeView *item = nl_checked_node_view(f, id);
++        if (!item || ++seen > root->item_count ||
++            seen > nl_checked_node_count(f))
++            return false;
++        const NLCheckedNodeId init = item->initializer;
++        if (item->kind == NL_CHECKED_RETURN) {
++            const NLCheckedNodeView *value = nl_checked_node_view(f, init);
++            if (end || !root->terminates || !f->function_target ||
++                nl_control_exits_count(f->exits) != 1 ||
++                !predicate_return_exit(f, item, value, 0, f->function_target) ||
++                !copy_call_same_result(root->returned, item->returned))
++                return false;
++            end = init;
++        } else {
++            if ((item->kind != NL_CHECKED_BINDING &&
++                 item->kind != NL_CHECKED_STATEMENT) ||
++                !copy_call_expression(plan, f, init, depth, &calls))
++                return false;
++            if (item->kind == NL_CHECKED_BINDING &&
++                !copy_call_binding(plan, f, item,
++                                   nl_checked_node_view(f, init)))
++                return false;
++        }
++        id = item->next_item;
++    }
++    if (seen != root->item_count ||
++        (!root->terminates && (root->type != call->type ||
++                               root->result_count != call->result_count ||
++                               nl_control_exits_count(f->exits))) ||
++        (root->terminates && !end) ||
++        (!unit && !copy_call_same_result(root->terminates ? root->returned
++                                                          : root->results[0],
++                                         call->results[0])))
++        return false;
++    if (end) {
++        if (!copy_call_expression(plan, f, end, depth, &calls))
++            return false;
++        const NLCheckedNodeView *value = nl_checked_node_view(f, end);
++        if (value->type != call->type ||
++            (!unit &&
++             !copy_call_same_result(value->results[0], call->results[0])))
++            return false;
++    }
++    fn->ending = end;
++    return (end || unit) && calls == f->body_count;
++}
++
++static bool copy_call_invocation(CopyCallPlan *plan, const NLCheckedFragment *f,
++                                 NLCheckedNodeId id, size_t depth,
++                                 size_t *calls)
++{
++    const NLSemanticContext *c = plan->context;
++    const NLCheckedNodeView *call = nl_checked_node_view(f, id);
++    if (!call->body_backed || call->owner_call.definition.definition_checked ||
++        !call->function || call->function > c->function_count)
++        return false;
++    const NLFunctionEntry *decl = &c->functions[call->function - 1];
++    const NLCheckedFragment *body = nl_h_custody_observe_body(f, id);
++    if (!body || body->context != c || body->h_origin != f->h_origin ||
++        !decl->body || body->body_owner != decl->body || !decl->body->syntax ||
++        body->source != decl->body->source ||
++        nl_syntax_tree_source(decl->body->syntax) != body->source ||
++        decl->kind != NL_CHECKED_REGISTERED_CALL ||
++        decl->count != call->argument_count ||
++        decl->count != decl->body->count ||
++        decl->count > NL_SEMANTIC_MAX_PARAMETERS ||
++        (decl->count && !decl->parameters) || decl->result != call->type ||
++        decl->caller_effects || decl->hidden_dependencies ||
++        decl->owner_receiver || decl->owner_producer ||
++        decl->custody_recipient || !predicate_name(f, call->name, decl->name))
++        return false;
++
++    NLSymbolId first = 0;
++    NLCheckedNodeId arg = call->first_argument;
++    /* The checker appends fresh formals contiguously after checking every
++     * actual. Anchor the first by its exact Copy package, then match every
++     * subsequent position in that same invocation. */
++    for (size_t i = 0; i < decl->count; ++i) {
++        const NLCheckedNodeView *actual = nl_checked_node_view(f, arg);
++        if (!actual || !copy_call_scalar(plan, actual->type) ||
++            actual->parameter_type != decl->parameters[i] ||
++            actual->type != decl->parameters[i] ||
++            !copy_call_expression(plan, f, arg, depth + 1, calls))
++            return false;
++        if (i == 0)
++            first = scalar_actual_formal(c, decl->body->parameter_names[i],
++                                         actual->results[0]);
++        if (!first || first + i > c->binding_count ||
++            plan->visible[first + i - 1] ||
++            !scalar_formal_matches(&c->bindings[first + i - 1],
++                                   decl->body->parameter_names[i],
++                                   actual->results[0]))
++            return false;
++        plan->visible[first + i - 1] = body;
++        arg = actual->next_argument;
++    }
++    if (arg || ++*calls > f->body_count)
++        return false;
++
++    CopyCallFunction fn = {.id = call->function,
++                           .body = body,
++                           .declaration = decl,
++                           .first_formal = first};
++    if (!copy_call_body(plan, &fn, call, depth + 1))
++        return false;
++    /* All invocations above are checked even though identical registered
++     * syntax needs just one C function. Its formals and locals are symbolic. */
++    for (size_t i = 0; i < plan->count; ++i)
++        if (plan->functions[i].id == call->function)
++            return true;
++    if (plan->count == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS)
++        return false;
++    plan->functions[plan->count++] = fn;
++    return true;
++}
++
++static bool copy_call_expression(CopyCallPlan *plan, const NLCheckedFragment *f,
++                                 NLCheckedNodeId id, size_t depth,
++                                 size_t *calls)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    if (depth >= NL_SEMANTIC_MAX_DEPTH || !copy_call_value(plan, node))
++        return false;
++    plan->uses_usize |= node->type == plan->usize;
++    switch (node->kind) {
++    case NL_CHECKED_UNIT:
++        return node->type == plan->unit;
++    case NL_CHECKED_IDENTIFIER:
++        return copy_call_scalar(plan, node->type) &&
++               copy_call_copy(plan, f, node);
++    case NL_CHECKED_U8_LITERAL:
++        return node->type == plan->u8 &&
++               copy_if_literal_value_at(plan->context, node, node->kind,
++                                        UINT8_MAX);
++    case NL_CHECKED_USIZE_LITERAL:
++        return node->type == plan->usize &&
++               copy_if_literal_value_at(plan->context, node, node->kind,
++                                        SIZE_MAX);
++    case NL_CHECKED_REGISTERED_CALL:
++        return copy_call_invocation(plan, f, id, depth, calls);
++    default:
++        return false;
++    }
++}
++
++static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
++                                 NLCheckedNodeId id)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    if (node->kind == NL_CHECKED_REGISTERED_CALL)
++        return fprintf(stream, "nl_call_%zu", id) >= 0;
++    return v1_emit_scalar(stream, node);
++}
++
++/* C17 leaves the evaluation order of call arguments unspecified. Emit each
++ * actual and its nested calls as separate full expressions before the call. */
++static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
++                                      NLCheckedNodeId id)
++{
++    const NLCheckedNodeView *call = nl_checked_node_view(f, id);
++    if (call->kind != NL_CHECKED_REGISTERED_CALL)
++        return true;
++    NLCheckedNodeId arg = call->first_argument;
++    for (size_t i = 0; i < call->argument_count; ++i) {
++        const NLCheckedNodeView *actual = nl_checked_node_view(f, arg);
++        if (!copy_call_emit_invocation(stream, f, arg) ||
++            fprintf(stream, "    const %s nl_actual_%zu_%zu = ",
++                    v1_c_scalar_type(f->context, actual->type), id, i) < 0 ||
++            !copy_call_emit_value(stream, f, arg) || fputs(";\n", stream) < 0)
++            return false;
++        arg = actual->next_argument;
++    }
++    if (fputs("    ", stream) < 0 ||
++        (call->result_count &&
++         fprintf(stream, "const %s nl_call_%zu = ",
++                 v1_c_scalar_type(f->context, call->type), id) < 0) ||
++        fprintf(stream, "nl_fn_%zu(", call->function) < 0)
++        return false;
++    for (size_t i = 0; i < call->argument_count; ++i)
++        if (fprintf(stream, "%snl_actual_%zu_%zu", i ? ", " : "", id, i) < 0)
++            return false;
++    return fputs(");\n", stream) >= 0;
++}
++
++static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
++                                    NLTypeId unit, bool definition)
++{
++    const NLCheckedFragment *f = fn->body;
++    const NLFunctionEntry *decl = fn->declaration;
++    if (fprintf(stream, "static %s nl_fn_%zu(",
++                decl->result == unit
++                    ? "void"
++                    : v1_c_scalar_type(f->context, decl->result),
++                fn->id) < 0 ||
++        (!decl->count && fputs("void", stream) < 0))
++        return false;
++    for (size_t i = 0; i < decl->count; ++i)
++        if (fprintf(stream, "%sconst %s nl_local_%zu", i ? ", " : "",
++                    v1_c_scalar_type(f->context, decl->parameters[i]),
++                    fn->first_formal + i) < 0)
++            return false;
++    if (!definition)
++        return fputs(");\n", stream) >= 0;
++    if (fputs(")\n{\n", stream) < 0)
++        return false;
++    for (size_t i = 0; i < decl->count; ++i)
++        if (fprintf(stream, "    (void)nl_local_%zu;\n", fn->first_formal + i) <
++            0)
++            return false;
++    const NLCheckedNodeView *root = nl_checked_node_view(f, f->root);
++    for (NLCheckedNodeId id = root->first_item; id;) {
++        const NLCheckedNodeView *item = nl_checked_node_view(f, id);
++        if (item->kind == NL_CHECKED_RETURN)
++            break;
++        const NLCheckedNodeId init = item->initializer;
++        const NLCheckedNodeView *value = nl_checked_node_view(f, init);
++        if (!copy_call_emit_invocation(stream, f, init))
++            return false;
++        if (item->kind == NL_CHECKED_BINDING) {
++            if (fprintf(stream, "    const %s nl_local_%zu = ",
++                        v1_c_scalar_type(f->context, value->type),
++                        item->symbol) < 0 ||
++                !copy_call_emit_value(stream, f, init) ||
++                fprintf(stream, ";\n    (void)nl_local_%zu;\n", item->symbol) <
++                    0)
++                return false;
++        } else if (value->type != unit &&
++                   (fputs("    (void)", stream) < 0 ||
++                    !copy_call_emit_value(stream, f, init) ||
++                    fputs(";\n", stream) < 0))
++            return false;
++        id = item->next_item;
++    }
++    if (fn->ending && !copy_call_emit_invocation(stream, f, fn->ending))
++        return false;
++    if (decl->result == unit)
++        return fputs("    return;\n}\n\n", stream) >= 0;
++    return fputs("    return ", stream) >= 0 &&
++           copy_call_emit_value(stream, f, fn->ending) &&
++           fputs(";\n}\n\n", stream) >= 0;
++}
++
++static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
++                           size_t entry_function)
++{
++    const NLNominalUsizeTarget native = nl_native_usize_target();
++    if (fputs("#include <stdint.h>\n\n" NL_C17_U8_TARGET_GUARD, stream) < 0 ||
++        (plan->uses_usize && !emit_usize_target(stream, &native, false)))
++        return false;
++    for (size_t i = 0; i < plan->count; ++i)
++        if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
++                                     false))
++            return false;
++    if (fputc('\n', stream) == EOF)
++        return false;
++    for (size_t i = 0; i < plan->count; ++i)
++        if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
++                                     true))
++            return false;
++    return fprintf(stream,
++                   "int main(void)\n{\n    nl_fn_%zu();\n    return 0;\n}\n",
++                   entry_function) >= 0;
++}
++
++static bool copy_call_prepare(CopyCallPlan *plan,
++                              const NLCheckedFragment *entry)
++{
++    const NLSemanticContext *c = nl_checked_context(entry);
++    /* Pure calls need the real owned BODY graph, with no unchecked read or H
++     * site. They do not consume the separate qualified result-world seal. */
++    if (!c || !c->functions || !c->types ||
++        (c->binding_count && !c->bindings) || (c->value_count && !c->values) ||
++        c->binding_count > NL_SEMANTIC_MAX_ENTRIES ||
++        !nl_h_custody_validate(entry) || nl_h_unchecked_present(entry) ||
++        nl_h_origin_has_sites(entry))
++        return false;
++    plan->context = c;
++    plan->unit = nl_semantic_unit_type(c);
++    plan->u8 = nl_semantic_core_type(c, NL_TYPE_U8);
++    plan->usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    const NLCheckedNodeId id = nl_checked_root(entry);
++    const NLCheckedNodeView *root = nl_checked_node_view(entry, id);
++    size_t calls = 0;
++    return root && root->kind == NL_CHECKED_REGISTERED_CALL &&
++           root->type == plan->unit && !root->argument_count &&
++           predicate_name(entry, root->name, "main") &&
++           entry->body_count == 1 &&
++           copy_call_expression(plan, entry, id, 0, &calls);
++}
++
++#endif
+diff --git a/src/main.c b/src/main.c
+index 8d3bede0d32161d8a407765731edd2033c3800d7..fe82940d03655d40531eef21489b61054c50ba78 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6544,6 +6544,7 @@ static size_t v0_export_function(const NLSemanticContext *c, const char *name)
+     return selected;
+ }
+ 
++#include "c17_copy_call_internal.h"
+ #include "c17_guarded_usize_internal.h"
+ 
+ static int compile_v0_to(const char *path, bool check_only,
+@@ -6829,6 +6830,15 @@ static int compile_v0_to(const char *path, bool check_only,
+                                   path, 1);
+             goto cleanup;
+         }
++        CopyCallPlan copy_calls = {0};
++        if (copy_call_prepare(&copy_calls, entry)) {
++            result = copy_call_emit(output, &copy_calls, root_view->function) &&
++                             fflush(output) == 0
++                         ? 0
++                         : report_error("V0-C-OUTPUT",
++                                        "failed to emit Checked-C", path, 1);
++            goto cleanup;
++        }
+         result = report_error("V1-BACKEND-UNSUPPORTED",
+                               "accepted program uses a construct outside the "
+                               "V0/V1 Checked-C spine",
+diff --git a/src/pure_u8_internal.h b/src/pure_u8_internal.h
+index ff356a309537a47a19c1951df09fbe310fc73918..6937a20f52582b8cd598f68bedb5a77ad9ec6eb4 100644
+--- a/src/pure_u8_internal.h
++++ b/src/pure_u8_internal.h
+@@ -903,6 +903,28 @@ typedef struct {
+     NLPureU8Plan plan;
+ } NLPureU8Call;
+ 
++static bool scalar_formal_matches(const NLBindingEntry *binding,
++                                  const char *name, NLCheckedResult actual)
++{
++    return name && binding->hidden && binding->view.type == actual.type &&
++           binding->view.value == actual.value && binding->name &&
++           strcmp(binding->name, name) == 0;
++}
++
++static NLSymbolId scalar_actual_formal(const NLSemanticContext *c,
++                                       const char *name, NLCheckedResult actual)
++{
++    NLSymbolId formal = 0;
++    for (size_t i = 0; i < c->binding_count; ++i) {
++        if (scalar_formal_matches(&c->bindings[i], name, actual)) {
++            if (formal)
++                return 0;
++            formal = i + 1;
++        }
++    }
++    return formal;
++}
++
+ /* An actual CHECK-owned synchronous call, not a host-supplied summary.
+  * Caller placement/quantity-expression policy belongs to each consumer. */
+ /* CHECK may read the genuine precommit transaction; published consumers use
+@@ -940,17 +962,9 @@ static NLSymbolId nl_scalar_invocation_formal_at(const NLCheckedFragment *f,
+         arg->type != parameter || arg->parameter_type != parameter ||
+         !predicate_name(f, call->name, fn->name))
+         return 0;
+-    NLSymbolId formal = 0;
+-    for (size_t i = 0; i < c->binding_count; ++i) {
+-        const NLBindingEntry *b = &c->bindings[i];
+-        if (b->hidden && b->view.type == parameter &&
+-            b->view.value == arg->results[0].value && b->name &&
+-            !strcmp(b->name, fn->body->parameter_names[0])) {
+-            if (formal)
+-                return 0;
+-            formal = i + 1;
+-        }
+-    }
++    const NLSymbolId formal = scalar_actual_formal(
++        c, fn->body->parameter_names[0],
++        (NLCheckedResult){parameter, arg->results[0].value});
+     const NLCheckedNodeView *root = nl_checked_node_view(body, body->root);
+     if (!formal || !root)
+         return 0;
+diff --git a/tests/p1615/CMakeLists.txt b/tests/p1615/CMakeLists.txt
+index a4ef3a9afe6a8a1d39f4b2b1fe5a0e4ba9777fb2..533eee26e7381747a36712ef3b9f75f0b947b308 100644
+--- a/tests/p1615/CMakeLists.txt
++++ b/tests/p1615/CMakeLists.txt
+@@ -5,7 +5,7 @@ target_link_options(p1615_probe PRIVATE -Wl,--wrap=malloc
+     -Wl,--wrap=nl_sem_bind_in_scope -Wl,--wrap=nl_h_custody_seal_result)
+ 
+ add_test(NAME p1615_multi_argument_native.unit COMMAND "${Python3_EXECUTABLE}" -B
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1615/run.py" "$<TARGET_FILE:newlangc>"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2137/legacy_current.py" p1615 "$<TARGET_FILE:newlangc>"
+     "$<TARGET_FILE:p1615_probe>" "${CMAKE_CURRENT_BINARY_DIR}/p1615-native")
+ set_tests_properties(p1615_multi_argument_native.unit PROPERTIES TIMEOUT 180)
+ 
+diff --git a/tests/p2137/legacy_current.py b/tests/p2137/legacy_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d08f218ccde0d6cdea8f6213ab0f1f2e19ee1135
+--- /dev/null
++++ b/tests/p2137/legacy_current.py
+@@ -0,0 +1,113 @@
++"""Run the frozen regressions with the newly supported Copy call cases."""
++import hashlib
++from pathlib import Path
++import sys
++
++import run as copy_call
++
++
++CASES = {
++    "three-formals": (("center", "main"), (
++        "call main", "call center 11 23 37", "return center 23", "local 23",
++    )),
++    "inline-actual": (("retain_tag", "main"), (
++        "call main", "call retain_tag 239",
++    )),
++    "second_level": (("echo", "relay", "third", "main"), (
++        "call main", "call third 9", "call relay 9", "call echo 9",
++        "return echo 9", "return relay 9", "return third 9",
++    )),
++    "two_formals": (("echo", "relay", "main"), (
++        "call main", "call relay 9", "call echo 9 9", "return echo 9",
++        "return relay 9",
++    )),
++    "nested_actual": (("echo", "relay", "main"), (
++        "call main", "call relay 9", "call echo 9", "return echo 9",
++        "call echo 9", "return echo 9", "return relay 9",
++    )),
++    "two_arguments": (("echo", "main"), (
++        "call main", "call echo 7 9", "return echo 7",
++    )),
++}
++
++
++def check_direct_call(name, compiler, hosts, directory, source):
++    functions, events = CASES[name]
++    previous = copy_call.RAW
++    try:
++        for host in hosts:
++            work = directory / (name + "-" + Path(host).name)
++            work.mkdir()
++            if previous:
++                copy_call.RAW = Path(previous) / "legacy" / work.name
++            copy_call.positive(compiler, host, [], work, source, functions,
++                               list(events))
++    finally:
++        copy_call.RAW = previous
++    print(name, "CHECK and strict C17 O0/O2 with real call/result trace")
++
++
++def main():
++    suite = sys.argv[1]
++    scripts = {
++        "p1615": (
++            "p1615/run.py",
++            "e4214211fc7afb5d7285a55c149b7e5989b9cb1676ef41e7c9dd9e9a14fd2458",
++        ),
++        "p1900": (
++            "p1900/run.py",
++            "c2aaecea86c6e5aca1ef37da522a0b7ae3c1a6fd83fd2ee568777d9a58a3cba9",
++        ),
++        "nested_u8": (
++            "integration/checked_c_nested_u8_test.py",
++            "ec0b87314aa97be292fdf8c45bcceb6fa0b4a9ef4a47a4020637d5b7738816e8",
++        ),
++        "u8_call": (
++            "integration/checked_c_u8_call_test.py",
++            "42f874c0001df86370ef3b78fe5ed3906a52c758c40bead0a8ff0812ebfe45dd",
++        ),
++    }
++    relative, digest = scripts[suite]
++    original = Path(__file__).resolve().parents[1] / relative
++    raw = original.read_bytes()
++    if hashlib.sha256(raw).hexdigest() != digest:
++        raise SystemExit(f"Historical regression runner changed: {relative}")
++    text = raw.decode()
++
++    if suite == "p1615":
++        before = '        if "emit" in expected:'
++        after = (
++            '        if name == "three-formals":\n'
++            '            assert expected["emit"] == 4\n'
++            '            check_direct_call(name, cli, compilers, case, source)\n'
++            '            continue\n' + before
++        )
++    elif suite == "p1900":
++        before = '        for name in ("inline-actual", "nested-helper-body"):'
++        after = (
++            '        check_direct_call("inline-actual", compiler, (cc,), root,\n'
++            '                          here / "source" / "inline-actual.nl")\n'
++            '        for name in ("nested-helper-body",):'
++        )
++    else:
++        promoted = (("second_level", "two_formals", "nested_actual")
++                    if suite == "nested_u8" else ("two_arguments",))
++        before = '            result = run([compiler, str(path)])'
++        after = (
++            f'            if name in {promoted!r}:\n'
++            '                assert status == 4 and code == "V1-BACKEND-UNSUPPORTED"\n'
++            '                check_direct_call(name, compiler, (cc,), root, path)\n'
++            '                continue\n' + before
++        )
++
++    if text.count(before) != 1:
++        raise SystemExit(f"Expected exactly one historical case loop: {relative}")
++    sys.argv = [str(original), *sys.argv[2:]]
++    sys.path.insert(0, str(original.parent))
++    exec(compile(text.replace(before, after, 1), str(original), "exec"),
++         {"__file__": str(original), "__name__": "__main__",
++          "check_direct_call": check_direct_call})
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/p2137/nested.nl b/tests/p2137/nested.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..7bd43e908f0fff2b874999a0e347a6d183695ee6
+--- /dev/null
++++ b/tests/p2137/nested.nl
+@@ -0,0 +1,20 @@
++fn forward(heading: usize, mark: u8, spare: u8) -> u8 {
++    return take_right(spare, mark);
++}
++
++fn take_right(left: u8, right: u8) -> u8 {
++    right
++}
++
++fn marker() -> u8 {
++    u8(73)
++}
++
++fn main() -> unit {
++    let heading = usize(1037);
++    let original = u8(212);
++    let answer = forward(heading, marker(), take_right(u8(17), original));
++    let held = answer;
++    let unchanged = original;
++    return unit;
++}
+diff --git a/tests/p2137/run.py b/tests/p2137/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..c746a5697ec177bed5dd548606c4d1d4e56e36fd
+--- /dev/null
++++ b/tests/p2137/run.py
+@@ -0,0 +1,197 @@
++"""Exercise the ordinary CLI and trace actual C calls and Copy values."""
++import json
++import os
++from pathlib import Path
++import re
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++
++
++ROOT = Path(__file__).resolve().parent
++RAW = os.getenv("P2137_RAW")
++FUNCTION = re.compile(
++    r"^static (?:void|uint8_t|size_t) nl_fn_(\d+)\(([^)]*)\)\n\{\n(.*?)^}\n",
++    re.M | re.S,
++)
++LOCAL = re.compile(r"^    const (?:uint8_t|size_t) (nl_local_\d+) = [^;]+;$", re.M)
++RETURN = re.compile(r"^    return ([^;]+);$", re.M)
++
++
++def run(label, *args, code=0):
++    cmd = list(map(str, args))
++    result = subprocess.run(cmd, capture_output=True, timeout=45)
++    if RAW:
++        path = Path(RAW) / label
++        path.parent.mkdir(parents=True, exist_ok=True)
++        path.with_suffix(".json").write_text(json.dumps(
++            {"argv": cmd, "status": result.returncode}) + "\n")
++        path.with_suffix(".stdout").write_bytes(result.stdout)
++        path.with_suffix(".stderr").write_bytes(result.stderr)
++    assert result.returncode == code, (cmd, result.returncode, result.stderr)
++    return result
++
++
++def trace_code(code, declarations):
++    functions = sorted(FUNCTION.findall(code), key=lambda f: int(f[0]))
++    assert len(functions) == len(declarations), functions
++    # Ordinary unit registration assigns IDs in name order.
++    source_names = dict(zip((f[0] for f in functions), sorted(declarations)))
++
++    def trace_function(match):
++        function, formals, body = match.groups()
++        name = source_names[function]
++        parameters = re.findall(r"nl_local_\d+", formals)
++        entry = f'    printf("call {name}{" %zu" * len(parameters)}\\n"'
++        entry += "".join(f", (size_t){p}" for p in parameters) + ");\n"
++        body = RETURN.sub(
++            lambda line: f'    printf("return {name} %zu\\n", (size_t)({line[1]}));'
++            f"\n{line[0]}", body)
++        if name == "main":
++            body = LOCAL.sub(
++                lambda line: f'{line[0]}\n    printf("local %zu\\n", (size_t){line[1]});',
++                body)
++        header = match[0][:match.start(3) - match.start()]
++        return header + entry + body + "}\n"
++
++    return "#include <stdio.h>\n" + FUNCTION.sub(trace_function, code)
++
++
++def positive(compiler, host, flags, work, source, names, expected):
++    label = source.stem
++    run(label + "/check", compiler, "--check", source)
++    output = run(label + "/c17", compiler, source).stdout
++    generated = work / (label + ".c")
++    run(label + "/named", compiler, "--emit-c17-to", generated, source)
++    assert generated.read_bytes() == output
++    trace = work / (label + "-trace.c")
++    trace.write_text(trace_code(output.decode(), names))
++    for opt in ("-O0", "-O2"):
++        binary = work / "native"
++        for input_file in (generated, trace):
++            native_label = label + "/" + input_file.stem + opt
++            run(native_label + "/build", host, "-std=c17", "-pedantic-errors",
++                "-Wall", "-Wextra", "-Werror", opt, *flags, input_file, "-o", binary)
++            actual = run(native_label + "/run", binary)
++            want = expected if input_file == trace else []
++            assert actual.stdout.decode().splitlines() == want, actual.stdout
++            assert not actual.stderr
++
++
++def negative(compiler, work, name, source, check, c17, diagnosis):
++    path = work / (name + ".nl")
++    path.write_text(source)
++    assert not run(name + "/check", compiler, "--check", path, code=check).stdout
++    failure = run(name + "/stream", compiler, path, code=c17)
++    assert not failure.stdout and diagnosis in failure.stderr, failure
++    named = work / "preserved.c"
++    sentinel = b"/* existing output */\n"
++    named.write_bytes(sentinel)
++    before = set(work.iterdir())
++    failure = run(name + "/named", compiler, "--emit-c17-to", named, path, code=c17)
++    assert not failure.stdout and diagnosis in failure.stderr
++    assert named.read_bytes() == sentinel and set(work.iterdir()) == before
++
++
++def target_probe(host, work, name, source, definitions, diagnosis=None):
++    # Change one target property at a time, as in c17_target_model.integration.
++    # This checks the generated assertions with synthetic headers.
++    header = work / (name + ".h")
++    header.write_text("#include <limits.h>\n#include <stdint.h>\n" + definitions)
++    output = work / (name + ".o")
++    result = run("target/" + name, host, "-std=c17", "-pedantic-errors",
++                 "-Wall", "-Wextra", "-Werror", "-include", header,
++                 "-c", source, "-o", output, code=1 if diagnosis else 0)
++    if diagnosis:
++        assert diagnosis in result.stderr and not output.exists(), result
++    else:
++        assert not result.stderr and output.is_file(), result
++
++
++def main(compiler, host, sanitizer):
++    flags = [] if sanitizer == "none" else [
++        "-fno-pie", "-no-pie", f"-fsanitize={sanitizer}",
++    ]
++    with TemporaryDirectory(prefix="p2137-") as temp:
++        work = Path(temp)
++        two = ROOT / "two.nl"
++        positive(compiler, host, flags, work, two, ("keep_left", "main"), [
++            "call main", "local 37", "local 186", "call keep_left 37 186",
++            "return keep_left 37", "local 37", "call keep_left 186 37",
++            "return keep_left 186", "local 186", "local 37",
++        ])
++        # The frozen P584 refusal is within the direct Copy call rule.
++        historical = ROOT.parent / "p584" / "backend_unsupported.nl"
++        positive(compiler, host, flags, work, historical, ("echo", "main"), [
++            "call main", "call echo 0 255", "return echo 0",
++        ])
++        nested = ROOT / "nested.nl"
++        positive(compiler, host, flags, work, nested,
++                 ("forward", "take_right", "marker", "main"), [
++                     "call main", "local 1037", "local 212", "call marker",
++                     "return marker 73", "call take_right 17 212",
++                     "return take_right 212", "call forward 1037 73 212",
++                     "call take_right 212 73", "return take_right 73",
++                     "return forward 73", "local 73", "local 73", "local 212",
++                 ])
++        positive(compiler, host, flags, work, ROOT / "unit_helper.nl",
++                 ("observe", "main"), [
++                     "call main", "local 4097", "local 154",
++                     "call observe 4097 154", "local 154",
++                 ])
++        wide = work / "wide.nl"
++        wide.write_text("""\
++fn width() -> usize { usize(4097) }
++fn source_tag() -> u8 { u8(83) }
++fn preserve(a: usize, b: u8, c: usize, d: u8, e: u8) -> usize {
++    let copied = c;
++    return copied;
++}
++fn main() -> unit {
++    let tag = u8(111);
++    let out = preserve(width(), source_tag(), usize(8193), tag, tag);
++    preserve(usize(4), tag, out, source_tag(), u8(19));
++    let after = out;
++}
++""")
++        positive(compiler, host, flags, work, wide,
++                 ("width", "source_tag", "preserve", "main"), [
++                     "call main", "local 111", "call width", "return width 4097",
++                     "call source_tag", "return source_tag 83",
++                     "call preserve 4097 83 8193 111 111", "return preserve 8193",
++                     "local 8193", "call source_tag", "return source_tag 83",
++                     "call preserve 4 111 8193 83 19", "return preserve 8193",
++                     "local 8193",
++                 ])
++        smaller_size = ("#if SIZE_MAX == UINTMAX_C(65535)\n"
++                        "#undef SIZE_MAX\n#define SIZE_MAX UINTMAX_C(255)\n"
++                        "#else\n#undef SIZE_MAX\n"
++                        "#define SIZE_MAX UINTMAX_C(65535)\n#endif\n")
++        target_probe(host, work, "narrow-usize", work / "wide.c", smaller_size,
++                     b"NewLang usize target mismatch")
++        target_probe(host, work, "u8-with-other-size-t", work / "two.c", smaller_size)
++        target_probe(host, work, "non-octet", work / "two.c",
++                     "#undef CHAR_BIT\n#define CHAR_BIT 16\n",
++                     b"NewLang C17 requires 8-bit bytes")
++        target_probe(host, work, "wide-u8", work / "two.c",
++                     "#define uint8_t uint16_t\n",
++                     b"NewLang C17 requires exact 8-bit uint8_t")
++        source = two.read_text()
++        for name, actual, code in (
++            ("arity", "west", b"P3-ARITY"),
++            ("type", "usize(37), east", b"P3-TYPE-MISMATCH"),
++        ):
++            negative(compiler, work, name,
++                     source.replace("keep_left(west, east)", f"keep_left({actual})"),
++                     3, 3, code)
++        negative(compiler, work, "shadow", source.replace(
++            "    let forward", "    let keep_left = u8(9);\n    let forward"
++        ), 3, 3, b"P3-NOT-CALLABLE")
++        negative(compiler, work, "conditional", source.replace(
++            "    let saved = left;\n    saved",
++            "    if (usize(2) < usize(7)) { left } else { right }",
++        ), 0, 4, b"V1-BACKEND-UNSUPPORTED")
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2137/two.nl b/tests/p2137/two.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..af6164e07e9f24b04fdef378cda6e6e685571bfb
+--- /dev/null
++++ b/tests/p2137/two.nl
+@@ -0,0 +1,13 @@
++fn keep_left(left: u8, right: u8) -> u8 {
++    let saved = left;
++    saved
++}
++
++fn main() -> unit {
++    let west = u8(37);
++    let east = u8(186);
++    let forward = keep_left(west, east);
++    let backward = keep_left(east, west);
++    let after = west;
++    unit
++}
+diff --git a/tests/p2137/unit_helper.nl b/tests/p2137/unit_helper.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d77c4841b015362185f4b05f56b74e1a35629a18
+--- /dev/null
++++ b/tests/p2137/unit_helper.nl
+@@ -0,0 +1,13 @@
++fn observe(capacity: usize, tag: u8) -> unit {
++    let stable_capacity = capacity;
++    let stable_tag = tag;
++    return unit;
++}
++
++fn main() -> unit {
++    let capacity = usize(4097);
++    let tag = u8(154);
++    observe(capacity, tag);
++    let retained = tag;
++    unit
++}
+diff --git a/tests/p584/conditional_call_unsupported.nl b/tests/p584/conditional_call_unsupported.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..760d4edf2fa2e937a4e5aa58e9f2a28f99af17c2
+--- /dev/null
++++ b/tests/p584/conditional_call_unsupported.nl
+@@ -0,0 +1,8 @@
++fn echo(x: u8, y: u8) -> u8 {
++    if (usize(2) < usize(7)) { x } else { y }
++}
++
++fn main() -> unit {
++    echo(u8(0), u8(255));
++    unit
++}
+diff --git a/tests/p584/target_model_current.py b/tests/p584/target_model_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..158c2aa0f55158197eb7b92b5a846ad3cf719217
+--- /dev/null
++++ b/tests/p584/target_model_current.py
+@@ -0,0 +1,19 @@
++"""Keep P584's target checks and use the adjacent unsupported call shape."""
++import hashlib
++from pathlib import Path
++
++
++original = Path(__file__).with_name("target_model_test.py")
++raw = original.read_bytes()
++if hashlib.sha256(raw).hexdigest() != "fc620eb66a97ae728c2c515960dbd3fde6da51a0e8a13dc8cf2d97e182c7f80f":
++    raise SystemExit("Frozen P584 target test changed")
++
++# P2137 runs the frozen two-argument discard as a positive. The same refusal
++# check now uses the adjacent callee with a conditional body.
++before = "('backend_unsupported', 'V1-BACKEND-UNSUPPORTED', 4),"
++after = "('conditional_call_unsupported', 'V1-BACKEND-UNSUPPORTED', 4),"
++text = raw.decode()
++if text.count(before) != 1:
++    raise SystemExit("Expected one historical backend refusal")
++exec(compile(text.replace(before, after, 1), str(original), "exec"),
++     {"__file__": str(original), "__name__": "__main__"})

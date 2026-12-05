@@ -1,0 +1,1 @@
+python3 -B /dev/shm/p2137-normal.nljQHU/source/tests/p2137/run.py /dev/shm/p2137-normal.nljQHU/build/newlangc /workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang none 
