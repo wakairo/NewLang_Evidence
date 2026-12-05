@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/p1863-repair-af098e9f/tools/cmake/data/bin/ctest --test-dir /dev/shm/p2132-combined.11BD4B/build -R \^p\(534_\|541_\|791_\|2045_\|2050_\|2058_\|2127_\|634_historical\|605_arithmetic\) --parallel 3 --output-on-failure -V --output-junit /workspace/p1544-6afecbd5/p2132-next-v0/raw/combined-b7cd0da8/ctest.junit.xml 

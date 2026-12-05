@@ -1,0 +1,5 @@
+## P2132 ACTUAL · existing sole P
+
+Individually GET #2132 and protected main `39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24`, tree `28ea63294da2d082ebae97241fd97cbd9231858e`, ordered parents `4c07de94e834339c8bb9c0b63622d53bbd26328c` and `b1c08733eaa852017c9f615020cb253483f2fd92`. The exact CURRENT_SPEC bytes identify Draft17.46, specification blob `1ad646de3c036ac9c83983b6c72d5ba8ba68d5e3`. [CURRENT_SPEC](https://github.com/wakairo/NewLang_Compiler/blob/39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24/docs/reference/CURRENT_SPEC.md)
+
+The separate #2132 work starts from protected main. #2130 is still an open Draft at `fc3674df2cd7f926217de1843f5bed236ecf87af`. Its public evidence and CI remain a separate review target. I will freeze an independently authored source/oracle and its first measurable shortage, implement only the bounded selected-v0 capability, and report any measured dependency or integration overlap with #2130. I will check for material #2130 findings at the checkpoints. Successor publication requires the distinct C RELEASE. [P2129 PUBLIC HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2129#issuecomment-7432993705)

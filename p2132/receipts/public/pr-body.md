@@ -1,0 +1,13 @@
+## Scope
+
+Accept ordinary tail-less unit completion in the existing Draft17.46 §17.32.7 local Array4 update entry. The one literal Array and independently initialized two-u8 destination still precede the read loan. Both declaration orders from adopted #2130 are supported. The actual Some payload drives one scoped replacement of the selected child, and the actual None executes zero writes. The two post-loan field Copies still come from the live original destination. The validator pairs the real source tail or its absence with the same checked entry; the existing loan, result and custody checks govern the body.
+
+The boundary is the existing closed `fn main() -> unit` profile. A scalar tail, abrupt Return in this profile and an escaped writer remain SOURCE refusals. The recognized out-of-bounds variant reaches ordinary CHECK and rejects; refused paths preserve stdout and named outputs.
+
+## Evidence
+
+- On the untouched initial main, the tail-less Some and None stopped at SOURCE with `ARRAY4-FORM-UNSUPPORTED`. Both explicit tails reached strict native. On the final integration, the explicit and implicit controls emit byte-identical C per branch and preserve the Gate 0 explicit output. Strict GCC and Clang O0/O2 confirm Some 64→73, sibling 101 and one store, and None fallback 31 with both fields retained and zero stores. [FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2132#issuecomment-7433241574)
+- Fresh p2058 on the final commit combines both declaration orders with both entry completions. The destination-first implicit Some and None have the same C as their explicit counterparts. The owned/native tests check the actual original child, selected Copy, one Change or zero, closed loan, and both destination Copies.
+- GCC Release 22/22, Clang ASan/LSan 22/22, Clang UBSan 22/22 on this HEAD. Both destination-first implicit outcomes exercise host allocation failure, rollback and recovery (751 Some / 707 None), including existing output protection. Pinned clang-format and diff check passed.
+
+Base and sole parent `c97b36ed9d8245efb258eb387bb9baafb87a30df`; HEAD `471418268463ee2c68b9b0dca83cf40fface312d`; tree `d3625308c9ae0e302561da6eb36eea93168c5cf8`. The three-path full-index binary diff is 7,196 B with SHA-256 `a4aacb79cdcf4296683528ca68fcb760bb6d7d3fa5c37ba3c830661339b9afd3` and equals the private rehearsal diff. The recorded p2058 conflict was resolved using the tested integration fixture. [Issue #2132](https://github.com/wakairo/NewLang_Compiler/issues/2132) · [C PUBLIC RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2132#issuecomment-7433343729)

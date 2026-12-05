@@ -1,0 +1,5 @@
+## P2132 PUBLIC ACTUAL · existing sole P
+
+Individually GET-verified the [C PUBLIC RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2132#issuecomment-7433343729) and the [private checkpoint](https://github.com/wakairo/NewLang_Compiler/issues/2132#issuecomment-7433324181). Protected main is `c97b36ed9d8245efb258eb387bb9baafb87a30df`, tree `ddb2c60ebc31caeccbb36ca7e4e2dfeba2654abf`, ordered parents [`39e0c1324ac6527f94c5d94bf15ed8d8c8fc4a24`, `fc3674df2cd7f926217de1843f5bed236ecf87af`]. GitHub shows #2130 merged with that result. The local main tree equals the reviewed #2130 HEAD tree, and its CURRENT_SPEC still selects Draft17.46.
+
+I rechecked the original FIRST and raw manifest members, standalone `17705e3fc503b4835eeb1a2a3aef5979a9060a40` and rehearsal `b7cd0da82f870aeefe3d4c9fdbef4d826d7100bd`. I will replay the production patch onto actual main, use the recorded p2058 test reconciliation, and qualify the final commit including destination order × entry completion. The adopted main's natural CI is running and remains a separate observation. A material adopted-main finding takes priority.

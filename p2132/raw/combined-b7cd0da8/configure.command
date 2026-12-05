@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/p1863-repair-af098e9f/tools/cmake/data/bin/cmake -S /dev/shm/p2132-combined.11BD4B/source -B /dev/shm/p2132-combined.11BD4B/build -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc -DNEWLANG_SANITIZER=none 

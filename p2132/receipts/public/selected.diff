@@ -1,0 +1,135 @@
+diff --git a/src/array4.c b/src/array4.c
+index fab67e1142757e910cec74d13c4f5303be3ffd90..7663c9092dc0db583e70343c471d1a2043251867 100644
+--- a/src/array4.c
++++ b/src/array4.c
+@@ -348,6 +348,19 @@ static bool same_span(NLSourceSpan a, NLSourceSpan b)
+     return a.start_byte == b.start_byte && a.end_byte == b.end_byte;
+ }
+ 
++static bool unit_entry_tail(const NLCheckedFragment *f, NLCheckedNodeId id,
++                            const NLSyntaxView *source)
++{
++    if (!source)
++        return id == 0;
++    const NLCheckedNodeView *tail = nl_checked_node_view(f, id);
++    return tail && tail->kind == NL_CHECKED_UNIT && tail->type == 1 &&
++           !tail->result_count && !tail->terminates &&
++           source->kind == NL_SYNTAX_EXPR_NAME &&
++           same_span(tail->span, source->span) &&
++           token_is(f->source, (NLToken){.span = source->data.name}, "unit");
++}
++
+ typedef struct {
+     NLSymbolId original;
+     size_t index;
+@@ -381,8 +394,11 @@ static bool body_graph(const NLCheckedFragment *f, size_t count,
+     NLArray4UpdateSource update;
+     if (read &&
+         nl_array4_update_body(f->source, syntax,
+-                              NL_ARRAY4_UPDATE_REQUIRE_COVERAGE, &update))
+-        return count == 1 && update_graph(f, root, &update, operand);
++                              NL_ARRAY4_UPDATE_REQUIRE_COVERAGE, &update)) {
++        const NLSyntaxView *tail = nl_syntax_node_view(syntax->data.block.tail);
++        return count == 1 && root && unit_entry_tail(f, root->tail, tail) &&
++               update_graph(f, root, &update, operand);
++    }
+     if (read != (f->array4_read_world != NULL) || (read && count > 2) ||
+         !count || count > (NL_SEMANTIC_MAX_ENTRIES - 2) / 7 || !root ||
+         !syntax || syntax->kind != NL_SYNTAX_BLOCK ||
+@@ -392,13 +408,8 @@ static bool body_graph(const NLCheckedFragment *f, size_t count,
+         !same_span(root->span, syntax->span) ||
+         nl_control_exits_count(nl_checked_control_exits(f)))
+         return false;
+-    const NLCheckedNodeView *tail = nl_checked_node_view(f, root->tail);
+-    const NLSyntaxView *stail = nl_syntax_node_view(syntax->data.block.tail);
+-    if (!tail || !stail || tail->kind != NL_CHECKED_UNIT || tail->type != 1 ||
+-        tail->result_count || tail->terminates ||
+-        stail->kind != NL_SYNTAX_EXPR_NAME ||
+-        !same_span(tail->span, stail->span) ||
+-        !token_is(f->source, (NLToken){.span = stail->data.name}, "unit"))
++    const NLSyntaxView *tail = nl_syntax_node_view(syntax->data.block.tail);
++    if (!tail || !unit_entry_tail(f, root->tail, tail))
+         return false;
+     NLCheckedNodeId next = root->first_item;
+     const NLSyntaxNode *item = syntax->data.block.items;
+diff --git a/src/array4_source_internal.h b/src/array4_source_internal.h
+index aa150740deef8213afc6bd4b9d72c3103ef0bf2a..60ff4884f868fdce8cdc9c5ccd1efa748ffec815 100644
+--- a/src/array4_source_internal.h
++++ b/src/array4_source_internal.h
+@@ -219,7 +219,8 @@ static inline bool nl_array4_update_body(const NLSource *source,
+                                          NLArray4UpdateSource *out)
+ {
+     if (!body || body->kind != NL_SYNTAX_BLOCK ||
+-        body->data.block.item_count != 7 || !nl_array4_unit_tail(source, body))
++        body->data.block.item_count != 7 ||
++        (body->data.block.tail && !nl_array4_unit_tail(source, body)))
+         return false;
+     const NLSyntaxNode *first = body->data.block.items;
+     const NLSyntaxNode *second = nl_syntax_next_argument(first);
+diff --git a/tests/p2058/run.py b/tests/p2058/run.py
+index 7b9d01230f64866644c3a45db1d0c8b231a8d8cd..28e74627d4d5ea502f00b4c30503754cc43dd838 100644
+--- a/tests/p2058/run.py
++++ b/tests/p2058/run.py
+@@ -75,6 +75,7 @@ def observed(code, index, field, destination_first=False):
+ 
+ def main(compiler, probe, faults, host, sanitizer):
+     source = (root / "update.nl").read_text()
++    entry_tail = "\n    unit\n}\n"
+     none_arm = "            None => { u8(43) },\n"
+     some_start = source.index("            Some(incoming) => {\n")
+     some_end = source.index("        };\n        display;", some_start)
+@@ -112,6 +113,11 @@ def main(compiler, probe, faults, host, sanitizer):
+          2, 1, 109, (17, 43), 1, True),
+         ("destination-first-none", destination_first_none, 1, 0, 17, (17, 109), 1, True),
+     )
++    cases += tuple(
++        ("implicit-entry-" + name, changed(sample, entry_tail, "\n}\n"), *expected)
++        for name, sample, *expected in cases
++        if name in ("some", "none", "destination-first-some", "destination-first-none")
++    )
+     missing = "[P6-EXHAUSTIVENESS]: every variant requires exactly one arm"
+     duplicate = "[P6-EXHAUSTIVENESS]: duplicate variant arm"
+     rejects = (
+@@ -142,6 +148,15 @@ def main(compiler, probe, faults, host, sanitizer):
+         ("destination-after-loan", move_destination(source, "    let mode_after"),
+          "ARRAY4-FORM-UNSUPPORTED"),
+     )
++    rejects += (
++        ("implicit-entry-bounds",
++         changed(changed(source, entry_tail, "\n}\n"), "usize(1)", "usize(4)"),
++         "ARRAY4-INDEX-BOUNDS"),
++        ("scalar-entry-tail", changed(source, entry_tail, "\n    u8(71)\n}\n"),
++         "ARRAY4-FORM-UNSUPPORTED"),
++        ("abrupt-entry-return", changed(source, entry_tail, "\n    return unit;\n}\n"),
++         "ARRAY4-FORM-UNSUPPORTED"),
++    )
+     with TemporaryDirectory(prefix="p2058-array4-update-") as directory:
+         temp = Path(directory)
+         witness = temp / "definition.nl"
+@@ -149,10 +164,14 @@ def main(compiler, probe, faults, host, sanitizer):
+             witness.write_text(changed(sample, entry, "fn witness() -> unit {\n"))
+             registered = invoke(probe, witness)
+             assert registered.returncode == 0 and not (registered.stdout or registered.stderr), registered
++        emitted = {}
+         for name, sample, variant, field, old, post, index, dst_first in cases:
+             path = temp / name
+             path.mkdir()
+             code = emit(compiler, path, sample, True)
++            if name.startswith("implicit-entry-"):
++                assert code == emitted[name.removeprefix("implicit-entry-")]
++            emitted[name] = code
+             proof = invoke(probe, path / "input.nl", *map(str, (variant, field, old, *post)))
+             assert proof.returncode == 0 and not proof.stderr, proof
+             native(path, host, sanitizer, code, b"")
+@@ -165,7 +184,10 @@ def main(compiler, probe, faults, host, sanitizer):
+             path = temp / name
+             path.mkdir()
+             refused(compiler, path, sample, reason)
+-        for name in ("some", "none", "destination-first-some", "destination-first-none"):
++        for name in ("some", "none", "destination-first-some", "destination-first-none",
++                     "implicit-entry-some", "implicit-entry-none",
++                     "implicit-entry-destination-first-some",
++                     "implicit-entry-destination-first-none"):
+             path = temp / name
+             result = invoke(faults, path / "input.nl", path / "fault.c")
+             assert result.returncode == 0 and b"preserved/cleanup; recovery=PASS" in result.stdout, result

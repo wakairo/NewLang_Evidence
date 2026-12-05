@@ -1,0 +1,1 @@
+python3 /workspace/p1544-6afecbd5/p2132-next-v0/measure-first.py /dev/shm/p2132-gate0.rnZEvY/build/newlangc /dev/shm/p2132-gate0.rnZEvY/src/tests/p2058/run.py /workspace/p1544-6afecbd5/p2132-next-v0/raw/gate0 /workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang-23 /dev/shm/p2132-gate0.rnZEvY/temp gate0 

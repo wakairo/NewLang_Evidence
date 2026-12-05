@@ -1,0 +1,1 @@
+/workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang -O2 -std=c17 -Wall -Wextra -Werror -pedantic-errors /workspace/p1544-6afecbd5/p2132-next-v0/raw/combined-b7cd0da8/implicit-none.actual.c -o /dev/shm/p2132-combined.11BD4B/temp/native

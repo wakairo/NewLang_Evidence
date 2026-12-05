@@ -1,0 +1,1 @@
+python3 /workspace/p1544-6afecbd5/p2132-next-v0/measure-first.py /dev/shm/p2132-gcc.2NeYAB/build/newlangc /dev/shm/p2132-gcc.2NeYAB/source/tests/p2058/run.py /workspace/p1544-6afecbd5/p2132-next-v0/raw/gcc-47141826 /workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang /dev/shm/p2132-gcc.2NeYAB/temp candidate 
