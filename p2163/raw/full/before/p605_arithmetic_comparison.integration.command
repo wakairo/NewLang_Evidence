@@ -1,0 +1,1 @@
+strace -f -qq -e trace=openat\,execve -o /workspace/p1544-6afecbd5/p2163-history-current/raw/full/before/p605_arithmetic_comparison.integration.files /workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2163-qualification.75nDAH/build --tests-from-file /dev/fd/63 -V --output-on-failure 

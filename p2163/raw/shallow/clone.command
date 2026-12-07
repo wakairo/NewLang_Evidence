@@ -1,0 +1,1 @@
+git -c protocol.file.allow=always clone --depth 1 --no-tags --single-branch --no-local --branch p2163-p605-p634-test-maintenance file:///workspace/p1544-6afecbd5/repo /dev/shm/p2163-shallow.6FefXI/source 

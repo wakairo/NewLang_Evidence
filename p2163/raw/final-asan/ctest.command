@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2163-asan.1h2GTn/build --tests-from-file /workspace/p1544-6afecbd5/p2163-history-current/raw/full/focused.txt --parallel 2 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2163-history-current/raw/final-asan/junit.xml 

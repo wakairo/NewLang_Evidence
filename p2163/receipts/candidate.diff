@@ -1,0 +1,576 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2cff4133a54a991cc7cbd3f5ed5be01903eb394f..5dfca634f8546230422ffdb461a06384eae1d9fb 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -459,8 +459,7 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p631/same_value_local.nl")
+ 
+     add_test(NAME p634_historical_hash.unit
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1098/historical_forward.py" p634
+-        "${CMAKE_CURRENT_SOURCE_DIR}")
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p634/history/verify.py")
+     add_executable(p634_ended_root_gate tests/p634/ended_root_gate.c)
+     target_link_libraries(p634_ended_root_gate PRIVATE newlang_checked_c_node newlang_semantic)
+     add_test(NAME p634_same_value_ended_root.unit COMMAND p634_ended_root_gate
+@@ -535,9 +534,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_executable(p605_public_probe tests/p605/public_probe.c)
+     target_link_libraries(p605_public_probe PRIVATE newlang_semantic)
+     add_test(NAME p605_arithmetic_comparison.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1098/historical_forward.py" p605
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p605/run-current.py"
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p605_public_probe>"
+-        "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p605" "${NEWLANG_SANITIZER}")
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p605_mutant_phase.unit
+         COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p605/phase_test.py"
+         "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p603/integration_test.py")
+diff --git a/tests/p605/run-current.py b/tests/p605/run-current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..1971247eada7f5dca868fb779e50d6cd103ecd35
+--- /dev/null
++++ b/tests/p605/run-current.py
+@@ -0,0 +1,59 @@
++"""Run the original P605 behavior checks on the current compiler and probe.
++
++The frozen original runner and its proof file checks are replayed by P634.
++"""
++import hashlib
++import importlib.util
++import json
++from pathlib import Path
++import sys
++import tempfile
++
++
++def main():
++    compiler, probe, cc, sanitizer = sys.argv[1:]
++    root = Path(__file__).resolve().parent
++    helper_path = root.parent / 'p603' / 'integration_test.py'
++    spec = importlib.util.spec_from_file_location('p603_integration_helper', helper_path)
++    helper = importlib.util.module_from_spec(spec)
++    spec.loader.exec_module(helper)
++    with tempfile.TemporaryDirectory(prefix='p605-integration-') as tmp:
++        for name, case in json.loads((root / 'composition-frozen.json').read_text())['cases'].items():
++            source = root / name
++            assert hashlib.sha256(source.read_bytes()).hexdigest() == case['sha256']
++            check = helper.run([compiler, '--check', str(source)])
++            emitted = helper.run([compiler, str(source)])
++            helper.require(check.returncode == emitted.returncode == 0 and not check.stdout and
++                           not check.stderr and not emitted.stderr, 'integrated source/check/C17 failed')
++            observed = helper.run([probe, str(source)])
++            helper.require(observed.returncode == 0 and not observed.stderr, f'public +/- proof or bool observation failed: {observed}')
++            lines = observed.stdout.splitlines()
++            evidence = json.loads(lines[0])
++            helper.require(evidence['add'] == case['add'] and evidence['sub'] == case['subtract'] and
++                           evidence['bool'] == case['bool'] and evidence['authority'] == 0,
++                           'wrong original arithmetic or bool values')
++            bindings = {}
++            for line in lines[1:]:
++                _, symbol, kind, value = line.split()
++                bindings[int(symbol)] = (kind, int(value))
++            watched, _ = helper.observe(emitted.stdout, evidence, bindings)
++            results = {k: helper.execute(Path(tmp), cc, name+k, text, 0, sanitizer)
++                       for k, text in [('plain', emitted.stdout), ('observed', watched)]}
++            helper.require(' + ' in emitted.stdout and ' - ' in emitted.stdout and ' < ' in emitted.stdout,
++                           'original guest arithmetic/comparison missing')
++            print(json.dumps(dict(source=name, public=evidence, c_sha256=hashlib.sha256(emitted.stdout.encode()).hexdigest(),
++                                  native=results, sanitizer=sanitizer)))
++    for name, case in json.loads((root / 'mixed-frozen.json').read_text())['cases'].items():
++        source = root / name
++        assert hashlib.sha256(source.read_bytes()).hexdigest() == case['sha256']
++        for args in (['--check'], []):
++            result = helper.run([compiler, *args, str(source)])
++            helper.require(result.returncode == 3 and not result.stdout and
++                           ('error(unsupported)' in result.stderr or 'error(syntax)' in result.stderr),
++                           f'mixed operator admitted: {result}')
++        print(json.dumps(dict(source=name, exit=3, diagnostic=result.stderr.strip(), c_bytes=0)))
++    print('P605 adopted +/- public revalidation and < Copy composition FINITE; no new public proof or Product GO')
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/tests/p634/history/README.md b/tests/p634/history/README.md
+new file mode 100644
+index 0000000000000000000000000000000000000000..bcae548fd28bdce76d9da2d7f891e3f3b36cb9c2
+--- /dev/null
++++ b/tests/p634/history/README.md
+@@ -0,0 +1,32 @@
++# P605/P634 historical proof fixture
++
++`p634_historical_hash.unit` uses the original P605 proof commit
++`2cca0c6118cdf725ee68b48e07fc566b29622230` and the exact header preimage
++`190a401e2eaa7c2508370182247224eb53a300c4` from Draft17.46
++`ceeb866f69a7cdd237edf4a7fc4124067d0bfe6b`. `manifest.json` records each
++Git object and the fixed runner, manifest, source and oracle digests.
++
++`p605.gitpack` contains only the proof commit, the trees needed for the
++four proof paths, three proof blobs, and the later preimage blob. The
++fourth proof blob is the existing P1492 vendored arithmetic file. To
++reproduce the pack, feed the manifest's `pack_objects` keys, one per
++line, to Git in a repository containing both pins.
++
++```sh
++jq -r '.pack_objects | keys_unsorted[]' tests/p634/history/manifest.json |
++  git -c pack.compression=9 pack-objects --stdout \
++    --no-reuse-object --no-reuse-delta --window=0 > p605.gitpack
++```
++
++The CTest creates its own temporary Git store offline. It reads the four
++proof files back through the exact old commit and checks the original
++SHA-256 values. It then supplies the fixed preimage and runner inputs to
++the unchanged P1098 projection and P634 hash gate. Both the genuine case
++and all original corruption cases run. The legacy arithmetic readback
++resolves `HEAD` inside the fixture to the pinned P605 commit.
++
++`p605_arithmetic_comparison.integration` now runs `tests/p605/run-current.py`
++directly with the current `newlangc` and `p605_public_probe`, the existing six
++frozen inputs and oracles, and P603 observation and native helpers. The
++original P605 runner and manifests remain available to the historical fixture.
++`p605_mutant_phase.unit` retains the separate P603 native phase checks.
+diff --git a/tests/p634/history/manifest.json b/tests/p634/history/manifest.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..137cd8629f71a28c86df7ca1095f8e9c983780d0
+--- /dev/null
++++ b/tests/p634/history/manifest.json
+@@ -0,0 +1,40 @@
++{
++  "proof_commit": "2cca0c6118cdf725ee68b48e07fc566b29622230",
++  "proof_tree": "0df08a2d50694f4162b28839a50308fe675fdf52",
++  "proof_blobs": {
++    "src/usize_addition.c": "901f758a9f1b937cdb854c86be42bdaedd32cdad",
++    "include/newlang/usize_addition.h": "18839fe451d66d54209324d35a20bd524cbdffc9",
++    "include/newlang/usize_subtraction.h": "b8efc7824a7a96e65de6db3615b7a8bdf30b88b6",
++    "src/semantic_internal.h": "cc1074cadb54b9e0ab02d785eca8e8f7d6f76c86"
++  },
++  "preimage_commit": "ceeb866f69a7cdd237edf4a7fc4124067d0bfe6b",
++  "preimage_blob": "190a401e2eaa7c2508370182247224eb53a300c4",
++  "preimage_sha256": "c8bcac01951e7c0fd386e1c6fb6356dce7a29a3ba926956b8a2b260937ce2b35",
++  "pack_sha256": "b8d4a03d814bfde9f627b439b86202f9af469c99272561715b46d45d82c7737c",
++  "pack_objects": {
++    "2cca0c6118cdf725ee68b48e07fc566b29622230": "P605 original commit",
++    "0df08a2d50694f4162b28839a50308fe675fdf52": "P605 original root tree",
++    "f7e2b70c4e5fbf08bb7c66b1a441a3237a6f90aa": "2cca0c6118cdf725ee68b48e07fc566b29622230:src",
++    "03c1d602e0a4d3a77c7117f7eb882fad052f576b": "2cca0c6118cdf725ee68b48e07fc566b29622230:include",
++    "5ac57e8b57a1bab9a7da459d3b6ce70506157d48": "2cca0c6118cdf725ee68b48e07fc566b29622230:include/newlang",
++    "18839fe451d66d54209324d35a20bd524cbdffc9": "2cca0c6118cdf725ee68b48e07fc566b29622230:include/newlang/usize_addition.h",
++    "b8efc7824a7a96e65de6db3615b7a8bdf30b88b6": "2cca0c6118cdf725ee68b48e07fc566b29622230:include/newlang/usize_subtraction.h",
++    "cc1074cadb54b9e0ab02d785eca8e8f7d6f76c86": "2cca0c6118cdf725ee68b48e07fc566b29622230:src/semantic_internal.h",
++    "190a401e2eaa7c2508370182247224eb53a300c4": "ceeb866f69a7cdd237edf4a7fc4124067d0bfe6b:src/semantic_internal.h"
++  },
++  "inputs_from_preimage_commit": {
++    "tests/p1098/historical_forward.py": "76dd5eba2761c466b831fde3dca3ff5374b257de6fc91bf95802f18f7b347641",
++    "tests/p1492/history/usize_addition-p605.c": "31e1b76beaae03471fc2243e0a1c8402b95a8ccbd42e2c10a68235f496cfbbc7",
++    "tests/p605/composed_equal.nl": "80e375a89d385b024ac469499a3610a88845b36283bfba182dc780aabcff5985",
++    "tests/p605/composed_true.nl": "6175854c693db32a6d28c8e5f6ee7ef98fa5d016045f0e3f4fc3b57b5a7d6900",
++    "tests/p605/composition-frozen.json": "6fa60d418cabbf3afbe7d106ba8236f9ab08a22d1347f7380381b429cd1ece89",
++    "tests/p605/equal_then_less.nl": "ab5c5f7da943716a71890413ef22f39a4e69bbca3e681ca2cd2ec87d8470788e",
++    "tests/p605/frozen.json": "406285052ff13ea9e816f798ca494f2f915a22d8fd080d9deb319974691b561d",
++    "tests/p605/integration_test.py": "385d6efef108c54af137443c5a59749842019cb55e47522ed0ccf9f58ea76bcb",
++    "tests/p605/less_then_equal.nl": "7fae07257d4cf7f039a430319243d7f323f400024934ba2f8e2a3cf78fc38d9a",
++    "tests/p605/less_then_minus.nl": "6d885bf844a231ae53d76af9c70b2b1578d33d2bbb260d7c25b37ac4d492900a",
++    "tests/p605/minus_then_less.nl": "af93287a4f845e3302f144fdfcf43e1e0a84ba8418d4f1e371d63de0abbac3e6",
++    "tests/p605/mixed-frozen.json": "9ea2480226306857764fa01ed66be490b54b474aa077b7a74f980b3e43709642",
++    "tests/p634/hash_gate_test.py": "b8b28386f296023f78d94c809419727be727f64409339ab2dd0ab16428a2d1f6"
++  }
++}
+diff --git a/tests/p634/history/p605.gitpack b/tests/p634/history/p605.gitpack
+new file mode 100644
+index 0000000000000000000000000000000000000000..d180a8b7fcc8b4a9f4c9c683b28cb67e39c2c5fb
+GIT binary patch
+literal 15677
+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
+
+literal 0
+HcmV?d00001
+
+diff --git a/tests/p634/history/verify.py b/tests/p634/history/verify.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..533f0ec0a85ee7c1c850c7630c13709c7e92685d
+--- /dev/null
++++ b/tests/p634/history/verify.py
+@@ -0,0 +1,84 @@
++"""Replay the original P634/P605 identity checks with fixed Git objects."""
++import hashlib
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import tempfile
++
++
++def sha256(data):
++    return hashlib.sha256(data).hexdigest()
++
++
++def replay(repo, history, work, env):
++    def git(*args, data=None):
++        return subprocess.run(
++            ["git", "-C", work, *args], input=data, stdout=subprocess.PIPE,
++            check=True, env=env,
++        ).stdout
++
++    manifest = json.loads((history / "manifest.json").read_bytes())
++    for path, expected in manifest["inputs_from_preimage_commit"].items():
++        data = (repo / path).read_bytes()
++        assert sha256(data) == expected, path
++        target = work / path
++        target.parent.mkdir(parents=True, exist_ok=True)
++        target.write_bytes(data)
++
++    # The archived wrapper copies both test directories in either mode.
++    # Its P634 mode never imports the current P603 native helper.
++    (work / "tests/p603").mkdir()
++
++    # The pack contains the old commit, the required trees and proof blobs.
++    # Reuse the original arithmetic blob already vendored by P1492.
++    pack = (history / "p605.gitpack").read_bytes()
++    assert sha256(pack) == manifest["pack_sha256"], "P605 historical pack"
++    git("init", "--quiet", "--object-format=sha1", "--template=")
++    git("index-pack", "--stdin", data=pack)
++    arithmetic = work / "tests/p1492/history/usize_addition-p605.c"
++    blob = git("hash-object", "-w", "--stdin", data=arithmetic.read_bytes())
++    assert blob.decode().strip() == manifest["proof_blobs"]["src/usize_addition.c"]
++
++    frozen = json.loads((work / "tests/p605/frozen.json").read_bytes())
++    proof = manifest["proof_commit"]
++    assert proof == frozen["fixed_main"]
++    assert git("rev-parse", f"{proof}^{{tree}}").decode().strip() == manifest["proof_tree"]
++    assert set(manifest["proof_blobs"]) == set(frozen["adopted_proof_files"])
++    for path, expected in frozen["adopted_proof_files"].items():
++        revision = f"{proof}:{path}"
++        blob = git("rev-parse", revision).decode().strip()
++        data = git("cat-file", "blob", revision)
++        assert blob == manifest["proof_blobs"][path] and sha256(data) == expected, path
++        target = work / path
++        target.parent.mkdir(parents=True, exist_ok=True)
++        target.write_bytes(data)
++        print(f"P605 historical readback {path} Git {blob} SHA-256 {expected}")
++
++    # Replay the later fixed preimage through the original projection and
++    # mutation checks. The legacy runner's HEAD is local to this fixture.
++    preimage = git("cat-file", "blob", manifest["preimage_blob"])
++    assert sha256(preimage) == manifest["preimage_sha256"]
++    (work / "src/semantic_internal.h").write_bytes(preimage)
++    git("update-ref", "--no-deref", "HEAD", proof)
++    assert git("rev-parse", "HEAD").decode().strip() == proof
++    print(f"P634 projection preimage Git {manifest['preimage_blob']}", flush=True)
++    print("Legacy readback labels refer to the fixed fixture. "
++          "Current CLI and native checks run in p605_arithmetic_comparison.integration.",
++          flush=True)
++    subprocess.run(
++        [sys.executable, "-B", work / "tests/p1098/historical_forward.py", "p634", work],
++        cwd=work, check=True, env=env,
++    )
++
++
++if __name__ == "__main__":
++    if not __debug__:
++        raise SystemExit("Historical replay requires Python assertions")
++    history = Path(__file__).resolve().parent
++    # Keep the fixture Git store independent even when CTest is run from a
++    # Git environment with an explicitly selected worktree or object store.
++    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
++    with tempfile.TemporaryDirectory(prefix="p634-fixed-") as directory:
++        replay(history.parents[2], history, Path(directory), env)
