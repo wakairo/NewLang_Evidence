@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2150-ubsan.n2onZH/build -R \^\(p2150_\|p2146_\|p2143_\|p2140_\|p2137_\|p2119_\|p2127_\|p1304_\(native\|named_failure\|prior_C17\)\|p1117_native\|p1208_\(native\|negative\)\[.\]\) --parallel 2 -V --output-junit /workspace/p1544-6afecbd5/p2150-check-boundary/raw/ubsan-23da2985-final/junit.xml 

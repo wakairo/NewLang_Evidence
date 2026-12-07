@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/python3 -B /workspace/p1544-6afecbd5/p2150-check-boundary/named-oom.py /dev/shm/p2150-release.wEVpBK/build/newlangc /dev/shm/p2150-release.wEVpBK/build/p1304_cli_oom /dev/shm/p2150-release.wEVpBK/source/tests/p2150/source/positional.nl /workspace/p1544-6afecbd5/p2150-check-boundary/raw/release-23da2985-complete/host-oom 
