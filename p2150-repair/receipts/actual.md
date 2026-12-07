@@ -1,0 +1,7 @@
+## P6 REPAIR ACTUAL · #2150
+
+Resumed the existing sole P6 and its clean, pinned worktree for the two related findings in Draft #2153. Fixed original HEAD `23da29855878debe47c5e6b756c18e00b22cfd81`, tree `9428558e96488110f63e81a1a225212502f68fe6`, protected base and sole parent `2a36442d8ba999d313a4c93c665ef96d2d746fe0` and original synthetic `1afd376d6b3bcd89ac93cc152d51ff4996188aee`. The original FIRST, compiler outputs and archive remain identified by their original receipts.
+
+Before edits I will measure the lawful bool-companion case and a P-owned value/order contrast at the original HEAD, and reproduce the p634/p605 entries and preserve their first natural CI logs. The two questions are whether the existing ordered formal/world validation supports this bool actual, and where to place the shared private type declaration while preserving the historical digests. Requalification will include real values, position/order, wrong-type rejection, named output and rollback. Same Draft and natural CI after qualification. C retains the adoption decision and the original independent evidence.
+
+[Bool disposition](https://github.com/wakairo/NewLang_Compiler/issues/2150#issuecomment-7474740979) · [Historical finding](https://github.com/wakairo/NewLang_Compiler/issues/2150#issuecomment-7474908520) · [Original handoff](https://github.com/wakairo/NewLang_Compiler/issues/2150#issuecomment-7474649155) · [Original evidence](https://github.com/wakairo/NewLang_Compiler/issues/2150#issuecomment-7474671312)

@@ -1,0 +1,380 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 9666ef3a6b23b94ad138a64daf3f010c7c079ac2..031c0c815dedaf32589582baeb966c70db50d44a 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1,6 +1,7 @@
+ #ifndef NEWLANG_C17_COPY_CALL_INTERNAL_H
+ #define NEWLANG_C17_COPY_CALL_INTERNAL_H
+ 
++#include "fixed_field_internal.h"
+ #include "unchecked_ref_internal.h"
+ 
+ /* The ordinary Copy lowering walks the actual CHECK-owned BODY and ARM at
+@@ -20,7 +21,7 @@ typedef struct {
+     size_t count;
+     NLTypeId unit, u8, usize, boolean;
+     bool uses_usize, has_selection, has_predicate;
+-    bool uses_product, has_product_formal;
++    bool uses_product, has_product_formal, has_product_bool_call;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallFrame {
+@@ -317,6 +318,7 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+ 
+     NLSymbolId first = 0;
+     NLCheckedNodeId arg = call->first_argument;
++    bool product_formal = false, bool_formal = false;
+     /* The checker appends fresh formals contiguously after checking every
+      * actual. Anchor the first by its exact Copy package, then match every
+      * subsequent position in that same invocation. */
+@@ -335,8 +337,8 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+                                    decl->body->parameter_names[i],
+                                    actual->results[0]))
+             return false;
+-        plan->has_product_formal |=
+-            nl_ordinary_copy_product_type(c, actual->type);
++        product_formal |= nl_ordinary_copy_product_type(c, actual->type);
++        bool_formal |= actual->type == plan->boolean;
+         arg = actual->next_argument;
+     }
+     if (arg || ++frame->calls > f->body_count ||
+@@ -354,6 +356,8 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!copy_call_body(plan, &entered, &fn, call, depth + 1))
+         return false;
+     plan->visible_count = entered.first_local;
++    plan->has_product_formal |= product_formal;
++    plan->has_product_bool_call |= product_formal && bool_formal;
+     /* All invocations above are checked even though identical registered
+      * syntax needs just one C function. Its formals and locals are symbolic. */
+     for (size_t i = 0; i < plan->count; ++i)
+@@ -882,8 +886,10 @@ static bool copy_call_prepare(CopyCallPlan *plan,
+             (plan->has_product_formal &&
+              nl_h_custody_result_world_present(entry, id) &&
+              nl_h_custody_result_valid(entry, id))) &&
+-           /* Keep the selected predicate extension tied to a scalar IF. */
+-           (plan->has_selection || !plan->has_predicate);
++           /* A mixed ordinary call can consume a predicate from the sealed
++            * world. Scalar-only predicates still require the selected IF. */
++           (plan->has_selection || !plan->has_predicate ||
++            plan->has_product_bool_call);
+ }
+ 
+ #endif
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 907c7cabd01de5570cdc5e64b05f85f34b6d7835..6314e236c219a4fa4a6c84687e24f4014d9a76a4 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -1,3 +1,4 @@
++#include "fixed_field_internal.h"
+ #include "semantic_internal.h"
+ #include <stdint.h>
+ #include <string.h>
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..c26a39b50c971f7095bf4fe0d5b2bf6bb58c51b4
+--- /dev/null
++++ b/src/fixed_field_internal.h
+@@ -0,0 +1,8 @@
++#ifndef NEWLANG_FIXED_FIELD_INTERNAL_H
++#define NEWLANG_FIXED_FIELD_INTERNAL_H
++
++#include "newlang/semantic.h"
++
++bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
++
++#endif
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 31d6e5c7f023d53b72aabadc1671e4de442fcfd3..90147b7f423b722c6f70dd363d03bb5138823d65 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -6,6 +6,7 @@
+ #include "copy_body_internal.h"
+ #include "copy_old_result_internal.h"
+ #include "division_usize_internal.h"
++#include "fixed_field_internal.h"
+ #include "guarded_usize_internal.h"
+ #include "h_origin_internal.h"
+ #include "if_field_internal.h"
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 49b03ceace0012be8b722816f706544569cb2cdf..190a401e2eaa7c2508370182247224eb53a300c4 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -350,7 +350,6 @@ bool nl_nominal_instance(const NLSemanticContext *, NLTypeId);
+ bool nl_nominal_layout(const NLSemanticContext *, const NLTypeId *, size_t,
+                        NLNominalLayout *);
+ bool nl_fixed_type(const NLSemanticContext *, NLTypeId);
+-bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
+ bool nl_recursive_local_type(const NLSemanticContext *, NLTypeId);
+ /* Read-only write-admission predicate, not a mint/seed operation. Caller still
+  * checks explicit domain stability, dependencies and scope/conflicts. */
+diff --git a/tests/p2032/observer.py b/tests/p2032/observer.py
+index b0748a47907e69b5acdc36c4c94a4f84a330a901..0de81419fd6280fc8822cae09e015ab3f2ecf2ed 100644
+--- a/tests/p2032/observer.py
++++ b/tests/p2032/observer.py
+@@ -3,24 +3,26 @@
+ import re
+ 
+ 
+-def annotated(code):
++def annotated(code, scalar_types=(b"uint8_t",)):
++    scalar = rb"(?:" + b"|".join(re.escape(t) for t in scalar_types) + rb")"
++    local = scalar + rb" (nl_local_\d+)"
+     functions = re.compile(
+-        rb"^static (?:void|uint8_t) nl_fn_\d+\(([^\n]+)\)\n\{\n(.*?)^}\n",
++        rb"^static (?:void|" + scalar + rb") nl_fn_\d+\(([^\n]+)\)\n\{\n(.*?)^}\n",
+         re.M | re.S,
+     )
+-    bindings = re.compile(rb"^    const uint8_t (nl_local_\d+) = ", re.M)
++    bindings = re.compile(rb"^    const " + local + rb" = ", re.M)
+     edits = []
+     for fn in functions.finditer(code):
+         body = fn[2]
+-        names = re.findall(rb"uint8_t (nl_local_\d+)", fn[1]) + bindings.findall(body)
++        names = re.findall(local, fn[1]) + bindings.findall(body)
+         assert names and len(set(names)) == len(names)
+         ending = re.search(rb"^    return(?: [^;]+)?;\n\Z", body, re.M)
+         assert ending
+-        placeholders = b",".join([b"%u"] * len(names))
+-        operands = b", ".join(b"(unsigned)" + name for name in names)
++        placeholders = b",".join([b"%ju"] * len(names))
++        operands = b", ".join(b"(uintmax_t)" + name for name in names)
+         probe = b'    printf("' + placeholders + b'\\n", ' + operands + b");\n"
+         edits.append((fn.start(2) + ending.start(), probe))
+     assert edits
+     for point, probe in reversed(edits):
+         code = code[:point] + probe + code[point:]
+-    return b"#include <stdio.h>\n" + code
++    return b"#include <stdint.h>\n#include <stdio.h>\n" + code
+diff --git a/tests/p2150/owned.c b/tests/p2150/owned.c
+index e922c5c8903bebc67b909065bf971ed9e6918d2b..02f4db00ef874466ec7687cf305312aaced7c58f 100644
+--- a/tests/p2150/owned.c
++++ b/tests/p2150/owned.c
+@@ -6,15 +6,19 @@ static bool inspect_actual(const NLSemanticContext *c,
+ {
+     NLSemanticTypeView type;
+     CHECK(actual && nl_semantic_type_view(c, actual->type, &type));
+-    if (type.field_count == 0)
++    const bool boolean = type.kind == NL_TYPE_BOOL;
++    if (!boolean && type.field_count == 0)
+         return true;
+-    CHECK(type.kind == NL_TYPE_NOMINAL && type.is_copy &&
+-          type.field_count == 2 && actual->parameter_type == actual->type &&
+-          actual->result_count == 1 && actual->results[0].type == actual->type);
++    CHECK(
++        type.is_copy &&
++        (boolean || (type.kind == NL_TYPE_NOMINAL && type.field_count == 2)) &&
++        actual->parameter_type == actual->type && actual->result_count == 1 &&
++        actual->results[0].type == actual->type);
+     const NLValueId id = actual->results[0].value;
+-    NLSemanticValueView product;
+-    CHECK(nl_semantic_value_view(c, id, &product) && product.field_count == 2 &&
+-          product.type == actual->type && !product.domain);
++    NLSemanticValueView package;
++    CHECK(nl_semantic_value_view(c, id, &package) &&
++          package.field_count == type.field_count &&
++          package.type == actual->type && !package.domain);
+     NLSemanticBindingView formal = {0};
+     for (NLSymbolId s = 1; s <= bindings; ++s) {
+         NLSemanticBindingView binding;
+@@ -27,7 +31,7 @@ static bool inspect_actual(const NLSemanticContext *c,
+     }
+     NLSemanticPlaceView place;
+     CHECK(nl_semantic_place_view(c, formal.place, &place) && !place.live &&
+-          place.independent_root && place.implicit_local &&
++          place.independent_root && (boolean || place.implicit_local) &&
+           place.type == actual->type);
+     NLSemanticValueView original = {0};
+     if (actual->kind == NL_CHECKED_IDENTIFIER) {
+@@ -37,20 +41,28 @@ static bool inspect_actual(const NLSemanticContext *c,
+               from.value != id && from.place != formal.place &&
+               from.type == actual->type &&
+               nl_semantic_value_view(c, from.value, &original) &&
+-              original.field_count == product.field_count);
+-    } else {
++              original.field_count == package.field_count);
++    } else if (!boolean) {
+         CHECK(actual->kind == NL_CHECKED_AGGREGATE);
+     }
++    if (boolean) {
++        CHECK(package.scalar_known && package.scalar_value <= 1);
++        if (original.type)
++            CHECK(original.scalar_known &&
++                  original.scalar_value == package.scalar_value);
++        printf("bool[%zu] %zu\n", index, package.scalar_value);
++        return true;
++    }
+     printf("actual[%zu]", index);
+-    for (size_t i = 0; i < product.field_count; ++i) {
++    for (size_t i = 0; i < package.field_count; ++i) {
+         NLSemanticValueView value;
+         NLAggregateField field;
+         CHECK(nl_semantic_aggregate_field_view(c, formal.type, i, &field) &&
+-              nl_semantic_value_view(c, product.fields[i], &value) &&
++              nl_semantic_value_view(c, package.fields[i], &value) &&
+               value.type == field.type && value.scalar_known);
+         if (original.field_count) {
+             NLSemanticValueView old;
+-            CHECK(original.fields[i] != product.fields[i] &&
++            CHECK(original.fields[i] != package.fields[i] &&
+                   nl_semantic_value_view(c, original.fields[i], &old) &&
+                   old.type == value.type && old.scalar_known &&
+                   old.scalar_value == value.scalar_value);
+diff --git a/tests/p2150/run.py b/tests/p2150/run.py
+index d8e744ce9fcbc75bdc8709cc62ffaff475aca0b6..f36b770181fad9803189541044822a1a27554bb2 100644
+--- a/tests/p2150/run.py
++++ b/tests/p2150/run.py
+@@ -32,6 +32,19 @@ CASES = {
+         "actual[0] 209 51\nresult 51\nresult 209\nresult 51\n",
+         "209,209\n51,51\n51\n51,147,26,51\n",
+     ),
++    "bool-actual": (
++        "actual[0] 218 53\nbool[1] 1\nresult 218\n"
++        "bool[0] 1\nactual[1] 218 53\nresult 1\n"
++        "bool[0] 0\nactual[1] 218 53\nresult 0\n",
++        "1,1,218\n1,53,1\n0,53,0\n7,8,1,0,218,1,0,1,0,218,53\n",
++    ),
++    "bool-order": (
++        "actual[0] 51 209\nbool[1] 1\nresult 209\nresult 1\n"
++        "result 209\nresult 51\nresult 1\n"
++        "actual[0] 147 26\nbool[1] 0\nresult 26\nresult 0\nresult 0\n",
++        "209,209\n51,51\n2,3,1\n209,209\n1,209,209,1\n"
++        "3,2,0\n26,26\n0,26,26,0\n1,0,1,0,26,147\n",
++    ),
+ }
+ 
+ 
+@@ -50,11 +63,13 @@ def main(compiler, owned, host, sanitizer):
+             assert checked.returncode == 0 and not checked.stderr, checked
+             assert checked.stdout == proof.encode(), checked
+             native(folder, host, sanitizer, code, b"")
+-            native(folder, host, sanitizer, annotated(code), trace.encode())
++            observation = annotated(code, (b"uint8_t", b"size_t", b"_Bool"))
++            native(folder, host, sanitizer, observation, trace.encode())
+         for name, diagnostic in (
+             ("bad-field", "FIELD-UNKNOWN-FIELD"),
+             ("unused-bad-field", "FIELD-UNKNOWN-FIELD"),
+             ("bad-scalar-actual", "P3-TYPE-MISMATCH"),
++            ("bad-bool-actual", "P3-TYPE-MISMATCH"),
+             ("different-nominal", "AVS-DECL-PROFILE"),
+         ):
+             folder = root / name
+@@ -65,7 +80,7 @@ def main(compiler, owned, host, sanitizer):
+         native(control, host, sanitizer, emit(compiler, control, source("scalar-control"), True), b"")
+         update = invoke(compiler, "--check", here / "source" / "local-update.nl")
+         assert update.returncode == 0 and not (update.stdout or update.stderr), update
+-    print(f"{len(CASES)} owned/native product cases, scalar control, local-update CHECK and 4 output-preserving refusals")
++    print(f"{len(CASES)} owned/native product cases, scalar control, local-update CHECK and 5 output-preserving refusals")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/p2150/source/bad-bool-actual.nl b/tests/p2150/source/bad-bool-actual.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f1f638fa8389f8db45e264531cdc2f3fa781a4c
+--- /dev/null
++++ b/tests/p2150/source/bad-bool-actual.nl
+@@ -0,0 +1,31 @@
++struct Reading { lane: u8, tag: u8 }
++
++fn project(record: Reading, permit: bool) -> u8 {
++    let seen = permit;
++    seen;
++    let lane_copy = record@lane;
++    return lane_copy;
++}
++
++fn carry(permit: bool, record: Reading) -> bool {
++    let member = record@tag;
++    member;
++    let seen = permit;
++    seen
++}
++
++fn main() -> unit {
++    let original = Reading{tag: u8(53), lane: u8(218)};
++    let lower = usize(7);
++    let upper = usize(8);
++    let allowed = lower < upper;
++    let denied = upper < lower;
++    let picked = project(original, allowed);
++    let first = carry(u8(1), original);
++    let second = carry(denied, original);
++    let kept_true = first;
++    let kept_false = second;
++    let kept_lane = original@lane;
++    let kept_tag = original@tag;
++    unit
++}
+diff --git a/tests/p2150/source/bool-actual.nl b/tests/p2150/source/bool-actual.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..69ba4353ba20fb52890030656b13fa662fd3cb64
+--- /dev/null
++++ b/tests/p2150/source/bool-actual.nl
+@@ -0,0 +1,31 @@
++struct Reading { lane: u8, tag: u8 }
++
++fn project(record: Reading, permit: bool) -> u8 {
++    let seen = permit;
++    seen;
++    let lane_copy = record@lane;
++    return lane_copy;
++}
++
++fn carry(permit: bool, record: Reading) -> bool {
++    let member = record@tag;
++    member;
++    let seen = permit;
++    seen
++}
++
++fn main() -> unit {
++    let original = Reading{tag: u8(53), lane: u8(218)};
++    let lower = usize(7);
++    let upper = usize(8);
++    let allowed = lower < upper;
++    let denied = upper < lower;
++    let picked = project(original, allowed);
++    let first = carry(allowed, original);
++    let second = carry(denied, original);
++    let kept_true = first;
++    let kept_false = second;
++    let kept_lane = original@lane;
++    let kept_tag = original@tag;
++    unit
++}
+diff --git a/tests/p2150/source/bool-order.nl b/tests/p2150/source/bool-order.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..62d85f613b2908baef0c04d23490dbcb712c2d1d
+--- /dev/null
++++ b/tests/p2150/source/bool-order.nl
+@@ -0,0 +1,31 @@
++struct Packet { tag: u8, count: u8 }
++
++fn octet(value: u8) -> u8 {
++    let copied = value;
++    copied
++}
++
++fn classify(lower: usize, upper: usize) -> bool {
++    let comparison = lower < upper;
++    comparison
++}
++
++fn relay(value: Packet, decision: bool) -> bool {
++    let count_copy = value@count;
++    let forwarded = octet(count_copy);
++    forwarded;
++    let copied = decision;
++    return copied;
++}
++
++fn main() -> unit {
++    let original = Packet{count: u8(26), tag: u8(147)};
++    let accepted = relay(Packet{count: octet(u8(209)), tag: octet(u8(51))},
++                         classify(usize(2), usize(3)));
++    let rejected = relay(original, classify(usize(3), usize(2)));
++    let copied_true = accepted;
++    let copied_false = rejected;
++    let original_count = original@count;
++    let original_tag = original@tag;
++    unit
++}

@@ -1,0 +1,1 @@
+/usr/bin/gcc -std=c17 -Wall -Wextra -Werror -pedantic-errors -O2 /workspace/p1544-6afecbd5/p2150-check-boundary/repair/raw/release-7e907d95-final/bool-actual.observed.c -o /dev/shm/p2150-repair-release.hPEHhY/observed 
