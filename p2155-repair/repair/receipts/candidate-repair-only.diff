@@ -1,0 +1,657 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index e049d7d5bb593401ff8cb9f0d7a3a8793cac8160..2cff4133a54a991cc7cbd3f5ed5be01903eb394f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -238,6 +238,14 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/result-and-replace.nl")
+     add_test(NAME p2155_applied_product_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/applied-call.nl")
++    add_executable(p2155_places tests/p2155/places.c)
++    target_include_directories(p2155_places PRIVATE src)
++    target_link_libraries(p2155_places PRIVATE newlang_semantic)
++    target_link_options(p2155_places PRIVATE -Wl,--wrap=nl_fixed_change)
++    add_test(NAME p2155_nested_place_state.unit COMMAND p2155_places
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/descendant-replace.nl")
++    add_test(NAME p2155_nested_product_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/descendant-replace.nl")
+     add_test(NAME p2095_scoped_return_predicate.integration COMMAND "${Python3_EXECUTABLE}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2095/run.py" "$<TARGET_FILE:newlangc>"
+         "$<TARGET_FILE:p718_public_probe>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 350f075e3b00ab2195731828f337850035920e81..b0bd90de09634b0ed04fa89b62fd4a731d1213a1 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -106,20 +106,33 @@ bool nl_fixed_type(const NLSemanticContext *c, NLTypeId type)
+            nl_ordinary_copy_product_type(c, type);
+ }
+ 
+-NLCheckStatus nl_fixed_attach(NLSemanticContext *c, NLPlaceId root)
++static NLCheckStatus attach_fixed(NLSemanticContext *c, NLPlaceId root,
++                                  size_t depth)
+ {
+     const NLSemanticPlaceView p = c->places[root - 1];
+     if (!nl_fixed_type(c, p.type) && !nl_nominal_instance(c, p.type))
+         return NL_CHECK_OK;
++    if (depth == NL_SEMANTIC_MAX_DEPTH)
++        return NL_CHECK_RESOURCE_LIMIT;
++    if (!p.current_value || p.current_value > c->value_count)
++        return NL_CHECK_INTERNAL_ERROR;
+     const NLSemanticValueView v = c->values[p.current_value - 1];
+-    if (v.field_count != c->types[p.type - 1].view.field_count ||
++    if (v.type != p.type ||
++        v.field_count != c->types[p.type - 1].view.field_count ||
+         p.fixed_field_count != 0)
+         return NL_CHECK_INTERNAL_ERROR;
+     for (size_t i = 0; i < v.field_count; ++i) {
++        const NLTypeId type = c->types[p.type - 1].field_types[i];
++        const NLValueId value = v.fields[i];
++        if (!value || value > c->value_count)
++            return NL_CHECK_INTERNAL_ERROR;
++        const NLSemanticValueView member = c->values[value - 1];
++        if (member.type != type || member.carrier != NL_CARRIER_AGGREGATE ||
++            member.aggregate_owner != p.current_value || member.owner_place)
++            return NL_CHECK_INTERNAL_ERROR;
+         NLPlaceId child;
+         NLCheckStatus s =
+-            nl_sem_new_place(c, c->types[p.type - 1].field_types[i],
+-                             p.governing_domain, false, 0, &child);
++            nl_sem_new_place(c, type, p.governing_domain, false, 0, &child);
+         if (s != NL_CHECK_OK)
+             return s;
+         if (c->last_incarnation == SIZE_MAX)
+@@ -129,28 +142,37 @@ NLCheckStatus nl_fixed_attach(NLSemanticContext *c, NLPlaceId root)
+         if (s != NL_CHECK_OK)
+             return s;
+         c->places[child - 1] =
+-            (NLSemanticPlaceView){.type = c->types[p.type - 1].field_types[i],
++            (NLSemanticPlaceView){.type = type,
+                                   .live = true,
+                                   .governing_domain = p.governing_domain,
+                                   .incarnation = ++c->last_incarnation,
+                                   .current_fact = fact,
+-                                  .current_value = v.fields[i],
++                                  .current_value = value,
+                                   .parent_aggregate = root,
+                                   .parent_incarnation = p.incarnation,
+                                   .parent_field_index = i};
+         c->places[root - 1].fixed_fields[i] = child;
+         ++c->places[root - 1].fixed_field_count;
+-        s = nl_sum_attach(c, child);
++        s = nl_ordinary_copy_product_type(c, type)
++                ? attach_fixed(c, child, depth + 1)
++                : nl_sum_attach(c, child);
+         if (s != NL_CHECK_OK)
+             return s;
+     }
+     return NL_CHECK_OK;
+ }
+ 
++NLCheckStatus nl_fixed_attach(NLSemanticContext *c, NLPlaceId root)
++{
++    return attach_fixed(c, root, 0);
++}
++
+ void nl_fixed_detach(NLSemanticContext *c, NLPlaceId root)
+ {
+     for (size_t i = 0; i < c->places[root - 1].fixed_field_count; ++i) {
+         const NLPlaceId id = c->places[root - 1].fixed_fields[i];
++        if (c->places[id - 1].fixed_field_count)
++            nl_fixed_detach(c, id);
+         nl_sum_detach(c, id);
+         c->places[id - 1].live = false;
+         c->places[id - 1].current_value = 0;
+@@ -184,18 +206,24 @@ bool nl_fixed_overlap(const NLSemanticContext *c, NLPlaceId a, NLPlaceId b)
+ }
+ bool nl_fixed_live(const NLSemanticContext *c, NLPlaceId id)
+ {
+-    if (id == 0 || id > c->place_count || !c->places[id - 1].live)
+-        return false;
+-    const NLSemanticPlaceView p = c->places[id - 1];
+-    if (p.parent_aggregate == 0)
+-        return true;
+-    const NLPlaceId root = p.parent_aggregate;
+-    if (root > c->place_count)
+-        return false;
+-    const NLSemanticPlaceView r = c->places[root - 1];
+-    return r.live && r.incarnation == p.parent_incarnation &&
+-           p.parent_field_index < r.fixed_field_count &&
+-           r.fixed_fields[p.parent_field_index] == id;
++    for (size_t depth = 0; depth <= NL_SEMANTIC_MAX_DEPTH; ++depth) {
++        if (!id || id > c->place_count || !c->places[id - 1].live)
++            return false;
++        const NLSemanticPlaceView *p = &c->places[id - 1];
++        const NLPlaceId owner = p->parent_aggregate;
++        if (!owner)
++            return true;
++        if (owner > c->place_count ||
++            p->parent_field_index >= NL_SEMANTIC_MAX_FIELDS)
++            return false;
++        const NLSemanticPlaceView *r = &c->places[owner - 1];
++        if (r->incarnation != p->parent_incarnation ||
++            p->parent_field_index >= r->fixed_field_count ||
++            r->fixed_fields[p->parent_field_index] != id)
++            return false;
++        id = owner;
++    }
++    return false;
+ }
+ 
+ NLCheckStatus nl_fixed_dependencies(const NLSemanticContext *c)
+@@ -273,15 +301,58 @@ NLCheckStatus nl_fixed_end_dependencies(const NLSemanticContext *c,
+     return NL_CHECK_OK;
+ }
+ 
++/* A product replacement changes all fixed descendants of that child. The
++ * places and incarnations belong to the destination, the packages to the
++ * incoming value. The caller owns the transaction if a fact cannot be issued.
++ */
++static NLCheckStatus refresh_fixed_descendants(NLSemanticContext *c,
++                                               NLPlaceId root)
++{
++    const NLSemanticPlaceView *p = &c->places[root - 1];
++    const NLSemanticValueView *v = &c->values[p->current_value - 1];
++    if (v->type != p->type || v->field_count != p->fixed_field_count)
++        return NL_CHECK_INTERNAL_ERROR;
++    for (size_t i = 0; i < v->field_count; ++i) {
++        const NLPlaceId child = p->fixed_fields[i];
++        const NLValueId value = v->fields[i];
++        NLSemanticPlaceView *member = &c->places[child - 1];
++        if (!value || value > c->value_count ||
++            c->values[value - 1].type != member->type)
++            return NL_CHECK_INTERNAL_ERROR;
++        NLCheckStatus s = nl_sem_fresh_fact(c, &member->current_fact);
++        if (s != NL_CHECK_OK)
++            return s;
++        member->current_value = value;
++        if (member->fixed_field_count) {
++            s = refresh_fixed_descendants(c, child);
++            if (s != NL_CHECK_OK)
++                return s;
++        }
++    }
++    return NL_CHECK_OK;
++}
++
+ NLCheckStatus nl_fixed_change(NLSemanticContext *c, NLPlaceId child,
+                               NLValueId incoming, bool discard)
+ {
++    if (!nl_fixed_live(c, child))
++        return NL_CHECK_INTERNAL_ERROR;
+     const NLSemanticPlaceView p = c->places[child - 1];
+     const NLPlaceId root = p.parent_aggregate;
+-    if (!nl_fixed_live(c, child) || root == 0 || incoming == 0 ||
+-        incoming > c->value_count ||
+-        c->values[incoming - 1].carrier != NL_CARRIER_LOOSE)
++    if (!root || !incoming || incoming > c->value_count ||
++        c->values[incoming - 1].carrier != NL_CARRIER_LOOSE ||
++        c->values[incoming - 1].type != p.type)
+         return NL_CHECK_INTERNAL_ERROR;
++    /* Only a direct child of the source root can be a Change target in this
++     * route. A deeper write would also need to rebuild ancestor packages. */
++    if (c->places[root - 1].parent_aggregate)
++        return NL_CHECK_SEMANTIC_UNSUPPORTED;
++    const bool product = nl_ordinary_copy_product_type(c, p.type);
++    if (product) {
++        const NLCheckStatus status = nl_fixed_validate(c);
++        if (status != NL_CHECK_OK)
++            return status;
++    }
+     const NLValueId old = c->places[root - 1].current_value;
+     NLSemanticValueView next = c->values[old - 1];
+     next.fields[p.parent_field_index] = incoming;
+@@ -317,6 +388,10 @@ NLCheckStatus nl_fixed_change(NLSemanticContext *c, NLPlaceId child,
+     c->places[root - 1].current_fact = rf;
+     c->places[child - 1].current_value = incoming;
+     c->places[child - 1].current_fact = cf;
++    if (product) {
++        s = refresh_fixed_descendants(c, child);
++        return s == NL_CHECK_OK ? nl_fixed_validate(c) : s;
++    }
+     return nl_sum_attach(c, child);
+ }
+ 
+@@ -345,17 +420,23 @@ NLCheckStatus nl_fixed_validate(const NLSemanticContext *c)
+     }
+     for (size_t i = 0; i < c->place_count; ++i) {
+         const NLSemanticPlaceView p = c->places[i];
+-        if (p.live && (p.type == 0 || p.type > c->type_count ||
+-                       p.fixed_field_count > NL_SEMANTIC_MAX_FIELDS))
++        if (!p.live)
++            continue;
++        if (p.type == 0 || p.type > c->type_count ||
++            p.fixed_field_count > NL_SEMANTIC_MAX_FIELDS)
+             return NL_CHECK_INTERNAL_ERROR;
+-        if (p.live &&
+-            (nl_fixed_type(c, p.type) || nl_nominal_instance(c, p.type)) &&
++        if ((nl_fixed_type(c, p.type) || nl_nominal_instance(c, p.type)) &&
+             p.fixed_field_count != c->types[p.type - 1].view.field_count)
+             return NL_CHECK_INTERNAL_ERROR;
++        for (size_t f = 0; f < p.fixed_field_count; ++f) {
++            const NLPlaceId id = p.fixed_fields[f];
++            if (!id || id > c->place_count || !c->places[id - 1].live ||
++                c->places[id - 1].parent_aggregate != i + 1 ||
++                c->places[id - 1].parent_field_index != f)
++                return NL_CHECK_INTERNAL_ERROR;
++        }
+         if (p.parent_aggregate == 0)
+             continue;
+-        if (!p.live)
+-            continue;
+         if (p.parent_aggregate > c->place_count || p.independent_root ||
+             p.parent_sum != 0)
+             return NL_CHECK_INTERNAL_ERROR;
+@@ -372,13 +453,22 @@ NLCheckStatus nl_fixed_validate(const NLSemanticContext *c)
+             !nl_fixed_live(c, i + 1))
+             return NL_CHECK_INTERNAL_ERROR;
+         const NLSemanticValueView a = c->values[r.current_value - 1];
+-        if (a.carrier != NL_CARRIER_PLACE ||
+-            a.owner_place != p.parent_aggregate ||
+-            a.field_count != r.fixed_field_count ||
++        if (a.type != r.type || a.field_count != r.fixed_field_count ||
+             p.type != c->types[r.type - 1].field_types[p.parent_field_index] ||
+             p.current_value != a.fields[p.parent_field_index] ||
++            !p.current_fact || !r.current_fact ||
+             p.governing_domain != r.governing_domain)
+             return NL_CHECK_INTERNAL_ERROR;
++        /* A nested parent is itself a fixed child. The same iteration checks
++         * that its aggregate carrier belongs to the outer current package. */
++        if (r.parent_aggregate) {
++            if (!nl_ordinary_copy_product_type(c, r.type) ||
++                a.carrier != NL_CARRIER_AGGREGATE || a.owner_place != 0)
++                return NL_CHECK_INTERNAL_ERROR;
++        } else if (a.carrier != NL_CARRIER_PLACE ||
++                   a.owner_place != p.parent_aggregate) {
++            return NL_CHECK_INTERNAL_ERROR;
++        }
+         const NLSemanticValueView m = c->values[p.current_value - 1];
+         if (m.carrier != NL_CARRIER_AGGREGATE ||
+             m.aggregate_owner != r.current_value || m.owner_place != 0 ||
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 64af97976460543f38dec8f4e672161b7c33cc13..98bd80f51629cc5a255f69f22da466665afd28a3 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -13643,6 +13643,28 @@ static bool body_signature_type(const NLSemanticContext *c, NLTypeId type,
+            body_plain_type(c, t.target);
+ }
+ 
++static bool body_signature(const NLSemanticContext *c,
++                           const NLTypeId *parameters, size_t count,
++                           NLTypeId result)
++{
++    if (!body_signature_type(c, result, false))
++        return false;
++    bool has_product = nl_ordinary_copy_product_type(c, result);
++    bool by_value = has_product || nl_ordinary_copy_member_type(c, result);
++    for (size_t i = 0; i < count; ++i) {
++        const NLTypeId type = parameters[i];
++        if (!body_signature_type(c, type, true))
++            return false;
++        const bool product = nl_ordinary_copy_product_type(c, type);
++        has_product |= product;
++        by_value &= product || nl_ordinary_copy_member_type(c, type);
++    }
++    /* §16.4 composes product inputs and results with ordinary by-value data.
++     * Standalone signatures for the existing ref/ptr/sum routes use their
++     * own rules; their position-wise admission does not cover a product. */
++    return !has_product || by_value;
++}
++
+ /* Definition checking must not depend on any caller's runtime/fixture state. */
+ static void clear_definition_state(NLSemanticContext *c)
+ {
+@@ -13876,8 +13898,6 @@ NLCheckStatus nl_semantic_register_function_body(
+     }
+     if (!lexical_name(&check, name, strlen(name), root->span))
+         goto failure;
+-    if (!body_signature_type(context, result, false))
+-        goto signature_limit;
+     for (size_t i = 0; i < count; ++i) {
+         if (parameters[i].name == NULL || parameters[i].name[0] == 0 ||
+             parameters[i].type == 0 || parameters[i].type > context->type_count)
+@@ -13885,8 +13905,6 @@ NLCheckStatus nl_semantic_register_function_body(
+         if (!lexical_name(&check, parameters[i].name,
+                           strlen(parameters[i].name), root->span))
+             goto failure;
+-        if (!body_signature_type(context, parameters[i].type, true))
+-            goto signature_limit;
+         for (size_t j = 0; j < i; ++j)
+             if (strcmp(parameters[i].name, parameters[j].name) == 0) {
+                 fail(&check, NL_CHECK_SEMANTIC_ERROR, root->span,
+@@ -13896,6 +13914,8 @@ NLCheckStatus nl_semantic_register_function_body(
+             }
+         types[i] = parameters[i].type;
+     }
++    if (!body_signature(context, types, count, result))
++        goto signature_limit;
+     for (size_t i = 0; i < context->function_count; ++i)
+         if (strcmp(name, context->functions[i].name) == 0) {
+             fail(&check, NL_CHECK_SEMANTIC_ERROR, root->span,
+@@ -14790,13 +14810,10 @@ register_function_unit(NLSemanticContext *context,
+                 goto failure;
+             }
+             ++owner_receivers;
+-        } else {
+-            if (!body_signature_type(check.context, result, false) ||
+-                (mixed && nl_ordinary_copy_product_type(check.context, result)))
+-                goto signature_limit;
+-            for (size_t j = 0; j < parameter; ++j)
+-                if (!body_signature_type(check.context, types[j], true))
+-                    goto signature_limit;
++        } else if (!body_signature(check.context, types, parameter, result) ||
++                   (mixed &&
++                    nl_ordinary_copy_product_type(check.context, result))) {
++            goto signature_limit;
+         }
+         NLCheckStatus registered;
+         if (nl_ordinary_copy_product_type(check.context, result)) {
+diff --git a/tests/p2155/places.c b/tests/p2155/places.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..861520e16a0f86e73573dd1719930fb2eb8caca0
+--- /dev/null
++++ b/tests/p2155/places.c
+@@ -0,0 +1,153 @@
++#include "../support/node_checked.h"
++#include "semantic_internal.h"
++
++#include <stdlib.h>
++
++static size_t observed_changes;
++static size_t changes_with_other_original;
++static NLPlaceId last_root;
++static NLPlaceId last_child;
++
++NLCheckStatus __real_nl_fixed_change(NLSemanticContext *, NLPlaceId, NLValueId,
++                                     bool);
++
++static bool updated_place(const NLSemanticContext *c,
++                          const NLSemanticPlaceView *before, NLPlaceId place,
++                          NLValueId value, NLValueFactId last_fact)
++{
++    const NLSemanticPlaceView after = c->places[place - 1];
++    NLSemanticPlaceView expected = before[place - 1];
++    CHECK(after.current_value == value && after.current_fact > last_fact);
++    expected.current_value = value;
++    expected.current_fact = after.current_fact;
++    return test_place_equal(expected, after);
++}
++
++static bool updated_tree(const NLSemanticContext *c,
++                         const NLSemanticPlaceView *before, NLPlaceId place,
++                         NLValueId value, NLValueFactId last_fact,
++                         bool *updated, size_t *count)
++{
++    const NLSemanticPlaceView old = before[place - 1];
++    const NLSemanticValueView input = c->values[value - 1];
++    CHECK(!updated[place - 1] &&
++          updated_place(c, before, place, value, last_fact));
++    CHECK(old.current_value != value &&
++          old.fixed_field_count == input.field_count);
++    updated[place - 1] = true;
++    ++*count;
++    for (size_t i = 0; i < old.fixed_field_count; ++i)
++        CHECK(updated_tree(c, before, old.fixed_fields[i], input.fields[i],
++                           last_fact, updated, count));
++    return true;
++}
++
++static bool rejects_stale_descendant(const NLSemanticContext *c,
++                                     NLPlaceId child, NLValueId old_value)
++{
++    const NLPlaceId descendant = c->places[child - 1].fixed_fields[0];
++    NLSemanticContext *copy = NULL;
++    CHECK(descendant && nl_sem_clone(c, &copy) == NL_CHECK_OK);
++    copy->places[descendant - 1].current_value = old_value;
++    const bool stale_value = nl_fixed_validate(copy) != NL_CHECK_OK;
++    copy->places[descendant - 1].current_value =
++        c->places[descendant - 1].current_value;
++    copy->places[descendant - 1].current_fact = 0;
++    const bool missing_fact = nl_fixed_validate(copy) != NL_CHECK_OK;
++    copy->places[descendant - 1].current_fact =
++        c->places[descendant - 1].current_fact;
++    ++copy->places[descendant - 1].parent_incarnation;
++    const bool wrong_parent = nl_fixed_validate(copy) != NL_CHECK_OK;
++    nl_semantic_destroy(copy);
++    return stale_value && missing_fact && wrong_parent;
++}
++
++static bool after_change(const NLSemanticContext *c,
++                         const NLSemanticPlaceView *before, NLPlaceId child,
++                         NLValueId incoming, NLValueFactId last_fact,
++                         bool *updated)
++{
++    const NLPlaceId root = before[child - 1].parent_aggregate;
++    const NLSemanticPlaceView original = before[root - 1];
++    const NLValueId now = c->places[root - 1].current_value;
++    size_t changed = 0;
++    CHECK(
++        nl_fixed_validate(c) == NL_CHECK_OK && original.current_value != now &&
++        updated_place(c, before, root, now, last_fact) &&
++        updated_tree(c, before, child, incoming, last_fact, updated, &changed));
++    CHECK(changed == 4 && original.fixed_field_count == 2);
++    CHECK(rejects_stale_descendant(
++        c, child, c->values[before[child - 1].current_value - 1].fields[0]));
++    CHECK(c->values[before[child - 1].current_value - 1].carrier ==
++          NL_CARRIER_LOOSE);
++    updated[root - 1] = true;
++    bool has_other_original = false;
++    for (size_t i = 0; i < c->place_count; ++i) {
++        if (updated[i])
++            continue;
++        CHECK(test_place_equal(before[i], c->places[i]));
++        has_other_original |= before[i].live && before[i].independent_root &&
++                              before[i].type == original.type;
++    }
++    ++observed_changes;
++    changes_with_other_original += has_other_original ? 1u : 0u;
++    last_root = root;
++    last_child = child;
++    return true;
++}
++
++NLCheckStatus __wrap_nl_fixed_change(NLSemanticContext *c, NLPlaceId child,
++                                     NLValueId incoming, bool discard)
++{
++    if (discard || nl_fixed_validate(c) != NL_CHECK_OK)
++        return NL_CHECK_INTERNAL_ERROR;
++    const size_t count = c->place_count;
++    const NLValueFactId last_fact = c->last_value_fact;
++    NLSemanticPlaceView *before = malloc(count * sizeof(*before));
++    bool *updated = calloc(count, sizeof(*updated));
++    NLCheckStatus status = NL_CHECK_OUT_OF_MEMORY;
++    if (before && updated) {
++        memcpy(before, c->places, count * sizeof(*before));
++        status = __real_nl_fixed_change(c, child, incoming, discard);
++        if (status == NL_CHECK_OK &&
++            (c->place_count != count ||
++             !after_change(c, before, child, incoming, last_fact, updated)))
++            status = NL_CHECK_INTERNAL_ERROR;
++    }
++    free(updated);
++    free(before);
++    return status;
++}
++
++static bool cleaned(const NLCheckedFragment *entry)
++{
++    const NLSemanticContext *c = nl_checked_context(entry);
++    CHECK(observed_changes > 0 && changes_with_other_original > 0);
++    CHECK(nl_checked_proof_class(entry) == NL_CHECKED_MACHINE_PROVED &&
++          nl_fixed_validate(c) == NL_CHECK_OK);
++    CHECK(last_root && last_child && last_child <= c->place_count &&
++          c->places[last_child - 1].parent_aggregate == last_root);
++    size_t descendants = 0;
++    for (size_t i = 0; i < c->place_count; ++i) {
++        const NLSemanticPlaceView p = c->places[i];
++        if (!p.parent_aggregate)
++            continue;
++        CHECK(!p.live && !p.current_value && !p.current_fact &&
++              !p.fixed_field_count);
++        descendants += p.parent_aggregate == last_child ? 1u : 0u;
++    }
++    CHECK(descendants == 2);
++    printf("coherent four-place Change and cleanup, %zu observations, "
++           "%zu with an unchanged other original\n",
++           observed_changes, changes_with_other_original);
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    TestNode checked = {0};
++    const bool ok = argc == 2 && node_checked_load(argv[1], &checked) &&
++                    cleaned(checked.entry);
++    node_checked_destroy(&checked);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2155/run.py b/tests/p2155/run.py
+index 6bab44ddb241c8a32486df2741283027584e845e..d875f9f279ecf3e2b4527869a2b86eb1627c5a90 100644
+--- a/tests/p2155/run.py
++++ b/tests/p2155/run.py
+@@ -52,6 +52,11 @@ CASES = {
+         "product ( 7311 ) 23\nchange 0 ( 4019 ) ( 7311 )\nproof 1\n",
+         "change 0 4019 7311\n23,7311,4019\n",
+     ),
++    "descendant-replace": (
++        "product ( ( 7311 ) 0 ) 23\n"
++        "change 0 ( ( 4019 ) 1 ) ( ( 7311 ) 0 )\nproof 1\n",
++        "change 0 4019 7311\n23,0,7311,4019\n",
++    ),
+     "unit-member": ("product unit\nproof 1\n", "0\n"),
+     "byte-call": ("product 7 126\nproof 1\n", "126,126,126\n"),
+ }
+@@ -91,13 +96,16 @@ def main(compiler, owned, host, sanitizer):
+             native(folder, host, sanitizer, code, b"")
+             observed = annotated(code, (b"uint8_t", b"size_t", b"_Bool"))
+             if trace.startswith("change "):
+-                observed = trace_change(observed, b".f0" if name == "nested-replace" else b"")
++                member = {"nested-replace": b".f0",
++                          "descendant-replace": b".f0.f0"}.get(name, b"")
++                observed = trace_change(observed, member)
+             native(folder, host, sanitizer, observed, trace.encode())
+         scalar = root / "predicate-only"
+         scalar.mkdir()
+         emit(compiler, scalar, (here / "source" / "predicate-only.nl").read_text(), False)
+ 
+-        for name in ("unused-library", "byte-library"):
++        for name in ("unused-library", "byte-library",
++                     "ptr-selected", "ref-selected"):
+             path = here / "source" / f"{name}.nl"
+             check = invoke(compiler, "--check", path)
+             assert check.returncode == 0 and not (check.stdout or check.stderr), check
+@@ -111,6 +119,11 @@ def main(compiler, owned, host, sanitizer):
+             ("unused-cycle", "PRODUCT-CONTAINMENT-CYCLE"),
+             ("authority-member", "PRODUCT-MEMBER-TYPE"),
+             ("product-if", "P13-JOIN-PRECISION"),
++            ("product-ref", "P8-SIGNATURE-PRECISION"),
++            ("product-applied-ref", "P8-SIGNATURE-PRECISION"),
++            ("product-addr", "P8-SIGNATURE-PRECISION"),
++            ("product-ptr-result", "P8-SIGNATURE-PRECISION"),
++            ("product-ptr-return", "P8-SIGNATURE-PRECISION"),
+         ):
+             folder = root / name
+             folder.mkdir()
+diff --git a/tests/p2155/source/descendant-replace.nl b/tests/p2155/source/descendant-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..23a2350b869e8bd64651ab4b37e229d95beda1a6
+--- /dev/null
++++ b/tests/p2155/source/descendant-replace.nl
+@@ -0,0 +1,26 @@
++struct Report { part: Payload, marker: u8 }
++struct Payload { content: Counter, valid: u8 }
++struct Counter { count: usize }
++fn edit(item: Report, replacement: Payload) -> Report {
++    let prior = loan_write(item@part) { |w| replace(w, replacement) };
++    let retired = prior@content;
++    let old = retired@count;
++    let current = item@part;
++    let data = current@content;
++    let new = data@count;
++    Report { marker: item@marker, part: current }
++}
++fn main() -> unit {
++    let original = Report {
++        marker: u8(23),
++        part: Payload { valid: u8(1), content: Counter { count: usize(4019) } }
++    };
++    let result = edit(original, Payload { valid: u8(0), content: Counter { count: usize(7311) } });
++    let Report { part, marker } = result;
++    let Payload { content, valid } = part;
++    let latest = content@count;
++    let original_part = original@part;
++    let original_content = original_part@content;
++    let initial = original_content@count;
++    unit
++}
+diff --git a/tests/p2155/source/product-addr.nl b/tests/p2155/source/product-addr.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce72edb7ef7d271196559e67fc3bdc28fdc75141
+--- /dev/null
++++ b/tests/p2155/source/product-addr.nl
+@@ -0,0 +1,4 @@
++struct Message { code: u8 }
++fn tag(source: addr, value: Message) -> u8 {
++    value@code
++}
+diff --git a/tests/p2155/source/product-applied-ref.nl b/tests/p2155/source/product-applied-ref.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3b8980d94cdc30c5111bb4e16a65770204edd24c
+--- /dev/null
++++ b/tests/p2155/source/product-applied-ref.nl
+@@ -0,0 +1,4 @@
++struct Packet<A> { mark: u8, payload: A }
++fn copy_packet(source: ref<read,u8>, value: Packet<usize>) -> Packet<usize> {
++    value
++}
+diff --git a/tests/p2155/source/product-ptr-result.nl b/tests/p2155/source/product-ptr-result.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..30f31fdcc923e69b7ec16010cff83bca6e63422a
+--- /dev/null
++++ b/tests/p2155/source/product-ptr-result.nl
+@@ -0,0 +1,4 @@
++struct Message { code: u8 }
++fn load(source: ptr<u8>) -> Message {
++    Message { code: u8(47) }
++}
+diff --git a/tests/p2155/source/product-ptr-return.nl b/tests/p2155/source/product-ptr-return.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..7cdea2beb3a1bc5a5d5afb6cdb6494d2775588b2
+--- /dev/null
++++ b/tests/p2155/source/product-ptr-return.nl
+@@ -0,0 +1,7 @@
++struct Message { code: u8 }
++fn turn(value: Message, source: ptr<u8>) -> ptr<u8> {
++    source
++}
++fn main() -> unit {
++    unit
++}
+diff --git a/tests/p2155/source/product-ref.nl b/tests/p2155/source/product-ref.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f30f2507681044a80c4ee5949bcbb43e5e113254
+--- /dev/null
++++ b/tests/p2155/source/product-ref.nl
+@@ -0,0 +1,4 @@
++struct Message { code: u8 }
++fn tag(value: Message, source: ref<read,u8>) -> u8 {
++    value@code
++}
+diff --git a/tests/p2155/source/ptr-selected.nl b/tests/p2155/source/ptr-selected.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..37081d2b014038bc32e0a1d24e50dedb25bb4ca3
+--- /dev/null
++++ b/tests/p2155/source/ptr-selected.nl
+@@ -0,0 +1,4 @@
++struct Message { code: u8 }
++fn turn(source: ptr<u8>) -> ptr<u8> {
++    source
++}
+diff --git a/tests/p2155/source/ref-selected.nl b/tests/p2155/source/ref-selected.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fd12853d401ef17204f36dde56697222550d0c0
+--- /dev/null
++++ b/tests/p2155/source/ref-selected.nl
+@@ -0,0 +1,4 @@
++struct Message { code: u8 }
++fn inspect(source: ref<read,u8>) -> u8 {
++    u8(61)
++}

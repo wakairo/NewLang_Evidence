@@ -1,0 +1,5 @@
+## P6 REPAIR ACTUAL · #2162 V1
+
+Individually GET verified the two C findings, open Draft #2162 at `4df1de72eab6c4be988021d57550312c0eb21015` and selected Draft17.47 main `56cd3ec0746efc9ddf7878733b88fd308519cb6b`. The private repair starts from that V1. The original local measurements, public head and run identities are recoverable from the verified archive. Independent raw evidence remains in its own track. [Signature RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2155#issuecomment-7480164291) · [Nested state RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2155#issuecomment-7480213779) · [V1 evidence archive](https://github.com/wakairo/NewLang_Evidence/tree/3b0df06611c41bf1e1a19003a140cf4dea56b4c4/p2155)
+
+P will freeze independent controls for source registration and for genuine live descendant placement and Change. The target is to reject unselected signature combinations before definition checking, preserve selected source profiles and scoped replace, and require agreement of the actual nested packages, places, facts and cleanup. The repaired final diff will select its impact again before the same Draft is updated.

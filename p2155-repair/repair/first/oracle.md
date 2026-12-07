@@ -1,0 +1,5 @@
+# P6 independent repair controls
+
+The product/ref, product/ptr and product/address combinations need an explicit selected rule for the complete signature. V1 is predicted to reach definition checking. The repaired unit must reject at signature registration even with no caller. The ref-only and ptr-only definitions exercise the selected independent signature paths within the same source form.
+
+The real edit places a two-level product subtree under a fixed child in each original and copy. After replacement, the child and its fixed descendants keep their place IDs and incarnations and point to the actual incoming packages with new current facts. The containing root fact changes. Its marker sibling and the caller's original subtree keep their facts and contents. The displaced counter is 4019, the installed counter is 7311, marker is 23 and the original still contains 4019. The scoped loan ends and the genuine copy and early placements are cleaned up. V1 is predicted to leave missing descendant places during actual CHECK even if its C outputs the predicted scalar values.
