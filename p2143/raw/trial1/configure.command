@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake -S source -B local/trial1 -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc -DPython3_EXECUTABLE=/workspace/newlang-tools/bin/python3 

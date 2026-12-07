@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/python3 -B source/tests/p2077/run.py /workspace/p1544-6afecbd5/p2143-rule-family/local/trial1/newlangc /workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang-23 none 

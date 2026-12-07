@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build local/trial1 --parallel 5 --target newlangc p718_public_probe p718_gate_test p713_public_probe p713_gate_test p2119_owned p974_driver p1654_probe p1623_probe p1117_probe p1208_roles p1193_roles p521_owned_probe 

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2143-ubsan.U4cCT8/build --parallel 4 --target newlangc p2119_owned p974_driver p718_public_probe p718_gate_test p713_public_probe p713_gate_test p1117_probe p1208_roles p1193_roles p1654_probe p1623_probe p521_owned_probe p521_call_gate p517_public_probe p517_gate_test p514_gate_test 

@@ -1,0 +1,1 @@
+/dev/shm/p2143-renamed.F9CnV4/build/newlangc --emit-c17-to /workspace/p1544-6afecbd5/p2143-rule-family/raw/gate0-renamed/byte-actual.saved.c /workspace/p1544-6afecbd5/p2143-rule-family/first/renamed/byte-actual.nl 

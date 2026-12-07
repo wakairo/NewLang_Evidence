@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake -S /dev/shm/p2143-renamed.F9CnV4/source -B /dev/shm/p2143-renamed.F9CnV4/build -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=OFF -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc 

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2143-ubsan.pWiRK8/build -R \^\(p2137_copy_call_native\|p2143_if_value\)\[.\] --parallel 4 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2143-rule-family/raw/ubsan-07747667/junit.xml 
