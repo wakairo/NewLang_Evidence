@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2155-asan.mu3WB3/build -R \^\(p2155_\|p2127_nominal_\|avs_\) --parallel 2 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2155-copy-nominal-transfer/raw/asan-4df1de72/junit.xml 

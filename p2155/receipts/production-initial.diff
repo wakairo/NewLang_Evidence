@@ -1,0 +1,3272 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 201810d0fa0ed90099ef97995abae5526183665f..2360e47d61af8787ac1e9617f7ea3d594a823b3e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -228,6 +228,16 @@ include(tests/p1455/CMakeLists.txt)
+         "$<TARGET_FILE:p2150_owned>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2150_product_formal_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2150/source/positional.nl")
++    add_executable(p2155_owned tests/p2155/owned.c)
++    target_link_libraries(p2155_owned PRIVATE newlang_semantic)
++    add_test(NAME p2155_product_result_and_change.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/run.py"
++        "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p2155_owned>"
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2155_product_result_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/result-and-replace.nl")
++    add_test(NAME p2155_applied_product_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/applied-call.nl")
+     add_test(NAME p2095_scoped_return_predicate.integration COMMAND "${Python3_EXECUTABLE}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2095/run.py" "$<TARGET_FILE:newlangc>"
+         "$<TARGET_FILE:p718_public_probe>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -584,7 +594,7 @@ include(tests/p1455/CMakeLists.txt)
+     add_executable(r675_public_probe tests/r675/public_probe.c)
+     target_link_libraries(r675_public_probe PRIVATE newlang_semantic newlang_parser)
+     add_test(NAME r675_blind_source_owned_native.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/r675/blind_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/r675_current.py"
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:r675_public_probe>"
+         "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     # R675 calibrated observability: status visible with normal nonverbose CTest.
+@@ -599,11 +609,13 @@ include(tests/p1455/CMakeLists.txt)
+         negative_escape negative_replace_type)
+         if(r675_negative STREQUAL "negative_decl_type")
+             set(r675_negative_test_name "r675_negative_decl_type_source_profile.integration")
++            set(r675_runner "p2155/r675_current.py")
+         else()
+             set(r675_negative_test_name "r675_${r675_negative}_semantic.integration")
++            set(r675_runner "r675/blind_test.py")
+         endif()
+         add_test(NAME ${r675_negative_test_name}
+-            COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/r675/blind_test.py"
++            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/${r675_runner}"
+             "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:r675_public_probe>"
+             "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}" "${r675_negative}")
+     endforeach()
+diff --git a/include/newlang/syntax.h b/include/newlang/syntax.h
+index 2fd9f484ff3d3ba13cb4181d01ec432813c29697..a067d8a7c45047daeca1d5a59281f363d2bedda0 100644
+--- a/include/newlang/syntax.h
++++ b/include/newlang/syntax.h
+@@ -35,8 +35,7 @@ typedef enum {
+     NL_SYNTAX_CONTINUE,
+     NL_SYNTAX_BREAK,
+     NL_SYNTAX_U8_LITERAL, /* V1 positive decimal profile only */
+-    NL_SYNTAX_AVS_STRUCT, /* bounded D2 declaration, not general struct syntax
+-                           */
++    NL_SYNTAX_AVS_STRUCT, /* ordinary nominal product declaration */
+     NL_SYNTAX_LOCAL_READ_LOAN,
+     NL_SYNTAX_LOCAL_WRITE_LOAN, /* Draft 17.19 bounded direct-local u8 write */
+     NL_SYNTAX_RECURSIVE_STRUCT, /* avs_struct union; exact Option<ptr<H>>,u8 */
+@@ -60,7 +59,8 @@ typedef enum {
+     NL_SYNTAX_USIZE_MULTIPLICATION, /* one flat * of quantity atoms */
+     NL_SYNTAX_ADDR_INEQUALITY, /* flat !=; operand types select comparison */
+     NL_SYNTAX_USIZE_ORDERING,  /* flat <=, >, >=; data.equality atoms */
+-    NL_SYNTAX_NOMINAL_FAMILY   /* avs_struct union with scoped formals */
++    NL_SYNTAX_NOMINAL_FAMILY,  /* avs_struct union with scoped formals */
++    NL_SYNTAX_TYPE_APPLICATION /* aggregate union, explicit type arguments */
+ } NLSyntaxKind;
+ 
+ /* Requested source spelling only: not checked access permission/authority. */
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 031c0c815dedaf32589582baeb966c70db50d44a..d67fdb2c6883a7d8469affc572e8e5d850aae63a 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -18,15 +18,18 @@ typedef struct {
+     NLSymbolId visible[NL_SEMANTIC_MAX_ENTRIES];
+     size_t visible_count;
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+-    size_t count;
+-    NLTypeId unit, u8, usize, boolean;
+-    bool uses_usize, has_selection, has_predicate;
+-    bool uses_product, has_product_formal, has_product_bool_call;
++    size_t count, entry_function;
++    NLTypeId unit, u8, byte, usize, boolean;
++    bool uses_usize, uses_product, has_selection, has_predicate;
++    bool needs_product_context, uses_bool_layout;
++    bool transfers_product, uses_new_product_type;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallFrame {
+     const NLCheckedFragment *fragment;
+     const struct CopyCallFrame *outer;
++    const NLCheckedNodeView *loan;
++    bool changed;
+     size_t first_local, calls, arms;
+ } CopyCallFrame;
+ 
+@@ -40,31 +43,100 @@ static bool copy_call_context(const NLSemanticContext *c)
+ 
+ static bool copy_call_scalar(const CopyCallPlan *plan, NLTypeId type)
+ {
+-    return type == plan->u8 || type == plan->usize || type == plan->boolean;
++    return type == plan->u8 || type == plan->byte || type == plan->usize ||
++           type == plan->boolean;
++}
++
++static bool copy_call_layout(const NLSemanticContext *c, NLTypeId type,
++                             NLNominalLayout *layout)
++{
++    if (nl_nominal_instance(c, type))
++        return nominal_c17_type(c, type, layout);
++    const NLTypeEntry *t = &c->types[type - 1];
++    return nl_nominal_layout(c, t->field_types, t->view.field_count, layout) &&
++           (!t->view.layout_known || (layout->size == t->view.size &&
++                                      layout->alignment == t->view.alignment));
+ }
+ 
+ /* The ordinary by-value product is a set of exact checked member packages.
+  * This inspects the existing world and never reconstructs a runtime value. */
+-static bool copy_call_product(const NLSemanticContext *c, NLTypeId type,
+-                              NLValueId id, NLSemanticValueView *product)
++static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
++                              NLValueId id, size_t depth,
++                              NLSemanticValueView *value)
+ {
+-    if (!nl_ordinary_copy_product_type(c, type) ||
+-        !nl_semantic_value_view(c, id, product) ||
+-        product->field_count != c->types[type - 1].view.field_count)
++    if (depth >= NL_SEMANTIC_MAX_DEPTH || !nl_semantic_value_view(c, id, value))
+         return false;
+-    NLSemanticValueView root = *product;
+-    root.field_count = 0;
+-    if (!copy_if_plain(root, type))
++    const bool product = nl_ordinary_copy_product_type(c, type);
++    if (value->field_count !=
++        (product ? c->types[type - 1].view.field_count : 0))
+         return false;
+-    for (size_t i = 0; i < product->field_count; ++i) {
+-        NLSemanticValueView field;
+-        if (!nl_semantic_value_view(c, product->fields[i], &field) ||
+-            (field.aggregate_owner && field.aggregate_owner != id))
++    NLSemanticValueView plain = *value;
++    plain.aggregate_owner = 0;
++    plain.field_count = 0;
++    if (!copy_if_plain(plain, type))
++        return false;
++    if (value->aggregate_owner) {
++        NLSemanticValueView owner;
++        if (!nl_semantic_value_view(c, value->aggregate_owner, &owner) ||
++            owner.field_count > NL_SEMANTIC_MAX_FIELDS)
+             return false;
+-        field.aggregate_owner = 0;
+-        if (!copy_if_plain(field, c->types[type - 1].field_types[i]))
++        bool member = false;
++        for (size_t i = 0; i < owner.field_count; ++i)
++            member |= owner.fields[i] == id;
++        if (!member)
+             return false;
+     }
++    for (size_t i = 0; i < value->field_count; ++i) {
++        NLSemanticValueView field;
++        if (!copy_call_package(c, c->types[type - 1].field_types[i],
++                               value->fields[i], depth + 1, &field) ||
++            (value->carrier != NL_CARRIER_ENDED && field.aggregate_owner &&
++             field.aggregate_owner != id))
++            return false;
++    }
++    return true;
++}
++
++static bool copy_call_product(const NLSemanticContext *c, NLTypeId type,
++                              NLValueId id, NLSemanticValueView *product)
++{
++    return nl_ordinary_copy_product_type(c, type) &&
++           copy_call_package(c, type, id, 0, product);
++}
++
++static bool copy_call_scalar_value(const NLCheckedFragment *f,
++                                   const NLCheckedNodeView *node,
++                                   NLSemanticValueView *out)
++{
++    if (predicate_value(f, node, out))
++        return true;
++    /* An actual constructor member may still belong to its retained parent.
++     * The complete world seal and constructor's ordered member check are
++     * separately required. Here we check just the exact scalar package. */
++    return node->result_count == 1 && node->results[0].type == node->type &&
++           copy_call_package(f->context, node->type, node->results[0].value, 0,
++                             out) &&
++           out->aggregate_owner &&
++           (!node->has_scalar_result ||
++            (node->scalar_result.type == node->type &&
++             node->scalar_result.known == out->scalar_known &&
++             node->scalar_result.value == out->scalar_value));
++}
++
++static bool copy_call_same_package(const NLSemanticContext *c, NLValueId left,
++                                   NLValueId right, size_t depth)
++{
++    NLSemanticValueView a, b;
++    if (depth >= NL_SEMANTIC_MAX_DEPTH || left == right ||
++        !nl_semantic_value_view(c, left, &a) ||
++        !nl_semantic_value_view(c, right, &b) || a.type != b.type ||
++        a.field_count != b.field_count ||
++        a.field_count > NL_SEMANTIC_MAX_FIELDS ||
++        a.scalar_known != b.scalar_known || a.scalar_value != b.scalar_value)
++        return false;
++    for (size_t i = 0; i < a.field_count; ++i)
++        if (!copy_call_same_package(c, a.fields[i], b.fields[i], depth + 1))
++            return false;
+     return true;
+ }
+ 
+@@ -75,10 +147,13 @@ static bool copy_call_value(const CopyCallPlan *plan,
+     NLSemanticValueView view;
+     if (!node || node->terminates)
+         return false;
++    if (node->type == plan->unit && !node->result_count)
++        return !node->results[0].value;
+     if (node->type == plan->unit)
+-        return !node->result_count && !node->results[0].value;
++        return copy_call_scalar_value(f, node, &view) && !view.scalar_known &&
++               !view.scalar_value;
+     if (copy_call_scalar(plan, node->type))
+-        return predicate_value(f, node, &view);
++        return copy_call_scalar_value(f, node, &view);
+     return node->result_count == 1 && node->results[0].type == node->type &&
+            copy_call_product(f->context, node->type, node->results[0].value,
+                              &view);
+@@ -92,6 +167,17 @@ static bool copy_call_same_result(NLCheckedResult a, NLCheckedResult b)
+ static bool copy_call_expression(CopyCallPlan *, CopyCallFrame *,
+                                  NLCheckedNodeId, size_t);
+ 
++static bool copy_call_written(const NLCheckedFragment *f, NLSymbolId symbol)
++{
++    for (NLCheckedNodeId i = 1; i <= nl_checked_node_count(f); ++i) {
++        const NLCheckedNodeView *n = nl_checked_node_view(f, i);
++        if (n->kind == NL_CHECKED_LOAN_HEADER && n->field.present &&
++            n->loan.access == NL_ACCESS_WRITE && n->loan.source == symbol)
++            return true;
++    }
++    return false;
++}
++
+ /* A function starts a new lexical frame. Only an IF arm can refer to a
+  * surrounding frame, through the prefix of its genuine forked world. */
+ static const NLCheckedFragment *copy_call_visible(const CopyCallPlan *plan,
+@@ -146,7 +232,7 @@ static bool copy_call_copy(const CopyCallPlan *plan, const CopyCallFrame *frame,
+            nl_semantic_value_view(c, original, &before) &&
+            copy_if_plain(declared, node->type) &&
+            copy_if_plain(before, node->type) &&
+-           predicate_value(f, node, &after) &&
++           copy_call_scalar_value(f, node, &after) &&
+            declared.scalar_known == before.scalar_known &&
+            declared.scalar_value == before.scalar_value &&
+            before.scalar_known == after.scalar_known &&
+@@ -166,7 +252,9 @@ static bool copy_call_receive(CopyCallPlan *plan, const CopyCallFrame *frame,
+     const NLSymbolId symbol = receiver->symbol;
+     const NLBindingEntry *binding = &f->context->bindings[symbol - 1];
+     if (!binding->hidden || binding->view.type != type ||
+-        binding->view.value != value ||
++        (binding->view.value != value &&
++         (!nl_ordinary_copy_product_type(f->context, type) ||
++          !copy_call_written(f, symbol))) ||
+         copy_call_visible(plan, frame, symbol, binding->view.value) ||
+         !predicate_name(f, receiver->name, binding->name))
+         return false;
+@@ -253,7 +341,7 @@ static bool copy_call_block(CopyCallPlan *plan, CopyCallFrame *frame,
+         (end && !copy_call_expression(plan, frame, end, depth)))
+         return false;
+     *ending = end;
+-    return frame->calls == f->body_count && frame->arms == f->arm_count;
++    return true;
+ }
+ 
+ static bool copy_call_body(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -269,7 +357,8 @@ static bool copy_call_body(CopyCallPlan *plan, CopyCallFrame *frame,
+         root->span.start_byte != syntax->span.start_byte ||
+         root->span.end_byte != syntax->span.end_byte ||
+         f->custody_continuations[0] || f->custody_continuations[1] ||
+-        !copy_call_block(plan, frame, root, true, depth, &fn->ending))
++        !copy_call_block(plan, frame, root, true, depth, &fn->ending) ||
++        frame->calls != f->body_count || frame->arms != f->arm_count)
+         return false;
+     const bool unit = call->type == plan->unit;
+     if ((!root->terminates && (root->type != call->type ||
+@@ -296,8 +385,7 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *f = frame->fragment;
+     const NLSemanticContext *c = f->context;
+     const NLCheckedNodeView *call = nl_checked_node_view(f, id);
+-    if ((call->type != plan->unit && !copy_call_scalar(plan, call->type)) ||
+-        !call->body_backed || call->owner_call.definition.definition_checked ||
++    if (!call->body_backed || call->owner_call.definition.definition_checked ||
+         !call->function || call->function > c->function_count)
+         return false;
+     const NLFunctionEntry *decl = &c->functions[call->function - 1];
+@@ -316,12 +404,11 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+         decl->custody_recipient || !predicate_name(f, call->name, decl->name))
+         return false;
+ 
+-    NLSymbolId first = 0;
++    plan->transfers_product |= nl_ordinary_copy_product_type(c, decl->result);
++    const NLSymbolId first = nl_h_custody_exact_formals(f, id);
+     NLCheckedNodeId arg = call->first_argument;
+-    bool product_formal = false, bool_formal = false;
+-    /* The checker appends fresh formals contiguously after checking every
+-     * actual. Anchor the first by its exact Copy package, then match every
+-     * subsequent position in that same invocation. */
++    /* CHECK recorded the exact ordered bindings before the body began. A
++     * written product has a successor package in the same formal place. */
+     for (size_t i = 0; i < decl->count; ++i) {
+         const NLCheckedNodeView *actual = nl_checked_node_view(f, arg);
+         if (!actual || arg == id || actual->result_count != 1 ||
+@@ -329,16 +416,18 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+             actual->type != decl->parameters[i] ||
+             !copy_call_expression(plan, frame, arg, depth + 1))
+             return false;
+-        if (i == 0)
+-            first = scalar_actual_formal(c, decl->body->parameter_names[i],
+-                                         actual->results[0]);
+-        if (!first || first + i > c->binding_count ||
+-            !scalar_formal_matches(&c->bindings[first + i - 1],
+-                                   decl->body->parameter_names[i],
+-                                   actual->results[0]))
++        if (!first || first + i > c->binding_count)
++            return false;
++        plan->transfers_product |=
++            nl_ordinary_copy_product_type(c, actual->type);
++        const NLBindingEntry *formal = &c->bindings[first + i - 1];
++        if (!formal->hidden || !formal->name ||
++            strcmp(formal->name, decl->body->parameter_names[i]) != 0 ||
++            formal->view.type != actual->type ||
++            (formal->view.value != actual->results[0].value &&
++             (!nl_ordinary_copy_product_type(c, actual->type) ||
++              !copy_call_written(body, first + i))))
+             return false;
+-        product_formal |= nl_ordinary_copy_product_type(c, actual->type);
+-        bool_formal |= actual->type == plan->boolean;
+         arg = actual->next_argument;
+     }
+     if (arg || ++frame->calls > f->body_count ||
+@@ -356,8 +445,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!copy_call_body(plan, &entered, &fn, call, depth + 1))
+         return false;
+     plan->visible_count = entered.first_local;
+-    plan->has_product_formal |= product_formal;
+-    plan->has_product_bool_call |= product_formal && bool_formal;
+     /* All invocations above are checked even though identical registered
+      * syntax needs just one C function. Its formals and locals are symbolic. */
+     for (size_t i = 0; i < plan->count; ++i)
+@@ -386,8 +473,8 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+         !copy_call_expression(plan, frame, node->initializer, depth + 1) ||
+         frame->arms + 2 > f->arm_count)
+         return false;
+-    frame->arms += 2;
+     plan->has_selection = true;
++    frame->arms += 2;
+     size_t previous = condition->span.end_byte;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedFragment *arm = parts.arms[i].fragment;
+@@ -412,7 +499,8 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .outer = frame,
+                                 .first_local = plan->visible_count};
+         NLCheckedNodeId tail = 0;
+-        if (!copy_call_block(plan, &branch, block, false, depth + 1, &tail))
++        if (!copy_call_block(plan, &branch, block, false, depth + 1, &tail) ||
++            branch.calls != arm->body_count || branch.arms != arm->arm_count)
+             return false;
+         const NLCheckedNodeView *value = nl_checked_node_view(arm, tail);
+         if (value->type != node->type ||
+@@ -439,10 +527,14 @@ static bool copy_call_quantity_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+         !copy_call_expression(plan, frame, lhs, depth + 1) ||
+         !copy_call_expression(plan, frame, rhs, depth + 1))
+         return false;
+-    plan->has_predicate = true;
+     if (node->kind == NL_CHECKED_USIZE_SUBTRACTION)
+         return node->type == plan->usize &&
+                nl_checked_usize_subtraction_valid(f, id, NULL);
++    if (node->kind == NL_CHECKED_USIZE_ADDITION) {
++        plan->needs_product_context = true;
++        return node->type == plan->usize &&
++               nl_checked_usize_addition_valid(f, id, NULL);
++    }
+     const NLScalarComparison op = nl_checked_usize_comparison(f->source, node);
+     NLSemanticValueView a, b, result;
+     if (op == NL_COMPARE_INVALID || node->type != plan->boolean ||
+@@ -485,8 +577,16 @@ static bool copy_call_construct(CopyCallPlan *plan, CopyCallFrame *frame,
+         const size_t index = field->field_index;
+         if (init->type !=
+                 f->context->types[node->type - 1].field_types[index] ||
+-            init->type != field->type || init->result_count != 1 ||
+-            init->results[0].value != product.fields[index])
++            init->type != field->type)
++            return false;
++        if (init->type == plan->unit && !init->result_count) {
++            NLSemanticValueView unit;
++            if (!copy_call_package(f->context, plan->unit,
++                                   product.fields[index], 0, &unit) ||
++                unit.scalar_known || unit.scalar_value)
++                return false;
++        } else if (init->result_count != 1 ||
++                   init->results[0].value != product.fields[index])
+             return false;
+         seen[index] = true;
+         field_id = field->next_argument;
+@@ -494,18 +594,19 @@ static bool copy_call_construct(CopyCallPlan *plan, CopyCallFrame *frame,
+     return field_id == 0;
+ }
+ 
+-static bool copy_call_field(const CopyCallPlan *plan,
+-                            const CopyCallFrame *frame,
+-                            const NLCheckedNodeView *node)
++static bool copy_call_field_place(const CopyCallPlan *plan,
++                                  const CopyCallFrame *frame,
++                                  const NLCheckedField *field)
+ {
+     const NLSemanticContext *c = frame->fragment->context;
+-    const NLCheckedField *field = &node->field;
+     NLSemanticBindingView binding;
+     NLSemanticPlaceView parent, child;
+-    NLSemanticValueView product, original, result;
+     return field->present && field->dependency_compatible &&
+-           field->access == NL_ACCESS_READ && field->base == node->symbol &&
+-           node->value_use == NL_VALUE_COPIED && field->type == node->type &&
++           field->parent_fact && field->child_fact &&
++           nl_ordinary_copy_product_type(c, field->nominal) &&
++           field->index < c->types[field->nominal - 1].view.field_count &&
++           field->type ==
++               c->types[field->nominal - 1].field_types[field->index] &&
+            nl_semantic_binding_view(c, field->base, &binding) &&
+            copy_call_visible(plan, frame, field->base, binding.value) &&
+            binding.type == field->nominal && binding.place == field->parent &&
+@@ -517,15 +618,131 @@ static bool copy_call_field(const CopyCallPlan *plan,
+            child.parent_incarnation == parent.incarnation &&
+            child.parent_field_index == field->index &&
+            child.incarnation == field->child_incarnation &&
+-           child.type == node->type &&
+-           copy_call_product(c, field->nominal, binding.value, &product) &&
+-           field->index < product.field_count &&
+-           field->old_value == product.fields[field->index] &&
+-           field->old_value != node->results[0].value &&
+-           nl_semantic_value_view(c, field->old_value, &original) &&
+-           predicate_value(frame->fragment, node, &result) &&
+-           original.scalar_known == result.scalar_known &&
+-           original.scalar_value == result.scalar_value;
++           child.type == field->type;
++}
++
++static bool copy_call_field(const CopyCallPlan *plan,
++                            const CopyCallFrame *frame,
++                            const NLCheckedNodeView *node)
++{
++    const NLSemanticContext *c = frame->fragment->context;
++    const NLCheckedField *field = &node->field;
++    NLSemanticValueView original;
++    return copy_call_field_place(plan, frame, field) &&
++           field->access == NL_ACCESS_READ && field->base == node->symbol &&
++           node->value_use == NL_VALUE_COPIED && field->type == node->type &&
++           node->result_count == 1 &&
++           copy_call_package(c, node->type, field->old_value, 0, &original) &&
++           copy_call_same_package(c, field->old_value, node->results[0].value,
++                                  0);
++}
++
++static bool copy_call_replace(CopyCallPlan *plan, CopyCallFrame *frame,
++                              const NLCheckedNodeView *node, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedNodeView *loan = frame->loan;
++    const NLCheckedField *change = &node->field;
++    const NLCheckedNodeView *ref =
++        nl_checked_node_view(f, node->first_argument);
++    const NLCheckedNodeView *incoming =
++        ref ? nl_checked_node_view(f, ref->next_argument) : NULL;
++    NLSemanticValueView capability;
++    if (!loan || frame->changed || node->result_count != 1 ||
++        !nl_ordinary_copy_member_type(f->context, node->type) ||
++        node->argument_count != 2 || !ref || !incoming ||
++        ref->kind != NL_CHECKED_IDENTIFIER || ref->result_count != 1 ||
++        ref->symbol != loan->loan.ref_symbol ||
++        !nl_c17_scalar_ref(f->context, ref->type, node->type,
++                           NL_ACCESS_WRITE) ||
++        !nl_semantic_value_view(f->context, ref->results[0].value,
++                                &capability) ||
++        capability.reference_count || !capability.reference.writable ||
++        capability.reference.provenance != NL_PROVENANCE_VALID ||
++        capability.reference.place != loan->loan.place ||
++        capability.reference.incarnation != loan->loan.incarnation ||
++        capability.reference.scope != loan->loan.scope ||
++        incoming->next_argument || incoming->type != node->type ||
++        incoming->result_count != 1 ||
++        !copy_call_field_place(plan, frame, change) ||
++        change->type != node->type || change->index != loan->field.index ||
++        change->parent_incarnation != loan->field.parent_incarnation ||
++        change->child_incarnation != loan->field.child_incarnation ||
++        change->access != NL_ACCESS_WRITE || change->base != loan->field.base ||
++        change->parent != loan->field.parent ||
++        change->child != loan->field.child ||
++        change->child_fact != loan->field.child_fact ||
++        change->parent_fact != loan->field.parent_fact ||
++        !change->child_post_fact ||
++        change->child_post_fact == change->child_fact ||
++        !change->parent_post_fact ||
++        change->parent_post_fact == change->parent_fact ||
++        change->old_value != node->results[0].value ||
++        change->new_value != incoming->results[0].value)
++        return false;
++    frame->changed = true;
++    return copy_call_expression(plan, frame, ref->next_argument, depth + 1);
++}
++
++static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
++                           const NLCheckedNodeView *node, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedNodeView *body = nl_checked_node_view(f, node->initializer);
++    const NLCheckedField *field = &node->field;
++    NLSemanticScopeView scope;
++    if (frame->loan || frame->outer || node->loan.access != NL_ACCESS_WRITE ||
++        !nl_c17_completed_loan(node, body) ||
++        !copy_call_field_place(plan, frame, field) ||
++        !nl_ordinary_copy_member_type(f->context, field->type) ||
++        field->access != NL_ACCESS_WRITE || field->base != node->loan.source ||
++        field->child != node->loan.place ||
++        field->child_incarnation != node->loan.incarnation ||
++        !nl_semantic_scope_view(f->context, node->loan.scope, &scope) ||
++        scope.active || body->type != node->type ||
++        (node->result_count &&
++         !copy_call_same_result(body->results[0], node->results[0])))
++        return false;
++    plan->uses_product = true;
++    const size_t visible = plan->visible_count;
++    NLCheckedNodeId tail = 0;
++    frame->loan = node;
++    frame->changed = false;
++    const bool valid =
++        copy_call_block(plan, frame, body, false, depth + 1, &tail) &&
++        frame->changed;
++    frame->loan = NULL;
++    plan->visible_count = visible;
++    const NLCheckedNodeView *result = nl_checked_node_view(f, tail);
++    return valid &&
++           (!node->result_count ||
++            (result && result->result_count == 1 &&
++             copy_call_same_result(result->results[0], node->results[0])));
++}
++
++static bool copy_call_byte_producer(CopyCallPlan *plan, CopyCallFrame *frame,
++                                    NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLSemanticContext *c = f->context;
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *arg =
++        nl_checked_node_view(f, node->first_argument);
++    const NLSyntaxView *source =
++        c->nominal_family ? c->nominal_family->producer : NULL;
++    if (!source || frame->outer || frame->loan ||
++        plan->entry_function > c->function_count ||
++        f->body_owner != c->functions[plan->entry_function - 1].body ||
++        source->span.start_byte != node->span.start_byte ||
++        source->span.end_byte != node->span.end_byte ||
++        node->type != plan->byte || !arg || arg->type != plan->u8 ||
++        !copy_call_expression(plan, frame, node->first_argument, depth + 1))
++        return false;
++    V0Program check = {.entry_function = plan->entry_function,
++                       .u8 = plan->u8,
++                       .unit = plan->unit};
++    plan->needs_product_context = true;
++    return gate_numeric_conversion(f, id, &check);
+ }
+ 
+ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -537,17 +754,25 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+         return false;
+     plan->uses_usize |= node->type == plan->usize;
+     plan->has_predicate |= node->type == plan->boolean;
+-    plan->uses_product |= nl_ordinary_copy_product_type(f->context, node->type);
++    const bool product = nl_ordinary_copy_product_type(f->context, node->type);
++    plan->uses_product |= product;
++    plan->uses_new_product_type |=
++        product && (nl_nominal_instance(f->context, node->type) ||
++                    !nl_c17_pair_type(f->context, node->type, plan->u8));
+     switch (node->kind) {
+     case NL_CHECKED_UNIT:
+         return node->type == plan->unit;
+     case NL_CHECKED_IDENTIFIER:
+-        return node->type != plan->unit && copy_call_copy(plan, frame, node);
++        return node->result_count == 1 && copy_call_copy(plan, frame, node);
+     case NL_CHECKED_AGGREGATE:
+         return copy_call_construct(plan, frame, node, depth);
+     case NL_CHECKED_FIELD_READ:
+         plan->uses_product = true;
+         return copy_call_field(plan, frame, node);
++    case NL_CHECKED_LOAN_HEADER:
++        return copy_call_loan(plan, frame, node, depth);
++    case NL_CHECKED_REPLACE:
++        return copy_call_replace(plan, frame, node, depth);
+     case NL_CHECKED_U8_LITERAL:
+         return node->type == plan->u8 &&
+                copy_if_literal_value_at(f->context, node, node->kind,
+@@ -559,10 +784,13 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+         return copy_call_invocation(plan, frame, id, depth);
+     case NL_CHECKED_IF:
+         return copy_call_selection(plan, frame, id, depth);
++    case NL_CHECKED_NUMERIC_CONVERSION:
++        return copy_call_byte_producer(plan, frame, id, depth);
+     case NL_CHECKED_USIZE_EQUALITY:
+     case NL_CHECKED_USIZE_LESS_THAN:
+     case NL_CHECKED_USIZE_COMPARISON:
+     case NL_CHECKED_USIZE_SUBTRACTION:
++    case NL_CHECKED_USIZE_ADDITION:
+         return copy_call_quantity_binary(plan, frame, id, depth);
+     default:
+         return false;
+@@ -573,13 +801,22 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+                                  NLCheckedNodeId id, size_t depth)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    if (node->type == nl_semantic_unit_type(f->context) && !node->result_count)
++        return fputs("0", stream) >= 0;
+     if (node->kind == NL_CHECKED_REGISTERED_CALL)
+         return fprintf(stream, "nl_call_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_IF)
+         return fprintf(stream, "nl_if_value_%zu_%zu", depth, id) >= 0;
+     if (node->kind == NL_CHECKED_AGGREGATE)
+         return fprintf(stream, "nl_product_%zu", id) >= 0;
++    if (node->kind == NL_CHECKED_NUMERIC_CONVERSION)
++        return emit_numeric_conversion(stream, f, node, "uint8_t");
++    if (node->kind == NL_CHECKED_LOAN_HEADER)
++        return fprintf(stream, "nl_loan_result_%zu", id) >= 0;
++    if (node->kind == NL_CHECKED_REPLACE)
++        return fprintf(stream, "nl_replace_old_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_USIZE_SUBTRACTION ||
++        node->kind == NL_CHECKED_USIZE_ADDITION ||
+         nl_checked_usize_comparison_kind(node->kind))
+         return fprintf(stream, "nl_binary_%zu", id) >= 0;
+     return v1_emit_scalar(stream, node);
+@@ -593,7 +830,21 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+ {
+     if (nl_ordinary_copy_product_type(c, type))
+         return fprintf(stream, "nl_type_%zu", type) >= 0;
+-    return fputs(v1_c_scalar_type(c, type), stream) >= 0;
++    NLSemanticTypeView scalar;
++    if (!nl_semantic_type_view(c, type, &scalar))
++        return false;
++    switch (scalar.kind) {
++    case NL_TYPE_BOOL:
++        return fputs("_Bool", stream) >= 0;
++    case NL_TYPE_USIZE:
++        return fputs("size_t", stream) >= 0;
++    case NL_TYPE_U8:
++    case NL_TYPE_BYTE:
++    case NL_TYPE_UNIT:
++        return fputs("uint8_t", stream) >= 0;
++    default:
++        return false;
++    }
+ }
+ 
+ /* C17 leaves the evaluation order of call arguments unspecified. Emit each
+@@ -617,8 +868,9 @@ static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
+     }
+     if (!v0_indent(stream, depth) ||
+         (call->result_count &&
+-         fprintf(stream, "const %s nl_call_%zu = ",
+-                 v1_c_scalar_type(f->context, call->type), id) < 0) ||
++         (fputs("const ", stream) < 0 ||
++          !copy_call_emit_type(stream, f->context, call->type) ||
++          fprintf(stream, " nl_call_%zu = ", id) < 0)) ||
+         fprintf(stream, "nl_fn_%zu(", call->function) < 0)
+         return false;
+     for (size_t i = 0; i < call->argument_count; ++i)
+@@ -641,8 +893,10 @@ static bool copy_call_emit_pattern(FILE *stream, const NLCheckedFragment *f,
+     for (NLCheckedNodeId r = item->first_argument; r;) {
+         const NLCheckedNodeView *receiver = nl_checked_node_view(f, r);
+         if (!v0_indent(stream, depth) ||
+-            fprintf(stream,
+-                    "const uint8_t nl_local_%zu = nl_pattern_%zu.f%zu;\n",
++            (!copy_call_written(f, receiver->symbol) &&
++             fputs("const ", stream) < 0) ||
++            !copy_call_emit_type(stream, f->context, receiver->type) ||
++            fprintf(stream, " nl_local_%zu = nl_pattern_%zu.f%zu;\n",
+                     receiver->symbol, id, receiver->field_index) < 0 ||
+             !v0_indent(stream, depth) ||
+             fprintf(stream, "(void)nl_local_%zu;\n", receiver->symbol) < 0)
+@@ -665,7 +919,9 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+         if (!copy_call_emit_expression(stream, f, init, depth, unit))
+             return false;
+         if (item->kind == NL_CHECKED_BINDING) {
+-            if (!v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++            if (!v0_indent(stream, depth) ||
++                (!copy_call_written(f, item->symbol) &&
++                 fputs("const ", stream) < 0) ||
+                 !copy_call_emit_type(stream, f->context, value->type) ||
+                 fprintf(stream, " nl_local_%zu = ", item->symbol) < 0 ||
+                 !copy_call_emit_value(stream, f, init, depth) ||
+@@ -723,8 +979,10 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const bool subtraction = node->kind == NL_CHECKED_USIZE_SUBTRACTION;
+-    const char *op = subtraction
+-                         ? "-"
++    const bool addition = node->kind == NL_CHECKED_USIZE_ADDITION;
++    const char *op = subtraction ? "-"
++                     : addition
++                         ? "+"
+                          : nl_comparison_spelling(
+                                nl_checked_usize_comparison(f->source, node));
+     const NLCheckedNodeId lhs = node->first_argument;
+@@ -733,7 +991,7 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+            copy_call_emit_expression(stream, f, rhs, depth, unit) &&
+            v0_indent(stream, depth) &&
+            fprintf(stream, "const %s nl_binary_%zu = ",
+-                   subtraction ? "size_t" : "_Bool", id) >= 0 &&
++                   subtraction || addition ? "size_t" : "_Bool", id) >= 0 &&
+            copy_call_emit_value(stream, f, lhs, depth) &&
+            fprintf(stream, " %s ", op) >= 0 &&
+            copy_call_emit_value(stream, f, rhs, depth) &&
+@@ -751,8 +1009,9 @@ static bool copy_call_emit_product(FILE *stream, const NLCheckedFragment *f,
+         const NLCheckedNodeView *field = nl_checked_node_view(f, a);
+         if (!copy_call_emit_expression(stream, f, field->initializer, depth,
+                                        unit) ||
+-            !v0_indent(stream, depth) ||
+-            fprintf(stream, "const uint8_t nl_member_%zu = ", a) < 0 ||
++            !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++            !copy_call_emit_type(stream, f->context, field->type) ||
++            fprintf(stream, " nl_member_%zu = ", a) < 0 ||
+             !copy_call_emit_value(stream, f, field->initializer, depth) ||
+             fputs(";\n", stream) < 0)
+             return false;
+@@ -772,6 +1031,58 @@ static bool copy_call_emit_product(FILE *stream, const NLCheckedFragment *f,
+     return fputs(" };\n", stream) >= 0;
+ }
+ 
++static bool copy_call_emit_replace(FILE *stream, const NLCheckedFragment *f,
++                                   NLCheckedNodeId id, size_t depth,
++                                   NLTypeId unit)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *ref =
++        nl_checked_node_view(f, node->first_argument);
++    const NLCheckedNodeId incoming = ref->next_argument;
++    return copy_call_emit_expression(stream, f, incoming, depth, unit) &&
++           v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
++           copy_call_emit_type(stream, f->context, node->type) &&
++           fprintf(stream, " nl_incoming_%zu = ", id) >= 0 &&
++           copy_call_emit_value(stream, f, incoming, depth) &&
++           fputs(";\n", stream) >= 0 && v0_indent(stream, depth) &&
++           fputs("const ", stream) >= 0 &&
++           copy_call_emit_type(stream, f->context, node->type) &&
++           fprintf(stream, " nl_replace_old_%zu = *nl_local_%zu;\n", id,
++                   ref->symbol) >= 0 &&
++           v0_indent(stream, depth) &&
++           fprintf(stream, "*nl_local_%zu = nl_incoming_%zu;\n", ref->symbol,
++                   id) >= 0;
++}
++
++static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
++                                NLCheckedNodeId id, size_t depth, NLTypeId unit)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *body = nl_checked_node_view(f, node->initializer);
++    if (node->result_count &&
++        (!v0_indent(stream, depth) ||
++         !copy_call_emit_type(stream, f->context, node->type) ||
++         fprintf(stream, " nl_loan_result_%zu;\n", id) < 0))
++        return false;
++    if (!v0_indent(stream, depth) || fputs("{\n", stream) < 0 ||
++        !v0_indent(stream, depth + 1) ||
++        !copy_call_emit_type(stream, f->context, node->field.type) ||
++        fprintf(stream, " *const nl_local_%zu = &nl_local_%zu.f%zu;\n",
++                node->loan.ref_symbol, node->field.base,
++                node->field.index) < 0 ||
++        !copy_call_emit_items(stream, f, body, depth + 1, unit) ||
++        (body->tail &&
++         !copy_call_emit_expression(stream, f, body->tail, depth + 1, unit)))
++        return false;
++    if (node->result_count &&
++        (!v0_indent(stream, depth + 1) ||
++         fprintf(stream, "nl_loan_result_%zu = ", id) < 0 ||
++         !copy_call_emit_value(stream, f, body->tail, depth + 1) ||
++         fputs(";\n", stream) < 0))
++        return false;
++    return v0_indent(stream, depth) && fputs("}\n", stream) >= 0;
++}
++
+ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+                                       NLCheckedNodeId id, size_t depth,
+                                       NLTypeId unit)
+@@ -781,9 +1092,14 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+         return copy_call_emit_invocation(stream, f, id, depth, unit);
+     if (kind == NL_CHECKED_AGGREGATE)
+         return copy_call_emit_product(stream, f, id, depth, unit);
++    if (kind == NL_CHECKED_LOAN_HEADER)
++        return copy_call_emit_loan(stream, f, id, depth, unit);
++    if (kind == NL_CHECKED_REPLACE)
++        return copy_call_emit_replace(stream, f, id, depth, unit);
+     if (kind == NL_CHECKED_IF)
+         return copy_call_emit_selection(stream, f, id, depth, unit);
+     if (kind == NL_CHECKED_USIZE_SUBTRACTION ||
++        kind == NL_CHECKED_USIZE_ADDITION ||
+         nl_checked_usize_comparison_kind(kind))
+         return copy_call_emit_binary(stream, f, id, depth, unit);
+     return true;
+@@ -794,15 +1110,17 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+ {
+     const NLCheckedFragment *f = fn->body;
+     const NLFunctionEntry *decl = fn->declaration;
+-    if (fprintf(stream, "static %s nl_fn_%zu(",
+-                decl->result == unit
+-                    ? "void"
+-                    : v1_c_scalar_type(f->context, decl->result),
+-                fn->id) < 0 ||
++    if (fputs("static ", stream) < 0 ||
++        (decl->result == unit
++             ? fputs("void", stream) < 0
++             : !copy_call_emit_type(stream, f->context, decl->result)) ||
++        fprintf(stream, " nl_fn_%zu(", fn->id) < 0 ||
+         (!decl->count && fputs("void", stream) < 0))
+         return false;
+     for (size_t i = 0; i < decl->count; ++i)
+-        if (fputs(i ? ", const " : "const ", stream) < 0 ||
++        if ((i && fputs(", ", stream) < 0) ||
++            (!copy_call_written(f, fn->first_formal + i) &&
++             fputs("const ", stream) < 0) ||
+             !copy_call_emit_type(stream, f->context, decl->parameters[i]) ||
+             fprintf(stream, " nl_local_%zu", fn->first_formal + i) < 0)
+             return false;
+@@ -831,18 +1149,30 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+ {
+     const NLNominalUsizeTarget native = nl_native_usize_target();
+     if (fputs("#include <stdint.h>\n\n" NL_C17_U8_TARGET_GUARD, stream) < 0 ||
+-        (plan->uses_usize && !emit_usize_target(stream, &native, false)))
++        (plan->uses_usize &&
++         !emit_usize_target(stream, &native, plan->uses_product)))
+         return false;
+     if (plan->uses_product) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
+-        for (NLTypeId i = 1; i <= c->type_count; ++i)
+-            if (nl_ordinary_copy_product_type(c, i) &&
+-                fprintf(stream,
+-                        "typedef struct { uint8_t f0; uint8_t f1; } "
+-                        "nl_type_%zu;\n\n",
+-                        i) < 0)
++        if (fputs("#include <stddef.h>\n", stream) < 0 ||
++            (plan->uses_bool_layout &&
++             fprintf(
++                 stream,
++                 "_Static_assert(sizeof(_Bool) == %zu && "
++                 "_Alignof(_Bool) == %zu, \"NewLang bool target layout\");\n",
++                 sizeof(bool), _Alignof(bool)) < 0))
++            return false;
++        for (NLTypeId i = 1; i <= c->type_count; ++i) {
++            if (!nl_ordinary_copy_product_type(c, i))
++                continue;
++            const NLTypeEntry *t = &c->types[i - 1];
++            NLNominalLayout layout;
++            if (!copy_call_layout(c, i, &layout) ||
++                !emit_nominal_carrier(stream, c, i, t->field_types,
++                                      t->view.field_count, &layout))
+                 return false;
++        }
+     }
+     for (size_t i = 0; i < plan->count; ++i)
+         if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
+@@ -870,26 +1200,41 @@ static bool copy_call_prepare(CopyCallPlan *plan,
+         return false;
+     plan->unit = nl_semantic_unit_type(c);
+     plan->u8 = nl_semantic_core_type(c, NL_TYPE_U8);
++    plan->byte = nl_semantic_core_type(c, NL_TYPE_BYTE);
+     plan->usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     plan->boolean = nl_semantic_core_type(c, NL_TYPE_BOOL);
+     const NLCheckedNodeId id = nl_checked_root(entry);
+     const NLCheckedNodeView *root = nl_checked_node_view(entry, id);
+     CopyCallFrame frame = {.fragment = entry};
+-    return root && root->kind == NL_CHECKED_REGISTERED_CALL &&
+-           root->type == plan->unit && !root->argument_count &&
+-           predicate_name(entry, root->name, "main") &&
+-           entry->body_count == 1 &&
+-           copy_call_expression(plan, &frame, id, 0) &&
+-           /* A by-value product consumes the one exact invocation-world
+-            * seal. Existing scalar fallback output stays on its old path. */
+-           (!plan->uses_product ||
+-            (plan->has_product_formal &&
+-             nl_h_custody_result_world_present(entry, id) &&
+-             nl_h_custody_result_valid(entry, id))) &&
+-           /* A mixed ordinary call can consume a predicate from the sealed
+-            * world. Scalar-only predicates still require the selected IF. */
+-           (plan->has_selection || !plan->has_predicate ||
+-            plan->has_product_bool_call);
++    if (!root || root->kind != NL_CHECKED_REGISTERED_CALL ||
++        root->type != plan->unit || root->argument_count || !root->function ||
++        !predicate_name(entry, root->name, "main") || entry->body_count != 1)
++        return false;
++    plan->entry_function = root->function;
++    if (!copy_call_expression(plan, &frame, id, 0))
++        return false;
++    if (!plan->uses_product)
++        return !plan->needs_product_context &&
++               (plan->has_selection || !plan->has_predicate);
++    /* Existing pair-only composition routes keep their own admission.
++     * Here an actual by-value product call or an extended type is needed. */
++    if ((!plan->transfers_product && !plan->uses_new_product_type) ||
++        !nl_h_custody_result_world_present(entry, id) ||
++        !nl_h_custody_result_valid(entry, id))
++        return false;
++    for (NLTypeId i = 1; i <= c->type_count; ++i) {
++        NLNominalLayout layout;
++        if (!nl_ordinary_copy_product_type(c, i))
++            continue;
++        if (!copy_call_layout(c, i, &layout))
++            return false;
++        const NLTypeEntry *t = &c->types[i - 1];
++        for (size_t j = 0; j < t->view.field_count; ++j) {
++            plan->uses_usize |= t->field_types[j] == plan->usize;
++            plan->uses_bool_layout |= t->field_types[j] == plan->boolean;
++        }
++    }
++    return true;
+ }
+ 
+ #endif
+diff --git a/src/c17_nominal_internal.h b/src/c17_nominal_internal.h
+index 7d1ef546169911f84ae3b1300081d65e7dabaeba..a35e5d0e6843bf2e3d973333b5aad728e9476184 100644
+--- a/src/c17_nominal_internal.h
++++ b/src/c17_nominal_internal.h
+@@ -14,6 +14,7 @@ static bool nominal_c17_type(const NLSemanticContext *c, NLTypeId id,
+     const NLTypeId byte = nl_semantic_core_type(c, NL_TYPE_BYTE);
+     const NLTypeId usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     if (nl_nominal_lookup(c, type->nominal_argument) != id ||
++        (type->nominal_argument == usize && !nl_nominal_usize_target(c)) ||
+         type->view.kind != NL_TYPE_NOMINAL || !type->view.layout_known ||
+         !type->view.is_copy || !type->view.is_discardable ||
+         type->view.field_count != family->field_count ||
+@@ -289,9 +290,14 @@ static bool emit_nominal_carrier(FILE *stream, const NLSemanticContext *c,
+ {
+     if (fputs("typedef struct { ", stream) < 0)
+         return false;
+-    for (size_t i = 0; i < count; ++i)
+-        if (fprintf(stream, "%s f%zu; ", v1_c_scalar_type(c, fields[i]), i) < 0)
++    for (size_t i = 0; i < count; ++i) {
++        const bool nested =
++            c->types[fields[i] - 1].view.kind == NL_TYPE_NOMINAL;
++        if (nested ? fprintf(stream, "nl_type_%zu f%zu; ", fields[i], i) < 0
++                   : fprintf(stream, "%s f%zu; ",
++                             v1_c_scalar_type(c, fields[i]), i) < 0)
+             return false;
++    }
+     if (fprintf(stream,
+                 "} nl_type_%zu;\n"
+                 "_Static_assert(sizeof(nl_type_%zu) == %zu && "
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 6314e236c219a4fa4a6c84687e24f4014d9a76a4..350f075e3b00ab2195731828f337850035920e81 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -50,23 +50,54 @@ bool nl_semantic_recursive_link_types(const NLSemanticContext *c, NLTypeId type,
+     return true;
+ }
+ 
++static bool ordinary_copy_scalar(NLSemanticTypeKind kind)
++{
++    return kind == NL_TYPE_U8 || kind == NL_TYPE_BYTE ||
++           kind == NL_TYPE_USIZE || kind == NL_TYPE_BOOL ||
++           kind == NL_TYPE_UNIT;
++}
++
+ bool nl_ordinary_copy_product_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     if (type == 0 || type > c->type_count)
+         return false;
+     const NLTypeEntry *t = &c->types[type - 1];
+-    /* Draft17.33 bounded two-u8 nominal source eligibility: source metadata,
+-     * never a type-name/field-spelling whitelist or raw C offset authority.
+-     */
+-    if (t->incomplete || t->recursive_header ||
+-        t->view.kind != NL_TYPE_NOMINAL || t->view.field_count != 2 ||
+-        !t->view.is_copy || !t->view.is_discardable)
++    if (t->incomplete || t->recursive_header || t->allocated_target ||
++        t->one_backing_target || t->live_tail_target ||
++        t->view.kind != NL_TYPE_NOMINAL || !t->view.field_count ||
++        t->view.field_count > NL_SEMANTIC_MAX_FIELDS || !t->view.is_copy ||
++        !t->view.is_discardable)
+         return false;
+-    const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
+-    return !t->nominal_family && t->field_types[0] == u8 &&
+-           t->field_types[1] == u8 && t->field_names[0] != NULL &&
+-           t->field_names[1] != NULL &&
+-           strcmp(t->field_names[0], t->field_names[1]) != 0;
++    if (t->nominal_family && !nl_nominal_instance(c, type))
++        return false;
++    if (!t->view.layout_known) {
++        /* Old H+T and the public two-octet type registration remain valid. */
++        const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
++        if (t->nominal_family || t->view.field_count != 2 ||
++            t->field_types[0] != u8 || t->field_types[1] != u8)
++            return false;
++    }
++    for (size_t i = 0; i < t->view.field_count; ++i) {
++        const NLTypeId member = t->field_types[i];
++        if (!t->field_names[i] || !member || member >= type)
++            return false;
++        const NLTypeEntry *m = &c->types[member - 1];
++        if (!m->view.is_copy || !m->view.is_discardable ||
++            !(ordinary_copy_scalar(m->view.kind) ||
++              (m->view.kind == NL_TYPE_NOMINAL && m->view.layout_known &&
++               m->view.field_count && !m->incomplete && !m->recursive_header)))
++            return false;
++    }
++    return true;
++}
++
++bool nl_ordinary_copy_member_type(const NLSemanticContext *c, NLTypeId type)
++{
++    NLSemanticTypeView t;
++    return nl_semantic_type_view(c, type, &t) && t.is_copy &&
++           t.is_discardable &&
++           (ordinary_copy_scalar(t.kind) ||
++            (t.layout_known && nl_ordinary_copy_product_type(c, type)));
+ }
+ 
+ bool nl_fixed_type(const NLSemanticContext *c, NLTypeId type)
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+index c26a39b50c971f7095bf4fe0d5b2bf6bb58c51b4..4d08964f0d38f6e324b9677d79c8a62ac574ff90 100644
+--- a/src/fixed_field_internal.h
++++ b/src/fixed_field_internal.h
+@@ -3,6 +3,10 @@
+ 
+ #include "newlang/semantic.h"
+ 
++NLCheckStatus nl_sem_register_copy_product(NLSemanticContext *, const char *,
++                                           const NLAggregateField *, size_t,
++                                           NLTypeId *);
++bool nl_ordinary_copy_member_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
+ 
+ #endif
+diff --git a/src/function_body_internal.h b/src/function_body_internal.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..d7b2a57115ea31b2b39881dde89234c1d15fcfb1
+--- /dev/null
++++ b/src/function_body_internal.h
+@@ -0,0 +1,11 @@
++#ifndef NEWLANG_FUNCTION_BODY_INTERNAL_H
++#define NEWLANG_FUNCTION_BODY_INTERNAL_H
++
++#include "semantic_internal.h"
++
++/* Retain the actual body in the same unpublished signature transaction. */
++NLCheckStatus nl_sem_register_source_function(NLSemanticContext *, const char *,
++                                              const NLTypeId *, size_t,
++                                              NLTypeId, NLFunctionBody *);
++
++#endif
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 141e5e3ced5cc8fd0fd31daea469a18d85181e48..071f317c7ab6fc94d3dd106ec3f9dc47f98298fa 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -62,6 +62,7 @@ typedef struct CustodyParent {
+     const NLFunctionBody *issued_body_owner;
+     size_t issued_node_count, issued_node_capacity;
+     NLCheckedNodeId issued_root;
++    NLSymbolId exact_formal_base; /* checked at BODY entry before any Change */
+     bool nodes_sealed;
+     unsigned char *issued_state; /* same result receipt, CHECK-issued bytes */
+     size_t issued_state_size;
+@@ -110,6 +111,21 @@ nl_h_custody_observe_body(const NLCheckedFragment *parent, NLCheckedNodeId call)
+             return e->child;
+     return NULL;
+ }
++void nl_h_custody_record_exact_formals(NLCheckedFragment *body,
++                                       NLSymbolId first)
++{
++    CustodyParent *p = body ? custody_parent(body->h_origin, body) : NULL;
++    if (p && body->body_owner && !p->nodes_sealed && !p->exact_formal_base)
++        p->exact_formal_base = first;
++}
++NLSymbolId nl_h_custody_exact_formals(const NLCheckedFragment *parent,
++                                      NLCheckedNodeId call)
++{
++    const NLCheckedFragment *body = nl_h_custody_observe_body(parent, call);
++    const CustodyParent *p =
++        body ? custody_parent(parent->h_origin, body) : NULL;
++    return p ? p->exact_formal_base : 0;
++}
+ NLCheckStatus nl_h_custody_attach(NLCheckedFragment *parent,
+                                   NLCheckedFragment *child)
+ {
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index c29cb4428a71a51ad9a8a7cb7034cff524bbf193..d3223797fe14b4c52ba02b64c33f4ca06f55de0c 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -44,6 +44,11 @@ bool nl_h_custody_result_world_present(const NLCheckedFragment *parent,
+  * live COMMITTED BODY; current world/view integrity is not authenticated. */
+ const NLCheckedFragment *nl_h_custody_observe_body(const NLCheckedFragment *,
+                                                    NLCheckedNodeId);
++/* Record exact positional binding at CHECK BODY entry. Consumers validate
++ * the owning call and sealed world before using a binding after Change. */
++void nl_h_custody_record_exact_formals(NLCheckedFragment *, NLSymbolId);
++NLSymbolId nl_h_custody_exact_formals(const NLCheckedFragment *,
++                                      NLCheckedNodeId);
+ bool nl_h_custody_validate(const NLCheckedFragment *root);
+ /* Only the unpublished CHECK transaction may validate its commit candidate.
+  * Published validation always follows the canonical recorded world. */
+diff --git a/src/main.c b/src/main.c
+index 184ebbe53e0043461692265fa0d79d57bb374c7b..495364e803f8b6dc60d9cc063b77debb1a1f62c7 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6477,6 +6477,23 @@ static int compile_v0_to(const char *path, bool check_only,
+         goto cleanup;
+     }
+ 
++    if (check_only) {
++        bool product = context->nominal_family != NULL;
++        bool has_main = false;
++        for (NLTypeId i = 1; i <= context->type_count; ++i)
++            product |= nl_ordinary_copy_product_type(context, i);
++        for (size_t i = 0; i < context->function_count; ++i) {
++            const NLFunctionEntry *fn = &context->functions[i];
++            has_main |= fn->body && strcmp(fn->name, "main") == 0;
++        }
++        /* Registration already completed every definition using symbolic
++         * formals. A product library has no entry activation to replay. */
++        if (product && !has_main) {
++            result = 0;
++            goto cleanup;
++        }
++    }
++
+     if (export_name != NULL) {
+         selected = v0_export_function(context, export_name);
+         if (!selected) {
+@@ -6643,7 +6660,7 @@ static int compile_v0_to(const char *path, bool check_only,
+                          .u8 = nl_semantic_core_type(context, NL_TYPE_U8),
+                          .entry_function = root_view ? root_view->function : 0,
+                          .u8_export = export_name != NULL};
+-    if (context->nominal_family) {
++    if (context->nominal_family && context->nominal_family->function) {
+         if (!nominal_c17_main(entry, root, &program)) {
+             result =
+                 report_error("V1-BACKEND-UNSUPPORTED",
+diff --git a/src/parser.c b/src/parser.c
+index 885d1bd300056b85ccafd494f67c0382029f4f4b..e0ee887468f26c2489159cd7e70e2b46d5d52fd6 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -303,6 +303,8 @@ unsupported:
+     return NULL;
+ }
+ 
++static NLSyntaxNode *nominal_type_list(NLParser *parser, bool formals);
++
+ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+ {
+     if (!enter(parser)) {
+@@ -351,6 +353,18 @@ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+         result = option_ptr(parser, name_span);
+         goto done;
+     }
++    if (nominal_position && !is_exclusive && !is_ptr && !is_ref &&
++        punct(parser, '<')) {
++        const NLSyntaxNode *arguments = nominal_type_list(parser, false);
++        if (arguments != NULL) {
++            result = node(parser, NL_SYNTAX_TYPE_APPLICATION, name_span);
++            if (result != NULL) {
++                result->view.data.aggregate.type_name = name_span;
++                result->view.data.aggregate.type_arguments = arguments;
++            }
++        }
++        goto done;
++    }
+     if (!is_ptr && !is_ref && punct(parser, '<')) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+              "P2-SYNTAX-UNSUPPORTED",
+@@ -1852,7 +1866,7 @@ static NLSyntaxNode *function_declaration(NLParser *parser)
+             if (!expect_punct(parser, ':', "P11-PARAMETER-COLON",
+                               "expected parameter :"))
+                 return NULL;
+-            NLSyntaxNode *t = type(parser);
++            NLSyntaxNode *t = type_in_context(parser, true);
+             if (t == NULL)
+                 return NULL;
+             parameter->view.data.parameter.type = t;
+@@ -1890,7 +1904,7 @@ static NLSyntaxNode *function_declaration(NLParser *parser)
+     }
+     consume(parser);
+     const bool unit_result = word(parser, "unit");
+-    name->view.data.function.result = type(parser);
++    name->view.data.function.result = type_in_context(parser, true);
+     if (name->view.data.function.result == NULL)
+         return NULL;
+     if (!punct(parser, '{')) {
+@@ -1960,8 +1974,8 @@ static NLSyntaxNode *nominal_family(NLParser *parser, NLSourceSpan start,
+     return decl;
+ }
+ 
+-/* Issue #105 two-u8 profile and Draft 17.21 exact Option<ptr<H>>,u8 profile.
+- * No general aggregate/property grammar; ordering is category-specific. */
++/* Ordinary products share the declaration syntax. A leading Option<ptr<H>>
++ * keeps the separate, bounded recursive declaration category. */
+ static NLSyntaxNode *avs_struct(NLParser *parser)
+ {
+     const NLSourceSpan start = parser->token.span;
+@@ -1980,35 +1994,28 @@ static NLSyntaxNode *avs_struct(NLParser *parser)
+     decl->view.data.avs_struct.name = name->view.data.name;
+     NLSyntaxNode *head = NULL, *tail = NULL;
+     bool three_links = false;
+-    for (size_t i = 0; i < 4; ++i) {
++    for (size_t i = 0;; ++i) {
+         NLSyntaxNode *label = source_name(parser, NL_SYNTAX_RECEIVER, false);
+         if (label == NULL || !expect_punct(parser, ':', "AVS-DECL-COLON",
+                                            "expected : after field label"))
+             return NULL;
+-        NLSyntaxNode *type = NULL;
+-        if ((i == 0 || (decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT &&
+-                        (i == 1 || (i == 2 && three_links)))) &&
+-            word(parser, "Option")) {
+-            const NLSourceSpan option = parser->token.span;
+-            consume(parser);
+-            type = option_ptr(parser, option);
++        const bool is_u8 = word(parser, "u8");
++        NLSyntaxNode *type = type_in_context(parser, true);
++        if (type == NULL)
++            return NULL;
++        const bool recursive = decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT;
++        const bool link = type->view.kind == NL_SYNTAX_OPTION_PTR;
++        if (link &&
++            (i == 0 || (recursive && (i == 1 || (i == 2 && three_links))))) {
+             decl->view.kind = NL_SYNTAX_RECURSIVE_STRUCT;
+-            three_links = three_links || i == 1;
+-        } else if (word(parser, "u8") &&
+-                   (decl->view.kind == NL_SYNTAX_AVS_STRUCT ||
+-                    (i == 1 && !three_links) || (i == 3 && three_links))) {
+-            type = node(parser, NL_SYNTAX_TYPE_NAME, parser->token.span);
+-            if (type != NULL)
+-                type->view.data.name = parser->token.span;
+-            consume(parser);
+-        } else {
+-            fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
++            three_links |= i == 1;
++        } else if (link ||
++                   (recursive && (!is_u8 || i != (three_links ? 3u : 1u)))) {
++            fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, type->view.span,
+                  "AVS-DECL-PROFILE",
+-                 "only two-u8 or exact Option<ptr<H>>,u8 profile");
++                 "expected a field of the exact recursive profile");
+             return NULL;
+         }
+-        if (type == NULL)
+-            return NULL;
+         NLSyntaxNode *field =
+             node(parser, NL_SYNTAX_PARAMETER, label->view.span);
+         if (field == NULL)
+@@ -2025,13 +2032,16 @@ static NLSyntaxNode *avs_struct(NLParser *parser)
+                  "AVS-DECL-COMMA", "expected , between fields");
+             return NULL;
+         }
+-        if (punct(parser, '}') || (i == 1 && !three_links))
++        if (punct(parser, '}') ||
++            (decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT &&
++             i == (three_links ? 3u : 1u)))
+             break;
+     }
+     if (punct(parser, ','))
+         consume(parser);
+     if (!punct(parser, '}') ||
+-        decl->view.data.avs_struct.count != (three_links ? 4u : 2u)) {
++        (decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT &&
++         decl->view.data.avs_struct.count != (three_links ? 4u : 2u))) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+              "AVS-DECL-PROFILE",
+              "bounded declaration requires two fields or three recursive "
+@@ -2053,8 +2063,9 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+         return NULL;
+     NLSyntaxNode *head = NULL, *tail = NULL;
+     size_t functions = 0, recursive = 0;
+-    bool avs = false, avs_leading = false, one_link = true;
+-    NLSourceSpan avs_span = {0};
++    size_t products = 0, families = 0;
++    bool one_link = true;
++    const NLSyntaxView *product = NULL;
+     while (peek(parser) && parser->token.kind != NL_TOKEN_EOF) {
+         const bool structure = word(parser, "struct");
+         NLSyntaxNode *declaration =
+@@ -2067,38 +2078,51 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+                 one_link =
+                     one_link && declaration->view.data.avs_struct.count == 2;
+             } else if (declaration->view.kind == NL_SYNTAX_AVS_STRUCT) {
+-                if (avs)
+-                    goto struct_profile;
+-                avs = true;
+-                avs_leading = head == NULL;
+-                avs_span = declaration->view.span;
++                ++products;
++                product = &declaration->view;
++            } else {
++                ++families;
+             }
+         } else {
+             ++functions;
+         }
+         link_node(&head, &tail, declaration);
+         ++root->view.data.function_unit.count;
+-        continue;
+-    struct_profile:
+-        fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, declaration->view.span,
+-             "AVS-DECL-PROFILE",
+-             "AVS remains one leading struct; recursive category is separate");
+-        return NULL;
+     }
+     if (parser->status != NL_PARSE_OK)
+         return NULL;
+-    /* Draft17.34 selects only one H + one T. A deferred T position is
+-     * justified only after the complete physical unit proves that category;
+-     * T-only keeps its old leading-declaration fence. H-only is unchanged. */
+-    if (avs && (recursive ? (recursive != 1 || !one_link || functions == 0)
+-                          : !avs_leading)) {
+-        fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, avs_span, "AVS-DECL-PROFILE",
+-             "requires one leading T or exactly one one-link H plus one T");
+-        return NULL;
++    /* Keep the old exact H+T composition outside the ordinary category. */
++    if (products && recursive) {
++        bool exact = products == 1 && recursive == 1 && one_link && functions &&
++                     product->data.avs_struct.count == 2 && !families;
++        for (const NLSyntaxNode *n = product->data.avs_struct.fields;
++             exact && n; n = n->argument_next) {
++            const NLSyntaxView *t =
++                nl_syntax_node_view(n->view.data.parameter.type);
++            NLSourceView spelling;
++            exact = t->kind == NL_SYNTAX_TYPE_NAME &&
++                    nl_source_view(parser->source, t->data.name, &spelling) &&
++                    spelling.length == 2 &&
++                    memcmp(spelling.bytes, "u8", 2) == 0;
++        }
++        if (!exact) {
++            fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, product->span,
++                 "AVS-DECL-PROFILE",
++                 "requires exactly one one-link H plus one two-u8 T");
++            return NULL;
++        }
+     }
+-    if (functions == 0 && recursive == 0) {
++    if (!families)
++        for (const NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next)
++            if (n->view.kind == NL_SYNTAX_TYPE_APPLICATION) {
++                fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, n->view.span,
++                     "P2-SYNTAX-UNSUPPORTED",
++                     "explicit application needs a declared nominal family");
++                return NULL;
++            }
++    if (!functions && !recursive && !products && !families) {
+         fail(parser, NL_PARSE_SYNTAX_ERROR, parser->token.span,
+-             "P11-DECLARATION", "expected at least one fn declaration");
++             "P11-DECLARATION", "expected a declaration");
+         return NULL;
+     }
+     root->view.data.function_unit.declarations = head;
+diff --git a/src/semantic.c b/src/semantic.c
+index 5ae0ace13a2899cab5f9d0b9f57293af48cfa7b5..72f5ac1aa35b8ce1b7417b5042b0d3da04b873da 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1,4 +1,5 @@
+-#include "semantic_internal.h"
++#include "fixed_field_internal.h"
++#include "function_body_internal.h"
+ 
+ #include <stdint.h>
+ #include <stdlib.h>
+@@ -362,11 +363,31 @@ bool nl_nominal_layout(const NLSemanticContext *c, const NLTypeId *fields,
+         if (!nl_semantic_type_view(c, fields[i], &field))
+             return false;
+         if (field.kind == NL_TYPE_USIZE) {
+-            const NLNominalUsizeTarget *target = nl_nominal_usize_target(c);
+-            if (!target)
++            NLNominalUsizeTarget target;
++            if (c->nominal_family && c->nominal_family->usize_target.size) {
++                const NLNominalUsizeTarget *bound = nl_nominal_usize_target(c);
++                if (!bound)
++                    return false;
++                target = *bound;
++            } else if (!nl_nominal_prepare_usize_target(c, &target)) {
+                 return false;
+-            field.size = target->size;
+-            field.alignment = target->alignment;
++            }
++            field.size = target.size;
++            field.alignment = target.alignment;
++            field.layout_known = true;
++        } else if (field.kind == NL_TYPE_BOOL) {
++            if (field.layout_known && (field.size != sizeof(bool) ||
++                                       field.alignment != _Alignof(bool)))
++                return false;
++            field.size = sizeof(bool);
++            field.alignment = _Alignof(bool);
++            field.layout_known = true;
++        } else if (field.kind == NL_TYPE_UNIT) {
++            /* C17 uses one octet for the unique stored unit value. */
++            if (field.layout_known && (field.size != 1 || field.alignment != 1))
++                return false;
++            field.size = 1;
++            field.alignment = 1;
+             field.layout_known = true;
+         }
+         if (!field.layout_known || !field.size || !field.alignment ||
+@@ -1147,11 +1168,10 @@ NLCheckStatus nl_semantic_bind_result(NLSemanticContext *c, const char *name,
+     return status;
+ }
+ 
+-NLCheckStatus nl_semantic_register_function(NLSemanticContext *c,
+-                                            const char *name,
+-                                            const NLTypeId *parameters,
+-                                            size_t count, NLTypeId result,
+-                                            bool effects, bool dependencies)
++static NLCheckStatus register_function(NLSemanticContext *c, const char *name,
++                                       const NLTypeId *parameters, size_t count,
++                                       NLTypeId result, bool effects,
++                                       bool dependencies, NLFunctionBody *body)
+ {
+     if (c == NULL || name == NULL || name[0] == 0 ||
+         (count != 0 && parameters == NULL) || result == 0 ||
+@@ -1166,7 +1186,8 @@ NLCheckStatus nl_semantic_register_function(NLSemanticContext *c,
+     if (!nl_recursive_value_type(c, result))
+         return NL_CHECK_SEMANTIC_ERROR;
+     if (c->types[result - 1].view.field_count != 0 &&
+-        c->types[result - 1].live_tail_target == 0) {
++        c->types[result - 1].live_tail_target == 0 &&
++        (!body || !nl_ordinary_copy_product_type(c, result))) {
+         return NL_CHECK_SEMANTIC_UNSUPPORTED; /* no opaque aggregate result mint
+                                                */
+     }
+@@ -1202,8 +1223,13 @@ NLCheckStatus nl_semantic_register_function(NLSemanticContext *c,
+     }
+     if (status == NL_CHECK_OK) {
+         candidate->functions = storage;
++        if (body)
++            status = nl_body_retain(body);
++    }
++    if (status == NL_CHECK_OK) {
+         candidate->functions[candidate->function_count++] =
+             (NLFunctionEntry){.name = owned_name,
++                              .body = body,
+                               .kind = NL_CHECKED_REGISTERED_CALL,
+                               .parameters = params,
+                               .count = count,
+@@ -1217,10 +1243,33 @@ NLCheckStatus nl_semantic_register_function(NLSemanticContext *c,
+     return finish_candidate(c, candidate, status);
+ }
+ 
+-NLCheckStatus nl_semantic_register_aggregate(NLSemanticContext *c,
+-                                             const char *name,
+-                                             const NLAggregateField *fields,
+-                                             size_t count, NLTypeId *out)
++NLCheckStatus nl_semantic_register_function(NLSemanticContext *c,
++                                            const char *name,
++                                            const NLTypeId *parameters,
++                                            size_t count, NLTypeId result,
++                                            bool effects, bool dependencies)
++{
++    return register_function(c, name, parameters, count, result, effects,
++                             dependencies, NULL);
++}
++
++NLCheckStatus nl_sem_register_source_function(NLSemanticContext *c,
++                                              const char *name,
++                                              const NLTypeId *parameters,
++                                              size_t count, NLTypeId result,
++                                              NLFunctionBody *body)
++{
++    if (!body || !body->syntax || body->count != count ||
++        nl_syntax_tree_source(body->syntax) != body->source)
++        return NL_CHECK_INTERNAL_ERROR;
++    return register_function(c, name, parameters, count, result, false, false,
++                             body);
++}
++
++static NLCheckStatus register_aggregate(NLSemanticContext *c, const char *name,
++                                        const NLAggregateField *fields,
++                                        size_t count, bool product,
++                                        NLTypeId *out)
+ {
+     if (c == NULL || name == NULL || name[0] == 0 || fields == NULL ||
+         out == NULL)
+@@ -1239,10 +1288,11 @@ NLCheckStatus nl_semantic_register_aggregate(NLSemanticContext *c,
+         if (c->types[fields[f].type - 1].incomplete)
+             return NL_CHECK_SEMANTIC_ERROR;
+         const NLSemanticTypeView t = c->types[fields[f].type - 1].view;
+-        if (t.field_count != 0 || fields[f].type == 2 ||
+-            (t.kind != NL_TYPE_NOMINAL && t.kind != NL_TYPE_BOOL &&
+-             t.kind != NL_TYPE_BYTE && t.kind != NL_TYPE_U8 &&
+-             t.kind != NL_TYPE_USIZE && t.kind != NL_TYPE_ADDR))
++        if (product ? !nl_ordinary_copy_member_type(c, fields[f].type)
++                    : (t.field_count != 0 || fields[f].type == 2 ||
++                       (t.kind != NL_TYPE_NOMINAL && t.kind != NL_TYPE_BOOL &&
++                        t.kind != NL_TYPE_BYTE && t.kind != NL_TYPE_U8 &&
++                        t.kind != NL_TYPE_USIZE && t.kind != NL_TYPE_ADDR)))
+             return NL_CHECK_SEMANTIC_UNSUPPORTED;
+         for (size_t j = 0; j < f; ++j)
+             if (strcmp(fields[f].name, fields[j].name) == 0)
+@@ -1265,12 +1315,39 @@ NLCheckStatus nl_semantic_register_aggregate(NLSemanticContext *c,
+                 break;
+         }
+     }
++    if (status == NL_CHECK_OK && product) {
++        NLTypeEntry *entry = &candidate->types[id - 1];
++        NLNominalLayout layout;
++        if (!nl_nominal_layout(candidate, entry->field_types, count, &layout))
++            status = NL_CHECK_SEMANTIC_ERROR;
++        else {
++            entry->view.layout_known = true;
++            entry->view.size = layout.size;
++            entry->view.alignment = layout.alignment;
++        }
++    }
+     status = finish_candidate(c, candidate, status);
+     if (status == NL_CHECK_OK)
+         *out = id;
+     return status;
+ }
+ 
++NLCheckStatus nl_semantic_register_aggregate(NLSemanticContext *c,
++                                             const char *name,
++                                             const NLAggregateField *fields,
++                                             size_t count, NLTypeId *out)
++{
++    return register_aggregate(c, name, fields, count, false, out);
++}
++
++NLCheckStatus nl_sem_register_copy_product(NLSemanticContext *c,
++                                           const char *name,
++                                           const NLAggregateField *fields,
++                                           size_t count, NLTypeId *out)
++{
++    return register_aggregate(c, name, fields, count, true, out);
++}
++
+ bool nl_semantic_aggregate_field_view(const NLSemanticContext *c, NLTypeId type,
+                                       size_t index, NLAggregateField *out)
+ {
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 90147b7f423b722c6f70dd363d03bb5138823d65..64af97976460543f38dec8f4e672161b7c33cc13 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -7,6 +7,7 @@
+ #include "copy_old_result_internal.h"
+ #include "division_usize_internal.h"
+ #include "fixed_field_internal.h"
++#include "function_body_internal.h"
+ #include "guarded_usize_internal.h"
+ #include "h_origin_internal.h"
+ #include "if_field_internal.h"
+@@ -257,6 +258,8 @@ static bool enter(Check *check, NLSourceSpan span)
+     return true;
+ }
+ 
++static NLTypeId nominal_application(Check *, const NLSyntaxView *, bool);
++
+ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+ {
+     const NLSyntaxView *const node = nl_syntax_node_view(syntax);
+@@ -271,6 +274,8 @@ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+                                       node->kind == NL_SYNTAX_ARRAY4_TYPE,
+                                       &result),
+                    node->span);
++    } else if (node->kind == NL_SYNTAX_TYPE_APPLICATION) {
++        result = nominal_application(check, node, false);
+     } else if (node->kind == NL_SYNTAX_TYPE_NAME) {
+         for (size_t i = 0; i < check->context->type_count; ++i) {
+             const char *const name = check->context->types[i].name;
+@@ -902,6 +907,43 @@ static NLDomainId domain_reference(Check *check, NLValueId value,
+     return domain;
+ }
+ 
++static bool ordinary_copy_child_replace(Check *check, NLCheckedNodeId operand,
++                                        NLReferenceFacts reference,
++                                        NLSemanticPlaceView child)
++{
++    const NLSemanticContext *c = check->context;
++    const NLPlaceId owner = child.parent_aggregate;
++    const NLCheckedNodeView *actual = view(check, operand);
++    if (!check->in_function_body || !check->in_source_loan ||
++        check->allocated_slice || !owner || !reference.scope ||
++        actual->kind != NL_CHECKED_IDENTIFIER ||
++        !nl_ordinary_copy_product_type(c, child.type))
++        return false;
++    const NLSemanticPlaceView parent = c->places[owner - 1];
++    if (!parent.implicit_local || !parent.independent_root ||
++        !nl_ordinary_copy_product_type(c, parent.type))
++        return false;
++    for (NLCheckedNodeId id = 1; id < operand; ++id) {
++        const NLCheckedNodeView *header = view(check, id);
++        if (header->kind != NL_CHECKED_LOAN_HEADER ||
++            header->loan.scope != reference.scope)
++            continue;
++        return header->loan.implicit_local && !header->loan.from_ptr &&
++               !header->loan.is_exclusive &&
++               header->loan.access == NL_ACCESS_WRITE &&
++               header->loan.ref_symbol == actual->symbol &&
++               header->loan.place == reference.place &&
++               header->loan.incarnation == reference.incarnation &&
++               header->field.present && header->field.parent == owner &&
++               header->field.child == reference.place &&
++               header->field.index == child.parent_field_index &&
++               header->field.parent_incarnation == parent.incarnation &&
++               header->field.child_incarnation == child.incarnation &&
++               header->field.type == child.type;
++    }
++    return false;
++}
++
+ static bool scalar_root_type(Check *check, NLTypeId type, NLSourceSpan span)
+ {
+     const NLSemanticTypeKind kind = check->context->types[type - 1].view.kind;
+@@ -1265,7 +1307,15 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+         }
+         const NLPlaceId place = c->values[first - 1].reference.place;
+         const NLSemanticPlaceView old = c->places[place - 1];
+-        if (!scalar_root_type(check, old.type, view(check, args[0])->span)) {
++        /* A complete Copy product can be the actual child of an ordinary
++         * lexical field loan. It remains a child Change, never a root or an
++         * authority-bearing aggregate operation. */
++        const bool copy_child =
++            kind == NL_CHECKED_REPLACE &&
++            ordinary_copy_child_replace(check, args[0],
++                                        c->values[first - 1].reference, old);
++        if (!copy_child &&
++            !scalar_root_type(check, old.type, view(check, args[0])->span)) {
+             return false;
+         }
+         if (kind == NL_CHECKED_SWAP) {
+@@ -2761,6 +2811,19 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+             break;
+         }
+     }
++    /* A retained explicit producer is selected by the unit before CHECK.
++     * Ordinary function lookup still takes precedence. */
++    const NLFunctionEntry *producer = local_body_function(check);
++    if (!function_id && c->nominal_family &&
++        c->nominal_family->producer == syntax && producer && producer->body &&
++        producer->body->source == check->source && !producer->count &&
++        producer->result == nl_semantic_unit_type(c) &&
++        strcmp(producer->name, "main") == 0) {
++        if (!unshadowed_call_name(check, syntax->data.call.callee))
++            return 0;
++        return local_conversion(check, syntax, NL_TYPE_BYTE,
++                                LOCAL_CONVERSION_RECORD_OCTET);
++    }
+     if (function_id == 0) {
+         const bool to_u8 = equal_name(check, syntax->data.call.callee, "u8");
+         const bool to_byte =
+@@ -2773,14 +2836,6 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+                                     : to_u8 ? NL_TYPE_U8
+                                             : NL_TYPE_USIZE,
+                                     LOCAL_CONVERSION_NAMED);
+-        if (to_byte && c->nominal_family &&
+-            c->nominal_family->function == check->body_function &&
+-            c->nominal_family->producer == syntax) {
+-            if (!unshadowed_call_name(check, syntax->data.call.callee))
+-                return 0;
+-            return local_conversion(check, syntax, NL_TYPE_BYTE,
+-                                    LOCAL_CONVERSION_RECORD_OCTET);
+-        }
+         if (to_u8 && guarded_u8_context(check))
+             return local_conversion(check, syntax, NL_TYPE_U8,
+                                     LOCAL_CONVERSION_GUARDED_U8);
+@@ -3122,7 +3177,8 @@ static bool fixed_selection(Check *check, const NLSyntaxView *s,
+     if (symbol == 0 || !nl_fixed_type(c, c->bindings[symbol - 1].view.type) ||
+         nl_array4_type(c, c->bindings[symbol - 1].view.type)) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, s->span, "FIELD-PROFILE",
+-             "field base requires a direct Pair or completed recursive local");
++             "field base requires a direct completed product or recursive "
++             "local");
+         return false;
+     }
+     const NLSemanticBindingView b = c->bindings[symbol - 1].view;
+@@ -4419,9 +4475,7 @@ static NLTypeId nominal_application(Check *check, const NLSyntaxView *use,
+              "type argument is outside the selected nominal source profile");
+         return 0;
+     }
+-    NLTypeId instance = 0;
+-    if (!establish && check->body_function == c->nominal_family->function)
+-        instance = nl_nominal_lookup(c, actual);
++    NLTypeId instance = nl_nominal_lookup(c, actual);
+     if (actual == usize && (establish || instance)) {
+         /* Bind the native target at the first concrete usize application.
+          * Registration owns the candidate; replay validates its bound facts. */
+@@ -4438,13 +4492,13 @@ static NLTypeId nominal_application(Check *check, const NLSyntaxView *use,
+             return 0;
+         }
+     }
+-    if (establish &&
++    if (establish && !instance &&
+         !host(check, nl_nominal_instantiate(c, actual, &instance), use->span))
+         return 0;
+     if (!instance) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, use->span,
+              "NOMINAL-UNIT-PROFILE",
+-             "this nominal application needs its registered main body");
++             "this nominal application needs its completed source unit");
+     }
+     return instance;
+ }
+@@ -4537,11 +4591,41 @@ static NLValueId receive_aggregate_members(Check *check,
+     return value;
+ }
+ 
++/* Definitions own symbolic packages and never borrow an actual's placement. */
++static NLValueId unknown_product_member(Check *check, NLTypeId type,
++                                        NLSourceSpan span, size_t depth)
++{
++    if (depth >= NL_SEMANTIC_MAX_DEPTH) {
++        (void)host(check, NL_CHECK_RESOURCE_LIMIT, span);
++        return 0;
++    }
++    NLSemanticValueView package = {.type = type};
++    const NLTypeEntry *t = &check->context->types[type - 1];
++    if (!nl_ordinary_copy_product_type(check->context, type))
++        return new_value(check, package, span);
++    package.field_count = t->view.field_count;
++    for (size_t i = 0; i < package.field_count; ++i) {
++        package.fields[i] =
++            unknown_product_member(check, t->field_types[i], span, depth + 1);
++        if (!package.fields[i])
++            return 0;
++    }
++    return receive_aggregate_members(check, package, span);
++}
++
++static void retain_entry_world(const Check *, bool *);
++
+ static NLCheckedNodeId aggregate(Check *check, const NLSyntaxView *syntax)
+ {
+     const NLTypeId type = aggregate_type(check, syntax);
+     if (type == 0)
+         return 0;
++    const bool ordinary = nl_ordinary_copy_product_type(check->context, type);
++    if (check->result_world && ordinary &&
++        (nl_nominal_instance(check->context, type) ||
++         !nl_c17_pair_type(check->context, type,
++                           nl_semantic_core_type(check->context, NL_TYPE_U8))))
++        retain_entry_world(check, check->result_world);
+     const bool live_tail =
+         check->context->types[type - 1].live_tail_target != 0;
+     const bool producer =
+@@ -4553,12 +4637,15 @@ static NLCheckedNodeId aggregate(Check *check, const NLSyntaxView *syntax)
+              "LiveTail construction requires a proved producer call");
+         return 0;
+     }
+-    const bool instance = nl_nominal_instance(check->context, type);
++    const NLNominalFamily *family = check->context->nominal_family;
++    const bool closed_instance = family && family->function &&
++                                 family->function == check->body_function &&
++                                 nl_nominal_instance(check->context, type);
+     if (check->in_function_body && !avs_type(check->context, type) &&
+-        !instance && !live_tail) {
++        !ordinary && !live_tail) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "P8-BODY-PROFILE",
+-             "function-body aggregate admission is bounded to two u8 fields");
++             "function-body construction needs an eligible completed product");
+         return 0;
+     }
+     size_t indices[NL_SEMANTIC_MAX_FIELDS];
+@@ -4584,10 +4671,19 @@ static NLCheckedNodeId aggregate(Check *check, const NLSyntaxView *syntax)
+             expression(check, field->data.binding.initializer);
+         if (init == 0)
+             return 0;
+-        const NLValueId value = one_result(check, init);
++        const size_t index = indices[n];
++        const NLTypeId member = c->types[type - 1].field_types[index];
++        const NLTypeId unit = nl_semantic_unit_type(c);
++        const NLCheckedNodeView *initializer = view(check, init);
++        const bool stored_unit =
++            ordinary && member == unit && initializer->type == unit &&
++            !initializer->terminates && initializer->result_count == 0;
++        const NLValueId value =
++            stored_unit ? new_value(check, (NLSemanticValueView){.type = unit},
++                                    initializer->span)
++                        : one_result(check, init);
+         if (value == 0)
+             return 0;
+-        const size_t index = indices[n];
+         if (c->values[value - 1].type !=
+             c->types[type - 1].field_types[index]) {
+             fail(check, NL_CHECK_SEMANTIC_ERROR, view(check, init)->span,
+@@ -4595,8 +4691,8 @@ static NLCheckedNodeId aggregate(Check *check, const NLSyntaxView *syntax)
+                  "aggregate initializer type differs from registered field");
+             return 0;
+         }
+-        if (instance && c->values[value - 1].type ==
+-                            nl_semantic_core_type(c, NL_TYPE_BYTE)) {
++        if (closed_instance && c->values[value - 1].type ==
++                                   nl_semantic_core_type(c, NL_TYPE_BYTE)) {
+             const NLCheckedNodeView *actual = view(check, init);
+             if (!check->nominal_octet_symbol ||
+                 actual->kind != NL_CHECKED_IDENTIFIER ||
+@@ -4608,7 +4704,7 @@ static NLCheckedNodeId aggregate(Check *check, const NLSyntaxView *syntax)
+                 return 0;
+             }
+         }
+-        if (instance &&
++        if (closed_instance &&
+             c->values[value - 1].type ==
+                 nl_semantic_core_type(c, NL_TYPE_USIZE) &&
+             view(check, init)->kind != NL_CHECKED_USIZE_LITERAL) {
+@@ -4679,13 +4775,14 @@ static NLCheckedNodeId source_binding(Check *check, const NLSyntaxView *syntax)
+             !aggregate_fields(check, type, receivers, count, false, indices))
+             return 0;
+         if (check->in_function_body && !avs_type(check->context, type) &&
+-            !nl_nominal_instance(check->context, type) &&
++            !nl_ordinary_copy_product_type(check->context, type) &&
+             !(check->allocated_slice &&
+               (check->context->types[type - 1].one_backing_target != 0 ||
+                check->context->types[type - 1].live_tail_target != 0))) {
+             fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+                  "P8-BODY-PROFILE",
+-                 "function-body destructuring is bounded to two u8 fields");
++                 "function-body destructuring needs an eligible completed "
++                 "product");
+             return 0;
+         }
+     }
+@@ -4845,15 +4942,17 @@ static NLCheckedNodeId source_binding(Check *check, const NLSyntaxView *syntax)
+         }
+         if (nominal_producer)
+             check->nominal_octet_symbol = symbol;
+-        if (!multi && !destructure &&
+-            (check->context->values[values[i] - 1].type ==
+-                 nl_semantic_core_type(check->context, NL_TYPE_U8) ||
+-             nl_fixed_type(check->context,
+-                           check->context->values[values[i] - 1].type) ||
+-             (check->allocated_slice &&
+-              (check->context->values[values[i] - 1].type == 2 ||
+-               custody_type(check->context,
+-                            check->context->values[values[i] - 1].type)))))
++        const NLTypeId received = check->context->values[values[i] - 1].type;
++        const bool product_receiver =
++            destructure &&
++            nl_ordinary_copy_product_type(check->context, type) &&
++            nl_ordinary_copy_product_type(check->context, received);
++        if (product_receiver ||
++            (!multi && !destructure &&
++             (received == nl_semantic_core_type(check->context, NL_TYPE_U8) ||
++              nl_fixed_type(check->context, received) ||
++              (check->allocated_slice &&
++               (received == 2 || custody_type(check->context, received))))))
+             check->context
+                 ->places[check->context->bindings[symbol - 1].view.place - 1]
+                 .implicit_local = true;
+@@ -5648,6 +5747,8 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                   .function_scope_floor = scope_floor,
+                   .function_place_floor = place_floor,
+                   .body_function = view(caller, call_id)->function};
++    if (!body.definition && nl_ordinary_copy_product_type(c, function->result))
++        retain_entry_world(caller, &result_world);
+     body.body_call = call_id;
+     body.custody_recipient_body = function->custody_recipient;
+     if (function->custody_recipient) {
+@@ -5714,6 +5815,7 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+         unit_actual && unit_actual->kind == NL_CHECKED_IDENTIFIER &&
+         unit_actual->value_use == NL_VALUE_COPIED;
+     NLSymbolId copy_parameters[2] = {0};
++    bool exact_formals = !body.definition && function->count != 0;
+     for (size_t i = 0; i < function->count; ++i) {
+         const NLCheckedNodeView argument = *view(caller, arguments[i]);
+         NLValueId value =
+@@ -5739,6 +5841,10 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                                        value, binding_floor, &symbol),
+                   (NLSourceSpan){0}))
+             goto failure;
++        exact_formals &= argument.result_count == 1 &&
++                         argument.results[0].value == value &&
++                         argument.results[0].type == function->parameters[i] &&
++                         symbol == binding_floor + i + 1;
+         if (nl_ordinary_copy_product_type(c, argument.type)) {
+             c->places[c->bindings[symbol - 1].view.place - 1].implicit_local =
+                 true;
+@@ -5767,6 +5873,8 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                     .implicit_local = true;
+         }
+     }
++    if (exact_formals)
++        nl_h_custody_record_exact_formals(body.artifact, binding_floor + 1);
+     if (body.capture_copy_body && body.readonly_u8_parameter &&
+         !host(&body,
+               local_copy ? nl_copy_body_local_entry(
+@@ -13519,7 +13627,7 @@ static bool body_signature_type(const NLSemanticContext *c, NLTypeId type,
+ {
+     if (body_plain_type(c, type))
+         return true;
+-    if (parameter && nl_ordinary_copy_product_type(c, type))
++    if (nl_ordinary_copy_product_type(c, type))
+         return true;
+     const NLSemanticTypeView t = c->types[type - 1].view;
+     if (t.kind == NL_TYPE_SUM) {
+@@ -13688,23 +13796,9 @@ static bool check_definition(Check *registration, size_t function_id)
+                     goto failure;
+             }
+         }
+-        if (nl_ordinary_copy_product_type(c, type)) {
+-            /* A complete hypothetical formal is needed to check its body.
+-             * No member value or placement is taken from an actual caller. */
+-            value.field_count = t.field_count;
+-            for (size_t j = 0; j < t.field_count; ++j) {
+-                value.fields[j] =
+-                    new_value(&definition,
+-                              (NLSemanticValueView){
+-                                  .type = c->types[type - 1].field_types[j]},
+-                              span);
+-                if (value.fields[j] == 0)
+-                    goto failure;
+-            }
+-            values[i] = receive_aggregate_members(&definition, value, span);
+-        } else {
+-            values[i] = new_value(&definition, value, span);
+-        }
++        values[i] = nl_ordinary_copy_product_type(c, type)
++                        ? unknown_product_member(&definition, type, span, 0)
++                        : new_value(&definition, value, span);
+         if (values[i] != 0 && value.sum_payload != 0) {
+             c->values[value.sum_payload - 1].carrier = NL_CARRIER_SUM;
+             c->values[value.sum_payload - 1].sum_owner = values[i];
+@@ -13811,17 +13905,16 @@ NLCheckStatus nl_semantic_register_function_body(
+         }
+     if (!host(&check, nl_sem_clone(context, &check.context), root->span))
+         goto failure;
+-    if (!host(&check,
+-              nl_semantic_register_function(check.context, name, types, count,
+-                                            result, false, false),
++    NLFunctionBody *body = NULL;
++    if (!host(&check, nl_body_create(syntax, parameters, count, &body),
+               root->span))
+         goto failure;
+-    const size_t function_id = check.context->function_count;
+-    if (!host(&check,
+-              nl_body_create(syntax, parameters, count,
+-                             &check.context->functions[function_id - 1].body),
+-              root->span))
++    const NLCheckStatus registered = nl_sem_register_source_function(
++        check.context, name, types, count, result, body);
++    nl_body_release(body);
++    if (!host(&check, registered, root->span))
+         goto failure;
++    const size_t function_id = check.context->function_count;
+     check.lexical_octet_calls = local_octet_discard_unit(check.context);
+     if (!check_definition(&check, function_id))
+         goto failure;
+@@ -13995,6 +14088,74 @@ static bool nominal_field_initializers(const NLSyntaxView *aggregate)
+     return true;
+ }
+ 
++/* Keep the selected §21.4a producer prefix in the real main body.
++ * The original construction ties the producer to the named byte field.
++ * Subsequent ordinary value operations have their own checking rules. */
++static const NLSyntaxView *nominal_byte_prefix(const NLNominalFamily *family,
++                                               const NLFunctionBody *body)
++{
++    const NLSource *source = body->source;
++    const NLSyntaxView *block =
++        nl_syntax_node_view(nl_syntax_tree_root(body->syntax));
++    const NLSyntaxView *raw = NULL;
++    for (const NLSyntaxNode *n = block->data.block.items; n;
++         n = nl_syntax_next_argument(n)) {
++        const NLSyntaxView *bind = nl_syntax_node_view(n);
++        if (bind->kind != NL_SYNTAX_BINDING)
++            return NULL;
++        const NLSyntaxView *init =
++            nl_syntax_node_view(bind->data.binding.initializer);
++        if (init->kind == NL_SYNTAX_U8_LITERAL) {
++            raw = bind;
++            continue;
++        }
++        if (!raw || !local_octet_named_call(source, init, "byte") ||
++            init->data.call.argument_count != 1)
++            return NULL;
++        const NLSyntaxView *arg =
++            nl_syntax_node_view(init->data.call.arguments);
++        if (!arg || arg->kind != NL_SYNTAX_EXPR_NAME ||
++            !local_octet_same_name(source, raw->data.binding.name,
++                                   arg->data.name))
++            return NULL;
++        const NLSyntaxView *original =
++            nl_syntax_node_view(nl_syntax_next_argument(n));
++        if (!original || original->kind != NL_SYNTAX_BINDING)
++            return NULL;
++        const NLSyntaxView *product =
++            nl_syntax_node_view(original->data.binding.initializer);
++        if (product->kind != NL_SYNTAX_AGGREGATE ||
++            !local_octet_name(source, product->data.aggregate.type_name,
++                              family->name) ||
++            product->data.aggregate.count != family->field_count ||
++            !nominal_field_initializers(product))
++            return NULL;
++        const NLSyntaxNode *args = product->data.aggregate.type_arguments;
++        const NLSyntaxView *type = nl_syntax_node_view(args);
++        if (!type || type->kind != NL_SYNTAX_TYPE_NAME ||
++            !local_octet_name(source, type->data.name, "byte") ||
++            nl_syntax_next_argument(args))
++            return NULL;
++        for (const NLSyntaxNode *f = product->data.aggregate.fields; f;
++             f = nl_syntax_next_argument(f)) {
++            const NLSyntaxView *field = nl_syntax_node_view(f);
++            const NLSyntaxView *member =
++                nl_syntax_node_view(field->data.binding.initializer);
++            if (member->kind != NL_SYNTAX_EXPR_NAME ||
++                !local_octet_same_name(source, bind->data.binding.name,
++                                       member->data.name))
++                continue;
++            for (size_t i = 0; i < family->field_count; ++i)
++                if (!family->fields[i].type &&
++                    local_octet_name(source, field->data.binding.name,
++                                     family->fields[i].name))
++                    return init;
++        }
++        return NULL;
++    }
++    return NULL;
++}
++
+ static bool nominal_pattern_name(const Check *check,
+                                  const NLSyntaxView *pattern, NLSourceSpan name)
+ {
+@@ -14135,6 +14296,117 @@ cleanup:
+     return ok;
+ }
+ 
++typedef struct {
++    const NLSyntaxView *syntax;
++    char *name;
++    NLTypeId type;
++    bool resolving;
++} ProductDeclaration;
++
++static bool product_declaration_name(Check *check, const char *name)
++{
++    const NLSemanticContext *c = check->context;
++    if (c->nominal_family && strcmp(name, c->nominal_family->name) == 0)
++        return false;
++    for (size_t i = 0; i < c->type_count; ++i)
++        if (c->types[i].name && strcmp(name, c->types[i].name) == 0)
++            return false;
++    for (size_t i = 0; i < c->function_count; ++i)
++        if (strcmp(name, c->functions[i].name) == 0)
++            return false;
++    for (size_t i = 0; i < c->binding_count; ++i)
++        if (!c->bindings[i].hidden && strcmp(name, c->bindings[i].name) == 0)
++            return false;
++    return true;
++}
++
++static NLTypeId complete_copy_product(Check *check, ProductDeclaration *all,
++                                      size_t count, ProductDeclaration *d)
++{
++    if (d->type)
++        return d->type;
++    const NLSyntaxView *s = d->syntax;
++    if (d->resolving) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, s->data.avs_struct.name,
++             "PRODUCT-CONTAINMENT-CYCLE",
++             "cyclic by-value product containment");
++        return 0;
++    }
++    if (!enter(check, s->span))
++        return 0;
++    const size_t members = s->data.avs_struct.count;
++    NLAggregateField fields[NL_SEMANTIC_MAX_FIELDS] = {0};
++    d->resolving = true;
++    if (!members || members > NL_SEMANTIC_MAX_FIELDS) {
++        (void)host(check, NL_CHECK_RESOURCE_LIMIT, s->span);
++        goto done;
++    }
++    const NLSyntaxNode *n = s->data.avs_struct.fields;
++    for (size_t i = 0; i < members; ++i, n = nl_syntax_next_argument(n)) {
++        const NLSyntaxView *member = nl_syntax_node_view(n);
++        const NLSyntaxNode *syntax = member->data.parameter.type;
++        const NLSyntaxView *t = nl_syntax_node_view(syntax);
++        const NLSourceSpan label = member->data.parameter.name;
++        for (size_t j = 0; j < i; ++j)
++            if (equal_name(check, label, fields[j].name)) {
++                fail(check, NL_CHECK_SEMANTIC_ERROR, label,
++                     "PRODUCT-DUPLICATE-FIELD", "duplicate product field");
++                goto done;
++            }
++        fields[i].name = source_name_copy(check, label);
++        if (!fields[i].name)
++            goto done;
++        ProductDeclaration *dependency = NULL;
++        if (t->kind == NL_SYNTAX_TYPE_NAME)
++            for (size_t j = 0; j < count; ++j)
++                if (equal_name(check, t->data.name, all[j].name)) {
++                    dependency = &all[j];
++                    break;
++                }
++        fields[i].type =
++            dependency ? complete_copy_product(check, all, count, dependency)
++                       : check_type(check, syntax);
++        if (!fields[i].type)
++            goto done;
++        if (!nl_ordinary_copy_member_type(check->context, fields[i].type)) {
++            fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, t->span,
++                 "PRODUCT-MEMBER-TYPE",
++                 "member needs a completed ordinary storable Copy type");
++            goto done;
++        }
++    }
++    const NLCheckStatus status = nl_sem_register_copy_product(
++        check->context, d->name, fields, members, &d->type);
++    if (status == NL_CHECK_SEMANTIC_ERROR)
++        fail(check, status, s->span, "PRODUCT-TARGET-LAYOUT",
++             "no coherent layout for the declared product on this target");
++    else
++        (void)host(check, status, s->span);
++done:
++    for (size_t i = 0; i < members && i < NL_SEMANTIC_MAX_FIELDS; ++i)
++        free((void *)fields[i].name);
++    d->resolving = false;
++    --check->depth;
++    return d->type;
++}
++
++/* Only the unpublished source unit establishes instances. Both independent
++ * definitions and invocation replay resolve the same completed IDs. */
++static bool complete_nominal_applications(Check *check,
++                                          const NLSyntaxTree *tree)
++{
++    for (const NLSyntaxNode *n = tree->nodes; n; n = n->owned_next) {
++        const NLSyntaxView *v = nl_syntax_node_view(n);
++        if ((v->kind == NL_SYNTAX_TYPE_APPLICATION ||
++             v->kind == NL_SYNTAX_AGGREGATE ||
++             v->kind == NL_SYNTAX_AGGREGATE_BINDING) &&
++            v->data.aggregate.type_arguments &&
++            !nominal_application(check, v, true))
++            return false;
++    }
++    return true;
++}
++
+ static bool register_recursive(Check *check, const NLSyntaxView *s,
+                                NLTypeId *registered)
+ {
+@@ -14228,11 +14500,11 @@ register_function_unit(NLSemanticContext *context,
+     Check check = {.source = nl_syntax_tree_source(inputs[0]),
+                    .closure_probe = closure_probe};
+     FunctionDeclaration *declarations = NULL;
++    ProductDeclaration *products = NULL;
+     const NLSyntaxView *recursive = NULL, *avs = NULL, *five_writer = NULL;
+     const NLSyntaxView *family = NULL;
+-    size_t recursive_input = 0, avs_input = 0;
+-    bool avs_leading = false;
+-    size_t total = 0, input = 0;
++    size_t recursive_input = 0, avs_input = 0, family_input = 0;
++    size_t total = 0, product_count = 0, input = 0;
+     if (context->nominal_family) {
+         fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, (NLSourceSpan){0},
+              "NOMINAL-UNIT-PROFILE",
+@@ -14261,26 +14533,27 @@ register_function_unit(NLSemanticContext *context,
+                 continue;
+             }
+             if (s->kind == NL_SYNTAX_NOMINAL_FAMILY) {
+-                if (family || count != 1 ||
+-                    n != root->data.function_unit.declarations) {
++                if (family || count != 1) {
+                     fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, s->span,
+                          "NOMINAL-UNIT-PROFILE",
+-                         "requires one leading nominal family");
++                         "one nominal family belongs to one physical input");
+                     goto failure;
+                 }
+                 family = s;
++                family_input = input;
+                 continue;
+             }
+             if (s->kind == NL_SYNTAX_AVS_STRUCT) {
+-                if (avs != NULL) {
+-                    fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, s->span,
+-                         "AVS-UNIT-PROFILE",
+-                         "requires exactly one two-u8 nominal declaration");
++                ProductDeclaration *storage =
++                    realloc(products, (product_count + 1) * sizeof(*storage));
++                if (!storage) {
++                    (void)host(&check, NL_CHECK_OUT_OF_MEMORY, s->span);
+                     goto failure;
+                 }
++                products = storage;
++                products[product_count++] = (ProductDeclaration){.syntax = s};
+                 avs = s;
+                 avs_input = input;
+-                avs_leading = n == root->data.function_unit.declarations;
+                 continue;
+             }
+             if (total == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS) {
+@@ -14304,44 +14577,83 @@ register_function_unit(NLSemanticContext *context,
+                 goto failure;
+         }
+     }
+-    /* Collect the complete closed category before registering either type.
+-     * All nominal completion and all signatures/definitions share the clone;
+-     * failure at any point discards the entire transaction. No issuer delta. */
+-    const bool mixed = avs != NULL && recursive != NULL;
++    /* Completion and all signatures/definitions share the unpublished clone. */
++    const bool mixed = avs && recursive;
+     if (family) {
+-        input = 0;
+-        check.source = nl_syntax_tree_source(inputs[0]);
+-        if (!register_nominal_family(&check, family))
+-            goto failure;
+-        if (avs || recursive || closure_probe || total != 1 ||
+-            strcmp(declarations[0].name, "main") != 0 ||
+-            declarations[0].syntax->data.function.count) {
++        input = family_input;
++        check.source = nl_syntax_tree_source(inputs[input]);
++        if (recursive || closure_probe) {
+             fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, family->span,
+                  "NOMINAL-UNIT-PROFILE",
+-                 "requires one ordinary main after the family");
++                 "ordinary families do not extend a separate source profile");
+             goto failure;
+         }
+-        const NLTypeId result =
+-            check_type(&check, declarations[0].syntax->data.function.result);
+-        if (result != nl_semantic_unit_type(check.context)) {
+-            fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, family->span,
+-                 "NOMINAL-UNIT-PROFILE", "nominal main must produce unit");
++        for (size_t i = 0; i < total; ++i)
++            if (strcmp(declarations[i].name, "main") == 0 &&
++                family->span.end_byte >
++                    declarations[i].syntax->span.start_byte) {
++                fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, family->span,
++                     "NOMINAL-UNIT-PROFILE",
++                     "the family declaration precedes main in its input");
++                goto failure;
++            }
++        if (!register_nominal_family(&check, family))
+             goto failure;
+-        }
+     }
+-    if (avs != NULL) {
+-        check.source = nl_syntax_tree_source(inputs[avs_input]);
++    if (avs) {
+         input = avs_input;
+-        if (count != 1 || (!mixed && !avs_leading) ||
+-            (mixed && recursive->data.avs_struct.count != 2)) {
++        check.source = nl_syntax_tree_source(inputs[input]);
++        if (count != 1 || (mixed && (product_count != 1 ||
++                                     recursive->data.avs_struct.count != 2))) {
+             fail(&check, NL_CHECK_SEMANTIC_UNSUPPORTED, avs->span,
+                  "AVS-UNIT-PROFILE",
+-                 "requires one leading T input or one one-link H plus T input");
++                 "requires one input or the exact completed H plus T profile");
+             goto failure;
+         }
+-        if (!register_avs(&check, avs))
++        if (!mixed) {
++            /* Resolve the entire declaration namespace before any field. */
++            for (size_t i = 0; i < product_count; ++i) {
++                ProductDeclaration *d = &products[i];
++                const NLSourceSpan name = d->syntax->data.avs_struct.name;
++                if (!lexical_source_name(&check, name))
++                    goto failure;
++                d->name = source_name_copy(&check, name);
++                if (!d->name)
++                    goto failure;
++                bool fresh = product_declaration_name(&check, d->name);
++                for (size_t j = 0; j < i; ++j)
++                    fresh &= strcmp(d->name, products[j].name) != 0;
++                for (size_t j = 0; j < total; ++j)
++                    fresh &= strcmp(d->name, declarations[j].name) != 0;
++                if (!fresh) {
++                    fail(&check, NL_CHECK_SEMANTIC_ERROR, name,
++                         "AVS-DECL-REGISTRATION",
++                         "product declaration conflicts with established name");
++                    goto failure;
++                }
++            }
++        }
++    }
++    if (family)
++        for (size_t i = 0; i < total; ++i)
++            if (strcmp(declarations[i].name,
++                       check.context->nominal_family->name) == 0) {
++                fail(&check, NL_CHECK_SEMANTIC_ERROR,
++                     declarations[i].syntax->data.function.name,
++                     "P11-DUPLICATE-FUNCTION",
++                     "ordinary declaration name already established");
++                goto failure;
++            }
++    if (count == 1 && !recursive) {
++        if (!complete_nominal_applications(&check, inputs[0]))
+             goto failure;
++        for (size_t i = 0; i < product_count; ++i)
++            if (!complete_copy_product(&check, products, product_count,
++                                       &products[i]))
++                goto failure;
+     }
++    if (mixed && !register_avs(&check, avs))
++        goto failure;
+     if (recursive != NULL) {
+         check.source = nl_syntax_tree_source(inputs[recursive_input]);
+         input = recursive_input;
+@@ -14479,17 +14791,31 @@ register_function_unit(NLSemanticContext *context,
+             }
+             ++owner_receivers;
+         } else {
+-            if (!body_signature_type(check.context, result, false))
++            if (!body_signature_type(check.context, result, false) ||
++                (mixed && nl_ordinary_copy_product_type(check.context, result)))
+                 goto signature_limit;
+             for (size_t j = 0; j < parameter; ++j)
+                 if (!body_signature_type(check.context, types[j], true))
+                     goto signature_limit;
+         }
+-        if (!host(&check,
+-                  nl_semantic_register_function(check.context, d->name, types,
+-                                                parameter, result, false,
+-                                                false),
+-                  s->span))
++        NLCheckStatus registered;
++        if (nl_ordinary_copy_product_type(check.context, result)) {
++            NLFunctionBody *body = NULL;
++            const NLSourceSpan span =
++                nl_syntax_node_view(s->data.function.body)->span;
++            if (!host(&check,
++                      nl_body_create_span(check.source, span, d->parameters,
++                                          parameter, &body),
++                      span))
++                goto failure;
++            registered = nl_sem_register_source_function(
++                check.context, d->name, types, parameter, result, body);
++            nl_body_release(body);
++        } else {
++            registered = nl_semantic_register_function(
++                check.context, d->name, types, parameter, result, false, false);
++        }
++        if (!host(&check, registered, s->span))
+             goto failure;
+         d->function = check.context->function_count;
+         check.context->functions[d->function - 1].owner_receiver = owner;
+@@ -14565,24 +14891,40 @@ register_function_unit(NLSemanticContext *context,
+             strcmp(d->name, "main") == 0 &&
+             contains_address_inequality(d->tree, span);
+         const NLCheckStatus created =
+-            address_main
++            f->body ? NL_CHECK_OK
++            : address_main
+                 ? nl_body_create_address_main_span(check.source, span, &f->body)
+                 : nl_body_create_span(check.source, span, d->parameters,
+                                       f->count, &f->body);
+         if (!host(&check, created, span))
+             goto failure;
+-        if (family) {
+-            check.context->nominal_family->function = d->function;
+-            check.source = f->body->source;
+-            if (!nominal_main_profile(
+-                    &check, nl_syntax_node_view(
+-                                nl_syntax_tree_root(f->body->syntax)))) {
+-                check.diagnostic.span.start_byte += span.start_byte;
+-                check.diagnostic.span.end_byte += span.start_byte;
+-                goto failure;
++        if (family && !avs && total == 1 && !f->count &&
++            f->result == nl_semantic_unit_type(check.context) &&
++            strcmp(d->name, "main") == 0) {
++            /* Preserve previously admitted closed units and their output.
++             * A different ordinary shape is checked by the common rule. */
++            Check closed = check;
++            closed.source = f->body->source;
++            if (nominal_main_profile(
++                    &closed,
++                    nl_syntax_node_view(nl_syntax_tree_root(f->body->syntax))))
++                check.context->nominal_family->function = d->function;
++            else {
++                check.context->nominal_family->producer = NULL;
++                if (closed.status != NL_CHECK_SEMANTIC_UNSUPPORTED) {
++                    check.status = closed.status;
++                    check.diagnostic = closed.diagnostic;
++                    check.diagnostic.span.start_byte += span.start_byte;
++                    check.diagnostic.span.end_byte += span.start_byte;
++                    goto failure;
++                }
+             }
+-            check.source = nl_syntax_tree_source(d->tree);
+         }
++        if (family && !check.context->nominal_family->function && !f->count &&
++            f->result == nl_semantic_unit_type(check.context) &&
++            strcmp(d->name, "main") == 0)
++            check.context->nominal_family->producer =
++                nominal_byte_prefix(check.context->nominal_family, f->body);
+     }
+     /* Symbolic obligations are checked before any ordinary definition walks a
+      * known call, independent of declaration/name order or favorable callers.
+@@ -14624,6 +14966,9 @@ failure:
+             free((void *)declarations[i].parameters[j].name);
+     }
+     free(declarations);
++    for (size_t i = 0; i < product_count; ++i)
++        free(products[i].name);
++    free(products);
+     nl_semantic_destroy(check.context);
+     if (check.status != NL_CHECK_OK && diagnostic != NULL)
+         *diagnostic = (NLFunctionUnitDiagnostic){input, check.diagnostic};
+diff --git a/tests/p2119/run.py b/tests/p2119/run.py
+index 916a0798b7f533c0748ffb9276fc8336ec9fd4a1..550a38544108834edd29533eed4053ca4cd6e357 100644
+--- a/tests/p2119/run.py
++++ b/tests/p2119/run.py
+@@ -148,7 +148,7 @@ def check_negatives(folder, compiler):
+         ("shadowed_producer", BASE.replace(PRODUCER, "    let byte = u8(1);\n" + PRODUCER), "P3-NOT-CALLABLE"),
+         ("unavailable_u8", late_u8, "P3-UNKNOWN-BINDING"),
+         ("byte_as_u8", BASE.replace("reserve: u8(29)", "reserve: octet"), "P5-FIELD-TYPE"),
+-        ("late_byte", late_byte, "NOMINAL-BODY-PROFILE"),
++        ("late_byte", late_byte, "P3-UNKNOWN-CALLEE"),
+         ("unavailable_byte_source", BASE.replace(PRODUCER, OCTET + RAW), "P3-UNKNOWN-BINDING"),
+         ("unbound_exclusive_argument", unbound_type, "P3-UNKNOWN-TYPE"),
+         ("unbound_contextual_rhs", MIDDLE_U8.replace("= second;", "= into_slot;"), "P3-UNKNOWN-BINDING"),
+diff --git a/tests/p2127/run.py b/tests/p2127/run.py
+index dd91773bc7b0db70089b66bebdccf202926774ef..239817bf26b2cad1287793b3720ed065ebdb47bf 100644
+--- a/tests/p2127/run.py
++++ b/tests/p2127/run.py
+@@ -3,12 +3,24 @@ import json
+ import os
+ from pathlib import Path
+ import re
++import runpy
+ import subprocess
+ import sys
+ from tempfile import TemporaryDirectory
+ 
+ from cases import negative, positive
+ 
++annotate = runpy.run_path(
++    str(Path(__file__).resolve().parent.parent / "p2032" / "observer.py")
++)["annotated"]
++
++PRODUCT_POSITIVES = {
++    "named_wide": b"300,19,300,19,300\n",
++    "calculated_wide": b"19,300,19,300\n",
++    "later_arithmetic": b"19,300,19,301\n",
++    "third_original": b"173,173,73,73,513,73,513\n",
++}
++
+ RAW = os.environ.get("P2127_RAW")
+ RAW = Path(RAW) if RAW else None
+ 
+@@ -178,6 +190,25 @@ def check_cases(root, compiler, probe, host, sanitizer):
+         absent = root / f"{name}-absent.c"
+         existing.write_bytes(b"prior verified output\n")
+         before = retained(existing)
++        # Keep the old inputs. §16.4 selects exact initializer expressions
++        # and later uses of the copied fields in the ordinary product path.
++        if name in PRODUCT_POSITIVES:
++            checked = run(f"{name}/check", compiler, "--check", source)
++            assert not checked.stdout and not checked.stderr
++            code = run(f"{name}/c17", compiler, source).stdout
++            run(f"{name}/named", compiler, "--emit-c17-to", existing, source)
++            assert existing.read_bytes() == code
++            assert b"sizeof(size_t)" in code and b"_Alignof(size_t)" in code
++            observer = root / f"{name}-observer.c"
++            observer.write_bytes(annotate(code, (b"uint8_t", b"size_t")))
++            for opt in ("-O0", "-O2"):
++                binary = root / name
++                run(f"{name}/native{opt}", host, *strict, opt, observer, "-o", binary)
++                result = run(f"{name}/run{opt}", binary)
++                assert result.stdout == PRODUCT_POSITIVES[name] and not result.stderr
++            continue
++        if name == "additional_pattern":
++            code = "P5-DUPLICATE-BINDING"
+         for phase, args in (("check", ["--check"]), ("c17", []),
+                             ("named", ["--emit-c17-to", existing]),
+                             ("absent", ["--emit-c17-to", absent])):
+diff --git a/tests/p2150/run.py b/tests/p2150/run.py
+index f36b770181fad9803189541044822a1a27554bb2..d65df4b68bf628b7cd9153275189e4b92e67268e 100644
+--- a/tests/p2150/run.py
++++ b/tests/p2150/run.py
+@@ -70,7 +70,7 @@ def main(compiler, owned, host, sanitizer):
+             ("unused-bad-field", "FIELD-UNKNOWN-FIELD"),
+             ("bad-scalar-actual", "P3-TYPE-MISMATCH"),
+             ("bad-bool-actual", "P3-TYPE-MISMATCH"),
+-            ("different-nominal", "AVS-DECL-PROFILE"),
++            ("different-nominal", "P3-TYPE-MISMATCH"),
+         ):
+             folder = root / name
+             folder.mkdir()
+diff --git a/tests/p2155/owned.c b/tests/p2155/owned.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..1dfe8af43e14a07799f24f34a2aa032b03a8820e
+--- /dev/null
++++ b/tests/p2155/owned.c
+@@ -0,0 +1,120 @@
++#include "../support/node_checked.h"
++
++static bool print_package(const NLSemanticContext *c, NLTypeId type,
++                          NLValueId id, size_t depth)
++{
++    NLSemanticValueView value;
++    CHECK(depth < NL_SEMANTIC_MAX_DEPTH &&
++          nl_semantic_value_view(c, id, &value) && value.type == type);
++    if (value.field_count) {
++        printf(" (");
++        for (size_t i = 0; i < value.field_count; ++i) {
++            NLAggregateField field;
++            CHECK(nl_semantic_aggregate_field_view(c, type, i, &field) &&
++                  print_package(c, field.type, value.fields[i], depth + 1));
++        }
++        printf(" )");
++    } else if (type == nl_semantic_unit_type(c)) {
++        CHECK(!value.scalar_known && !value.scalar_value);
++        printf(" unit");
++    } else if (value.scalar_known) {
++        printf(" %zu", value.scalar_value);
++    } else {
++        printf(" unknown");
++    }
++    return true;
++}
++
++static bool observe(const NLCheckedFragment *f, NLTypeId *record_type)
++{
++    const NLSemanticContext *c = nl_checked_context(f);
++    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(f); ++id) {
++        const NLCheckedNodeView *n = nl_checked_node_view(f, id);
++        const NLCheckedFragment *body = nl_checked_call_body(f, id);
++        if (body) {
++            CHECK(nl_checked_context(body) == c && n->body_backed);
++            const NLCheckedNodeView *root =
++                nl_checked_node_view(body, nl_checked_root(body));
++            CHECK(root && root->kind == NL_CHECKED_BLOCK);
++            for (NLCheckedNodeId a = n->first_argument; a;) {
++                const NLCheckedNodeView *arg = nl_checked_node_view(f, a);
++                CHECK(arg && arg->result_count == 1 &&
++                      arg->type == arg->parameter_type);
++                a = arg->next_argument;
++            }
++            if (n->result_count) {
++                const NLCheckedResult actual =
++                    root->terminates ? root->returned : root->results[0];
++                NLSemanticValueView product;
++                CHECK(n->result_count == 1 && actual.type == n->type &&
++                      actual.value == n->results[0].value &&
++                      nl_semantic_value_view(c, actual.value, &product));
++                if (product.field_count) {
++                    *record_type = actual.type;
++                    printf("product");
++                    for (size_t i = 0; i < product.field_count; ++i) {
++                        NLAggregateField field;
++                        CHECK(
++                            nl_semantic_aggregate_field_view(c, actual.type, i,
++                                                             &field) &&
++                            print_package(c, field.type, product.fields[i], 0));
++                    }
++                    puts("");
++                }
++            }
++            CHECK(observe(body, record_type));
++        }
++        if (n->kind == NL_CHECKED_LOAN_HEADER && n->field.present) {
++            NLSemanticScopeView scope;
++            CHECK(nl_semantic_scope_view(c, n->loan.scope, &scope) &&
++                  !scope.active && n->loan.body_nonescape_proved &&
++                  n->loan.place == n->field.child);
++        }
++        if (n->kind == NL_CHECKED_REPLACE) {
++            const NLCheckedField *e = &n->field;
++            NLSemanticValueView old, next;
++            CHECK(e->present && n->result_count == 1 &&
++                  e->old_value == n->results[0].value &&
++                  e->access == NL_ACCESS_WRITE && e->parent != e->child &&
++                  e->child_fact != e->child_post_fact &&
++                  e->parent_fact != e->parent_post_fact &&
++                  nl_semantic_value_view(c, e->old_value, &old) &&
++                  nl_semantic_value_view(c, e->new_value, &next) &&
++                  old.type == next.type);
++            printf("change %zu", e->index);
++            CHECK(print_package(c, old.type, e->old_value, 0) &&
++                  print_package(c, next.type, e->new_value, 0));
++            puts("");
++        }
++    }
++    return true;
++}
++
++static bool opaque_stays_refused(NLSemanticContext *c, NLTypeId type)
++{
++    if (!type)
++        return true;
++    NLSemanticSnapshot before, after;
++    CHECK(nl_semantic_snapshot(c, &before) &&
++          nl_semantic_register_function(c, "opaque", NULL, 0, type, false,
++                                        false) ==
++              NL_CHECK_SEMANTIC_UNSUPPORTED &&
++          nl_semantic_snapshot(c, &after) &&
++          before.functions == after.functions &&
++          before.bindings == after.bindings && before.values == after.values &&
++          before.places == after.places);
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    TestNode n = {0};
++    NLTypeId record_type = 0;
++    const bool ok = argc == 2 && node_checked_load(argv[1], &n) &&
++                    observe(n.entry, &record_type) &&
++                    opaque_stays_refused(n.context, record_type);
++    if (ok)
++        printf("proof %d\n", nl_checked_proof_class(n.entry));
++    node_checked_destroy(&n);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2155/r675_current.py b/tests/p2155/r675_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2ceda17b3f5d5e7c420000b7db8d3beb3286494
+--- /dev/null
++++ b/tests/p2155/r675_current.py
+@@ -0,0 +1,39 @@
++"""Recheck R675 with the current declaration rule, retaining the original runner."""
++
++from pathlib import Path
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++tests = Path(__file__).resolve().parents[1]
++history = tests / "r675"
++historical_main = runpy.run_path(str(history / "blind_test.py"))["main"]
++original = historical_main.__globals__["negative"]
++support = runpy.run_path(str(tests / "p1984" / "run.py"))
++invoke, native = support["invoke"], support["native"]
++
++
++def current_case(compiler, name, strict=False):
++    if name != "negative_decl_type":
++        return original(compiler, name, strict)
++    # Draft17.47 admits this exact declaration. All other historical cases
++    # retain their original assertions and their original runner.
++    source = history / (name + ".nl")
++    check = invoke(compiler, "--check", source)
++    assert check.returncode == 0 and not (check.stdout or check.stderr), check
++    emitted = invoke(compiler, source)
++    assert emitted.returncode == 0 and emitted.stdout and not emitted.stderr, emitted
++    with TemporaryDirectory(prefix="p2155-r675-current-") as directory:
++        folder = Path(directory)
++        output = folder / "named.c"
++        named = invoke(compiler, "--emit-c17-to", output, source)
++        assert named.returncode == 0 and not (named.stdout or named.stderr), named
++        assert output.read_bytes() == emitted.stdout
++        native(folder, sys.argv[3], sys.argv[4], emitted.stdout, b"")
++    print("R675 historical declaration accepted and executed under Draft17.47")
++    return 0
++
++
++historical_main.__globals__["negative"] = current_case
++sys.exit(historical_main())
+diff --git a/tests/p2155/run.py b/tests/p2155/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6bab44ddb241c8a32486df2741283027584e845e
+--- /dev/null
++++ b/tests/p2155/run.py
+@@ -0,0 +1,136 @@
++"""Real result, source order and scoped field change for ordinary Copy calls."""
++
++from pathlib import Path
++import re
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++here = Path(__file__).resolve().parent
++tests = here.parent
++support = runpy.run_path(str(tests / "p1997" / "run.py"))
++invoke, emit, native, check_refusal = (
++    support[key] for key in ("invoke", "emit", "native", "check_refusal")
++)
++annotated = runpy.run_path(str(tests / "p2032" / "observer.py"))["annotated"]
++
++CASES = {
++    "roundtrip": ("product 194 71\nproof 1\n", "71,194\n71,71,194,194\n"),
++    "constructed-result": (
++        "product 173 61\nproduct 89 149\nproof 1\n",
++        "61,61\n173,173\n149,149\n89,89\n89,149,173\n173,23,61,173\n",
++    ),
++    "local-replace": (
++        "change 1 71 203\nproof 1\n",
++        "change 1 71 203\n203,71,203,194,71\n203,71,194,203\n",
++    ),
++    "result-and-replace": (
++        "product 71 203\nchange 1 194 203\nproof 1\n",
++        "change 1 194 203\n203,71,194,71\n",
++    ),
++    "shadow-replace": (
++        "product 231 188\nchange 0 29 231\nproof 1\n",
++        "change 0 29 231\n231,188,29,188\n",
++    ),
++    "plain-control": ("proof 1\n", "1,1,71,194\n2,3,1,71,71,194\n"),
++    "forward-product-selected-old": (
++        "product unknown ( 1 ) 77\nchange 0 4098 6501\n"
++        "product 4098 ( 1 ) 77\nproof 1\n",
++        "change 0 4098 6501\n1,77,4098,1,4098\n",
++    ),
++    "forward-product-selected-limit": (
++        "product unknown ( 0 ) 77\nchange 0 4098 6501\n"
++        "product 4098 ( 0 ) 77\nproof 1\n",
++        "change 0 4098 6501\n0,77,9254,0,4098\n",
++    ),
++    "applied-call": (
++        "product ( 17 7729 )\nchange 1 4097 7729\nproof 1\n",
++        "change 1 4097 7729\n7729,17,4097\n",
++    ),
++    "nested-replace": (
++        "product ( 7311 ) 23\nchange 0 ( 4019 ) ( 7311 )\nproof 1\n",
++        "change 0 4019 7311\n23,7311,4019\n",
++    ),
++    "unit-member": ("product unit\nproof 1\n", "0\n"),
++    "byte-call": ("product 7 126\nproof 1\n", "126,126,126\n"),
++}
++
++
++def trace_change(code, member):
++    pointers = dict(re.findall(
++        rb"(?:uint8_t|size_t|nl_type_\d+) \*const (nl_local_\d+) = &nl_local_\d+\.f(\d+);",
++        code,
++    ))
++    stores = list(re.finditer(rb"\*(nl_local_\d+) = nl_incoming_(\d+);", code))
++    assert len(pointers) == len(stores) == 1
++    store = stores[0]
++    pointer, incoming = store.groups()
++    observation = (
++        b'\n        printf("change ' + pointers[pointer] + b' %ju %ju\\n", '
++        b"(uintmax_t)nl_replace_old_" + incoming + member + b", (uintmax_t)(*"
++        + pointer + b")" + member + b");"
++    )
++    return code[:store.end()] + observation + code[store.end():]
++
++
++def main(compiler, owned, host, sanitizer):
++    with TemporaryDirectory(prefix="p2155-copy-product-") as directory:
++        root = Path(directory)
++        for name, (proof, trace) in CASES.items():
++            folder = root / name
++            folder.mkdir()
++            src = here / "source" / f"{name}.nl"
++            code = emit(compiler, folder, src.read_text(), True)
++            result = invoke(owned, src)
++            assert result.returncode == 0 and not result.stderr, result
++            assert result.stdout == proof.encode(), result
++            assert b"_Static_assert(offsetof(" in code and b"_Alignof(" in code
++            if name.startswith("forward-product") or name == "applied-call":
++                assert b"sizeof(size_t)" in code and b"_Alignof(size_t)" in code
++            native(folder, host, sanitizer, code, b"")
++            observed = annotated(code, (b"uint8_t", b"size_t", b"_Bool"))
++            if trace.startswith("change "):
++                observed = trace_change(observed, b".f0" if name == "nested-replace" else b"")
++            native(folder, host, sanitizer, observed, trace.encode())
++        scalar = root / "predicate-only"
++        scalar.mkdir()
++        emit(compiler, scalar, (here / "source" / "predicate-only.nl").read_text(), False)
++
++        for name in ("unused-library", "byte-library"):
++            path = here / "source" / f"{name}.nl"
++            check = invoke(compiler, "--check", path)
++            assert check.returncode == 0 and not (check.stdout or check.stderr), check
++            no_entry = invoke(compiler, path)
++            assert no_entry.returncode == 3 and not no_entry.stdout, no_entry
++
++        for name, diagnostic in (
++            ("wrong-actual", "P3-TYPE-MISMATCH"),
++            ("wrong-return", "P9-RETURN-TYPE"),
++            ("escaping-loan", "P8-EXIT-DEPENDENCY"),
++            ("unused-cycle", "PRODUCT-CONTAINMENT-CYCLE"),
++            ("authority-member", "PRODUCT-MEMBER-TYPE"),
++            ("product-if", "P13-JOIN-PRECISION"),
++        ):
++            folder = root / name
++            folder.mkdir()
++            check_refusal(folder, compiler,
++                          (here / "source" / f"{name}.nl").read_text(), diagnostic)
++
++        byte = (here / "source" / "byte-call.nl").read_text()
++        for name, text, diagnostic in (
++            ("byte-shadowed", byte.replace("    let raw", "    let byte = u8(0);\n    let raw"),
++             "P3-NOT-CALLABLE"),
++            ("byte-ineligible-operand", byte.replace("let raw = u8(126)", "let raw = usize(126)"),
++             "P3-UNKNOWN-CALLEE"),
++            ("byte-u8-identity", byte.replace("input: Envelope<byte>", "input: Envelope<u8>")
++                                      .replace(" -> Envelope<byte> ", " -> Envelope<u8> "),
++             "P3-TYPE-MISMATCH"),
++        ):
++            folder = root / name
++            folder.mkdir()
++            check_refusal(folder, compiler, text, diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2155/source/applied-call.nl b/tests/p2155/source/applied-call.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..de17ae86d3aab0ea1480aed4caff005db189341b
+--- /dev/null
++++ b/tests/p2155/source/applied-call.nl
+@@ -0,0 +1,15 @@
++struct Tag<K> { label: u8, payload: K }
++struct Recorded { slot: Tag<usize> }
++fn update(source: Tag<usize>, next: usize) -> Recorded {
++    let old = loan_write(source@payload) { |w| replace(w, next) };
++    let changed = source@payload;
++    let record = Recorded { slot: Tag<usize> { payload: changed, label: source@label } };
++    record
++}
++fn main() -> unit {
++    let device = Tag<usize> { label: u8(17), payload: usize(4097) };
++    let Recorded { slot } = update(device, usize(7729));
++    let Tag<usize> { payload, label } = slot;
++    let original = device@payload;
++    unit
++}
+diff --git a/tests/p2155/source/authority-member.nl b/tests/p2155/source/authority-member.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb0c61cbe5a67404ba2b8a86160eb3175298056b
+--- /dev/null
++++ b/tests/p2155/source/authority-member.nl
+@@ -0,0 +1,2 @@
++struct Unselected { address: ptr<u8> }
++fn main() -> unit { unit }
+diff --git a/tests/p2155/source/byte-call.nl b/tests/p2155/source/byte-call.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b397cb5e1c189f8fd764f9f27343a08423d6040
+--- /dev/null
++++ b/tests/p2155/source/byte-call.nl
+@@ -0,0 +1,10 @@
++struct Envelope<T> { marker: u8, payload: T }
++fn pass(input: Envelope<byte>) -> Envelope<byte> { input }
++fn main() -> unit {
++    let raw = u8(126);
++    let bytes = byte(raw);
++    let original = Envelope<byte> { marker: u8(7), payload: bytes };
++    let result = pass(original);
++    let current = result@payload;
++    unit
++}
+diff --git a/tests/p2155/source/byte-library.nl b/tests/p2155/source/byte-library.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..368cfb8f31472122b8707f496ebd9a58d2f9fac0
+--- /dev/null
++++ b/tests/p2155/source/byte-library.nl
+@@ -0,0 +1,7 @@
++struct Packet<T> { tag: u8, data: T }
++struct Capture { contents: Packet<byte> }
++fn relay(input: Packet<byte>) -> Capture {
++    let current = input@data;
++    let tag = input@tag;
++    Capture { contents: Packet<byte> { tag: tag, data: current } }
++}
+diff --git a/tests/p2155/source/constructed-result.nl b/tests/p2155/source/constructed-result.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8a45dc9b4ee66a1e5ff5ceebcaef8de1dfbe46cc
+--- /dev/null
++++ b/tests/p2155/source/constructed-result.nl
+@@ -0,0 +1,26 @@
++struct Token { code: u8, tag: u8 }
++
++fn octet(input: u8) -> u8 {
++    let copy = input;
++    copy
++}
++
++fn make(code: u8, tag: u8) -> Token {
++    Token{tag: octet(tag), code: octet(code)}
++}
++
++fn select(first: Token, second: Token) -> u8 {
++    let Token{code, tag} = first;
++    let other = second@code;
++    other
++}
++
++fn main() -> unit {
++    let former = Token{code: u8(23), tag: u8(199)};
++    let latter = make(u8(173), u8(61));
++    let selected = select(make(u8(89), u8(149)), latter);
++    let saved = former@code;
++    let sign = latter@tag;
++    let copied = selected;
++    unit
++}
+diff --git a/tests/p2155/source/escaping-loan.nl b/tests/p2155/source/escaping-loan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae7f320b684d28c573e63db011bd5f670f2aca60
+--- /dev/null
++++ b/tests/p2155/source/escaping-loan.nl
+@@ -0,0 +1,13 @@
++struct Reading { count: u8, stamp: u8 }
++
++fn attempt(input: Reading) -> u8 {
++    let escaped = loan_write(input@count) { |slot| slot };
++    let copies = input@stamp;
++    copies
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(29), stamp: u8(188)};
++    let checked = attempt(original);
++    unit
++}
+diff --git a/tests/p2155/source/forward-product-selected-limit.nl b/tests/p2155/source/forward-product-selected-limit.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f46befe086cfdab350c3973a9c8eef1e673e576a
+--- /dev/null
++++ b/tests/p2155/source/forward-product-selected-limit.nl
+@@ -0,0 +1,22 @@
++fn echo(settings: Settings) -> Settings {
++    settings
++}
++struct Bounds { width: usize }
++fn adjust(settings: Settings, limits: Bounds, next: usize, enabled: bool) -> Settings {
++    let old = loan_write(settings@count) { |w| replace(w, next) };
++    let Rate { active } = settings@policy;
++    let retained = limits@width;
++    let chosen = if (active) { old } else { retained };
++    Settings { policy: Rate { active: enabled }, count: chosen, octet: settings@octet }
++}
++struct Settings { count: usize, policy: Rate, octet: u8 }
++struct Rate { active: bool }
++fn main() -> unit {
++    let enabled = usize(3) < usize(2);
++    let input = Settings { octet: u8(77), count: usize(4098), policy: Rate { active: enabled } };
++    let forwarded = adjust(echo(input), Bounds { width: usize(9254) }, usize(6501), enabled);
++    let Settings { policy, octet, count } = forwarded;
++    let Rate { active } = policy;
++    let original = input@count;
++    unit
++}
+diff --git a/tests/p2155/source/forward-product-selected-old.nl b/tests/p2155/source/forward-product-selected-old.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ecd8e52362048b122c7e13f6e02184d82909c13
+--- /dev/null
++++ b/tests/p2155/source/forward-product-selected-old.nl
+@@ -0,0 +1,22 @@
++fn echo(settings: Settings) -> Settings {
++    settings
++}
++struct Bounds { width: usize }
++fn adjust(settings: Settings, limits: Bounds, next: usize, enabled: bool) -> Settings {
++    let old = loan_write(settings@count) { |w| replace(w, next) };
++    let Rate { active } = settings@policy;
++    let retained = limits@width;
++    let chosen = if (active) { old } else { retained };
++    Settings { policy: Rate { active: enabled }, count: chosen, octet: settings@octet }
++}
++struct Settings { count: usize, policy: Rate, octet: u8 }
++struct Rate { active: bool }
++fn main() -> unit {
++    let enabled = usize(2) < usize(3);
++    let input = Settings { octet: u8(77), count: usize(4098), policy: Rate { active: enabled } };
++    let forwarded = adjust(echo(input), Bounds { width: usize(9254) }, usize(6501), enabled);
++    let Settings { policy, octet, count } = forwarded;
++    let Rate { active } = policy;
++    let original = input@count;
++    unit
++}
+diff --git a/tests/p2155/source/local-replace.nl b/tests/p2155/source/local-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9381e8e231f6557b51cfba3d7ea00adf1f214f9
+--- /dev/null
++++ b/tests/p2155/source/local-replace.nl
+@@ -0,0 +1,18 @@
++struct Reading { stamp: u8, count: u8 }
++
++fn adjust(input: Reading, incoming: u8) -> u8 {
++    let old = loan_write(input@count) { |slot| replace(slot, incoming) };
++    let now = input@count;
++    let side = input@stamp;
++    let saved_old = old;
++    now
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(71), stamp: u8(194)};
++    let current = adjust(original, u8(203));
++    let retained = original@count;
++    let adjacent = original@stamp;
++    let saved = current;
++    unit
++}
+diff --git a/tests/p2155/source/nested-replace.nl b/tests/p2155/source/nested-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..588766fc666b08a44aebde8cd67ec77eb54267f1
+--- /dev/null
++++ b/tests/p2155/source/nested-replace.nl
+@@ -0,0 +1,18 @@
++struct Pairing { data: Reading, tag: u8 }
++struct Reading { count: usize }
++fn changed(item: Pairing, incoming: Reading) -> Pairing {
++    let prior = loan_write(item@data) { |w| replace(w, incoming) };
++    let displaced = prior@count;
++    let active = item@data;
++    let updated = active@count;
++    Pairing { data: item@data, tag: item@tag }
++}
++fn main() -> unit {
++    let initial = Pairing { data: Reading { count: usize(4019) }, tag: u8(23) };
++    let result = changed(initial, Reading { count: usize(7311) });
++    let Pairing { data, tag } = result;
++    let next = data@count;
++    let origin = initial@data;
++    let unchanged = origin@count;
++    unit
++}
+diff --git a/tests/p2155/source/plain-control.nl b/tests/p2155/source/plain-control.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ca7f9a204f83d279541ea67f9a92ae63e872ae0
+--- /dev/null
++++ b/tests/p2155/source/plain-control.nl
+@@ -0,0 +1,18 @@
++struct Reading { stamp: u8, count: u8 }
++
++fn read(flag: bool, input: Reading) -> u8 {
++    let signal = flag; signal;
++    let Reading{count, stamp} = input;
++    return count;
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(71), stamp: u8(194)};
++    let lo = usize(2);
++    let hi = usize(3);
++    let signal = lo < hi;
++    let result = read(signal, original);
++    let retained = original@count;
++    let sibling = original@stamp;
++    unit
++}
+diff --git a/tests/p2155/source/predicate-only.nl b/tests/p2155/source/predicate-only.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..37f0188c7192eec02289312b731feb7ce917a09a
+--- /dev/null
++++ b/tests/p2155/source/predicate-only.nl
+@@ -0,0 +1,11 @@
++fn classify(lo: usize, hi: usize) -> bool {
++    let test = lo < hi;
++    test
++}
++fn main() -> unit {
++    let before = classify(usize(2), usize(3));
++    let after = classify(usize(3), usize(2));
++    let copy_before = before;
++    let copy_after = after;
++    unit
++}
+diff --git a/tests/p2155/source/product-if.nl b/tests/p2155/source/product-if.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..784df94ae2374642cb7cd7daa739005b88e8963f
+--- /dev/null
++++ b/tests/p2155/source/product-if.nl
+@@ -0,0 +1,10 @@
++struct Choice { count: usize }
++fn choose(a: Choice, b: Choice, flag: bool) -> Choice {
++    if (flag) { a } else { b }
++}
++fn main() -> unit {
++    let flag = usize(5) > usize(3);
++    let selection = choose(Choice { count: usize(15) }, Choice { count: usize(89) }, flag);
++    let value = selection@count;
++    unit
++}
+diff --git a/tests/p2155/source/result-and-replace.nl b/tests/p2155/source/result-and-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..65433bcaf07263801b1aeb31ff763168c4dd1e14
+--- /dev/null
++++ b/tests/p2155/source/result-and-replace.nl
+@@ -0,0 +1,16 @@
++struct Reading { count: u8, stamp: u8 }
++
++fn adjust(input: Reading, incoming: u8) -> Reading {
++    let old = loan_write(input@stamp) { |slot| let displaced = replace(slot, incoming); displaced };
++    let saved = old;
++    input
++}
++
++fn main() -> unit {
++    let original = Reading{stamp: u8(194), count: u8(71)};
++    let output = adjust(original, u8(203));
++    let Reading{stamp, count} = output;
++    let saved_stamp = original@stamp;
++    let saved_count = original@count;
++    unit
++}
+diff --git a/tests/p2155/source/roundtrip.nl b/tests/p2155/source/roundtrip.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..92622714a292f1e829bd9eb7ffb841e2c7cde72c
+--- /dev/null
++++ b/tests/p2155/source/roundtrip.nl
+@@ -0,0 +1,21 @@
++struct Reading { stamp: u8, count: u8 }
++
++fn pass(input: Reading) -> Reading {
++    let copied = input;
++    return copied;
++}
++
++fn read(input: Reading) -> u8 {
++    let Reading{count, stamp} = input;
++    count
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(71), stamp: u8(194)};
++    let forwarded = pass(original);
++    let selected = read(forwarded);
++    let retained = original@count;
++    let neighbor = original@stamp;
++    let echoed = forwarded@stamp;
++    unit
++}
+diff --git a/tests/p2155/source/shadow-replace.nl b/tests/p2155/source/shadow-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..4984f8584cc3243b61f6ab29149e1f0be6bb8baa
+--- /dev/null
++++ b/tests/p2155/source/shadow-replace.nl
+@@ -0,0 +1,21 @@
++struct Reading { count: u8, stamp: u8 }
++
++fn shadow(input: Reading, incoming: u8) -> Reading {
++    let draft = input;
++    let before = draft@count;
++    let old = loan_write(draft@count) { |slot| replace(slot, incoming) };
++    let keep = input@count;
++    let saved_old = old;
++    let saved_before = before;
++    draft
++}
++
++fn main() -> unit {
++    let original = Reading{stamp: u8(188), count: u8(29)};
++    let changed = shadow(original, u8(231));
++    let count = changed@count;
++    let stamp = changed@stamp;
++    let kept = original@count;
++    let extra = original@stamp;
++    unit
++}
+diff --git a/tests/p2155/source/unit-member.nl b/tests/p2155/source/unit-member.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca3797070f0b6d4cdb5b7ee8a6638ea89b3d7ff5
+--- /dev/null
++++ b/tests/p2155/source/unit-member.nl
+@@ -0,0 +1,7 @@
++struct Marker { stamp: unit }
++fn wrap(m: Marker) -> Marker { m }
++fn main() -> unit {
++    let value = wrap(Marker { stamp: unit });
++    let Marker { stamp } = value;
++    unit
++}
+diff --git a/tests/p2155/source/unused-cycle.nl b/tests/p2155/source/unused-cycle.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f658a0c9664c7221122c98d3eb19822bfba9f76a
+--- /dev/null
++++ b/tests/p2155/source/unused-cycle.nl
+@@ -0,0 +1,3 @@
++struct Left { right: Right }
++struct Right { left: Left }
++fn main() -> unit { unit }
+diff --git a/tests/p2155/source/unused-library.nl b/tests/p2155/source/unused-library.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8cb321f56c4cd506eb64263139cf04e443c5c2f8
+--- /dev/null
++++ b/tests/p2155/source/unused-library.nl
+@@ -0,0 +1,3 @@
++fn copy(item: Later) -> Later { item }
++struct Later { first: Earlier, count: usize }
++struct Earlier { marker: u8 }
+diff --git a/tests/p2155/source/wrong-actual.nl b/tests/p2155/source/wrong-actual.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..afa264eb402bee8d22a151884f109aab43f5356f
+--- /dev/null
++++ b/tests/p2155/source/wrong-actual.nl
+@@ -0,0 +1,21 @@
++struct Reading { stamp: u8, count: u8 }
++
++fn pass(input: Reading) -> Reading {
++    let copied = input;
++    return copied;
++}
++
++fn read(input: Reading) -> u8 {
++    let Reading{count, stamp} = input;
++    count
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(71), stamp: u8(194)};
++    let forwarded = pass(original);
++    let selected = read(forwarded@count);
++    let retained = original@count;
++    let neighbor = original@stamp;
++    let echoed = forwarded@stamp;
++    unit
++}
+diff --git a/tests/p2155/source/wrong-return.nl b/tests/p2155/source/wrong-return.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..2f5ca2d4d8fdc9aee07cda545acad6433d3f00bf
+--- /dev/null
++++ b/tests/p2155/source/wrong-return.nl
+@@ -0,0 +1,21 @@
++struct Reading { stamp: u8, count: u8 }
++
++fn pass(input: Reading) -> Reading {
++    let copied = input@count;
++    return copied;
++}
++
++fn read(input: Reading) -> u8 {
++    let Reading{count, stamp} = input;
++    count
++}
++
++fn main() -> unit {
++    let original = Reading{count: u8(71), stamp: u8(194)};
++    let forwarded = pass(original);
++    let selected = read(forwarded);
++    let retained = original@count;
++    let neighbor = original@stamp;
++    let echoed = forwarded@stamp;
++    unit
++}
+diff --git a/tests/unit/avs_test.c b/tests/unit/avs_test.c
+index b408986097d1d342a02a5105302b879d8be95159..a87f38c931709b2b70bbc1b1f6360d59cc6078ce 100644
+--- a/tests/unit/avs_test.c
++++ b/tests/unit/avs_test.c
+@@ -54,7 +54,8 @@ static bool fields(const NLSemanticContext *c, NLTypeId type)
+     NLSemanticTypeView shape;
+     CHECK(nl_semantic_type_view(c, type, &shape));
+     CHECK(shape.kind == NL_TYPE_NOMINAL && shape.field_count == 2 &&
+-          shape.is_copy && shape.is_discardable && !shape.layout_known);
++          shape.is_copy && shape.is_discardable && shape.layout_known &&
++          shape.size == 2 && shape.alignment == 1);
+     NLAggregateField f;
+     CHECK(nl_semantic_aggregate_field_view(c, type, 0, &f));
+     CHECK(strcmp(f.name, "left") == 0 &&
+@@ -84,27 +85,24 @@ static bool parser(void)
+           NL_SYNTAX_FUNCTION);
+     nl_syntax_tree_destroy(tree);
+     nl_source_destroy(source);
+-    /* These are implementation-profile fences, not decisions about general
+-     * declaration validity, ordering, recursion or other scalar families. */
+-    const char *outside[] = {
++    /* These exact formerly fenced declarations are ordinary products. */
++    const char *ordinary[] = {
+         "struct Pair{left:bool,right:u8}fn main()->unit{unit}",
+         "struct Pair{left:u8,right:u8,third:u8}fn main()->unit{unit}",
+         "fn main()->unit{unit}struct Pair{left:u8,right:u8}",
+         ("struct Pair{left:u8,right:u8}struct Other{a:u8,b:u8}fn "
+          "main()->unit{unit}")};
+-    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); ++i) {
++    for (size_t i = 0; i < sizeof(ordinary) / sizeof(ordinary[0]); ++i) {
+         source = NULL;
+-        CHECK(nl_source_create(outside[i], strlen(outside[i]), "avs-profile",
+-                               &source) == NL_SOURCE_OK);
++        CHECK(nl_source_create(ordinary[i], strlen(ordinary[i]),
++                               "product-profile", &source) == NL_SOURCE_OK);
+         NLParser *p = NULL;
+         CHECK(nl_parser_create(source, &p) == NL_PARSE_OK);
+         for (size_t repeat = 0; repeat < 2; ++repeat) {
+             tree = NULL;
+-            NLParseDiagnostic d = {0};
+-            CHECK(nl_parser_parse_function_unit(p, &tree, &d) ==
+-                  NL_PARSE_SYNTAX_UNSUPPORTED);
+-            CHECK(tree == NULL &&
+-                  strcmp(d.diagnostic.code, "AVS-DECL-PROFILE") == 0);
++            CHECK(nl_parser_parse_function_unit(p, &tree, NULL) == NL_PARSE_OK);
++            CHECK(tree != NULL);
++            nl_syntax_tree_destroy(tree);
+         }
+         nl_parser_destroy(p);
+         nl_source_destroy(source);

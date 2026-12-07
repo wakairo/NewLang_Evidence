@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake -S source -B /dev/shm/p2155-llvm.rl5R90/build -DNEWLANG_FRONTEND_ONLY=OFF -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc -DCMAKE_CXX_COMPILER=/usr/bin/g++ -DCMAKE_EXE_LINKER_FLAGS=-L/dev/shm/p2155-llvm.rl5R90/lib -DPython3_EXECUTABLE=/workspace/newlang-tools/bin/python3 

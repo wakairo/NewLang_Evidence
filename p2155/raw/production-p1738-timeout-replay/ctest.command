@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/build --parallel 1 --verbose --output-junit /workspace/p1544-6afecbd5/p2155-copy-nominal-transfer/raw/production-p1738-timeout-replay/junit.xml -R \^p1738_guarded_scoped_helper_native\[.\]integration\$ 

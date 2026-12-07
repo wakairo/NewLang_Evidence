@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2155-asan.pk9J9C/build -j2 --target newlangc p2155_owned p2150_owned p2146_owned p2119_owned p2127_probe p2127_registration p974_driver p1117_probe p1208_roles p1193_roles p1304_cli_oom p605_public_probe p634_ended_root_gate p713_gate_test p713_public_probe p718_gate_test p718_public_probe p990_oom 

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/build -R \^\(p2155_product_result_and_change\|p504_equality_native\|p603_comparison_native\|p2127_nominal_target_registration\) --parallel 3 --output-on-failure 

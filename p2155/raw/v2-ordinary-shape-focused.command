@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/build -R \^\(p2119_nominal\|p2127_nominal\|p2150_\|p2155_\|avs_\|p603_comparison_native\|p504_equality_native\|p2067_ordinary_bool_result\|p2143_if_comparison\) --parallel 3 --output-on-failure 

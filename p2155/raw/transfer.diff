@@ -1,0 +1,231 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 031c0c8..7ea2677 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -20,8 +20,7 @@ typedef struct {
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+     size_t count;
+     NLTypeId unit, u8, usize, boolean;
+-    bool uses_usize, has_selection, has_predicate;
+-    bool uses_product, has_product_formal, has_product_bool_call;
++    bool uses_usize, uses_product;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallFrame {
+@@ -43,6 +42,16 @@ static bool copy_call_scalar(const CopyCallPlan *plan, NLTypeId type)
+     return type == plan->u8 || type == plan->usize || type == plan->boolean;
+ }
+ 
++static bool copy_call_layout(const NLSemanticContext *c, NLTypeId type,
++                             NLNominalLayout *layout)
++{
++    const NLTypeEntry *t = &c->types[type - 1];
++    return t->view.layout_known &&
++           nl_nominal_layout(c, t->field_types, t->view.field_count, layout) &&
++           layout->size == t->view.size &&
++           layout->alignment == t->view.alignment;
++}
++
+ /* The ordinary by-value product is a set of exact checked member packages.
+  * This inspects the existing world and never reconstructs a runtime value. */
+ static bool copy_call_product(const NLSemanticContext *c, NLTypeId type,
+@@ -296,8 +305,7 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *f = frame->fragment;
+     const NLSemanticContext *c = f->context;
+     const NLCheckedNodeView *call = nl_checked_node_view(f, id);
+-    if ((call->type != plan->unit && !copy_call_scalar(plan, call->type)) ||
+-        !call->body_backed || call->owner_call.definition.definition_checked ||
++    if (!call->body_backed || call->owner_call.definition.definition_checked ||
+         !call->function || call->function > c->function_count)
+         return false;
+     const NLFunctionEntry *decl = &c->functions[call->function - 1];
+@@ -318,7 +326,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+ 
+     NLSymbolId first = 0;
+     NLCheckedNodeId arg = call->first_argument;
+-    bool product_formal = false, bool_formal = false;
+     /* The checker appends fresh formals contiguously after checking every
+      * actual. Anchor the first by its exact Copy package, then match every
+      * subsequent position in that same invocation. */
+@@ -337,8 +344,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+                                    decl->body->parameter_names[i],
+                                    actual->results[0]))
+             return false;
+-        product_formal |= nl_ordinary_copy_product_type(c, actual->type);
+-        bool_formal |= actual->type == plan->boolean;
+         arg = actual->next_argument;
+     }
+     if (arg || ++frame->calls > f->body_count ||
+@@ -356,8 +361,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!copy_call_body(plan, &entered, &fn, call, depth + 1))
+         return false;
+     plan->visible_count = entered.first_local;
+-    plan->has_product_formal |= product_formal;
+-    plan->has_product_bool_call |= product_formal && bool_formal;
+     /* All invocations above are checked even though identical registered
+      * syntax needs just one C function. Its formals and locals are symbolic. */
+     for (size_t i = 0; i < plan->count; ++i)
+@@ -387,7 +390,6 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+         frame->arms + 2 > f->arm_count)
+         return false;
+     frame->arms += 2;
+-    plan->has_selection = true;
+     size_t previous = condition->span.end_byte;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedFragment *arm = parts.arms[i].fragment;
+@@ -439,7 +441,6 @@ static bool copy_call_quantity_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+         !copy_call_expression(plan, frame, lhs, depth + 1) ||
+         !copy_call_expression(plan, frame, rhs, depth + 1))
+         return false;
+-    plan->has_predicate = true;
+     if (node->kind == NL_CHECKED_USIZE_SUBTRACTION)
+         return node->type == plan->usize &&
+                nl_checked_usize_subtraction_valid(f, id, NULL);
+@@ -536,7 +537,6 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (depth >= NL_SEMANTIC_MAX_DEPTH || !copy_call_value(plan, f, node))
+         return false;
+     plan->uses_usize |= node->type == plan->usize;
+-    plan->has_predicate |= node->type == plan->boolean;
+     plan->uses_product |= nl_ordinary_copy_product_type(f->context, node->type);
+     switch (node->kind) {
+     case NL_CHECKED_UNIT:
+@@ -617,8 +617,9 @@ static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
+     }
+     if (!v0_indent(stream, depth) ||
+         (call->result_count &&
+-         fprintf(stream, "const %s nl_call_%zu = ",
+-                 v1_c_scalar_type(f->context, call->type), id) < 0) ||
++         (fputs("const ", stream) < 0 ||
++          !copy_call_emit_type(stream, f->context, call->type) ||
++          fprintf(stream, " nl_call_%zu = ", id) < 0)) ||
+         fprintf(stream, "nl_fn_%zu(", call->function) < 0)
+         return false;
+     for (size_t i = 0; i < call->argument_count; ++i)
+@@ -640,9 +641,9 @@ static bool copy_call_emit_pattern(FILE *stream, const NLCheckedFragment *f,
+         return false;
+     for (NLCheckedNodeId r = item->first_argument; r;) {
+         const NLCheckedNodeView *receiver = nl_checked_node_view(f, r);
+-        if (!v0_indent(stream, depth) ||
+-            fprintf(stream,
+-                    "const uint8_t nl_local_%zu = nl_pattern_%zu.f%zu;\n",
++        if (!v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++            !copy_call_emit_type(stream, f->context, receiver->type) ||
++            fprintf(stream, " nl_local_%zu = nl_pattern_%zu.f%zu;\n",
+                     receiver->symbol, id, receiver->field_index) < 0 ||
+             !v0_indent(stream, depth) ||
+             fprintf(stream, "(void)nl_local_%zu;\n", receiver->symbol) < 0)
+@@ -751,8 +752,9 @@ static bool copy_call_emit_product(FILE *stream, const NLCheckedFragment *f,
+         const NLCheckedNodeView *field = nl_checked_node_view(f, a);
+         if (!copy_call_emit_expression(stream, f, field->initializer, depth,
+                                        unit) ||
+-            !v0_indent(stream, depth) ||
+-            fprintf(stream, "const uint8_t nl_member_%zu = ", a) < 0 ||
++            !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++            !copy_call_emit_type(stream, f->context, field->type) ||
++            fprintf(stream, " nl_member_%zu = ", a) < 0 ||
+             !copy_call_emit_value(stream, f, field->initializer, depth) ||
+             fputs(";\n", stream) < 0)
+             return false;
+@@ -794,11 +796,11 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+ {
+     const NLCheckedFragment *f = fn->body;
+     const NLFunctionEntry *decl = fn->declaration;
+-    if (fprintf(stream, "static %s nl_fn_%zu(",
+-                decl->result == unit
+-                    ? "void"
+-                    : v1_c_scalar_type(f->context, decl->result),
+-                fn->id) < 0 ||
++    if (fputs("static ", stream) < 0 ||
++        (decl->result == unit
++             ? fputs("void", stream) < 0
++             : !copy_call_emit_type(stream, f->context, decl->result)) ||
++        fprintf(stream, " nl_fn_%zu(", fn->id) < 0 ||
+         (!decl->count && fputs("void", stream) < 0))
+         return false;
+     for (size_t i = 0; i < decl->count; ++i)
+@@ -836,13 +838,18 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+     if (plan->uses_product) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
+-        for (NLTypeId i = 1; i <= c->type_count; ++i)
+-            if (nl_ordinary_copy_product_type(c, i) &&
+-                fprintf(stream,
+-                        "typedef struct { uint8_t f0; uint8_t f1; } "
+-                        "nl_type_%zu;\n\n",
+-                        i) < 0)
++        if (fputs("#include <stddef.h>\n", stream) < 0)
++            return false;
++        for (NLTypeId i = 1; i <= c->type_count; ++i) {
++            if (!nl_ordinary_copy_product_type(c, i))
++                continue;
++            const NLTypeEntry *t = &c->types[i - 1];
++            NLNominalLayout layout;
++            if (!copy_call_layout(c, i, &layout) ||
++                !emit_nominal_carrier(stream, c, i, t->field_types,
++                                      t->view.field_count, &layout))
+                 return false;
++        }
+     }
+     for (size_t i = 0; i < plan->count; ++i)
+         if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
+@@ -875,21 +882,23 @@ static bool copy_call_prepare(CopyCallPlan *plan,
+     const NLCheckedNodeId id = nl_checked_root(entry);
+     const NLCheckedNodeView *root = nl_checked_node_view(entry, id);
+     CopyCallFrame frame = {.fragment = entry};
+-    return root && root->kind == NL_CHECKED_REGISTERED_CALL &&
+-           root->type == plan->unit && !root->argument_count &&
+-           predicate_name(entry, root->name, "main") &&
+-           entry->body_count == 1 &&
+-           copy_call_expression(plan, &frame, id, 0) &&
+-           /* A by-value product consumes the one exact invocation-world
+-            * seal. Existing scalar fallback output stays on its old path. */
+-           (!plan->uses_product ||
+-            (plan->has_product_formal &&
+-             nl_h_custody_result_world_present(entry, id) &&
+-             nl_h_custody_result_valid(entry, id))) &&
+-           /* A mixed ordinary call can consume a predicate from the sealed
+-            * world. Scalar-only predicates still require the selected IF. */
+-           (plan->has_selection || !plan->has_predicate ||
+-            plan->has_product_bool_call);
++    if (!root || root->kind != NL_CHECKED_REGISTERED_CALL ||
++        root->type != plan->unit || root->argument_count ||
++        !predicate_name(entry, root->name, "main") || entry->body_count != 1 ||
++        !copy_call_expression(plan, &frame, id, 0))
++        return false;
++    if (!plan->uses_product)
++        return true;
++    if (!nl_h_custody_result_world_present(entry, id) ||
++        !nl_h_custody_result_valid(entry, id))
++        return false;
++    for (NLTypeId i = 1; i <= c->type_count; ++i) {
++        NLNominalLayout layout;
++        if (nl_ordinary_copy_product_type(c, i) &&
++            !copy_call_layout(c, i, &layout))
++            return false;
++    }
++    return true;
+ }
+ 
+ #endif
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 90147b7..d3024ca 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -5648,6 +5648,8 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                   .function_scope_floor = scope_floor,
+                   .function_place_floor = place_floor,
+                   .body_function = view(caller, call_id)->function};
++    if (!body.definition && nl_ordinary_copy_product_type(c, function->result))
++        retain_entry_world(caller, &result_world);
+     body.body_call = call_id;
+     body.custody_recipient_body = function->custody_recipient;
+     if (function->custody_recipient) {
+@@ -13519,7 +13521,7 @@ static bool body_signature_type(const NLSemanticContext *c, NLTypeId type,
+ {
+     if (body_plain_type(c, type))
+         return true;
+-    if (parameter && nl_ordinary_copy_product_type(c, type))
++    if (nl_ordinary_copy_product_type(c, type))
+         return true;
+     const NLSemanticTypeView t = c->types[type - 1].view;
+     if (t.kind == NL_TYPE_SUM) {

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2155-full.fgK6c6/build --parallel 5 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2155-copy-nominal-transfer/raw/full-3b4f372c/junit.xml 
