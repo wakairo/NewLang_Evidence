@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build local/candidate --parallel 2 --target newlangc newlangc_p534 u8_call_checked_probe p521_owned_probe p534_public_probe p541_public_probe node_join_proof_test five_checked_probe 

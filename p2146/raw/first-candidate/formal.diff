@@ -1,0 +1,142 @@
+diff --git a/src/copy_body.c b/src/copy_body.c
+index 8ec31161917066048121f3ea0ca8087eaf94e5c4..dfce2fb5cbe0f1423a35062a91d26f73892c21fb 100644
+--- a/src/copy_body.c
++++ b/src/copy_body.c
+@@ -1001,7 +1001,7 @@ typedef struct {
+     NLCheckedNodeId policy_selection, policy_call, return_operand;
+     NLTypeId u8, byte;
+     NLCheckStatus status;
+-    bool current_seen, octet_used;
++    bool current_seen, octet_used, formal_ref_copied;
+ } Replay;
+ static const NLCheckedNodeView *take(Replay *r, NLCheckedNodeId id)
+ {
+@@ -1010,6 +1010,44 @@ static const NLCheckedNodeView *take(Replay *r, NLCheckedNodeId id)
+     r->seen[id] = true;
+     return &r->f->nodes[id - 1];
+ }
++
++/* A writer may name another Copy of its write formal. The receiver must
++ * have been visited in this replay, and the copy must keep the entire
++ * reference package. Only the local carrier can differ. */
++static bool formal_ref_copy(const Replay *r, const NLCheckedNodeView *n,
++                            const NLSemanticContext *world)
++{
++    const NLCopyBodyProof *p = r->proof;
++    const NLTypeId ref = p->parameter_types[0];
++    NLSemanticBindingView binding;
++    NLSemanticValueView original, copy;
++    if (!p->formal_write || p->unit_call || p->parameter_types[1] != r->u8 ||
++        !n || n->kind != NL_CHECKED_IDENTIFIER || n->type != ref ||
++        n->value_use != NL_VALUE_COPIED || n->result_count != 1 ||
++        n->results[0].type != ref ||
++        !nl_semantic_binding_view(world, n->symbol, &binding) ||
++        binding.availability != NL_AVAILABLE || binding.type != ref ||
++        binding.value == n->results[0].value ||
++        !nl_semantic_value_view(world, binding.value, &original) ||
++        !nl_semantic_value_view(world, n->results[0].value, &copy))
++        return false;
++    if (n->symbol != p->parameters.parameters[0]) {
++        if (n->symbol <= p->entry->binding_count ||
++            n->symbol > p->exit->binding_count)
++            return false;
++        const NLCheckedNodeView *bound =
++            nl_checked_node_view(r->f, r->bound[n->symbol]);
++        const NLCheckedNodeView *init =
++            bound ? nl_checked_node_view(r->f, bound->initializer) : NULL;
++        if (!init || init->result_count != 1 ||
++            init->results[0].value != binding.value)
++            return false;
++    }
++    copy.carrier = original.carrier;
++    copy.owner_place = original.owner_place;
++    return nl_node_value_same(original, copy);
++}
++
+ static bool modeled(Replay *r, const NLSemanticPlaceView a[3], NLPlaceId root)
+ {
+     return root && root <= r->proof->exit->place_count && r->model[root].live &&
+@@ -1416,9 +1454,13 @@ static bool expression(Replay *r, NLCheckedNodeId id,
+         break;
+     }
+     case NL_CHECKED_BINDING: {
+-        if (!expression(r, n->initializer, loan))
++        const NLCheckedNodeView *v = nl_checked_node_view(r->f, n->initializer);
++        const bool ref_copy = !loan && r->proof->formal_write && v &&
++                              v->type == r->proof->parameter_types[0];
++        if (ref_copy ? (!take(r, n->initializer) ||
++                        !formal_ref_copy(r, v, r->proof->exit))
++                     : !expression(r, n->initializer, loan))
+             break;
+-        const NLCheckedNodeView *v = &r->f->nodes[n->initializer - 1];
+         const NLCheckedNodeView *recv = take(r, n->first_argument);
+         if (!recv || recv->kind != NL_CHECKED_RECEIVER || recv->next_argument ||
+             n->argument_count != 1 || recv->symbol != n->symbol ||
+@@ -1443,10 +1485,11 @@ static bool expression(Replay *r, NLCheckedNodeId id,
+                 a = member->next_argument;
+             }
+             install(r, e->view.field.parent, e->post);
+-        } else if (!local_octet(r, v->type) ||
+-                   !scalar_as(r, n->initializer, v->type)) {
++        } else if (!ref_copy && (!local_octet(r, v->type) ||
++                                 !scalar_as(r, n->initializer, v->type))) {
+             break;
+         }
++        r->formal_ref_copied |= ref_copy;
+         ok = true;
+         break;
+     }
+@@ -1517,8 +1560,7 @@ static bool expression(Replay *r, NLCheckedNodeId id,
+             break;
+         const NLCheckedNodeView *a = take(r, n->first_argument);
+         if (!a || a->kind != NL_CHECKED_IDENTIFIER ||
+-            a->symbol != (formal ? r->proof->parameters.parameters[0]
+-                                 : loan->loan.ref_symbol) ||
++            (!formal && a->symbol != loan->loan.ref_symbol) ||
+             a->value_use != NL_VALUE_COPIED || a->result_count != 1 ||
+             !a->next_argument || !expression(r, a->next_argument, loan) ||
+             !scalar(r, a->next_argument))
+@@ -1553,6 +1595,9 @@ static bool expression(Replay *r, NLCheckedNodeId id,
+             break;
+         if (formal) {
+             const NLSemanticContext *entry = r->proof->entry;
++            if (a->symbol != r->proof->parameters.parameters[0] &&
++                !formal_ref_copy(r, a, e->before))
++                break;
+             const NLValueId fv =
+                 entry->bindings[r->proof->parameters.parameters[0] - 1]
+                     .view.value;
+@@ -2142,6 +2187,10 @@ static NLCheckStatus copy_body_validate(const NLCheckedFragment *caller,
+     const NLCheckedNodeView *root = nl_checked_node_view(f, f->root);
+     if (!root || root->kind != NL_CHECKED_BLOCK)
+         goto done;
++    if (r.formal_ref_copied &&
++        (r.events != 1 ||
++         !local_old_tail(&r, root->terminates ? r.return_operand : root->tail)))
++        goto done;
+     if (!root->terminates) {
+         const NLCheckedNodeView *tail = nl_checked_node_view(f, root->tail);
+         if (!tail || tail->result_count != 1 ||
+diff --git a/src/main.c b/src/main.c
+index 47c987a86a740f93324de827d8ded399315a6e2a..45505f5e00ffa4a2d37b53e9d9dd3ae2a0c687cd 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -5961,8 +5961,16 @@ static bool v0_emit_node(FILE *stream, const NLCheckedFragment *fragment,
+                     initializer->type !=
+                         nl_semantic_core_type(nl_checked_context(fragment),
+                                               NL_TYPE_BYTE))) {
+-            if (fprintf(stream, "const uint8_t *const nl_local_%zu = ",
+-                        view->symbol) < 0 ||
++            /* Scoped write-ref Copies have already been replayed against
++             * the formal. Their C carrier retains the same writable target. */
++            const NLSemanticContext *c = nl_checked_context(fragment);
++            const bool writable =
++                initializer->kind == NL_CHECKED_IDENTIFIER &&
++                nl_c17_scalar_ref(c, initializer->type,
++                                  nl_semantic_core_type(c, NL_TYPE_U8),
++                                  NL_ACCESS_WRITE);
++            if (fprintf(stream, "%suint8_t *const nl_local_%zu = ",
++                        writable ? "" : "const ", view->symbol) < 0 ||
+                 !gate_emit_ptr(stream, fragment, initializer))
+                 return false;
+         } else if (initializer->kind == NL_CHECKED_LOAN_HEADER &&

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2146-ubsan.SMfEbp/build -j2 --target newlangc p2146_owned p1304_owned p1304_cli_oom p706_public_probe p722_public_probe p728_public_probe p718_public_probe p1117_probe p1208_roles 

@@ -1,0 +1,1 @@
+gcc -std=c17 -Wall -Wextra -Wpedantic -Werror -O2 -Isource/include local/inspect.c -Llocal/baseline -lnewlang_parser -lnewlang_semantic -lnewlang_parser -lnewlang_lexer -lnewlang_diagnostic -lnewlang_checked -lnewlang_syntax -lnewlang_source -o local/inspect 

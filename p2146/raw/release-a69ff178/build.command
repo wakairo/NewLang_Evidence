@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2146-release.14HnV0/build -j2 --target newlangc p2146_owned p1304_owned p1304_cli_oom p706_public_probe p722_public_probe p728_public_probe p718_public_probe p1117_probe p1208_roles p706_gate_test p722_gate_test p728_gate_test p718_gate_test p1304_driver p1295_prefix p1295_emit_current p1291_emit_owned 

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake -S /dev/shm/p2146-release.93Vncw/source -B /dev/shm/p2146-release.93Vncw/build -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=/usr/bin/gcc -DNEWLANG_SANITIZER=none -DPython3_EXECUTABLE=/workspace/newlang-tools/bin/python3 

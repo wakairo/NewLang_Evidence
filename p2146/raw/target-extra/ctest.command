@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/candidate -R \^c17_target_model\[.\]integration\$ --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2146-owned-call-rule/raw/target-extra/junit.xml 

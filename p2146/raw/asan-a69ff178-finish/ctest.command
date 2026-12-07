@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2146-asan.axDKWB/build -R \^\(p2146_\|p2143_incomplete_call_context\|p2143_if_byte_rollback\) --parallel 2 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2146-owned-call-rule/raw/asan-a69ff178-finish/junit.xml 
