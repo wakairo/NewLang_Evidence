@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/build -R \^\(p2155_\|p2167_\) --parallel 4 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2167-product-join/raw/targeted-first/junit.xml 

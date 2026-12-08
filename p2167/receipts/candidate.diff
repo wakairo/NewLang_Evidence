@@ -1,0 +1,881 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5dfca634f8546230422ffdb461a06384eae1d9fb..b2da5aa5de368efcecd8b09c2f7fc60bb8801a85 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -246,6 +246,16 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/descendant-replace.nl")
+     add_test(NAME p2155_nested_product_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/descendant-replace.nl")
++    add_executable(p2167_owned tests/p2167/owned.c)
++    target_include_directories(p2167_owned PRIVATE src)
++    target_link_libraries(p2167_owned PRIVATE newlang_semantic)
++    add_test(NAME p2167_copy_product_join_owned.unit COMMAND p2167_owned
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2167/source/nested-change.nl")
++    add_test(NAME p2167_copy_product_join.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2167/run.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2167_copy_product_join_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2155/source/product-if.nl")
+     add_test(NAME p2095_scoped_return_predicate.integration COMMAND "${Python3_EXECUTABLE}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2095/run.py" "$<TARGET_FILE:newlangc>"
+         "$<TARGET_FILE:p718_public_probe>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index d67fdb2c6883a7d8469affc572e8e5d850aae63a..209570590ee0eb5229e388f4657431b13b4d2310 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -20,9 +20,8 @@ typedef struct {
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+     size_t count, entry_function;
+     NLTypeId unit, u8, byte, usize, boolean;
+-    bool uses_usize, uses_product, has_selection, has_predicate;
+-    bool needs_product_context, uses_bool_layout;
+-    bool transfers_product, uses_new_product_type;
++    bool uses_usize, uses_product, needs_product_context, uses_bool_layout;
++    bool has_selection, has_predicate;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallFrame {
+@@ -404,7 +403,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+         decl->custody_recipient || !predicate_name(f, call->name, decl->name))
+         return false;
+ 
+-    plan->transfers_product |= nl_ordinary_copy_product_type(c, decl->result);
+     const NLSymbolId first = nl_h_custody_exact_formals(f, id);
+     NLCheckedNodeId arg = call->first_argument;
+     /* CHECK recorded the exact ordered bindings before the body began. A
+@@ -418,8 +416,6 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         if (!first || first + i > c->binding_count)
+             return false;
+-        plan->transfers_product |=
+-            nl_ordinary_copy_product_type(c, actual->type);
+         const NLBindingEntry *formal = &c->bindings[first + i - 1];
+         if (!formal->hidden || !formal->name ||
+             strcmp(formal->name, decl->body->parameter_names[i]) != 0 ||
+@@ -465,32 +461,46 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+         return false;
+     const NLCheckedNodeView *node = parts.choice;
+     const NLCheckedNodeView *condition = parts.condition;
++    const bool product = nl_ordinary_copy_product_type(f->context, node->type);
+     NLSemanticValueView result;
+-    if ((node->type != plan->usize && node->type != plan->u8) ||
++    if ((!product && node->type != plan->usize && node->type != plan->u8) ||
+         node->normal_arms != 2 || node->tail ||
+-        !predicate_value(f, node, &result) || node->has_scalar_result ||
+-        result.scalar_known || result.scalar_value ||
++        parts.arms[0].fragment->context == parts.arms[1].fragment->context ||
++        (!product && (!predicate_value(f, node, &result) ||
++                      result.scalar_known || result.scalar_value)) ||
++        node->has_scalar_result ||
+         !copy_call_expression(plan, frame, node->initializer, depth + 1) ||
+         frame->arms + 2 > f->arm_count)
+         return false;
+     plan->has_selection = true;
+     frame->arms += 2;
++    const size_t prefix = parts.arms[0].fragment->branch_value_prefix;
+     size_t previous = condition->span.end_byte;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedFragment *arm = parts.arms[i].fragment;
+         if (arm->h_origin != f->h_origin || arm->context == f->context ||
+             !copy_call_context(arm->context) ||
+-            arm->branch_value_prefix != condition->results[0].value ||
+-            node->results[0].value != arm->branch_value_prefix + 1 ||
++            arm->branch_value_prefix != prefix ||
++            (product && arm->branch_fact_prefix !=
++                            parts.arms[0].fragment->branch_fact_prefix) ||
++            (product ? (condition->results[0].value > prefix ||
++                        node->results[0].value <= prefix)
++                     : (prefix != condition->results[0].value ||
++                        node->results[0].value != prefix + 1)) ||
+             nl_control_exits_count(arm->exits) ||
+             arm->custody_continuations[0] || arm->custody_continuations[1])
+             return false;
+         const NLCheckedNodeView *root = parts.arms[i].root;
+         const NLCheckedNodeView *block = parts.arms[i].block;
+-        if (root->type != node->type || !predicate_value(arm, root, &result) ||
++        if (root->type != node->type || root->result_count != 1 ||
++            block->result_count != 1 || root->results[0].type != root->type ||
++            (product ? (root->results[0].value <= prefix ||
++                        !nl_ordinary_copy_loose_product(
++                            arm->context, node->type, root->results[0].value))
++                     : (!predicate_value(arm, root, &result) ||
++                        !predicate_value(arm, block, &result))) ||
+             root->span.start_byte < previous ||
+             root->span.end_byte > node->span.end_byte ||
+-            !predicate_value(arm, block, &result) ||
+             !copy_call_same_result(root->results[0], block->results[0]) ||
+             block->span.start_byte != root->span.start_byte ||
+             block->span.end_byte != root->span.end_byte || !block->tail)
+@@ -544,7 +554,7 @@ static bool copy_call_quantity_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+         left->span.end_byte > node->name.start_byte ||
+         node->name.end_byte > right->span.start_byte ||
+         !predicate_value(f, left, &a) || !predicate_value(f, right, &b) ||
+-        !predicate_value(f, node, &result))
++        !copy_call_scalar_value(f, node, &result))
+         return false;
+     const bool known = a.scalar_known && b.scalar_known;
+     return result.scalar_known == known &&
+@@ -756,9 +766,6 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     plan->has_predicate |= node->type == plan->boolean;
+     const bool product = nl_ordinary_copy_product_type(f->context, node->type);
+     plan->uses_product |= product;
+-    plan->uses_new_product_type |=
+-        product && (nl_nominal_instance(f->context, node->type) ||
+-                    !nl_c17_pair_type(f->context, node->type, plan->u8));
+     switch (node->kind) {
+     case NL_CHECKED_UNIT:
+         return node->type == plan->unit;
+@@ -774,12 +781,12 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     case NL_CHECKED_REPLACE:
+         return copy_call_replace(plan, frame, node, depth);
+     case NL_CHECKED_U8_LITERAL:
+-        return node->type == plan->u8 &&
+-               copy_if_literal_value_at(f->context, node, node->kind,
+-                                        UINT8_MAX);
++        return node->type == plan->u8 && node->has_scalar_result &&
++               node->scalar_result.known &&
++               node->scalar_result.value <= UINT8_MAX;
+     case NL_CHECKED_USIZE_LITERAL:
+-        return node->type == plan->usize &&
+-               copy_if_literal_value_at(f->context, node, node->kind, SIZE_MAX);
++        return node->type == plan->usize && node->has_scalar_result &&
++               node->scalar_result.known;
+     case NL_CHECKED_REGISTERED_CALL:
+         return copy_call_invocation(plan, frame, id, depth);
+     case NL_CHECKED_IF:
+@@ -949,8 +956,8 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     if (!copy_call_emit_expression(stream, f, node->initializer, depth, unit) ||
+         !v0_indent(stream, depth) ||
+-        fprintf(stream, "%s nl_if_value_%zu_%zu;\n",
+-                v1_c_scalar_type(f->context, node->type), depth, id) < 0 ||
++        !copy_call_emit_type(stream, f->context, node->type) ||
++        fprintf(stream, " nl_if_value_%zu_%zu;\n", depth, id) < 0 ||
+         !v0_indent(stream, depth) || fputs("if (", stream) < 0 ||
+         !copy_call_emit_value(stream, f, node->initializer, depth) ||
+         fputs(") {\n", stream) < 0)
+@@ -1216,10 +1223,7 @@ static bool copy_call_prepare(CopyCallPlan *plan,
+     if (!plan->uses_product)
+         return !plan->needs_product_context &&
+                (plan->has_selection || !plan->has_predicate);
+-    /* Existing pair-only composition routes keep their own admission.
+-     * Here an actual by-value product call or an extended type is needed. */
+-    if ((!plan->transfers_product && !plan->uses_new_product_type) ||
+-        !nl_h_custody_result_world_present(entry, id) ||
++    if (!nl_h_custody_result_world_present(entry, id) ||
+         !nl_h_custody_result_valid(entry, id))
+         return false;
+     for (NLTypeId i = 1; i <= c->type_count; ++i) {
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index b0bd90de09634b0ed04fa89b62fd4a731d1213a1..c261827ee30c58aac0214f3e8a7b267565425276 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -100,6 +100,60 @@ bool nl_ordinary_copy_member_type(const NLSemanticContext *c, NLTypeId type)
+             (t.layout_known && nl_ordinary_copy_product_type(c, type)));
+ }
+ 
++/* At an edge the root is loose, and every resolved member belongs only to
++ * its actual parent in this edge's world. No place or authority is exported. */
++static bool loose_product_member(const NLSemanticContext *c, NLTypeId type,
++                                 NLValueId id, NLValueId owner, size_t depth)
++{
++    NLSemanticValueView value;
++    if (depth >= NL_SEMANTIC_MAX_DEPTH ||
++        !nl_semantic_value_view(c, id, &value))
++        return false;
++    const NLTypeEntry *t = &c->types[type - 1];
++    const bool product = nl_ordinary_copy_product_type(c, type);
++    if (!product && !ordinary_copy_scalar(t->view.kind))
++        return false;
++    NLSemanticValueView expected = {
++        .type = type,
++        .carrier = owner ? NL_CARRIER_AGGREGATE : NL_CARRIER_LOOSE,
++        .aggregate_owner = owner,
++        .field_count = product ? t->view.field_count : 0,
++        .scalar_known = value.scalar_known,
++        .scalar_value = value.scalar_value};
++    memcpy(expected.fields, value.fields,
++           expected.field_count * sizeof(*expected.fields));
++    if (!nl_node_value_same(value, expected))
++        return false;
++    if (!value.scalar_known && value.scalar_value)
++        return false;
++    if (value.scalar_known) {
++        const NLNominalUsizeTarget *target = nl_nominal_usize_target(c);
++        if (product || t->view.kind == NL_TYPE_UNIT ||
++            (t->view.kind == NL_TYPE_BOOL && value.scalar_value > 1) ||
++            ((t->view.kind == NL_TYPE_U8 || t->view.kind == NL_TYPE_BYTE) &&
++             value.scalar_value > UINT8_MAX) ||
++            (t->view.kind == NL_TYPE_USIZE && target &&
++             value.scalar_value > target->maximum))
++            return false;
++    }
++    for (size_t i = 0; i < value.field_count; ++i) {
++        for (size_t j = 0; j < i; ++j)
++            if (value.fields[i] == value.fields[j])
++                return false;
++        if (!loose_product_member(c, t->field_types[i], value.fields[i], id,
++                                  depth + 1))
++            return false;
++    }
++    return true;
++}
++
++bool nl_ordinary_copy_loose_product(const NLSemanticContext *c, NLTypeId type,
++                                    NLValueId id)
++{
++    return nl_ordinary_copy_product_type(c, type) &&
++           loose_product_member(c, type, id, 0, 0);
++}
++
+ bool nl_fixed_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     return nl_recursive_local_type(c, type) || nl_array4_type(c, type) ||
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+index 4d08964f0d38f6e324b9677d79c8a62ac574ff90..a22f2068b9e34f69d0e5bc9a881d40ae8cb321da 100644
+--- a/src/fixed_field_internal.h
++++ b/src/fixed_field_internal.h
+@@ -8,5 +8,7 @@ NLCheckStatus nl_sem_register_copy_product(NLSemanticContext *, const char *,
+                                            NLTypeId *);
+ bool nl_ordinary_copy_member_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
++bool nl_ordinary_copy_loose_product(const NLSemanticContext *, NLTypeId,
++                                    NLValueId);
+ 
+ #endif
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 98bd80f51629cc5a255f69f22da466665afd28a3..42aad4d06211eae4e1d7c9779b2156340f421bbb 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -6566,6 +6566,35 @@ static bool same_scope(NLSemanticScopeView a, NLSemanticScopeView b)
+            a.parent_authority == b.parent_authority;
+ }
+ 
++static bool closed_copy_arm_frame(const NLSemanticContext *,
++                                  const NLSemanticContext *, NLValueId,
++                                  const NLCheckedField *);
++
++/* Both packages have been verified in their own worlds. Assemble an entirely
++ * new package in the continuation, keeping only scalar facts common to them. */
++static NLValueId join_copy_members(Check *check,
++                                   const NLSemanticContext *const post[2],
++                                   NLValueId left, NLValueId right,
++                                   NLSourceSpan span)
++{
++    const NLSemanticValueView *a = &post[0]->values[left - 1],
++                              *b = &post[1]->values[right - 1];
++    NLSemanticValueView value = {.type = a->type,
++                                 .field_count = a->field_count};
++    if (a->scalar_known && b->scalar_known &&
++        a->scalar_value == b->scalar_value) {
++        value.scalar_known = true;
++        value.scalar_value = a->scalar_value;
++    }
++    for (size_t i = 0; i < value.field_count; ++i) {
++        value.fields[i] =
++            join_copy_members(check, post, a->fields[i], b->fields[i], span);
++        if (!value.fields[i])
++            return 0;
++    }
++    return receive_aggregate_members(check, value, span);
++}
++
+ static bool rebase_ref_result(Check *public_check, Check *branch,
+                               const NLSemanticContext *guard, NLValueId output,
+                               NLPlaceId root, NLScopeId child_scope,
+@@ -6966,7 +6995,9 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+             return 0;
+         }
+     NLPlaceId field_join_root = 0;
+-    if (!returning &&
++    const bool product = !returning && counts[0] == 1 &&
++                         nl_ordinary_copy_product_type(c, types[0]);
++    if (!returning && !product &&
+         !host(check, nl_if_field_plan(check->artifact, id, c, &field_join_root),
+               syntax->span))
+         return 0;
+@@ -7003,7 +7034,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         }
+     }
+     NLValueId identity = 0;
+-    if (counts[0] != 0 && !copying && !reference && !pointer) {
++    if (counts[0] != 0 && !copying && !product && !reference && !pointer) {
+         if (results[0].value == 0 || results[0].value != results[1].value ||
+             results[0].value > c->value_count ||
+             post[0]->values[results[0].value - 1].dependencies !=
+@@ -7024,6 +7055,19 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         }
+     }
+     for (size_t i = 0; i < 2; ++i) {
++        if (product) {
++            if (results[i].type != types[0] ||
++                results[i].value <= evidence[i]->branch_value_prefix ||
++                nl_control_exits_count(evidence[i]->exits) ||
++                nl_control_exits_count(evidence[i]->loop_returns) ||
++                !nl_ordinary_copy_loose_product(post[i], types[0],
++                                                results[i].value) ||
++                !closed_copy_arm_frame(c, post[i], 0, NULL)) {
++                if_precision(check, syntax->span);
++                return 0;
++            }
++            continue;
++        }
+         Check branch = *check;
+         branch.context = (NLSemanticContext *)post[i];
+         branch.artifact = evidence[i];
+@@ -7078,10 +7122,14 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+               syntax->span))
+         return 0;
+     if (counts[0] != 0 && output == 0) {
+-        output = new_value(check,
+-                           reference ? joined_ref
+-                                     : (NLSemanticValueView){.type = types[0]},
+-                           syntax->span);
++        output =
++            product
++                ? join_copy_members(check, post, results[0].value,
++                                    results[1].value, syntax->span)
++                : new_value(check,
++                            reference ? joined_ref
++                                      : (NLSemanticValueView){.type = types[0]},
++                            syntax->span);
+         if (output == 0)
+             return 0;
+     }
+@@ -7131,6 +7179,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+      * the existing result seal, including its already-issued arm worlds. */
+     if (!returning && (pointer_prefix || opaque) && check->result_world)
+         *check->result_world = true;
++    if (product && check->result_world)
++        retain_entry_world(check, check->result_world);
+     return id;
+ }
+ 
+@@ -9370,13 +9420,11 @@ bool nl_node_value_same(NLSemanticValueView a, NLSemanticValueView b)
+     return node_unit_value_same(a, b);
+ }
+ 
+-static bool unit_arm_frame(const NLSemanticContext *before,
+-                           const NLSemanticContext *after, NLValueId input,
+-                           const NLCheckedNodeView *result,
+-                           const NLCheckedField *change)
++static bool fixed_arm_frame(const NLSemanticContext *before,
++                            const NLSemanticContext *after, NLValueId input,
++                            const NLCheckedField *change)
+ {
+-    if (result->terminates || result->type != 1 || result->result_count > 1 ||
+-        before->domain_count != after->domain_count ||
++    if (before->domain_count != after->domain_count ||
+         before->region_count != after->region_count)
+         return false;
+     NLValueId old_root = 0, new_root = 0, sibling = 0;
+@@ -9454,10 +9502,6 @@ static bool unit_arm_frame(const NLSemanticContext *before,
+                 a->intervals[j].state.value != b->intervals[j].state.value)
+                 return false;
+     }
+-    if (result->result_count == 1 &&
+-        after->values[result->results[0].value - 1].dependencies !=
+-            NL_DEPENDENCY_FREE)
+-        return false;
+     for (size_t i = 0; i < before->binding_count; ++i) {
+         NLSemanticBindingView a = before->bindings[i].view;
+         const NLSemanticBindingView b = after->bindings[i].view;
+@@ -9514,6 +9558,20 @@ static bool unit_arm_frame(const NLSemanticContext *before,
+     return true;
+ }
+ 
++static bool unit_arm_frame(const NLSemanticContext *before,
++                           const NLSemanticContext *after, NLValueId input,
++                           const NLCheckedNodeView *result,
++                           const NLCheckedField *change)
++{
++    const NLValueId value = result->results[0].value;
++    return !result->terminates && result->type == 1 &&
++           result->result_count <= 1 &&
++           (!result->result_count ||
++            (value && value <= after->value_count &&
++             after->values[value - 1].dependencies == NL_DEPENDENCY_FREE)) &&
++           fixed_arm_frame(before, after, input, change);
++}
++
+ bool nl_node_unit_arm_frame(const NLSemanticContext *before,
+                             const NLSemanticContext *after, NLValueId input,
+                             const NLCheckedNodeView *result)
+@@ -9560,16 +9618,11 @@ static bool normal_control_result(const NLSemanticContext *c,
+            normal_scalar_result(c, result, NL_TYPE_BOOL);
+ }
+ 
+-static bool scalar_copy_arm_frame(const NLSemanticContext *before,
++static bool closed_copy_arm_frame(const NLSemanticContext *before,
+                                   const NLSemanticContext *after,
+-                                  NLValueId input,
+-                                  const NLCheckedNodeView *result,
+-                                  const NLCheckedField *change)
++                                  NLValueId input, const NLCheckedField *change)
+ {
+-    /* The scalar carries no original or hidden authority. Keep the same
+-     * complete inherited frame and closed suffix. */
+-    if (!normal_control_result(after, result) ||
+-        after->place_count < before->place_count ||
++    if (after->place_count < before->place_count ||
+         after->scope_count < before->scope_count ||
+         after->value_count < before->value_count ||
+         after->binding_count < before->binding_count ||
+@@ -9586,8 +9639,17 @@ static bool scalar_copy_arm_frame(const NLSemanticContext *before,
+         if (after->values[i].carrier != NL_CARRIER_ENDED &&
+             !after->types[after->values[i].type - 1].view.is_discardable)
+             return false;
+-    const NLCheckedNodeView unit = {.type = 1};
+-    return unit_arm_frame(before, after, input, &unit, change);
++    return fixed_arm_frame(before, after, input, change);
++}
++
++static bool scalar_copy_arm_frame(const NLSemanticContext *before,
++                                  const NLSemanticContext *after,
++                                  NLValueId input,
++                                  const NLCheckedNodeView *result,
++                                  const NLCheckedField *change)
++{
++    return normal_control_result(after, result) &&
++           closed_copy_arm_frame(before, after, input, change);
+ }
+ 
+ bool nl_scalar_copy_arm_frame(const NLSemanticContext *before,
+diff --git a/tests/p2155/run.py b/tests/p2155/run.py
+index d875f9f279ecf3e2b4527869a2b86eb1627c5a90..f11fda1ac3794d3514228565546376838668a8e9 100644
+--- a/tests/p2155/run.py
++++ b/tests/p2155/run.py
+@@ -118,7 +118,6 @@ def main(compiler, owned, host, sanitizer):
+             ("escaping-loan", "P8-EXIT-DEPENDENCY"),
+             ("unused-cycle", "PRODUCT-CONTAINMENT-CYCLE"),
+             ("authority-member", "PRODUCT-MEMBER-TYPE"),
+-            ("product-if", "P13-JOIN-PRECISION"),
+             ("product-ref", "P8-SIGNATURE-PRECISION"),
+             ("product-applied-ref", "P8-SIGNATURE-PRECISION"),
+             ("product-addr", "P8-SIGNATURE-PRECISION"),
+diff --git a/tests/p2167/owned.c b/tests/p2167/owned.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..afef4c33f68c7114128becf509e4dd590913f768
+--- /dev/null
++++ b/tests/p2167/owned.c
+@@ -0,0 +1,147 @@
++#include "../support/node_checked.h"
++#include "fixed_field_internal.h"
++#include "h_origin_internal.h"
++
++static bool joined_members(const NLSemanticContext *context, NLValueId joined,
++                           const NLSemanticContext *const arms[2],
++                           const NLValueId ids[2], size_t prefix)
++{
++    NLSemanticValueView result, edges[2];
++    CHECK(joined > prefix && nl_semantic_value_view(context, joined, &result));
++    for (size_t i = 0; i < 2; ++i)
++        CHECK(ids[i] > prefix &&
++              nl_semantic_value_view(arms[i], ids[i], &edges[i]) &&
++              edges[i].type == result.type &&
++              edges[i].field_count == result.field_count);
++    const bool known = edges[0].scalar_known && edges[1].scalar_known &&
++                       edges[0].scalar_value == edges[1].scalar_value;
++    CHECK(result.scalar_known == known &&
++          result.scalar_value == (known ? edges[0].scalar_value : 0));
++    for (size_t i = 0; i < result.field_count; ++i) {
++        const NLValueId members[2] = {edges[0].fields[i], edges[1].fields[i]};
++        CHECK(joined_members(context, result.fields[i], arms, members, prefix));
++    }
++    return true;
++}
++
++static bool unchanged_tree(const NLSemanticContext *const worlds[2],
++                           NLPlaceId place)
++{
++    NLSemanticPlaceView a, b;
++    CHECK(nl_semantic_place_view(worlds[0], place, &a) &&
++          nl_semantic_place_view(worlds[1], place, &b) && a.live &&
++          a.current_fact && a.current_value && test_place_equal(a, b));
++    for (size_t i = 0; i < a.fixed_field_count; ++i)
++        CHECK(unchanged_tree(worlds, a.fixed_fields[i]));
++    return true;
++}
++
++static bool retained_actuals(const NLCheckedFragment *main,
++                             NLCheckedNodeId call,
++                             const NLSemanticContext *const worlds[2])
++{
++    const NLCheckedNodeView *call_view = nl_checked_node_view(main, call);
++    const NLSymbolId formal = nl_h_custody_exact_formals(main, call);
++    NLCheckedNodeId argument = call_view->first_argument;
++    CHECK(formal);
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedNodeView *arg = nl_checked_node_view(main, argument);
++        CHECK(arg && arg->value_use == NL_VALUE_COPIED);
++        for (size_t a = 0; a < 2; ++a) {
++            NLSemanticBindingView original, copy;
++            CHECK(nl_semantic_binding_view(worlds[a], arg->symbol, &original) &&
++                  nl_semantic_binding_view(worlds[a], formal + i, &copy) &&
++                  original.availability == NL_AVAILABLE &&
++                  copy.availability == NL_AVAILABLE &&
++                  original.place != copy.place &&
++                  original.value != copy.value && original.type == copy.type &&
++                  copy.value == arg->results[0].value &&
++                  unchanged_tree(worlds, original.place) &&
++                  unchanged_tree(worlds, copy.place));
++        }
++        argument = arg->next_argument;
++    }
++    return true;
++}
++
++static bool observe(const NLCheckedFragment *main, NLCheckedNodeId call,
++                    const NLCheckedFragment *body,
++                    const NLCheckedFragment *other_body, size_t chosen)
++{
++    CHECK(nl_h_custody_observe_body(main, call) == body);
++    NLCheckedNodeId id = 1;
++    const NLCheckedNodeView *choice = NULL;
++    for (; id <= nl_checked_node_count(body); ++id) {
++        choice = nl_checked_node_view(body, id);
++        if (choice->kind == NL_CHECKED_IF)
++            break;
++    }
++    CHECK(id <= nl_checked_node_count(body) && choice->normal_arms == 2 &&
++          choice->result_count == 1 && !choice->terminates);
++    const NLSemanticContext *context = nl_checked_context(body);
++    const NLCheckedNodeView *condition =
++        nl_checked_node_view(body, choice->initializer);
++    NLSemanticValueView test;
++    CHECK(condition &&
++          nl_semantic_value_view(context, condition->results[0].value, &test) &&
++          test.scalar_known && test.scalar_value == (chosen == 0));
++    const NLSemanticContext *worlds[2];
++    NLValueId ids[2];
++    size_t prefix = 0;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_if_arm(body, id, i);
++        size_t function = 0;
++        CHECK(arm && nl_h_custody_if_body(arm, body, &function) == body &&
++              function && !nl_h_custody_if_body(arm, other_body, &function));
++        const NLCheckedNodeView *root =
++            nl_checked_node_view(arm, nl_checked_root(arm));
++        CHECK(root && root->result_count == 1 && root->type == choice->type &&
++              !root->terminates && nl_control_exits_count(arm->exits) == 0);
++        worlds[i] = nl_checked_context(arm);
++        ids[i] = root->results[0].value;
++        CHECK(worlds[i] != context &&
++              nl_fixed_validate(worlds[i]) == NL_CHECK_OK &&
++              nl_ordinary_copy_loose_product(worlds[i], choice->type, ids[i]));
++        if (i == 0)
++            prefix = arm->branch_value_prefix;
++        CHECK(prefix && arm->branch_value_prefix == prefix);
++    }
++    return worlds[0] != worlds[1] &&
++           joined_members(context, choice->results[0].value, worlds, ids,
++                          prefix) &&
++           retained_actuals(main, call, worlds);
++}
++
++static bool check_join(const NLCheckedFragment *entry)
++{
++    CHECK(nl_h_custody_validate(entry) &&
++          nl_h_custody_result_valid(entry, nl_checked_root(entry)) &&
++          nl_h_custody_result_world_present(entry, nl_checked_root(entry)));
++    const NLCheckedFragment *main =
++        nl_checked_call_body(entry, nl_checked_root(entry));
++    CHECK(main);
++    NLCheckedNodeId calls[2];
++    const NLCheckedFragment *bodies[2];
++    size_t count = 0;
++    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(main); ++id) {
++        const NLCheckedFragment *body = nl_checked_call_body(main, id);
++        if (body) {
++            CHECK(count < 2);
++            calls[count] = id;
++            bodies[count++] = body;
++        }
++    }
++    CHECK(count == 2 && bodies[0] != bodies[1]);
++    for (size_t i = 0; i < 2; ++i)
++        CHECK(observe(main, calls[i], bodies[i], bodies[1 - i], i));
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    TestNode checked = {0};
++    const bool ok = argc == 2 && node_checked_load(argv[1], &checked) &&
++                    check_join(checked.entry);
++    node_checked_destroy(&checked);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2167/run.py b/tests/p2167/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..17370abd982310f7989151c9725a9bba2c212290
+--- /dev/null
++++ b/tests/p2167/run.py
+@@ -0,0 +1,63 @@
++"""Native values and phase boundaries for ordinary dependency-free product joins."""
++
++from pathlib import Path
++import re
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++here = Path(__file__).resolve().parent
++tests = here.parent
++support = runpy.run_path(str(tests / "p1997" / "run.py"))
++emit, native, check_refusal = (
++    support[key] for key in ("emit", "native", "check_refusal")
++)
++annotated = runpy.run_path(str(tests / "p2032" / "observer.py"))["annotated"]
++
++CASES = {
++    "nested-change": "1,0,101,101,23,0,401,271,57,1,401,271\n",
++    "applied-join": "1,0,101,23,911,37,101\n",
++    "nested-if": "1,0,19,43,52,74,91,22\n",
++    "local-pair": "1,0,5,13,91,13,5\n",
++    "product-if": "1,15\n",
++}
++
++
++def source(name):
++    folder = tests / "p2155" if name == "product-if" else here
++    return (folder / "source" / f"{name}.nl").read_text()
++
++
++def main(compiler, host, sanitizer):
++    with TemporaryDirectory(prefix="p2167-copy-product-joins-") as directory:
++        root = Path(directory)
++        for name, expected in CASES.items():
++            folder = root / name
++            folder.mkdir()
++            code = emit(compiler, folder, source(name), True)
++            assert b"_Static_assert(offsetof(" in code
++            assert b"_Alignof(" in code and b"sizeof(size_t)" in code
++            assert b"nl_if_value_" in code
++            if name == "nested-change":
++                # The one generated Change runs once per invocation, after
++                # the join. The native trace observes displaced and installed
++                # widths as well as the retained originals and sibling fields.
++                assert len(re.findall(rb"\*nl_local_\d+ = nl_incoming_\d+;", code)) == 1
++            native(folder, host, sanitizer, code, b"")
++            observed = annotated(code, (b"uint8_t", b"size_t", b"_Bool"))
++            native(folder, host, sanitizer, observed, expected.encode())
++
++        for name, diagnostic in (
++            ("different-nominal", "P13-IF-RESULT"),
++            ("arm-return", "P13-JOIN-PRECISION"),
++            ("two-returns", "P13-JOIN-PRECISION"),
++            ("changed-outer", "P13-JOIN-PRECISION"),
++        ):
++            folder = root / name
++            folder.mkdir()
++            check_refusal(folder, compiler, source(name), diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2167/source/applied-join.nl b/tests/p2167/source/applied-join.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..49135d4102484f3f2712be6968bea6be3564adb9
+--- /dev/null
++++ b/tests/p2167/source/applied-join.nl
+@@ -0,0 +1,18 @@
++struct Slot<A> { payload: A, tag: u8 }
++fn keep(input: Slot<usize>) -> Slot<usize> {
++    input
++}
++fn select(input: Slot<usize>, cutoff: usize, take_input: bool) -> Slot<usize> {
++    keep(if (take_input) { input } else { Slot<usize> { tag: u8(37), payload: cutoff } })
++}
++fn main() -> unit {
++    let yes = usize(11) <= usize(17);
++    let no = usize(17) <= usize(11);
++    let prior = Slot<usize> { tag: u8(23), payload: usize(101) };
++    let Slot<usize> { payload, tag } = select(prior, usize(271), yes);
++    let picked = select(prior, usize(911), no);
++    let chosen = picked@payload;
++    let chosen_tag = picked@tag;
++    let original = prior@payload;
++    unit
++}
+diff --git a/tests/p2167/source/arm-return.nl b/tests/p2167/source/arm-return.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ef6b32b12d18f6252fbfdea28f5370516c804942
+--- /dev/null
++++ b/tests/p2167/source/arm-return.nl
+@@ -0,0 +1,18 @@
++struct Choice { pos: usize, mark: u8 }
++fn select(left: Choice, right: Choice, stop: bool) -> Choice {
++    let kept = if (stop) { return left; } else { right };
++    Choice { pos: kept@pos, mark: u8(93) }
++}
++fn main() -> unit {
++    let yes = usize(1) < usize(8);
++    let no = usize(8) < usize(1);
++    let left = Choice { pos: usize(171), mark: u8(31) };
++    let right = Choice { mark: u8(47), pos: usize(281) };
++    let early = select(left, right, yes);
++    let onward = select(left, right, no);
++    let early_pos = early@pos;
++    let early_mark = early@mark;
++    let onward_pos = onward@pos;
++    let onward_mark = onward@mark;
++    unit
++}
+diff --git a/tests/p2167/source/changed-outer.nl b/tests/p2167/source/changed-outer.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a7845801db361217566a0813596432be48d0711d
+--- /dev/null
++++ b/tests/p2167/source/changed-outer.nl
+@@ -0,0 +1,20 @@
++struct Choice { pos: usize, mark: u8 }
++struct Outcome { selected: Choice, after: usize, sibling: u8 }
++fn update(original: Choice, next: usize, flag: bool) -> Outcome {
++    let selected = if (flag) {
++        let before = loan_write(original@pos) { |target| replace(target, next) };
++        Choice { pos: before, mark: u8(41) }
++    } else {
++        original
++    };
++    Outcome { selected: selected, after: original@pos, sibling: original@mark }
++}
++fn main() -> unit {
++    let yes = usize(7) > usize(3);
++    let no = usize(3) > usize(7);
++    let original = Choice { pos: usize(109), mark: u8(71) };
++    let first = update(original, usize(407), yes);
++    let second = update(original, usize(911), no);
++    let original_pos = original@pos;
++    unit
++}
+diff --git a/tests/p2167/source/different-nominal.nl b/tests/p2167/source/different-nominal.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cef6ad6e7fc3555ba3e474854b12a6545a6e3145
+--- /dev/null
++++ b/tests/p2167/source/different-nominal.nl
+@@ -0,0 +1,6 @@
++struct First { count: usize }
++struct Second { count: usize }
++fn select(a: First, b: Second, flag: bool) -> First {
++    if (flag) { a } else { b }
++}
++fn main() -> unit { unit }
+diff --git a/tests/p2167/source/local-pair.nl b/tests/p2167/source/local-pair.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b33886016599786b17cbf507af3a12430ff37f60
+--- /dev/null
++++ b/tests/p2167/source/local-pair.nl
+@@ -0,0 +1,17 @@
++struct Pair { mode: u8, stable: u8 }
++fn main() -> unit {
++    let lower = usize(3) < usize(7);
++    let higher = usize(7) < usize(3);
++    let input = Pair { mode: u8(5), stable: u8(13) };
++    let first = if (lower) {
++        input
++    } else {
++        Pair { stable: u8(13), mode: u8(91) }
++    };
++    let second = if (higher) { input } else { Pair { mode: u8(91), stable: u8(13) } };
++    let Pair { mode, stable } = first;
++    let other_mode = second@mode;
++    let other_stable = second@stable;
++    let retained = input@mode;
++    unit
++}
+diff --git a/tests/p2167/source/nested-change.nl b/tests/p2167/source/nested-change.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..88b36ea492b38e7694404fab5ee1882d08864ad9
+--- /dev/null
++++ b/tests/p2167/source/nested-change.nl
+@@ -0,0 +1,39 @@
++struct Depth { width: usize }
++struct Route { depth: Depth, mode: u8, ready: bool }
++struct Snapshot { previous: Depth, current: Route, original_width: usize }
++fn build(mode: u8, depth: Depth, ready: bool) -> Route {
++    Route { ready: ready, mode: mode, depth: depth }
++}
++fn update(left: Route, right: Route, use_left: bool, incoming: Depth) -> Snapshot {
++    let joined = if (use_left) {
++        let copied = left;
++        copied
++    } else {
++        build(right@mode, right@depth, right@ready)
++    };
++    let displaced = loan_write(joined@depth) { |target| replace(target, incoming) };
++    let start_depth = left@depth;
++    Snapshot { previous: displaced, current: joined, original_width: start_depth@width }
++}
++fn main() -> unit {
++    let yes = usize(2) < usize(5);
++    let no = usize(5) < usize(2);
++    let left = Route { mode: u8(23), ready: no, depth: Depth { width: usize(101) } };
++    let right = Route { depth: Depth { width: usize(271) }, ready: yes, mode: u8(57) };
++    let limit = Depth { width: usize(401) };
++    let a = update(left, right, yes, limit);
++    let Snapshot { previous, current, original_width } = a;
++    let first_old = previous@width;
++    let first_mode = current@mode;
++    let first_ready = current@ready;
++    let first_depth = current@depth;
++    let first_now = first_depth@width;
++    let b = update(left, right, no, limit);
++    let before = b@previous;
++    let second_old = before@width;
++    let Route { depth, mode, ready } = b@current;
++    let second_now = depth@width;
++    let retained = right@depth;
++    let original_right = retained@width;
++    unit
++}
+diff --git a/tests/p2167/source/nested-if.nl b/tests/p2167/source/nested-if.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d3e700531cc4e99f1b396dc20f1482de699ca3ff
+--- /dev/null
++++ b/tests/p2167/source/nested-if.nl
+@@ -0,0 +1,23 @@
++struct Choice { left: u8, right: u8 }
++fn choose(flag: bool, alternate: bool, original: Choice) -> Choice {
++    if (flag) {
++        if (alternate) { original } else { Choice { right: u8(74), left: u8(52) } }
++    } else {
++        Choice { left: u8(91), right: u8(22) }
++    }
++}
++fn main() -> unit {
++    let yes = usize(3) == usize(3);
++    let no = usize(3) == usize(5);
++    let original = Choice { left: u8(19), right: u8(43) };
++    let first = choose(yes, yes, original);
++    let second = choose(yes, no, original);
++    let third = choose(no, yes, original);
++    let first_left = first@left;
++    let first_right = first@right;
++    let second_left = second@left;
++    let second_right = second@right;
++    let third_left = third@left;
++    let third_right = third@right;
++    unit
++}
+diff --git a/tests/p2167/source/two-returns.nl b/tests/p2167/source/two-returns.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a6cf5d1b63c0025e858d5321f36e68c61d464fc7
+--- /dev/null
++++ b/tests/p2167/source/two-returns.nl
+@@ -0,0 +1,15 @@
++struct Choice { pos: usize, mark: u8 }
++fn select(left: Choice, right: Choice, stop: bool) -> Choice {
++    if (stop) { return left; } else { return right; }
++}
++fn main() -> unit {
++    let yes = usize(1) < usize(8);
++    let no = usize(8) < usize(1);
++    let left = Choice { pos: usize(171), mark: u8(31) };
++    let right = Choice { mark: u8(47), pos: usize(281) };
++    let first = select(left, right, yes);
++    let second = select(left, right, no);
++    let first_value = first@pos;
++    let second_value = second@pos;
++    unit
++}

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2167-undefined.uYHOxg/build --parallel 1 --target newlangc p2119_owned p2127_probe p2127_registration p2146_owned p2150_owned p2155_owned p2155_places p2167_owned p605_public_probe p634_ended_root_gate p718_public_probe p974_driver 

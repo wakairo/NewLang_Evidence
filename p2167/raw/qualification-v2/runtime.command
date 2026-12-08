@@ -1,0 +1,1 @@
+strace -f -qq -s 512 -e trace=%file\,execve -o /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification-v2/runtime.files /workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2167-runtime.r6ouZe/build --verbose -R \^\(p2167_copy_product_join\|p2167_copy_product_join_rollback\|p634_historical_hash\|p605_arithmetic_comparison\)\\. 

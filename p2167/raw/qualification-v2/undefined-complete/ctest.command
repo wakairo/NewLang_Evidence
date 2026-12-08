@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2167-undefined.OAS7Sr/build --tests-from-file /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification-v2/focused.txt --parallel 2 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification-v2/undefined-complete/junit.xml 

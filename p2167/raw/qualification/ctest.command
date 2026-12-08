@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2167-qualification.WWnHOz/release --tests-from-file /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification/selected.txt --parallel 4 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification/junit.xml 

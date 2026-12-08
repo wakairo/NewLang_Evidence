@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/python3 -B /workspace/p1544-6afecbd5/p2167-product-join/impact.py /workspace/p1544-6afecbd5/p2167-product-join/source /dev/shm/p2167-qualification.WWnHOz/release /workspace/p1544-6afecbd5/p2167-product-join/raw/qualification 8b706cd2d80fb473f14fbe6186c8516f8da00b5e 50e428ae6afbe4e4f30ec5aea6d5b6878d4b67e3 
