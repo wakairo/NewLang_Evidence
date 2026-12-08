@@ -1,0 +1,687 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index fdf74c931ea4f83779bfde8545f87d98785b0f2c..83699a765ad951f7e7d35563d784d3db027e9bbb 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -283,7 +283,10 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-unit.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-bool-field.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-three-fields.nl"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/normal-three-fields.nl")
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/normal-three-fields.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-unit.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-distinct-types.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-unchanged-edges.nl")
+     add_test(NAME p2175_all_return_caller_change_rollback.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/rollback.py"
+         "$<TARGET_FILE:p2119_owned>"
+@@ -297,6 +300,12 @@ include(tests/p1455/CMakeLists.txt)
+         "$<TARGET_FILE:p2119_owned>"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-unchanged-arm.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-three-targets.nl")
++    add_test(NAME p2175_mixed_return_rollback.unit
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/rollback.py"
++        "$<TARGET_FILE:p2119_owned>"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-unit.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-distinct-types.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-unchanged-edges.nl")
+     add_test(NAME p2175_ordinary_if_edges.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/run.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -2703,6 +2712,8 @@ include(tests/p1455/CMakeLists.txt)
+         PROPERTIES TIMEOUT 480)
+     set_tests_properties(p2175_copy_product_metadata_rollback.unit
+         PROPERTIES TIMEOUT 480)
++    set_tests_properties(p2175_mixed_return_rollback.unit
++        PROPERTIES TIMEOUT 480)
+     set_tests_properties(p1756_delegated_policy_rollback.unit PROPERTIES TIMEOUT 180)
+     # Full registration/invocation/named-output fault enumeration with host
+     # ASan checks thousands of independent retries. Keep every location and
+diff --git a/src/if_field.c b/src/if_field.c
+index 1479939b6654c9d34343197f1f38238d05c53b98..f20fc1ae3b208780fe92e95a144ef0b58e55adbc 100644
+--- a/src/if_field.c
++++ b/src/if_field.c
+@@ -468,11 +468,18 @@ static bool ordinary_target_layouts(const NLIfFieldProof *p)
+     return true;
+ }
+ 
+-static bool all_return_profile(const NLIfFieldProof *p)
++static bool caller_formals(const NLIfFieldProof *p)
+ {
+     for (size_t i = 0; i < p->target_count; ++i)
+         if (!p->targets[i].formal)
+             return false;
++    return p->target_count != 0;
++}
++
++static bool all_return_profile(const NLIfFieldProof *p)
++{
++    if (!caller_formals(p))
++        return false;
+     if (ordinary_target_layouts(p))
+         return true;
+ 
+@@ -887,13 +894,7 @@ static bool walk(Replay *r, NLCheckedNodeId id, const NLCheckedNodeView *loan)
+     }
+     case NL_CHECKED_REPLACE: {
+         const NLCopyBodyProof *cp = r->p->owner->copy_body;
+-        const bool issued_formal = !loan && cp && cp->unit_call;
+-        const bool ordinary_formal =
+-            !loan &&
+-            (r->p->all_return ||
+-             (r->p->one_normal && r->p->return_view.returned.type != 1));
+-        const bool formal = issued_formal || ordinary_formal;
+-        if ((!loan && !formal) || !scalar(r, n) || n->argument_count != 2)
++        if (!scalar(r, n) || n->argument_count != 2)
+             break;
+         const size_t target =
+             target_index(r->p, n->field.parent, n->field.child);
+@@ -901,6 +902,11 @@ static bool walk(Replay *r, NLCheckedNodeId id, const NLCheckedNodeView *loan)
+             target < r->p->target_count ? &r->p->targets[target] : NULL;
+         if (!selected)
+             break;
++        const bool ordinary_formal = !loan && selected->formal;
++        const bool issued_formal =
++            !loan && !ordinary_formal && cp && cp->unit_call;
++        if (!loan && !ordinary_formal && !issued_formal)
++            break;
+         const NLCheckedNodeView *ref = take(r, n->first_argument);
+         const NLSymbolId symbol = issued_formal ? cp->parameters.parameters[0]
+                                   : ordinary_formal ? selected->formal
+@@ -1322,13 +1328,21 @@ NLCheckStatus nl_if_return_finish(NLCheckedFragment *f, NLCheckedNodeId id,
+     if (!exit->live || !returned)
+         return NL_CHECK_OK;
+     const bool typed = returned->returned.type != 1;
+-    if (!typed && !p->replay.change_count)
+-        return NL_CHECK_OK;
+-    NLCheckStatus s = collect_targets(p, 3, typed);
++    const bool legacy_unit = !typed && p->replay.change_count &&
++                             (!p->body || !p->body->count ||
++                              (f->copy_body && f->copy_body->unit_call));
++    NLCheckStatus s = legacy_unit ? collect_targets(p, 3, false) : INVALID;
++    if (s == INVALID) {
++        s = collect_targets(p, 3, true);
++        if (s == NL_CHECK_OK &&
++            (typed ? !mixed_return_profile(p)
++                   : (!caller_formals(p) || !ordinary_target_layouts(p))))
++            s = INVALID;
++    }
+     if (s != NL_CHECK_OK)
+         return s == INVALID ? NL_CHECK_OK : s;
+-    if ((typed && !mixed_return_profile(p)) || !frame(p, c) ||
+-        !trace_frame(p, 2, c) || !frame(p, p->arms[normal]->context) ||
++    if (!frame(p, c) || !trace_frame(p, 2, c) ||
++        !frame(p, p->arms[normal]->context) ||
+         !trace_frame(p, normal, p->arms[normal]->context) ||
+         !frame_state(p, exit->live, true) ||
+         !trace_frame(p, p->return_arm, exit->live))
+@@ -1546,9 +1560,25 @@ static bool same_normal_source(const NLIfFieldProof *p)
+     return matched + 1 == a->count;
+ }
+ 
+-/* The typed observation borrows the same CHECK-issued body and forks. The
+- * narrow unit-return replay below remains the C17 admission contract. */
+-static NLCheckStatus validate_typed_return(const NLIfFieldProof *p)
++static bool copy_result(const NLSemanticContext *c, NLCheckedResult result)
++{
++    return result.type == 1
++               ? !result.value
++               : nl_ordinary_copy_package(c, result.type, result.value, 0, 0);
++}
++
++static bool result_matches(const NLCheckedNodeView *n, NLCheckedResult result)
++{
++    return n && n->type == result.type &&
++           (result.type == 1 ? !result.value && !n->result_count
++                             : result.value && n->result_count == 1 &&
++                                   n->results[0].type == result.type &&
++                                   n->results[0].value == result.value);
++}
++
++/* The ordinary proof observes the CHECK-issued body, normal continuation
++ * and explicit Return independently. The legacy unit/C17 proof is below. */
++static NLCheckStatus validate_ordinary_return(const NLIfFieldProof *p)
+ {
+     const NLCheckedFragment *f = p->owner;
+     const NLIfReturnView *v = &p->return_view;
+@@ -1557,6 +1587,9 @@ static NLCheckStatus validate_typed_return(const NLIfFieldProof *p)
+     const NLIfFieldExit *checkpoint = &p->exits[p->return_arm];
+     const NLCheckedNodeView *normal_root =
+         nl_checked_node_view(normal, normal->root);
++    const NLCheckedResult normal_result =
++        normal_root && normal_root->result_count ? normal_root->results[0]
++                                                 : (NLCheckedResult){.type = 1};
+     const NLCheckedNodeView *return_root =
+         nl_checked_node_view(terminal, terminal->root);
+     const NLCheckedNodeView *returned =
+@@ -1572,16 +1605,14 @@ static NLCheckStatus validate_typed_return(const NLIfFieldProof *p)
+         !normal_root || !return_root || !return_root->terminates ||
+         return_root->result_count || !returned ||
+         returned->kind != NL_CHECKED_RETURN || !returned->terminates ||
+-        !operand || operand->result_count != 1 ||
+-        operand->results[0].value != v->returned.value ||
+-        operand->results[0].type != v->returned.type ||
++        !result_matches(operand, v->returned) ||
+         returned->returned.value != v->returned.value ||
+         returned->returned.type != v->returned.type ||
+         return_root->returned.value != v->returned.value ||
+         return_root->returned.type != v->returned.type ||
++        normal_result.type != v->field.result.type ||
+         !nl_h_custody_normal_if_edge(f, v->field.conditional, v->normal_arm,
+-                                     normal, normal->context,
+-                                     normal_root->results[0]) ||
++                                     normal, normal->context, normal_result) ||
+         nl_control_exits_count(normal->exits) ||
+         nl_control_exits_count(terminal->exits) != 1 ||
+         nl_control_exits_count(f->exits) != 1 ||
+@@ -1592,12 +1623,10 @@ static NLCheckStatus validate_typed_return(const NLIfFieldProof *p)
+         !exit_matches(p, p->return_arm, nl_control_exit_view(f->exits, 0),
+                       v->returned) ||
+         !nl_copy_state_matches(v->return_ended, &checkpoint->ended_anchor) ||
+-        !nl_ordinary_copy_package(v->return_live, v->returned.type,
+-                                  v->returned.value, 0, 0) ||
+-        !nl_ordinary_copy_package(v->return_ended, v->returned.type,
+-                                  v->returned.value, 0, 0) ||
+-        !nl_ordinary_copy_package(v->field.post, v->field.result.type,
+-                                  v->field.result.value, 0, 0) ||
++        !copy_result(v->return_live, v->returned) ||
++        !copy_result(v->return_ended, v->returned) ||
++        !copy_result(normal->context, normal_result) ||
++        !copy_result(v->field.post, v->field.result) ||
+         !nl_copy_state_matches(v->field.post, &p->arm_anchor[v->normal_arm]) ||
+         !same_normal_source(p))
+         return INVALID;
+@@ -1624,6 +1653,7 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+     const NLIfFieldExit *checkpoint =
+         p && p->return_arm < 2 ? &p->exits[p->return_arm] : NULL;
+     const bool typed = p && p->return_view.returned.type != 1;
++    const bool ordinary = p && (typed || caller_formals(p));
+     if (!checkpoint || !p->one_normal || !p->ready || !p->complete ||
+         !p->sealed ||
+         memcmp(&p->return_view, &p->return_issued, sizeof(p->return_view)) ||
+@@ -1632,7 +1662,7 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+         !same_view(&p->view, &p->issued) ||
+         !same_view(&p->view, &p->return_view.field) || f->source != p->source ||
+         f->body_owner != p->body || !p->body ||
+-        (!typed && p->body->count &&
++        (!ordinary && p->body->count &&
+          (!f->copy_body || !f->copy_body->unit_call)) ||
+         f->nodes != p->parent_origin || !f->nodes ||
+         f->root != p->parent_root || f->count != p->parent_count ||
+@@ -1647,7 +1677,8 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+         !nl_copy_same_types(f->context, p->post) ||
+         !nl_copy_same_types(checkpoint->live, p->entry))
+         return INVALID;
+-    if (typed && !mixed_return_profile(p))
++    if (ordinary &&
++        (typed ? !mixed_return_profile(p) : !ordinary_target_layouts(p)))
+         return INVALID;
+     if (f->copy_body && f->copy_body->unit_call) {
+         NLCheckStatus s = nl_copy_unit_entry_validate(f);
+@@ -1659,7 +1690,7 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+         p->entry != v->field.entry || p->post != v->field.post ||
+         checkpoint->live != v->return_live ||
+         v->return_ended != p->arms[p->return_arm]->context || p->replaying ||
+-        (!typed && !p->replay.change_count) ||
++        (!ordinary && !p->replay.change_count) ||
+         v->replay_events != p->replay.event_count ||
+         v->replay_changes != p->replay.change_count)
+         return INVALID;
+@@ -1669,19 +1700,15 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+     if (!choice || choice->kind != NL_CHECKED_IF || choice->normal_arms != 1 ||
+         choice->terminates || choice->tail != v->replay_root ||
+         choice->initializer != p->view.condition ||
+-        choice->type != p->view.result.type ||
+-        choice->result_count != (p->view.result.value ? 1U : 0U) ||
+-        (choice->result_count &&
+-         choice->results[0].value != p->view.result.value) ||
+-        !cond ||
++        !result_matches(choice, p->view.result) || !cond ||
+         cond->type != nl_semantic_core_type(f->context, NL_TYPE_BOOL) ||
+         cond->result_count != 1)
+         return INVALID;
+     for (size_t a = 0; a < 2; ++a)
+         if (nl_checked_if_arm(f, id, a) != p->arms[a])
+             return INVALID;
+-    if (typed)
+-        return validate_typed_return(p);
++    if (ordinary)
++        return validate_ordinary_return(p);
+     for (size_t a = 0; a < 3; ++a) {
+         NLCheckStatus s = return_track(p, a);
+         if (s != NL_CHECK_OK)
+@@ -1742,29 +1769,28 @@ static bool all_return_call(const NLCheckedFragment *f, const NLIfFieldProof *p)
+            choice->returned.value == p->view.result.value;
+ }
+ 
+-static bool typed_one_normal_call(const NLCheckedFragment *f,
+-                                  const NLIfFieldProof *p)
++static bool mixed_return_call(const NLCheckedFragment *f,
++                              const NLIfFieldProof *p)
+ {
+     const NLCheckedNodeView *choice =
+         p ? nl_checked_node_view(f, p->view.conditional) : NULL;
+     if (!p || p->next || !p->one_normal || p->all_return || !p->ready ||
+-        !p->complete || !p->target_count || !choice ||
++        !p->complete || !caller_formals(p) || !choice ||
+         choice->kind != NL_CHECKED_IF || choice->normal_arms != 1 ||
+-        choice->terminates || choice->type != p->view.result.type ||
+-        choice->result_count != 1 ||
+-        choice->results[0].value != p->view.result.value ||
+-        p->return_view.returned.type != p->view.result.type ||
+-        !p->return_view.returned.value)
++        choice->terminates || !result_matches(choice, p->view.result))
+         return false;
+-    for (size_t i = 0; i < p->target_count; ++i)
+-        if (!p->targets[i].formal)
+-            return false;
+-    return true;
++    if (ordinary_target_layouts(p))
++        return nl_ordinary_copy_member_type(p->entry, choice->type) &&
++               nl_ordinary_copy_member_type(p->entry,
++                                            p->return_view.returned.type);
++    /* The separate legacy registration keeps its earlier mixed profile. */
++    return p->return_view.returned.type == choice->type &&
++           p->return_view.returned.value && p->view.result.value;
+ }
+ 
+-bool nl_if_return_typed_caller_change(const NLCheckedFragment *f)
++bool nl_if_return_caller_change(const NLCheckedFragment *f)
+ {
+-    return f && typed_one_normal_call(f, f->if_fields);
++    return f && mixed_return_call(f, f->if_fields);
+ }
+ 
+ /* A source-issued normal/RETURN bridge or scalar all-Return proof may identify
+@@ -1775,7 +1801,7 @@ NLPlaceId nl_if_call_root(const NLCheckedFragment *f)
+ {
+     const NLCopyBodyProof *cp = f ? f->copy_body : NULL;
+     const NLIfFieldProof *p = f ? f->if_fields : NULL;
+-    if (all_return_call(f, p) || typed_one_normal_call(f, p))
++    if (all_return_call(f, p) || mixed_return_call(f, p))
+         return p->view.root;
+     return cp && cp->unit_call && cp->formal_write && p && !p->next &&
+                    p->one_normal && p->ready && p->complete &&
+@@ -1797,7 +1823,7 @@ size_t nl_if_call_target_count(const NLCheckedFragment *f)
+ {
+     const NLCopyBodyProof *cp = f ? f->copy_body : NULL;
+     const NLIfFieldProof *p = f ? f->if_fields : NULL;
+-    if (all_return_call(f, p) || typed_one_normal_call(f, p))
++    if (all_return_call(f, p) || mixed_return_call(f, p))
+         return p->target_count;
+     return cp && cp->unit_call && cp->formal_write && p && !p->next &&
+                    p->one_normal && p->ready && p->complete &&
+@@ -1835,7 +1861,7 @@ NLCheckStatus nl_if_call_join(NLCheckedFragment *f, NLSemanticContext *c)
+     if (all_return_call(f, p))
+         return nl_copy_state_matches(c, &p->post_anchor) ? NL_CHECK_OK
+                                                          : INVALID;
+-    if (typed_one_normal_call(f, p))
++    if (mixed_return_call(f, p))
+         return nl_if_field_commit(f, p->view.conditional, c);
+     NLCopyBodyProof *cp = f->copy_body;
+     if (cp->normal_end)
+diff --git a/src/if_field_internal.h b/src/if_field_internal.h
+index 6f6c4cd0b7fca26dbe4756cc09120d725dd87cb9..3e85702f6ca14d0f349be5032683278924a88184 100644
+--- a/src/if_field_internal.h
++++ b/src/if_field_internal.h
+@@ -57,7 +57,7 @@ NLPlaceId nl_if_call_root_at(const NLCheckedFragment *, size_t);
+ NLPlaceId nl_if_call_child_at(const NLCheckedFragment *, size_t);
+ bool nl_if_call_effect_place(const NLCheckedFragment *, NLPlaceId);
+ bool nl_if_field_join_place(const NLCheckedFragment *, NLPlaceId, NLPlaceId);
+-bool nl_if_return_typed_caller_change(const NLCheckedFragment *);
++bool nl_if_return_caller_change(const NLCheckedFragment *);
+ NLCheckStatus nl_if_call_join(NLCheckedFragment *, NLSemanticContext *);
+ bool nl_if_call_two_normal_view(const NLCheckedFragment *, NLIfFieldView *);
+ NLCheckStatus nl_if_call_seal_two_normal(NLCheckedFragment *,
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 8f81122be2a64512cdbda03b599ff84631c382fd..b43be0254290e6d707588920baee56c6eb7e3d77 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -7147,7 +7147,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+             check->artifact->check_only_copy_control = true;
+             if (check->result_world)
+                 retain_entry_world(check, check->result_world);
+-        } else if (nl_if_return_typed_caller_change(check->artifact)) {
++        } else if (nl_if_return_caller_change(check->artifact)) {
+             /* The source-issued one-normal/Return bridge already owns the
+              * exact caller field and typed result. Retain that same CHECK
+              * world for the later public custody validation; this does not
+diff --git a/tests/p2175/mixed-distinct-types.nl b/tests/p2175/mixed-distinct-types.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d31c3a6d78a2cadd8f23f97ddb24035509c65c23
+--- /dev/null
++++ b/tests/p2175/mixed-distinct-types.nl
+@@ -0,0 +1,65 @@
++struct PortState { mode: u8, sibling: u8, tag: usize }
++
++fn exit_then(destination: ref<write,u8>, exit_now: bool) -> u8 {
++    let previous = if (exit_now) {
++        let old = replace(destination, u8(127));
++        return old;
++    } else {
++        replace(destination, u8(179));
++        usize(5)
++    };
++    previous;
++    u8(1)
++}
++
++fn exit_else(destination: ref<write,u8>, continue_now: bool) -> u8 {
++    let previous = if (continue_now) {
++        replace(destination, u8(211))
++    } else {
++        let old = replace(destination, u8(223));
++        return old;
++    };
++    previous
++}
++
++fn main() -> unit {
++    let first_port = PortState { mode: u8(73), sibling: u8(19), tag: usize(301) };
++    let second_port = PortState { mode: u8(73), sibling: u8(23), tag: usize(301) };
++    let third_port = PortState { mode: u8(73), sibling: u8(29), tag: usize(301) };
++    let fourth_port = PortState { mode: u8(73), sibling: u8(31), tag: usize(301) };
++    let yes = usize(1) < usize(2);
++    let no = usize(2) < usize(1);
++    let first = loan_write(first_port@mode) { |writer|
++        exit_then(writer, yes)
++    };
++    let second = loan_write(second_port@mode) { |writer|
++        exit_then(writer, no)
++    };
++    let third = loan_write(third_port@mode) { |writer|
++        exit_else(writer, yes)
++    };
++    let fourth = loan_write(fourth_port@mode) { |writer|
++        exit_else(writer, no)
++    };
++    let first_current = first_port@mode;
++    let second_current = second_port@mode;
++    let third_current = third_port@mode;
++    let fourth_current = fourth_port@mode;
++    let first_sibling = first_port@sibling;
++    let second_sibling = second_port@sibling;
++    let third_sibling = third_port@sibling;
++    let fourth_sibling = fourth_port@sibling;
++    first;
++    second;
++    third;
++    fourth;
++    first_current;
++    second_current;
++    third_current;
++    fourth_current;
++    first_sibling;
++    second_sibling;
++    third_sibling;
++    fourth_sibling;
++    unit
++}
+diff --git a/tests/p2175/mixed-unchanged-edges.nl b/tests/p2175/mixed-unchanged-edges.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..0116944ace6765cbe846943cf7ea9d0a0396ec80
+--- /dev/null
++++ b/tests/p2175/mixed-unchanged-edges.nl
+@@ -0,0 +1,40 @@
++struct PortState { mode: u8, sibling: usize, tag: u8 }
++
++fn return_unchanged(destination: ref<write,u8>, continue_now: bool) -> unit {
++    let width = if (continue_now) {
++        replace(destination, u8(97));
++        usize(5)
++    } else {
++        return unit;
++    };
++    width;
++    unit
++}
++
++fn normal_unchanged(destination: ref<write,u8>, continue_now: bool) -> u8 {
++    if (continue_now) {
++        unit
++    } else {
++        let old = replace(destination, u8(107));
++        return old;
++    };
++    u8(11)
++}
++
++fn main() -> unit {
++    let first = PortState { mode: u8(12), sibling: usize(95), tag: u8(7) };
++    let second = PortState { mode: u8(23), sibling: usize(96), tag: u8(9) };
++    let choose = usize(1) < usize(4);
++    loan_write(first@mode) { |writer| return_unchanged(writer, choose) };
++    let result = loan_write(second@mode) { |writer| normal_unchanged(writer, choose) };
++    let first_current = first@mode;
++    let second_current = second@mode;
++    let first_sibling = first@sibling;
++    let second_sibling = second@sibling;
++    result;
++    first_current;
++    second_current;
++    first_sibling;
++    second_sibling;
++    unit
++}
+diff --git a/tests/p2175/mixed-unit.nl b/tests/p2175/mixed-unit.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d4ff12a2eaa0e5bc7e04c6d0426a3ad5629d9e3c
+--- /dev/null
++++ b/tests/p2175/mixed-unit.nl
+@@ -0,0 +1,34 @@
++struct PortState { mode: u8, sibling: usize, tag: u8 }
++
++fn choose_mode(destination: ref<write,u8>, branch: bool) -> unit {
++    if (branch) {
++        replace(destination, u8(79));
++        return unit;
++    } else {
++        replace(destination, u8(88));
++        unit
++    }
++}
++
++fn main() -> unit {
++    let port = PortState { mode: u8(12), sibling: usize(95), tag: u8(7) };
++    let small = usize(1);
++    let large = usize(4);
++    let take_then = small < large;
++    let take_else = large < small;
++    loan_write(port@mode) { |writer|
++        choose_mode(writer, take_then)
++    };
++    let after_first = port@mode;
++    let preserved_first = port@sibling;
++    loan_write(port@mode) { |writer|
++        choose_mode(writer, take_else)
++    };
++    let after_second = port@mode;
++    let preserved_second = port@sibling;
++    after_first;
++    preserved_first;
++    after_second;
++    preserved_second;
++    unit
++}
+diff --git a/tests/p2175/owned.c b/tests/p2175/owned.c
+index 19764cc3973963aacd1f85de9c38b8ac0a000c6f..fb75a94b3fc647ff8b066fed1bcb537753c7e38f 100644
+--- a/tests/p2175/owned.c
++++ b/tests/p2175/owned.c
+@@ -604,6 +604,129 @@ static bool mixed_caller_change(const char *path, size_t members)
+     return true;
+ }
+ 
++typedef struct {
++    size_t normal_arm;
++    NLSemanticTypeKind normal_type, return_type;
++    size_t normal_value, return_value;
++    struct {
++        bool change;
++        size_t current;
++    } arms[2];
++} MixedExpectation;
++
++static bool package_is(const NLSemanticContext *world, NLCheckedResult value,
++                       NLSemanticTypeKind type, size_t expected)
++{
++    return value.type == nl_semantic_core_type(world, type) &&
++           (type == NL_TYPE_UNIT ? !value.value
++                                 : scalar_is(world, value.value, expected));
++}
++
++static bool observe_mixed_packages(const NLCheckedFragment *body,
++                                   NLCheckedNodeId id,
++                                   const MixedExpectation *expected)
++{
++    NLIfReturnView p;
++    CHECK(nl_checked_if_return_view(body, id, &p) &&
++          nl_checked_if_return_validate(body, id, &p) == NL_CHECK_OK &&
++          p.normal_arm == expected->normal_arm &&
++          package_is(p.field.post, p.field.result, expected->normal_type,
++                     expected->normal_value) &&
++          package_is(p.return_live, p.returned, expected->return_type,
++                     expected->return_value) &&
++          package_is(p.return_ended, p.returned, expected->return_type,
++                     expected->return_value));
++    const NLCheckedFragment *normal = nl_checked_if_arm(body, id, p.normal_arm);
++    const NLCheckedNodeView *result =
++        nl_checked_node_view(normal, nl_checked_root(normal));
++    const bool unit = expected->normal_type == NL_TYPE_UNIT;
++    CHECK(result && result->type == p.field.result.type &&
++          result->result_count == (unit ? 0U : 1U) &&
++          (unit || package_is(nl_checked_context(normal), result->results[0],
++                              expected->normal_type, expected->normal_value)));
++    NLIfReturnView forged = p;
++    forged.return_ended = p.field.post;
++    CHECK(nl_checked_if_return_validate(body, id, &forged) ==
++          NL_CHECK_ANALYSIS_PRECISION_LIMIT);
++    if (p.field.result.type != p.returned.type) {
++        forged = p;
++        forged.field.result = p.returned;
++        CHECK(nl_checked_if_return_validate(body, id, &forged) ==
++              NL_CHECK_ANALYSIS_PRECISION_LIMIT);
++    }
++
++    NLSemanticPlaceView original, child, ended;
++    CHECK(nl_semantic_place_view(p.field.entry, p.field.root, &original) &&
++          original.fixed_field_count == 3 &&
++          nl_semantic_place_view(p.field.entry, p.field.child, &child) &&
++          nl_semantic_place_view(p.return_ended, p.field.child, &ended));
++    for (size_t arm = 0; arm < 2; ++arm) {
++        const NLSemanticContext *world =
++            arm == p.normal_arm ? p.field.post : p.return_live;
++        NLSemanticPlaceView after;
++        CHECK(nl_semantic_place_view(world, p.field.child, &after) &&
++              after.incarnation == child.incarnation &&
++              after.parent_aggregate == p.field.root);
++        if (arm != p.normal_arm)
++            CHECK(test_place_equal(after, ended));
++        for (size_t i = 0; i < original.fixed_field_count; ++i) {
++            NLPlaceId sibling = original.fixed_fields[i];
++            if (sibling == p.field.child)
++                continue;
++            NLSemanticPlaceView entry_sibling, arm_sibling;
++            CHECK(nl_semantic_place_view(p.field.entry, sibling,
++                                         &entry_sibling) &&
++                  nl_semantic_place_view(world, sibling, &arm_sibling) &&
++                  test_place_equal(entry_sibling, arm_sibling));
++        }
++        NLIfFieldEvent event;
++        CHECK(nl_checked_if_return_event(body, id, arm, 0, &event) ==
++              expected->arms[arm].change);
++        if (expected->arms[arm].change) {
++            CHECK(nl_checked_if_return_event_validate(body, id, arm, 0,
++                                                      &event) == NL_CHECK_OK &&
++                  event.change && event.field.child == p.field.child &&
++                  event.field.parent == p.field.root &&
++                  event.field.old_value == child.current_value &&
++                  event.result == child.current_value &&
++                  after.current_fact != child.current_fact &&
++                  scalar_is(world, after.current_value,
++                            expected->arms[arm].current));
++            CHECK(nl_checked_if_return_event_validate(body, id, 1 - arm, 0,
++                                                      &event) ==
++                  NL_CHECK_ANALYSIS_PRECISION_LIMIT);
++        } else {
++            CHECK(test_place_equal(child, after));
++        }
++    }
++    CHECK(p.replay_changes == expected->arms[p.normal_arm].change);
++    return true;
++}
++
++static bool mixed_packages(const char *path, const MixedExpectation *expected,
++                           size_t count)
++{
++    TestNode source = {0};
++    CHECK(node_checked_load(path, &source) &&
++          nl_h_custody_validate(source.entry));
++    const NLCheckedFragment *main =
++        nl_checked_call_body(source.entry, nl_checked_root(source.entry));
++    size_t seen = 0;
++    for (NLCheckedNodeId call = 1; call <= nl_checked_node_count(main);
++         ++call) {
++        const NLCheckedFragment *body = nl_checked_call_body(main, call);
++        for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(body); ++id)
++            if (nl_checked_node_view(body, id)->kind == NL_CHECKED_IF) {
++                CHECK(seen < count &&
++                      observe_mixed_packages(body, id, &expected[seen]));
++                ++seen;
++            }
++    }
++    CHECK(seen == count);
++    node_checked_destroy(&source);
++    return true;
++}
++
+ typedef struct {
+     const char *name;
+     size_t original[2];
+@@ -972,13 +1095,32 @@ int main(int argc, char **argv)
+         {3, 1, NL_TYPE_UNIT, {{1, 0, {{0, 12, 79}}}, {1, 0, {{0, 12, 88}}}}},
+         {3, 1, NL_TYPE_BOOL, {{1, 0, {{0, 0, 1}}}, {1, 0, {{0, 0, 0}}}}},
+     };
+-    if (argc != 24 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
++    static const MixedExpectation units[] = {
++        {1, NL_TYPE_UNIT, NL_TYPE_UNIT, 0, 0, {{true, 79}, {true, 88}}},
++        {1, NL_TYPE_UNIT, NL_TYPE_UNIT, 0, 0, {{true, 79}, {true, 88}}},
++    };
++    static const MixedExpectation distinct[] = {
++        {1, NL_TYPE_USIZE, NL_TYPE_U8, 5, 73, {{true, 127}, {true, 179}}},
++        {1, NL_TYPE_USIZE, NL_TYPE_U8, 5, 73, {{true, 127}, {true, 179}}},
++        {0, NL_TYPE_U8, NL_TYPE_U8, 73, 73, {{true, 211}, {true, 223}}},
++        {0, NL_TYPE_U8, NL_TYPE_U8, 73, 73, {{true, 211}, {true, 223}}},
++    };
++    static const MixedExpectation unchanged[] = {
++        {0, NL_TYPE_USIZE, NL_TYPE_UNIT, 5, 0, {{true, 97}, {false, 0}}},
++        {0, NL_TYPE_UNIT, NL_TYPE_U8, 0, 23, {{false, 0}, {true, 107}}},
++    };
++    if (argc != 27 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
+         !no_normal_edge(argv[3]) || !all_return_caller_change(argv[8]) ||
+         !all_return_sequential_change(argv[9]) ||
+         !mixed_caller_change(argv[10], 2) ||
+         !all_return_caller_change(argv[11]) ||
+         !all_return_disjoint_roots(argv[12]) ||
+-        !mixed_caller_change(argv[22], 3) || !normal_three_fields(argv[23]))
++        !mixed_caller_change(argv[22], 3) || !normal_three_fields(argv[23]) ||
++        !mixed_packages(argv[24], units, sizeof(units) / sizeof(units[0])) ||
++        !mixed_packages(argv[25], distinct,
++                        sizeof(distinct) / sizeof(distinct[0])) ||
++        !mixed_packages(argv[26], unchanged,
++                        sizeof(unchanged) / sizeof(unchanged[0])))
+         return EXIT_FAILURE;
+     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+         if (!different_changes(argv[i + 4], &cases[i]))
+diff --git a/tests/p2175/run.py b/tests/p2175/run.py
+index 76844680349d84358762a722e538bec60cc4d67d..24a1203134e5589fab9050ef2b6fd49a48d64067 100644
+--- a/tests/p2175/run.py
++++ b/tests/p2175/run.py
+@@ -55,6 +55,9 @@ def main(compiler, host, sanitizer):
+             here / "all-return-bool-field.nl",
+             here / "mixed-three-fields.nl",
+             here / "normal-three-fields.nl",
++            here / "mixed-unit.nl",
++            here / "mixed-distinct-types.nl",
++            here / "mixed-unchanged-edges.nl",
+         )
+         for source in required_refusals:
+             folder = root / source.stem
