@@ -1,0 +1,274 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 1049cb28d8c25afb8062c0bee8fb94f242d8563d..88503adfe4026d732f936fa7ca637ffcc689ef03 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -288,7 +288,9 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-distinct-types.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-unchanged-edges.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-scalar-comparison.nl"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-scalar-families.nl")
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-scalar-families.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalar-comparison.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalars.nl")
+     add_test(NAME p2175_all_return_caller_change_rollback.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/rollback.py"
+         "$<TARGET_FILE:p2119_owned>"
+@@ -313,6 +315,11 @@ include(tests/p1455/CMakeLists.txt)
+         "$<TARGET_FILE:p2119_owned>"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-scalar-comparison.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-scalar-families.nl")
++    add_test(NAME p2175_all_return_scalar_rollback.unit
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/rollback.py"
++        "$<TARGET_FILE:p2119_owned>"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalar-comparison.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalars.nl")
+     add_test(NAME p2175_ordinary_if_edges.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/run.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -2723,6 +2730,8 @@ include(tests/p1455/CMakeLists.txt)
+         PROPERTIES TIMEOUT 480)
+     set_tests_properties(p2175_mixed_scalar_rollback.unit
+         PROPERTIES TIMEOUT 480)
++    set_tests_properties(p2175_all_return_scalar_rollback.unit
++        PROPERTIES TIMEOUT 480)
+     set_tests_properties(p1756_delegated_policy_rollback.unit PROPERTIES TIMEOUT 180)
+     # Full registration/invocation/named-output fault enumeration with host
+     # ASan checks thousands of independent retries. Keep every location and
+diff --git a/src/if_field.c b/src/if_field.c
+index 74ee48d5dc1b9d3cd9b9e456f3415c7d81d1f375..1d8e45ce9a817b9c4b597d307c218524bfac3e61 100644
+--- a/src/if_field.c
++++ b/src/if_field.c
+@@ -478,6 +478,14 @@ static bool caller_formals(const NLIfFieldProof *p)
+     return p->target_count != 0;
+ }
+ 
++static bool has_formal_target(const NLIfFieldProof *p)
++{
++    for (size_t i = 0; i < p->target_count; ++i)
++        if (p->targets[i].formal)
++            return true;
++    return false;
++}
++
+ static bool all_return_profile(const NLIfFieldProof *p)
+ {
+     if (!caller_formals(p))
+@@ -702,7 +710,7 @@ typedef struct {
+     const NLIfFieldProof *p;
+     const NLCheckedFragment *f;
+     const NLSemanticContext *world;
+-    bool terminal, returned, ordinary_scalar;
++    bool terminal, returned;
+     NLCheckedResult returned_result;
+     size_t arm, events, changes, depth;
+     bool *seen;
+@@ -763,14 +771,20 @@ static bool replay_usize_operation(Replay *r, NLCheckedNodeId id,
+                                    const NLCheckedNodeView *node,
+                                    const NLCheckedNodeView *loan)
+ {
++    const NLIfFieldProof *p = r->p;
++    /* Both Return-bearing routes replay an issued arm of an ordinary product.
++     * The legacy two-normal and no-layout profiles have their own admission. */
++    if (!(p->one_normal || p->all_return) || !has_formal_target(p) ||
++        !ordinary_target_layouts(p))
++        return false;
+     const NLSemanticContext *c = r->world;
+     const NLTypeId usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     const NLCheckedNodeId lhs = node->first_argument;
+     const NLCheckedNodeView *left = nl_checked_node_view(r->f, lhs);
+     const NLCheckedNodeId rhs = left ? left->next_argument : 0;
+     const NLCheckedNodeView *right = nl_checked_node_view(r->f, rhs);
+-    if (!r->ordinary_scalar || !scalar(r, node) || node->argument_count != 2 ||
+-        lhs >= rhs || rhs >= id || !scalar(r, left) || !scalar(r, right) ||
++    if (!scalar(r, node) || node->argument_count != 2 || lhs >= rhs ||
++        rhs >= id || !scalar(r, left) || !scalar(r, right) ||
+         left->type != usize || right->type != usize || right->next_argument ||
+         node->results[0].value <= left->results[0].value ||
+         node->results[0].value <= right->results[0].value ||
+@@ -1502,8 +1516,7 @@ done:
+     nl_semantic_destroy(c);
+     return s;
+ }
+-static NLCheckStatus return_track(const NLIfFieldProof *p, size_t a,
+-                                  bool ordinary_scalar)
++static NLCheckStatus return_track(const NLIfFieldProof *p, size_t a)
+ {
+     const bool common = a == 2, terminal = a == p->return_arm;
+     const NLCheckedFragment *f = common ? p->owner : p->arms[a];
+@@ -1539,7 +1552,6 @@ static NLCheckStatus return_track(const NLIfFieldProof *p, size_t a,
+                 .model = p->entry,
+                 .arm = a,
+                 .terminal = terminal,
+-                .ordinary_scalar = ordinary_scalar,
+                 .next = p->first[a]};
+     r.seen = calloc(f->count + 1, sizeof(*r.seen));
+     r.bound = calloc(world->binding_count + 1, sizeof(*r.bound));
+@@ -1689,15 +1701,11 @@ static NLCheckStatus validate_ordinary_return(const NLIfFieldProof *p)
+         !same_normal_source(p))
+         return INVALID;
+ 
+-    for (size_t i = 0; i < p->target_count; ++i)
+-        if (p->targets[i].formal) {
+-            for (size_t a = 0; a < 3; ++a) {
+-                NLCheckStatus s =
+-                    return_track(p, a, ordinary_target_layouts(p));
+-                if (s != NL_CHECK_OK)
+-                    return s;
+-            }
+-            break;
++    if (has_formal_target(p))
++        for (size_t a = 0; a < 3; ++a) {
++            NLCheckStatus s = return_track(p, a);
++            if (s != NL_CHECK_OK)
++                return s;
+         }
+     return close_exit(p, p->return_arm);
+ }
+@@ -1769,7 +1777,7 @@ NLCheckStatus nl_checked_if_return_validate(const NLCheckedFragment *f,
+     if (ordinary)
+         return validate_ordinary_return(p);
+     for (size_t a = 0; a < 3; ++a) {
+-        NLCheckStatus s = return_track(p, a, false);
++        NLCheckStatus s = return_track(p, a);
+         if (s != NL_CHECK_OK)
+             return s;
+     }
+diff --git a/tests/p2175/all-return-scalar-comparison.nl b/tests/p2175/all-return-scalar-comparison.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..19509b4b899ba899d71bd7b030b157f9091ded08
+--- /dev/null
++++ b/tests/p2175/all-return-scalar-comparison.nl
+@@ -0,0 +1,35 @@
++struct PortState { mode: u8, sibling: usize, tag: u8 }
++
++fn choose_mode(destination: ref<write,u8>, branch: bool) -> unit {
++    if (branch) {
++        replace(destination, u8(79));
++        return unit;
++    } else {
++        usize(1) < usize(4);
++        replace(destination, u8(88));
++        return unit;
++    }
++}
++
++fn main() -> unit {
++    let port = PortState { mode: u8(12), sibling: usize(95), tag: u8(7) };
++    let small = usize(1);
++    let large = usize(4);
++    let take_then = small < large;
++    let take_else = large < small;
++    loan_write(port@mode) { |writer|
++        choose_mode(writer, take_then)
++    };
++    let after_first = port@mode;
++    let preserved_first = port@sibling;
++    loan_write(port@mode) { |writer|
++        choose_mode(writer, take_else)
++    };
++    let after_second = port@mode;
++    let preserved_second = port@sibling;
++    after_first;
++    preserved_first;
++    after_second;
++    preserved_second;
++    unit
++}
+diff --git a/tests/p2175/all-return-scalars.nl b/tests/p2175/all-return-scalars.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..64293133704624d9d9426dbb2e61eda4960ce5fb
+--- /dev/null
++++ b/tests/p2175/all-return-scalars.nl
+@@ -0,0 +1,52 @@
++struct PortState { mode: u8, sibling: usize, tag: u8 }
++
++fn choose_mode(destination: ref<write,u8>, branch: bool, input: usize) -> usize {
++    if (branch) {
++        let quotient = input / usize(4);
++        let remainder = input % usize(4);
++        let comparison = quotient < remainder;
++        comparison;
++        let sum = usize(6) + usize(5);
++        let difference = sum - usize(4);
++        let product = difference * usize(3);
++        let normal_value = product / usize(5);
++        normal_value == usize(4);
++        difference <= usize(7);
++        normal_value > usize(3);
++        product >= sum;
++        replace(destination, u8(97));
++        return normal_value;
++    } else {
++        let quotient = input / usize(5);
++        let remainder = input % usize(5);
++        quotient >= remainder;
++        let total = usize(9) + usize(4);
++        replace(destination, u8(107));
++        return total - usize(8);
++    }
++}
++
++fn main() -> unit {
++    let first = PortState { mode: u8(12), sibling: usize(95), tag: u8(7) };
++    let second = PortState { mode: u8(23), sibling: usize(96), tag: u8(9) };
++    let yes = usize(1) < usize(4);
++    let no = usize(4) < usize(1);
++    let input = if (yes) { usize(23) } else { usize(28) };
++    let first_result = loan_write(first@mode) { |writer|
++        choose_mode(writer, yes, input)
++    };
++    let second_result = loan_write(second@mode) { |writer|
++        choose_mode(writer, no, usize(23))
++    };
++    let current_first = first@mode;
++    let current_second = second@mode;
++    let first_sibling = first@sibling;
++    let second_sibling = second@sibling;
++    first_result;
++    second_result;
++    current_first;
++    current_second;
++    first_sibling;
++    second_sibling;
++    unit
++}
+diff --git a/tests/p2175/owned.c b/tests/p2175/owned.c
+index e704865cd150d08d25a2c99efe01fa5d08b94771..061dfe654b368070683b0cb801b2f15619587f70 100644
+--- a/tests/p2175/owned.c
++++ b/tests/p2175/owned.c
+@@ -1113,7 +1113,11 @@ int main(int argc, char **argv)
+         {0, NL_TYPE_USIZE, NL_TYPE_USIZE, 4, 5, {{true, 97}, {true, 107}}},
+         {0, NL_TYPE_USIZE, NL_TYPE_USIZE, 4, 5, {{true, 97}, {true, 107}}},
+     };
+-    if (argc != 29 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
++    static const ExpectedProduct scalar_returns[] = {
++        {3, 1, NL_TYPE_UNIT, {{1, 0, {{0, 12, 79}}}, {1, 0, {{0, 12, 88}}}}},
++        {3, 1, NL_TYPE_USIZE, {{1, 4, {{0, 12, 97}}}, {1, 5, {{0, 12, 107}}}}},
++    };
++    if (argc != 31 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
+         !no_normal_edge(argv[3]) || !all_return_caller_change(argv[8]) ||
+         !all_return_sequential_change(argv[9]) ||
+         !mixed_caller_change(argv[10], 2) ||
+@@ -1135,5 +1139,9 @@ int main(int argc, char **argv)
+     for (size_t i = 0; i < sizeof(products) / sizeof(products[0]); ++i)
+         if (!product_returns(argv[i + 13], &products[i]))
+             return EXIT_FAILURE;
++    for (size_t i = 0; i < sizeof(scalar_returns) / sizeof(scalar_returns[0]);
++         ++i)
++        if (!product_returns(argv[i + 29], &scalar_returns[i]))
++            return EXIT_FAILURE;
+     return EXIT_SUCCESS;
+ }
+diff --git a/tests/p2175/run.py b/tests/p2175/run.py
+index 57a9b04505a96057eaabcebde2b01f7cc4656380..85e1db1ae0818976b725964dec21e2519ffa868b 100644
+--- a/tests/p2175/run.py
++++ b/tests/p2175/run.py
+@@ -60,6 +60,8 @@ def main(compiler, host, sanitizer):
+             here / "mixed-unchanged-edges.nl",
+             here / "mixed-scalar-comparison.nl",
+             here / "mixed-scalar-families.nl",
++            here / "all-return-scalar-comparison.nl",
++            here / "all-return-scalars.nl",
+         )
+         for source in required_refusals:
+             folder = root / source.stem
