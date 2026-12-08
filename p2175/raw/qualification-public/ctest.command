@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2175-qualification.QaG70e/release --tests-from-file /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/qualification-public/selected.txt --parallel 4 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/qualification-public/junit.xml 

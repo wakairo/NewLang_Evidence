@@ -1,0 +1,1 @@
+env FORMAT_SUGGESTIONS_PATCH=/workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/qualification-public/format-suggestions.patch bash /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/source/scripts/check-format.sh 

@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir local/base-build --parallel 3 --output-on-failure -R \^\(p2167_\|p2155_\|p718_if_return_proof_oom\|p2143_if_field\|p13_\) --output-junit /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/base/selected.junit.xml 

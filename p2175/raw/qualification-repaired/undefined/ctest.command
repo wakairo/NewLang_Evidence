@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/ctest --test-dir /dev/shm/p2175-qualification.0ejzbI/undefined --tests-from-file /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/qualification-repaired/focused.txt --parallel 3 --output-on-failure --output-junit /workspace/p1544-6afecbd5/p2175-ordinary-if-edges/raw/qualification-repaired/undefined/junit.xml 

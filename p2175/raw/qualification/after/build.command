@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/cmake --build /dev/shm/p2175-qualification.JEMLnp/release --parallel 4 
