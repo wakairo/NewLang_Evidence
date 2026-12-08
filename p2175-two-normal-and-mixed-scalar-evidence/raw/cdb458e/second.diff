@@ -1,0 +1,167 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index f3e018bdd60d610c9089b2d2fce11618f4d5209b..e480e0be820dc067a60bf936eab536035c4b6005 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -292,7 +292,8 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalar-comparison.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-scalars.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/two-normal-scalar-comparison.nl"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/two-normal-scalars.nl")
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/two-normal-scalars.nl"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-local-scalars.nl")
+     add_test(NAME p2175_all_return_caller_change_rollback.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/rollback.py"
+         "$<TARGET_FILE:p2119_owned>"
+@@ -327,6 +328,9 @@ include(tests/p1455/CMakeLists.txt)
+         "$<TARGET_FILE:p2119_owned>"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/two-normal-scalar-comparison.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/two-normal-scalars.nl")
++    add_test(NAME p2175_mixed_local_scalar_rollback.unit
++        COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/mixed-local-scalars.nl")
+     add_test(NAME p2175_ordinary_if_edges.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/run.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -2741,6 +2745,8 @@ include(tests/p1455/CMakeLists.txt)
+         PROPERTIES TIMEOUT 480)
+     set_tests_properties(p2175_two_normal_scalar_rollback.unit
+         PROPERTIES TIMEOUT 480)
++    set_tests_properties(p2175_mixed_local_scalar_rollback.unit
++        PROPERTIES TIMEOUT 480)
+     set_tests_properties(p1756_delegated_policy_rollback.unit PROPERTIES TIMEOUT 180)
+     # Full registration/invocation/named-output fault enumeration with host
+     # ASan checks thousands of independent retries. Keep every location and
+diff --git a/src/if_field.c b/src/if_field.c
+index 7d0a913ace5c2e397cce7b315a42521300bf191d..f34b128098c13a7cbf237aa2f85f1e95f8b4e635 100644
+--- a/src/if_field.c
++++ b/src/if_field.c
+@@ -782,10 +782,9 @@ static bool replay_usize_operation(Replay *r, NLCheckedNodeId id,
+                                    const NLCheckedNodeView *loan)
+ {
+     const NLIfFieldProof *p = r->p;
+-    /* The two-normal receipt authenticates its local Change through the
+-     * closed loan. Return-bearing receipts keep the caller-formal boundary. */
+-    if (!ordinary_target_layouts(p) ||
+-        ((p->one_normal || p->all_return) && !has_formal_target(p)))
++    /* The enclosing field or Return validator owns the edge custody check.
++     * The legacy no-layout profile retains its narrower replay. */
++    if (!ordinary_target_layouts(p))
+         return false;
+     const NLSemanticContext *c = r->world;
+     const NLTypeId usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
+diff --git a/tests/p2175/mixed-local-scalars.nl b/tests/p2175/mixed-local-scalars.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a3da11970b0e014b275ae4628538b4d5e20fa6a9
+--- /dev/null
++++ b/tests/p2175/mixed-local-scalars.nl
+@@ -0,0 +1,28 @@
++struct DecodeDestination { mode: u8, marker: u8 }
++
++fn too_short(remaining: usize, requested: usize) -> bool {
++    remaining < requested
++}
++
++fn main() -> unit {
++    let destination = DecodeDestination{mode: u8(62), marker: u8(211)};
++    let extent = usize(203);
++    let cursor = usize(150);
++    let remaining = extent - cursor;
++    let width = usize(54);
++    let short = too_short(remaining, width);
++    let decision = short;
++    let displaced = if (decision) {
++        usize(1) < usize(4);
++        return unit;
++    } else {
++        usize(1) < usize(4);
++        loan_write(destination@mode) { |slot| replace(slot, u8(173)) }
++    };
++    let current = destination@mode;
++    let sibling = destination@marker;
++    displaced;
++    current;
++    sibling;
++    unit
++}
+diff --git a/tests/p2175/owned.c b/tests/p2175/owned.c
+index 05d3ac4e523ad7d909273c08205dbad3ce62dde6..1bf112f21911d7ae1fe83bcbb4790e876e997740 100644
+--- a/tests/p2175/owned.c
++++ b/tests/p2175/owned.c
+@@ -1004,6 +1004,47 @@ static bool two_normal_scalar_calls(const char *path)
+     return true;
+ }
+ 
++static bool mixed_local_scalar(const char *path)
++{
++    TestNode source = {0};
++    CHECK(node_checked_load(path, &source) &&
++          nl_h_custody_validate(source.entry));
++    const NLCheckedFragment *body =
++        nl_checked_call_body(source.entry, nl_checked_root(source.entry));
++    size_t observed = 0;
++    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(body); ++id) {
++        const NLCheckedNodeView *node = nl_checked_node_view(body, id);
++        if (node->kind != NL_CHECKED_IF || node->normal_arms != 1)
++            continue;
++        NLIfReturnView proof;
++        NLIfFieldEvent change;
++        NLSemanticPlaceView current, sibling;
++        CHECK(nl_checked_if_return_view(body, id, &proof) &&
++              nl_checked_if_return_validate(body, id, &proof) == NL_CHECK_OK &&
++              proof.normal_arm == 1 && proof.returned.type == 1 &&
++              proof.field.arms[0].change_count == 0 &&
++              proof.field.arms[1].change_count == 1 &&
++              proof.replay_changes == 1 &&
++              nl_checked_if_return_event(body, id, 2, 0, &change) &&
++              change.change && change.field.child == proof.field.child &&
++              nl_checked_if_return_event_validate(body, id, 2, 0, &change) ==
++                  NL_CHECK_OK &&
++              scalar_is(change.before, change.result, 62) &&
++              scalar_is(change.before, change.incoming, 173) &&
++              nl_semantic_place_view(proof.field.post, proof.field.child,
++                                     &current) &&
++              nl_semantic_place_view(proof.field.post, proof.field.sibling,
++                                     &sibling) &&
++              current.incarnation == proof.field.child_incarnation &&
++              scalar_is(proof.field.post, current.current_value, 173) &&
++              scalar_is(proof.field.post, sibling.current_value, 211));
++        ++observed;
++    }
++    node_checked_destroy(&source);
++    CHECK(observed == 1);
++    return true;
++}
++
+ static bool observe_changes(const NLCheckedFragment *body, NLCheckedNodeId id,
+                             size_t a, const DistinctChanges *example,
+                             OriginalState states[2], NLCheckedField *field)
+@@ -1189,7 +1230,7 @@ int main(int argc, char **argv)
+         {3, 1, NL_TYPE_UNIT, {{1, 0, {{0, 12, 79}}}, {1, 0, {{0, 12, 88}}}}},
+         {3, 1, NL_TYPE_USIZE, {{1, 4, {{0, 12, 97}}}, {1, 5, {{0, 12, 107}}}}},
+     };
+-    if (argc != 33 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
++    if (argc != 34 || !distinct_edges(argv[1]) || !staged_rollback(argv[2]) ||
+         !no_normal_edge(argv[3]) || !all_return_caller_change(argv[8]) ||
+         !all_return_sequential_change(argv[9]) ||
+         !mixed_caller_change(argv[10], 2) ||
+@@ -1205,7 +1246,7 @@ int main(int argc, char **argv)
+         !mixed_packages(argv[28], scalar_families,
+                         sizeof(scalar_families) / sizeof(scalar_families[0])) ||
+         !two_normal_scalar_calls(argv[31]) ||
+-        !two_normal_scalar_calls(argv[32]))
++        !two_normal_scalar_calls(argv[32]) || !mixed_local_scalar(argv[33]))
+         return EXIT_FAILURE;
+     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i)
+         if (!different_changes(argv[i + 4], &cases[i]))
+diff --git a/tests/p2175/run.py b/tests/p2175/run.py
+index 057c0597e2ad34f5bfdd6a6954a58118b38d729b..76d13cd09071ea65cb91036fe7520d5411325fcb 100644
+--- a/tests/p2175/run.py
++++ b/tests/p2175/run.py
+@@ -64,6 +64,7 @@ def main(compiler, host, sanitizer):
+             here / "all-return-scalars.nl",
+             here / "two-normal-scalar-comparison.nl",
+             here / "two-normal-scalars.nl",
++            here / "mixed-local-scalars.nl",
+         )
+         for source in required_refusals:
+             folder = root / source.stem
