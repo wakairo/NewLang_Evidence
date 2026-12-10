@@ -1,0 +1,95 @@
+#include <stdint.h>
+
+#include <limits.h>
+_Static_assert(CHAR_BIT == 8, "NewLang C17 requires 8-bit bytes");
+_Static_assert(UINT8_MAX == 255 && sizeof(uint8_t) == 1 && ((uint8_t)-1) == 255, "NewLang C17 requires exact 8-bit uint8_t");
+#include <stddef.h>
+_Static_assert(SIZE_MAX == UINTMAX_C(18446744073709551615), "NewLang usize target mismatch");
+
+_Static_assert(sizeof(size_t) == 8, "NewLang usize target size");
+_Static_assert(_Alignof(size_t) == 8, "NewLang usize target alignment");
+
+#include <stddef.h>
+typedef struct { uint8_t f0; uint8_t f1; } nl_type_10;
+_Static_assert(sizeof(nl_type_10) == 2 && _Alignof(nl_type_10) == 1, "NewLang nominal target layout");
+_Static_assert(offsetof(nl_type_10, f0) == 0, "NewLang nominal field layout");
+_Static_assert(offsetof(nl_type_10, f1) == 1, "NewLang nominal field layout");
+typedef struct { uint8_t f0; uint8_t f1; uint8_t f2; } nl_type_11;
+_Static_assert(sizeof(nl_type_11) == 3 && _Alignof(nl_type_11) == 1, "NewLang nominal target layout");
+_Static_assert(offsetof(nl_type_11, f0) == 0, "NewLang nominal field layout");
+_Static_assert(offsetof(nl_type_11, f1) == 1, "NewLang nominal field layout");
+_Static_assert(offsetof(nl_type_11, f2) == 2, "NewLang nominal field layout");
+static uint8_t nl_fn_10(uint8_t *const nl_local_6, const _Bool nl_local_7);
+static nl_type_11 nl_fn_12(const _Bool nl_local_3);
+static void nl_fn_11(void);
+
+static uint8_t nl_fn_10(uint8_t *const nl_local_6, const _Bool nl_local_7)
+{
+    (void)nl_local_6;
+    (void)nl_local_7;
+    uint8_t nl_if_value_1_3;
+    if (nl_local_7) {
+        const uint8_t nl_incoming_2 = 31;
+        const uint8_t nl_replace_old_2 = *nl_local_6;
+        *nl_local_6 = nl_incoming_2;
+        nl_if_value_1_3 = nl_replace_old_2;
+    } else {
+        const uint8_t nl_incoming_2 = 47;
+        const uint8_t nl_replace_old_2 = *nl_local_6;
+        *nl_local_6 = nl_incoming_2;
+        nl_if_value_1_3 = nl_replace_old_2;
+    }
+    return nl_if_value_1_3;
+}
+
+static nl_type_11 nl_fn_12(const _Bool nl_local_3)
+{
+    (void)nl_local_3;
+    const uint8_t nl_member_4 = 11;
+    const uint8_t nl_member_6 = 91;
+    const nl_type_10 nl_product_2 = { .f0 = nl_member_4, .f1 = nl_member_6, };
+    nl_type_10 nl_local_4 = nl_product_2;
+    (void)nl_local_4;
+    uint8_t nl_loan_result_9;
+    {
+        uint8_t *const nl_local_5 = &nl_local_4.f0;
+        uint8_t *const nl_actual_11_0 = nl_local_5;
+        const _Bool nl_actual_11_1 = nl_local_3;
+        const uint8_t nl_call_11 = nl_fn_10(nl_actual_11_0, nl_actual_11_1);
+        nl_loan_result_9 = nl_call_11;
+    }
+    const uint8_t nl_local_8 = nl_loan_result_9;
+    (void)nl_local_8;
+    (void)nl_local_8;
+    const uint8_t nl_member_20 = nl_local_8;
+    const uint8_t nl_member_22 = nl_local_4.f0;
+    const uint8_t nl_member_24 = nl_local_4.f1;
+    const nl_type_11 nl_product_18 = { .f0 = nl_member_20, .f1 = nl_member_22, .f2 = nl_member_24, };
+    return nl_product_18;
+}
+
+static void nl_fn_11(void)
+{
+    const _Bool nl_binary_4 = ((size_t)UINTMAX_C(2)) < ((size_t)UINTMAX_C(9));
+    const _Bool nl_local_1 = nl_binary_4;
+    (void)nl_local_1;
+    const _Bool nl_binary_9 = ((size_t)UINTMAX_C(9)) < ((size_t)UINTMAX_C(2));
+    const _Bool nl_local_2 = nl_binary_9;
+    (void)nl_local_2;
+    const _Bool nl_actual_12_0 = nl_local_1;
+    const nl_type_11 nl_call_12 = nl_fn_12(nl_actual_12_0);
+    (void)nl_call_12;
+    const _Bool nl_actual_15_0 = nl_local_2;
+    const nl_type_11 nl_call_15 = nl_fn_12(nl_actual_15_0);
+    (void)nl_call_15;
+    const _Bool nl_actual_18_0 = nl_local_1;
+    const nl_type_11 nl_call_18 = nl_fn_12(nl_actual_18_0);
+    (void)nl_call_18;
+    return;
+}
+
+int main(void)
+{
+    nl_fn_11();
+    return 0;
+}

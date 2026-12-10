@@ -1,0 +1,21 @@
+struct DecodeDestination { mode: u8, marker: u8 }
+
+fn too_short(remaining: usize, requested: usize) -> bool {
+    remaining < requested
+}
+
+fn main() -> unit {
+    let destination = DecodeDestination{mode: u8(62), marker: u8(211)};
+    let extent = usize(203);
+    let cursor = usize(150);
+    let remaining = extent - cursor;
+    let width = usize(54);
+    if (remaining < width) { return unit; } else { unit };
+    let displaced = loan_write(destination@mode) { |slot| replace(slot, u8(173)) };
+    let current = destination@mode;
+    let sibling = destination@marker;
+    displaced;
+    current;
+    sibling;
+    unit
+}
