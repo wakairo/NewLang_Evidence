@@ -1,0 +1,11 @@
+# Trial 12 P6 measurements for #2199
+
+Protected main advanced from `b0713e4c8b6221be5ecccfed9f8f73c5bb3908a7` to `78710be77cc0f5d465a8604bb8644474979b9ec2` with one operations document. The verified private integration `3d641acc113579a7658e46ee006457dead7423e5` (tree `0d88a4a10b739627809bcf6fa0287f9af48dd472`) includes both exact main and the original specification commit `977d5f7b3b6cfcf84e2feb551364af017a19e379` in its history. [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2199#issuecomment-7637913284) · [C base update](https://github.com/wakairo/NewLang_Compiler/issues/2199#issuecomment-7638296338)
+
+`first/` preserves P's source, oracles and first compiler results. `confirmed-statuses.txt` is the first set after fixture syntax corrections. The fixture correction attempts and their original results remain present. `baseline/` identifies the unchanged frontend build using the approved specification commit.
+
+`probe/` records the subsequent raw capture comparison and the exact result of each ordinary IF edge. The helper trace used an instrumented compiler with scratch definition formals issued by the existing allocation kernel. The instrumented path deliberately cannot publish a registered helper. Its results diagnose the CHECK boundary and do not qualify caller/native behavior.
+
+`same-tail/` records the positive private checkpoint. The CLI and public owned emission agree. Native execution covers both conditions and all three allocation outcomes. Coverage of the generated C identifies the executed arm. The first coverage run instrumented the allocation wrapper and stopped at its count check. The isolated coverage run kept the wrapper outside gcov and counted only generated C. `additional/` records boundary controls and byte preservation. `regression/` preserves the registered runs, including the first missing test targets, the indirect bare-Q dependency and the complete 40-test result.
+
+The compiler candidate, diagnostic modifications and original private history are preserved in P's workspace. This cohort contains P-owned source and raw measurement evidence. Publication of the compiler candidate is governed by the C release and the fixed acceptance matrix.
