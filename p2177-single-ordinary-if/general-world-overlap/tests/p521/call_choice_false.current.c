@@ -1,0 +1,46 @@
+#include <stdint.h>
+
+#include <limits.h>
+_Static_assert(CHAR_BIT == 8, "NewLang C17 requires 8-bit bytes");
+_Static_assert(UINT8_MAX == 255 && sizeof(uint8_t) == 1 && ((uint8_t)-1) == 255, "NewLang C17 requires exact 8-bit uint8_t");
+#include <stddef.h>
+_Static_assert(SIZE_MAX == UINTMAX_C(18446744073709551615), "NewLang usize target mismatch");
+
+static uint8_t nl_fn_11(const uint8_t nl_local_4);
+static void nl_fn_10(void);
+
+static uint8_t nl_fn_11(const uint8_t nl_local_4)
+{
+    (void)nl_local_4;
+    return nl_local_4;
+}
+
+static void nl_fn_10(void)
+{
+    const size_t nl_local_1 = ((size_t)UINTMAX_C(29));
+    (void)nl_local_1;
+    const size_t nl_local_2 = ((size_t)UINTMAX_C(30));
+    (void)nl_local_2;
+    const _Bool nl_binary_10 = nl_local_1 == nl_local_2;
+    uint8_t nl_if_value_1_11;
+    if (nl_binary_10) {
+        nl_if_value_1_11 = 108;
+    } else {
+        nl_if_value_1_11 = 173;
+    }
+    const uint8_t nl_local_3 = nl_if_value_1_11;
+    (void)nl_local_3;
+    const uint8_t nl_actual_14_0 = nl_local_3;
+    const uint8_t nl_call_14 = nl_fn_11(nl_actual_14_0);
+    const uint8_t nl_local_5 = nl_call_14;
+    (void)nl_local_5;
+    (void)nl_local_3;
+    (void)nl_local_5;
+    return;
+}
+
+int main(void)
+{
+    nl_fn_10();
+    return 0;
+}

@@ -1,0 +1,98 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index b5e18bd..817c00c 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -5688,6 +5688,66 @@ static void retain_entry_world(const Check *caller, bool *result_world)
+     *result_world = true;
+ }
+ 
++static bool ordinary_copy_field(const NLSemanticContext *world,
++                                const NLCheckedNodeView *node)
++{
++    const NLPlaceId parent = node->field.parent;
++    return node->field.present && parent && parent <= world->place_count &&
++           nl_ordinary_copy_product_type(world, world->places[parent - 1].type);
++}
++
++typedef struct {
++    const NLSemanticContext *destination, *candidate;
++    NLTypeId unit;
++    bool selection, field;
++} OrdinaryControlEvidence;
++
++/* A value selection may supply a later field operation in the same checked
++ * entry, including through a called body. Retain the original world in that
++ * case too. Loop and Array profiles carry their own evidence. */
++static bool ordinary_value_selection_tree(const NLCheckedFragment *f,
++                                          OrdinaryControlEvidence *evidence,
++                                          size_t depth)
++{
++    if (depth >= NL_SEMANTIC_MAX_DEPTH || f->array4_read)
++        return false;
++    const NLSemanticContext *world =
++        f->context == evidence->destination ? evidence->candidate : f->context;
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLCheckedNodeView *n = &f->nodes[i];
++        if (n->kind == NL_CHECKED_LOOP ||
++            n->kind == NL_CHECKED_ARRAY4_CONSTRUCTOR)
++            return false;
++        evidence->selection |= n->kind == NL_CHECKED_IF && n->result_count &&
++                               n->type != evidence->unit;
++        evidence->field |= ordinary_copy_field(world, n);
++    }
++    for (size_t i = 0; i < f->arm_count; ++i)
++        if (!ordinary_value_selection_tree(f->arms[i].artifact, evidence,
++                                           depth + 1))
++            return false;
++    for (size_t i = 0; i < f->body_count; ++i)
++        if (!ordinary_value_selection_tree(f->bodies[i], evidence, depth + 1))
++            return false;
++    return true;
++}
++
++static bool ordinary_value_selection_world(const NLCheckedFragment *f,
++                                           const NLSemanticContext *c,
++                                           NLTypeId unit)
++{
++    if (c->domain_count || c->region_count || c->occurrence_count ||
++        nl_h_origin_has_sites(f))
++        return false;
++    for (size_t i = 0; i < c->type_count; ++i)
++        if (c->types[i].recursive_header)
++            return false;
++    OrdinaryControlEvidence evidence = {
++        .destination = f->context, .candidate = c, .unit = unit};
++    return ordinary_value_selection_tree(f, &evidence, 0) &&
++           evidence.selection && evidence.field;
++}
++
+ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                      const NLFunctionEntry *function,
+                      const NLCheckedNodeId *arguments,
+@@ -6100,6 +6160,10 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     NLGuardedUsizePlan quantity_plan;
+     NLDivisionUsizePlan division_plan;
+     const bool entry_body = caller->artifact == caller->origin_root;
++    if (!result_world && entry_body && !body.definition &&
++        function->result == nl_semantic_unit_type(c) &&
++        ordinary_value_selection_world(body.artifact, c, function->result))
++        result_world = true;
+     const bool quantity_result =
+         !body.definition &&
+         (nl_guarded_usize_body_at(body.artifact, c, body.body_function,
+@@ -6979,13 +7043,9 @@ static bool ordinary_field_in_arm(const NLCheckedFragment *arm)
+     for (size_t i = 0; i < c->type_count; ++i)
+         if (c->types[i].recursive_header)
+             return false;
+-    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(arm); ++id) {
+-        const NLCheckedNodeView *node = nl_checked_node_view(arm, id);
+-        const NLPlaceId parent = node->field.parent;
+-        if (node->field.present && parent && parent <= c->place_count &&
+-            nl_ordinary_copy_product_type(c, c->places[parent - 1].type))
++    for (size_t i = 0; i < arm->count; ++i)
++        if (ordinary_copy_field(c, &arm->nodes[i]))
+             return true;
+-    }
+     return false;
+ }
+ 
