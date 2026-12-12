@@ -1,0 +1,1 @@
+/workspace/scratch/p2204-implementation/frontend/newlangc --emit-c17-to /workspace/scratch/p2204-rework/final/raw/direct-scalar-ok/named.c /workspace/scratch/p2204-rework/first/inputs/direct-scalar-ok.nl 
