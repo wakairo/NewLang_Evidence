@@ -1,0 +1,27 @@
+Work directory /workspace/scratch/p2212-trial15. The dedicated source worktree
+stayed byte-identical from successful qualification through the pinned commit.
+The original baseline executable and its raw output are under first/.
+
+. /workspace/p1544-6afecbd5/repo/.deps/activate.sh
+export PATH="/workspace/newlang-tools/bin:$PATH"
+cmake -S source -B build -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON
+cmake --build build -j4
+ctest --test-dir build --output-on-failure -j5 --output-junit "$PWD/final/normal-full.xml"
+CLANG_FORMAT=clang-format bash source/scripts/check-format.sh
+
+export ASAN_OPTIONS=detect_leaks=1:halt_on_error=1
+export UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1
+regex='^(p2212_|p2208_|p2204_|p2032_|p1975_|p2095_|p2103_|p1970_|p1984_)'
+for sanitizer in address undefined; do
+  CC=clang cmake -S source -B "$sanitizer" -DCMAKE_BUILD_TYPE=Debug -DNEWLANG_FRONTEND_ONLY=ON -DNEWLANG_SANITIZER="$sanitizer"
+  cmake --build "$sanitizer" --target newlangc p2212_writer_helper_probe p2208_writer_result_probe p2204_result_probe p733_driver_test p718_public_probe -j2
+  ctest --test-dir "$sanitizer" --output-on-failure -j2 -R "$regex" --output-junit "$PWD/final/$sanitizer.xml"
+done
+
+for host in gcc clang; do
+  for optimize in O0 O2; do
+    python3 source/tests/p2212/run.py "$PWD/build/newlangc" "$PWD/build/p2212_writer_helper_probe" "$PWD/build/p733_driver_test" "$host" none "-$optimize"
+    python3 source/tests/p2208/run.py "$PWD/build/newlangc" "$PWD/build/p2208_writer_result_probe" "$PWD/build/p733_driver_test" "$host" none "-$optimize"
+  done
+done
+python3 final/named-oom.py "$PWD"
