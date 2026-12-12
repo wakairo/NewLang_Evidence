@@ -1,0 +1,776 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 8948986d9a8bd3d819d059af8d560c9749554962..fc0ee7f47d3ed4bfb936456d0b3880d6377e67b9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2432,6 +2432,16 @@ include(tests/p1455/CMakeLists.txt)
+         add_test(NAME p2204_result_${case}_oom.unit COMMAND p733_driver_test oom
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2204/${case}.nl")
+     endforeach()
++    add_executable(p2208_writer_result_probe tests/p2208/probe.c)
++    target_link_libraries(p2208_writer_result_probe PRIVATE newlang_semantic newlang_parser)
++    add_test(NAME p2208_writer_result_native.integration
++        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2208/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2208_writer_result_probe>
++        $<TARGET_FILE:p733_driver_test> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    foreach(case IN ITEMS bound-0 bound-1)
++        add_test(NAME p2208_writer_result_${case}_oom.unit COMMAND p733_driver_test oom
++            "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2208/${case}.nl")
++    endforeach()
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/copy_body.c b/src/copy_body.c
+index 229d60c81480ebc3446d0168961b4c580e1e9af8..2b5e6ea3c5545ac7ce21a2753829310264c719f9 100644
+--- a/src/copy_body.c
++++ b/src/copy_body.c
+@@ -11,6 +11,7 @@
+  * The completed graph seal authenticates identity, not lost lifetime state:
+  * those facts are captured independently while the original is still live. */
+ #include "copy_body_internal.h"
++#include "copy_old_result_internal.h"
+ #include "if_field_internal.h"
+ #include "linear_break_internal.h"
+ #include "numeric_conversion_internal.h"
+@@ -1841,6 +1842,91 @@ static bool caller_ref_copies(const NLCopyBodyProof *p,
+            write_ref_copy(entry, arg, ref);
+ }
+ 
++static NLSymbolId caller_u8_copy(const NLSemanticContext *c,
++                                 const NLCheckedNodeView *use, NLTypeId u8)
++{
++    NLSemanticBindingView source;
++    if (!use || use->kind != NL_CHECKED_IDENTIFIER ||
++        use->value_use != NL_VALUE_COPIED || use->terminates ||
++        use->type != u8 || use->result_count != 1 ||
++        use->results[0].type != u8 ||
++        !nl_semantic_binding_view(c, use->symbol, &source) ||
++        source.type != u8 || source.value == use->results[0].value ||
++        !nl_copy_plain(c, source.value, u8) ||
++        !nl_copy_plain(c, use->results[0].value, u8) ||
++        !intrinsic(&c->values[source.value - 1],
++                   &c->values[use->results[0].value - 1]))
++        return 0;
++    return use->symbol;
++}
++
++/* Link the finished loan result to the actual old value in the sealed
++ * caller graph. The callee and its sole Change still undergo normal replay.
++ * Matching scalar values alone do not identify the writer's result. */
++static bool caller_old_copy_link(const NLCopyBodyProof *p,
++                                 const NLCheckedFragment *caller,
++                                 const NLCheckedNodeView *loan,
++                                 const NLCheckedNodeView *block)
++{
++    const NLSemanticContext *c = nl_checked_context(caller);
++    const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
++    NLSemanticScopeView scope;
++    if (policy_writer(p) || !loan->field.present || loan->type != u8 ||
++        block->type != u8 || !block->item_count ||
++        block->item_count > caller->count ||
++        !nl_semantic_scope_view(c, loan->loan.scope, &scope) || scope.active ||
++        p->view.event_count != 1 || !p->first ||
++        p->first->view.kind != NL_COPY_BODY_CHANGE ||
++        !copy_old_result(&p->view, &p->first->view, u8))
++        return false;
++
++    bool from_writer[NL_SEMANTIC_MAX_ENTRIES + 1] = {false};
++    bool seen_writer = false;
++    size_t count = 0;
++    for (NLCheckedNodeId i = block->first_item; i;) {
++        const NLCheckedNodeView *item = nl_checked_node_view(caller, i);
++        if (!item || ++count > block->item_count || i >= block->tail ||
++            item->kind != NL_CHECKED_BINDING || item->terminates ||
++            item->argument_count != 1 || !item->symbol ||
++            item->symbol > NL_SEMANTIC_MAX_ENTRIES || item->initializer >= i ||
++            (item->next_item && item->next_item <= i))
++            return false;
++        const NLCheckedNodeView *init =
++            nl_checked_node_view(caller, item->initializer);
++        const NLCheckedNodeView *receiver =
++            nl_checked_node_view(caller, item->first_argument);
++        NLSemanticBindingView binding;
++        if (!receiver || receiver->kind != NL_CHECKED_RECEIVER ||
++            receiver->symbol != item->symbol || receiver->type != u8 ||
++            receiver->next_argument || !init || init->terminates ||
++            init->type != u8 || init->result_count != 1 ||
++            init->results[0].type != u8 ||
++            !nl_semantic_binding_view(c, item->symbol, &binding) ||
++            binding.type != u8 || binding.value != init->results[0].value ||
++            !nl_copy_plain(c, binding.value, u8))
++            return false;
++        if (item->initializer == p->call) {
++            if (seen_writer)
++                return false;
++            seen_writer = true;
++            from_writer[item->symbol] = true;
++        } else if (init->kind != NL_CHECKED_U8_LITERAL) {
++            const NLSymbolId source = caller_u8_copy(c, init, u8);
++            if (!source || source > NL_SEMANTIC_MAX_ENTRIES)
++                return false;
++            from_writer[item->symbol] = from_writer[source];
++        }
++        i = item->next_item;
++    }
++    const NLCheckedNodeView *tail = nl_checked_node_view(caller, block->tail);
++    const NLSymbolId selected = caller_u8_copy(c, tail, u8);
++    return count == block->item_count && seen_writer && selected &&
++           selected <= NL_SEMANTIC_MAX_ENTRIES && from_writer[selected] &&
++           block->results[0].type == u8 && loan->results[0].type == u8 &&
++           block->results[0].value == tail->results[0].value &&
++           loan->results[0].value == tail->results[0].value;
++}
++
+ static bool parameter_entry(const NLCopyBodyProof *p,
+                             const NLCheckedFragment *caller,
+                             const NLCheckedNodeView *call)
+@@ -1932,17 +2018,21 @@ static bool parameter_entry(const NLCopyBodyProof *p,
+         if (uses != 1)
+             return false;
+     }
+-    /* Keep the original direct-tail contract. The separate unit-statement
+-     * route proves its wrapper and complete scoped effect boundary. */
+-    if (!block || block->kind != NL_CHECKED_BLOCK ||
+-        (block->tail != p->call &&
+-         !unit_statement_link(p, caller, block, call)) ||
+-        block->terminates || block->result_count != (p->unit_call ? 0U : 1U) ||
+-        loan->result_count != block->result_count ||
+-        (p->unit_call ? (block->type != 1 || loan->type != 1 ||
+-                         call->type != 1 || call->result_count)
+-                      : (block->results[0].value != call->results[0].value ||
+-                         loan->results[0].value != call->results[0].value)))
++    if (!block || block->kind != NL_CHECKED_BLOCK || block->terminates ||
++        block->result_count != (p->unit_call ? 0U : 1U) ||
++        loan->result_count != block->result_count)
++        return false;
++    if (p->unit_call) {
++        if (block->type != 1 || loan->type != 1 || call->type != 1 ||
++            call->result_count ||
++            (block->tail != p->call &&
++             !unit_statement_link(p, caller, block, call)))
++            return false;
++    } else if (block->tail == p->call) {
++        if (block->results[0].value != call->results[0].value ||
++            loan->results[0].value != call->results[0].value)
++            return false;
++    } else if (!caller_old_copy_link(p, caller, loan, block))
+         return false;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedNodeView *arg =
+diff --git a/src/main.c b/src/main.c
+index 7a742f733174b07693f0c4918c63b9097f088298..9b3502bfe5d964539220c50c8b5037292b4a54e2 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -1793,12 +1793,6 @@ static bool gate_replace(const NLCheckedFragment *f, NLCheckedNodeId id,
+            gate_ref_type(f, ref->type, NL_ACCESS_WRITE, p) &&
+            gate_identifier(f, ref, p) && v1_scalar(f, ref->next_argument, p);
+ }
+-static bool write_loan_tail_supported(const NLCheckedNodeView *tail)
+-{
+-    return tail && (tail->kind == NL_CHECKED_REPLACE ||
+-                    tail->kind == NL_CHECKED_REGISTERED_CALL);
+-}
+-
+ static bool gate_loan(const NLCheckedFragment *f, const NLCheckedNodeView *v,
+                       V0Program *p)
+ {
+@@ -1828,25 +1822,36 @@ static bool gate_loan(const NLCheckedFragment *f, const NLCheckedNodeView *v,
+         if (v->results[0].value != body->results[0].value)
+             return false;
+         if (write) {
+-            if (!write_loan_tail_supported(tail))
++            if (!tail)
+                 return false;
+-            if (tail->kind == NL_CHECKED_REGISTERED_CALL) {
++            const bool forwarded = tail->kind == NL_CHECKED_IDENTIFIER;
++            if (forwarded &&
++                (!v->field.present || !v1_scalar(f, body->tail, p)))
++                return false;
++            const NLCheckedNodeId producer =
++                forwarded ? copy_origin(f, body->tail) : body->tail;
++            const NLCheckedNodeView *value = nl_checked_node_view(f, producer);
++            if (!value)
++                return false;
++            if (value->kind == NL_CHECKED_REGISTERED_CALL) {
+                 NLCopyBodyParameters parameters;
+-                if (!nl_checked_copy_body_parameters(f, body->tail,
++                if (!nl_checked_copy_body_parameters(f, producer,
+                                                      &parameters) ||
+                     nl_checked_node_view(f, parameters.loan) != v ||
+-                    parameters.field.child != v->loan.place ||
+-                    !v0_validate_call(f, body->tail, p))
++                    parameters.field.child != v->loan.place)
+                     return false;
+-                /* The writer's replay checked the complete prefix when
+-                 * the actual was a named Copy of the loan binder. */
+                 const NLCheckedNodeView *actual =
+                     nl_checked_node_view(f, parameters.arguments[0]);
+                 if (!actual)
+                     return false;
++                /* Only the legacy direct-tail path admits a Copy of the
++                 * ref binder. Its replay checks that entire prefix. */
+                 if (actual->symbol != v->loan.ref_symbol)
+-                    return true;
+-            } else if (!gate_replace(f, body->tail, p, v->loan.ref_symbol))
++                    return !forwarded && v0_validate_call(f, producer, p);
++                /* The block validates the call where it executes, as a
++                 * binding initializer or an immediate tail. */
++            } else if (forwarded ||
++                       !gate_replace(f, body->tail, p, v->loan.ref_symbol))
+                 return false;
+         } else if (!gate_ptr(f, body->tail, p) || tail == NULL ||
+                    !tail->has_reference_result ||
+@@ -5012,18 +5017,28 @@ static bool gate_emit_loan(FILE *stream, const NLCheckedFragment *f,
+     if (v->result_count == 1) {
+         if (write) {
+             const NLCheckedNodeView *tail = nl_checked_node_view(f, body->tail);
+-            if (!write_loan_tail_supported(tail))
+-                return false;
+-            const bool call = tail->kind == NL_CHECKED_REGISTERED_CALL;
+-            if (!(call ? v1_emit_call(stream, f, body->tail, depth + 1)
+-                       : gate_emit_replace(stream, f, body->tail, depth + 1,
+-                                           false)) ||
+-                !v0_indent(stream, depth + 1) ||
+-                fprintf(stream,
+-                        call ? "nl_loan_result_%zu = nl_call_%zu;\n"
+-                             : "nl_loan_result_%zu = nl_replace_old_%zu;\n",
+-                        v->loan.scope, body->tail) < 0)
++            if (!tail)
+                 return false;
++            if (tail->kind == NL_CHECKED_IDENTIFIER) {
++                /* The binding's producer was emitted in block-item order. */
++                if (!v0_indent(stream, depth + 1) ||
++                    fprintf(stream, "nl_loan_result_%zu = ", v->loan.scope) <
++                        0 ||
++                    !v1_emit_scalar(stream, tail) || fputs(";\n", stream) < 0)
++                    return false;
++            } else {
++                const bool call = tail->kind == NL_CHECKED_REGISTERED_CALL;
++                if ((!call && tail->kind != NL_CHECKED_REPLACE) ||
++                    !(call ? v1_emit_call(stream, f, body->tail, depth + 1)
++                           : gate_emit_replace(stream, f, body->tail, depth + 1,
++                                               false)) ||
++                    !v0_indent(stream, depth + 1) ||
++                    fprintf(stream,
++                            call ? "nl_loan_result_%zu = nl_call_%zu;\n"
++                                 : "nl_loan_result_%zu = nl_replace_old_%zu;\n",
++                            v->loan.scope, body->tail) < 0)
++                    return false;
++            }
+         } else {
+             if (!v0_indent(stream, depth + 1))
+                 return false;
+diff --git a/tests/p2208/bound-0.nl b/tests/p2208/bound-0.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..9b6984bc8bb9e924fc3d5c638a9477992134cf30
+--- /dev/null
++++ b/tests/p2208/bound-0.nl
+@@ -0,0 +1,18 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(226), capacity: u8(39)};
++    let requested = u8(171);
++    let previous = loan_write(config@capacity) { |lend|
++        let prior = write_limit(lend, requested);
++        prior
++    };
++    let current = config@capacity;
++    let sibling = config@retries;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/bound-1.nl b/tests/p2208/bound-1.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b2ba75f1b31419bffc34cc7173c44f99e1bc3f79
+--- /dev/null
++++ b/tests/p2208/bound-1.nl
+@@ -0,0 +1,18 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(53), capacity: u8(199)};
++    let requested = u8(7);
++    let previous = loan_write(config@retries) { |destination|
++        let displaced = write_limit(destination, requested);
++        displaced
++    };
++    let current = config@retries;
++    let sibling = config@capacity;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/call-tail-0.nl b/tests/p2208/call-tail-0.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fc24a90d7bf38ae4277c3f03aa4a9f3bd0e8fa8
+--- /dev/null
++++ b/tests/p2208/call-tail-0.nl
+@@ -0,0 +1,16 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(226), capacity: u8(39)};
++    let requested = u8(171);
++    let previous = loan_write(config@capacity) { |lend| write_limit(lend, requested)
++    };
++    let current = config@capacity;
++    let sibling = config@retries;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/call-tail-1.nl b/tests/p2208/call-tail-1.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8169da5f318c30947371f8026abd8861a4448b39
+--- /dev/null
++++ b/tests/p2208/call-tail-1.nl
+@@ -0,0 +1,16 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(53), capacity: u8(199)};
++    let requested = u8(7);
++    let previous = loan_write(config@retries) { |destination| write_limit(destination, requested)
++    };
++    let current = config@retries;
++    let sibling = config@capacity;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/escaping-loan-binding.nl b/tests/p2208/escaping-loan-binding.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d29707187e62b55b2fd685f58c83a69bb92b57a
+--- /dev/null
++++ b/tests/p2208/escaping-loan-binding.nl
+@@ -0,0 +1,18 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(226), capacity: u8(39)};
++    let requested = u8(171);
++    let previous = loan_write(config@capacity) { |lend|
++        let prior = write_limit(lend, requested);
++        lend
++    };
++    let current = config@capacity;
++    let sibling = config@retries;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/probe.c b/tests/p2208/probe.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..6d798a95ae19a9d39688f8adc4a2ef48b78ae421
+--- /dev/null
++++ b/tests/p2208/probe.c
+@@ -0,0 +1,202 @@
++#include "../../src/copy_old_result_internal.h"
++#include "../support/node_checked.h"
++
++#include <stdio.h>
++#include <string.h>
++
++static NLCheckedNodeId unique_node(const NLCheckedFragment *f,
++                                   NLCheckedKind kind)
++{
++    NLCheckedNodeId found = 0;
++    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(f); ++id)
++        if (nl_checked_node_view(f, id)->kind == kind) {
++            if (found)
++                return 0;
++            found = id;
++        }
++    return found;
++}
++
++static bool known_u8(const NLSemanticContext *world, NLValueId id,
++                     size_t *value)
++{
++    NLSemanticValueView v;
++    if (!nl_semantic_value_view(world, id, &v) ||
++        v.type != nl_semantic_core_type(world, NL_TYPE_U8) || !v.scalar_known ||
++        v.scalar_value > 255 || v.dependencies != NL_DEPENDENCY_FREE ||
++        v.value_dependency_count)
++        return false;
++    *value = v.scalar_value;
++    return true;
++}
++
++static bool fields(const NLSemanticContext *world, const NLCheckedField *field,
++                   NLSemanticPlaceView *root, NLSemanticPlaceView *child,
++                   NLSemanticPlaceView *sibling)
++{
++    return field->index < 2 &&
++           nl_semantic_place_view(world, field->parent, root) && root->live &&
++           root->incarnation == field->parent_incarnation &&
++           root->fixed_field_count == 2 &&
++           root->fixed_fields[field->index] == field->child &&
++           nl_semantic_place_view(world, field->child, child) && child->live &&
++           child->incarnation == field->child_incarnation &&
++           child->parent_aggregate == field->parent &&
++           child->parent_incarnation == field->parent_incarnation &&
++           child->parent_field_index == field->index &&
++           nl_semantic_place_view(world, root->fixed_fields[1 - field->index],
++                                  sibling) &&
++           sibling->live && sibling->parent_aggregate == field->parent &&
++           sibling->parent_field_index == 1 - field->index;
++}
++
++static bool observe(const TestNode *n, bool first)
++{
++    const NLCheckedNodeId entry = nl_checked_root(n->entry);
++    const NLCheckedNodeView *invocation = nl_checked_node_view(n->entry, entry);
++    const NLCheckedFragment *caller = nl_checked_call_body(n->entry, entry);
++    CHECK(invocation && caller);
++    const NLSemanticContext *world = nl_checked_context(caller);
++    const NLTypeId u8 = nl_semantic_core_type(world, NL_TYPE_U8);
++    const NLCheckedNodeId loan_id = unique_node(caller, NL_CHECKED_LOAN_HEADER);
++    const NLCheckedNodeId call_id =
++        unique_node(caller, NL_CHECKED_REGISTERED_CALL);
++    const NLCheckedNodeView *loan = nl_checked_node_view(caller, loan_id);
++    const NLCheckedNodeView *call = nl_checked_node_view(caller, call_id);
++    NLCopyBodyParameters parameters;
++    NLCopyBodyView body;
++    NLCopyBodyEventView change;
++    CHECK(loan && call && loan->field.present && loan->type == u8 &&
++          loan->loan.body_nonescape_proved &&
++          loan->loan.normal_result_forwarded &&
++          nl_checked_copy_body_parameters(caller, call_id, &parameters) &&
++          parameters.loan == loan_id &&
++          nl_checked_copy_body_view(caller, call_id, &body) &&
++          body.result.value == call->results[0].value &&
++          body.event_count == 1 &&
++          nl_checked_copy_body_event(caller, call_id, 0, &change) &&
++          change.kind == NL_COPY_BODY_CHANGE &&
++          copy_old_result(&body, &change, u8));
++    const NLCheckStatus validated =
++        nl_checked_copy_body_parameters_validate(caller, call_id, &parameters);
++    if (first)
++        printf("published copy-body validator status=%d\n", (int)validated);
++    else
++        CHECK(validated == NL_CHECK_OK);
++
++    const NLCheckedNodeView *actual =
++        nl_checked_node_view(caller, parameters.arguments[0]);
++    const NLCheckedNodeView *incoming =
++        nl_checked_node_view(caller, parameters.arguments[1]);
++    NLSemanticBindingView ref, value;
++    NLSemanticValueView ref_value;
++    NLSemanticScopeView entry_scope, handoff_scope, caller_scope;
++    CHECK(actual && incoming && actual->symbol == loan->loan.ref_symbol &&
++          actual->next_argument == parameters.arguments[1] &&
++          !incoming->next_argument &&
++          nl_semantic_binding_view(parameters.entry, parameters.parameters[0],
++                                   &ref) &&
++          nl_semantic_binding_view(parameters.entry, parameters.parameters[1],
++                                   &value) &&
++          ref.value == actual->results[0].value &&
++          value.value == incoming->results[0].value &&
++          nl_semantic_value_view(parameters.entry, ref.value, &ref_value) &&
++          ref_value.reference.place == loan->field.child &&
++          ref_value.reference.incarnation == loan->field.child_incarnation &&
++          ref_value.reference.scope == loan->loan.scope &&
++          ref_value.reference.writable &&
++          nl_semantic_scope_view(parameters.entry, loan->loan.scope,
++                                 &entry_scope) &&
++          nl_semantic_scope_view(parameters.handoff, loan->loan.scope,
++                                 &handoff_scope) &&
++          nl_semantic_scope_view(world, loan->loan.scope, &caller_scope) &&
++          entry_scope.active && handoff_scope.active && !caller_scope.active);
++
++    const NLCheckedField *field = &change.field;
++    NLSemanticPlaceView before[3], after[3], handed[3];
++    CHECK(
++        field->parent == loan->field.parent &&
++        field->child == loan->field.child &&
++        field->index == loan->field.index &&
++        field->parent_incarnation == loan->field.parent_incarnation &&
++        field->child_incarnation == loan->field.child_incarnation &&
++        fields(change.before, field, &before[0], &before[1], &before[2]) &&
++        fields(change.after, field, &after[0], &after[1], &after[2]) &&
++        fields(parameters.handoff, field, &handed[0], &handed[1], &handed[2]) &&
++        before[1].current_value == field->old_value &&
++        change.result == field->old_value &&
++        after[1].current_value == field->new_value &&
++        handed[1].current_value == field->new_value &&
++        before[1].current_fact != after[1].current_fact &&
++        handed[1].current_fact == after[1].current_fact &&
++        before[0].current_fact != after[0].current_fact &&
++        handed[0].current_fact == after[0].current_fact &&
++        before[2].current_fact == after[2].current_fact &&
++        before[2].current_value == after[2].current_value &&
++        before[2].incarnation == after[2].incarnation &&
++        before[2].current_fact == handed[2].current_fact &&
++        before[2].current_value == handed[2].current_value);
++    const NLCheckedNodeView *root =
++        nl_checked_node_view(caller, nl_checked_root(caller));
++    const NLCheckedNodeView *outer = NULL;
++    CHECK(root);
++    for (NLCheckedNodeId i = root->first_item; i;) {
++        const NLCheckedNodeView *item = nl_checked_node_view(caller, i);
++        CHECK(item);
++        if (item->kind == NL_CHECKED_BINDING && item->initializer == loan_id) {
++            CHECK(!outer);
++            outer = item;
++        }
++        i = item->next_item;
++    }
++    CHECK(outer);
++    const NLCheckedNodeView *current =
++        nl_checked_node_view(caller, outer->next_item);
++    const NLCheckedNodeView *sibling =
++        current ? nl_checked_node_view(caller, current->next_item) : NULL;
++    const NLCheckedNodeView *old_copy =
++        sibling ? nl_checked_node_view(caller, sibling->next_item) : NULL;
++    CHECK(current && current->kind == NL_CHECKED_BINDING && sibling &&
++          sibling->kind == NL_CHECKED_BINDING && old_copy &&
++          old_copy->kind == NL_CHECKED_BINDING);
++    const NLCheckedNodeView *new_read =
++        nl_checked_node_view(caller, current->initializer);
++    const NLCheckedNodeView *sibling_read =
++        nl_checked_node_view(caller, sibling->initializer);
++    const NLCheckedNodeView *use =
++        nl_checked_node_view(caller, old_copy->initializer);
++    CHECK(new_read && new_read->kind == NL_CHECKED_FIELD_READ &&
++          new_read->field.child == field->child &&
++          new_read->field.child_incarnation == field->child_incarnation &&
++          new_read->field.child_fact == after[1].current_fact && sibling_read &&
++          sibling_read->kind == NL_CHECKED_FIELD_READ &&
++          sibling_read->field.child ==
++              before[0].fixed_fields[1 - field->index] &&
++          sibling_read->field.child_incarnation == before[2].incarnation &&
++          sibling_read->field.child_fact == before[2].current_fact && use &&
++          use->kind == NL_CHECKED_IDENTIFIER && use->symbol == outer->symbol &&
++          use->value_use == NL_VALUE_COPIED);
++    size_t old, new, other, bound, copied, requested;
++    CHECK(known_u8(change.before, change.result, &old) &&
++          known_u8(world, loan->results[0].value, &bound) && bound == old &&
++          known_u8(world, use->results[0].value, &copied) && copied == old &&
++          known_u8(world, new_read->results[0].value, &new) &&
++          known_u8(parameters.entry, value.value, &requested) &&
++          new == requested &&known_u8(world, sibling_read->results[0].value,
++                                      &other));
++    printf("%zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu\n",
++           invocation->function, call->function, parameters.parameters[0],
++           loan->field.base, field->index, outer->symbol, current->symbol,
++           sibling->symbol, old_copy->symbol, old, new, other);
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc < 2 || argc > 3 || (argc == 3 && strcmp(argv[2], "--first")))
++        return 2;
++    TestNode n = {0};
++    const bool ok = node_checked_load(argv[1], &n) && observe(&n, argc == 3);
++    node_checked_destroy(&n);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2208/replace-bound-control.nl b/tests/p2208/replace-bound-control.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1cd061de2d60dfea8dd85fa7ab3cb576aa3bc82d
+--- /dev/null
++++ b/tests/p2208/replace-bound-control.nl
+@@ -0,0 +1,18 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(226), capacity: u8(39)};
++    let requested = u8(171);
++    let previous = loan_write(config@capacity) { |lend|
++        let prior = replace(lend, requested);
++        prior
++    };
++    let current = config@capacity;
++    let sibling = config@retries;
++    let old_copy = previous;
++    return unit;
++}
+diff --git a/tests/p2208/run.py b/tests/p2208/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6b0207ceb1376df139c99c65dd03083a779befa4
+--- /dev/null
++++ b/tests/p2208/run.py
+@@ -0,0 +1,137 @@
++"""Exercise the issued writer, old-value Copy, and caller field observations."""
++
++import hashlib
++from pathlib import Path
++import re
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++here = Path(__file__).resolve().parent
++support = runpy.run_path(str(here.parent / "p1997" / "run.py"))
++emit, invoke, check_refusal = (support[key] for key in ("emit", "invoke", "check_refusal"))
++
++
++def rewrite_body(code, function, rewrite):
++    marker = rb"(^static (?:void|uint8_t) nl_fn_" + str(function).encode()
++    pattern = marker + rb"\([^\n]+\)\n\{\n)(.*?)(^\}\n)"
++    code, count = re.subn(pattern, lambda m: m[1] + rewrite(m[2]) + m[3],
++                          code, flags=re.M | re.S)
++    assert count == 1, function
++    return code
++
++
++def instrument(code, ids):
++    caller, writer, ref, root, index, old, current, sibling, copied = ids
++    ref = f"nl_local_{ref}".encode()
++    target = f"nl_local_{root}.f{index}"
++    neighbor = f"nl_local_{root}.f{1 - index}"
++
++    def writer_body(body):
++        store = rb"^    \*" + ref + rb" = [^;\n]+;\n"
++        body, count = re.subn(
++            store, lambda m: b"    if (" + ref + b" != p2208_target) abort();\n"
++            + m[0] + b"    ++p2208_changes;\n", body, flags=re.M,
++        )
++        assert count == 1
++        return body
++
++    def caller_body(body):
++        anchor = f"    (void)nl_local_{root};\n".encode()
++        assert body.count(anchor) == 1 and body.count(b"    return;\n") == 1
++        values = ", ".join(f"(unsigned)nl_local_{i}" for i in (old, current, sibling, copied))
++        check = (f'    printf("%u %u %u %u %u %u %u\\n", {values}, '
++                 f'(unsigned){target}, (unsigned){neighbor}, p2208_changes);\n')
++        return body.replace(anchor, anchor + f"    p2208_target = &{target};\n".encode()).replace(
++            b"    return;\n", check.encode() + b"    return;\n",
++        )
++
++    code = rewrite_body(rewrite_body(code, writer, writer_body), caller, caller_body)
++    return (b"#include <stdio.h>\n#include <stdlib.h>\n#include <stdint.h>\n"
++            b"static uint8_t *p2208_target;\nstatic unsigned p2208_changes;\n" + code)
++
++
++def verify_native(folder, host, sanitizer, opt, code, expected):
++    source = folder / "reference.c"
++    output = folder / "reference"
++    source.write_bytes(code)
++    flags = ["-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", opt]
++    if sanitizer != "none":
++        flags += [f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all",
++                  "-fno-omit-frame-pointer"]
++        if sanitizer == "address":
++            flags += ["-fno-pie", "-no-pie"]
++    built = invoke(host, *flags, source, "-o", output)
++    assert built.returncode == 0 and not (built.stdout or built.stderr), built
++    executed = invoke(output)
++    assert executed.returncode == 0 and not executed.stderr and executed.stdout == expected, executed
++
++
++def positive(compiler, probe, host, sanitizer, opt, folder, text, index, values):
++    code = emit(compiler, folder, text, True)
++    observed = invoke(probe, folder / "input.nl")
++    assert observed.returncode == 0 and not observed.stderr, observed
++    ids = [int(field) for field in observed.stdout.split()]
++    assert len(ids) == 12 and ids[4] == index and tuple(ids[9:]) == values, ids
++    verify_native(folder, host, sanitizer, opt, code, b"")
++    old, new, neighbor = values
++    expected = f"{old} {new} {neighbor} {old} {new} {neighbor} 1\n".encode()
++    verify_native(folder, host, sanitizer, opt, instrument(code, ids[:9]), expected)
++    print(folder.name, hashlib.sha256(text.encode()).hexdigest(),
++          f"index={index} old={old} current={new} sibling={neighbor} changes=1 scope=closed")
++    return code
++
++
++def main(compiler, probe, rollback, host, sanitizer, opt="-O2"):
++    texts = {path.stem: path.read_text() for path in here.glob("*.nl")}
++    bound = texts["bound-0"]
++    chain = bound.replace(
++        "        let prior = write_limit(lend, requested);\n        prior",
++        "        let unrelated = requested;\n        let prior = write_limit(lend, requested);\n"
++        "        let relayed = prior;\n        relayed")
++    assert chain != bound
++    rows = (("bound-0", bound, 0, (39, 171, 226)),
++            ("bound-1", texts["bound-1"], 1, (53, 7, 199)),
++            ("call-tail-0", texts["call-tail-0"], 0, (39, 171, 226)),
++            ("call-tail-1", texts["call-tail-1"], 1, (53, 7, 199)),
++            ("copy-chain", chain, 0, (39, 171, 226)))
++    with TemporaryDirectory(prefix="p2208-writer-result-") as temp:
++        root = Path(temp)
++        for name, text, index, values in rows:
++            folder = root / name
++            folder.mkdir()
++            code = positive(compiler, probe, host, sanitizer, opt, folder, text, index, values)
++            if name == "bound-0":
++                target = b"_Static_assert(UINT8_MAX == 255"
++                assert code.count(target) == 1
++                altered = code.replace(target, b"#undef UINT8_MAX\n#define UINT8_MAX 127\n" + target)
++                contrast = folder / "incompatible-width.c"
++                contrast.write_bytes(altered)
++                rejected = invoke(host, "-std=c17", "-pedantic-errors", "-fsyntax-only", contrast)
++                assert rejected.returncode and b"NewLang C17 requires exact 8-bit uint8_t" in rejected.stderr
++                print("incompatible-width rejected")
++        for name, diagnostic in (("escaping-loan-binding", "P8-EXIT-DEPENDENCY"),
++                                 ("wrong-writer-actual", "P3-TYPE-MISMATCH")):
++            folder = root / name
++            folder.mkdir()
++            check_refusal(folder, compiler, texts[name], diagnostic)
++            checked = invoke(rollback, "reject", folder / "input.nl")
++            assert checked.returncode == 0 and b"rollback=PASS artifact=NULL" in checked.stdout, checked
++            print(name, diagnostic, checked.stdout.decode().strip(), "no-clobber=PASS")
++        for name, text in (
++            ("replace-bound-control", texts["replace-bound-control"]),
++            ("unrelated-equal-caller-value",
++             bound.replace("\n        prior\n", "\n        let unrelated = u8(39);\n        unrelated\n")),
++            ("unrelated-equal-writer-result",
++             bound.replace("    replace(target, next)\n", "    let prior = replace(target, next);\n    u8(39)\n")),
++        ):
++            assert text != bound
++            folder = root / name
++            folder.mkdir()
++            emit(compiler, folder, text, False)
++            print(name, "V1-BACKEND-UNSUPPORTED no-clobber=PASS")
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2208/wrong-writer-actual.nl b/tests/p2208/wrong-writer-actual.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e5943147ab92b5a581621cc05816191803c2286f
+--- /dev/null
++++ b/tests/p2208/wrong-writer-actual.nl
+@@ -0,0 +1,18 @@
++struct StreamWindow { capacity: u8, retries: u8 }
++
++fn write_limit(target: ref<write,u8>, next: u8) -> u8 {
++    replace(target, next)
++}
++
++fn main() -> unit {
++    let config = StreamWindow{retries: u8(226), capacity: u8(39)};
++    let requested = usize(171);
++    let previous = loan_write(config@capacity) { |lend|
++        let prior = write_limit(lend, requested);
++        prior
++    };
++    let current = config@capacity;
++    let sibling = config@retries;
++    let old_copy = previous;
++    return unit;
++}
