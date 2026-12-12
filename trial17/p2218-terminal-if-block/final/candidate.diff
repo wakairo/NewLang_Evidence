@@ -1,0 +1,300 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a3f19e2806d7585a76d03059d542efc3d3eda64c..767b18bfe33892e36fcaf09543f99d58e763bb5e 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2452,6 +2452,10 @@ include(tests/p1455/CMakeLists.txt)
+         add_test(NAME p2212_writer_${case}_oom.unit COMMAND p733_driver_test oom
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2212/${case}.nl")
+     endforeach()
++    add_test(NAME p2218_terminal_block_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2099/then-unrendered-27.nl")
++    add_test(NAME p2218_terminal_block_oom.unit COMMAND p733_driver_test oom
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2099/else-unrendered-29.nl")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index dde332fe646122e5acf7a43f8cadd6144b137a88..12742d447b5d1030550ce349367d13b8501a5f75 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -374,6 +374,23 @@ static bool copy_call_return(CopyCallPlan *plan, CopyCallFrame *frame,
+     return true;
+ }
+ 
++static bool copy_call_block(CopyCallPlan *, CopyCallFrame *,
++                            const NLCheckedNodeView *, size_t);
++
++/* A lexical scope hides its locals on exit but shares the enclosing
++ * function's Return target and exit ordinal. It produces no C value. */
++static bool copy_call_nested_block(CopyCallPlan *plan, CopyCallFrame *frame,
++                                   const NLCheckedNodeView *block, size_t depth)
++{
++    if (!plan->world_sealed || depth >= NL_SEMANTIC_MAX_DEPTH ||
++        (!block->terminates && block->type != plan->unit))
++        return false;
++    const size_t visible = plan->visible_count;
++    const bool valid = copy_call_block(plan, frame, block, depth + 1);
++    plan->visible_count = visible;
++    return valid;
++}
++
+ /* An explicit Return and a terminating nested expression both end the block.
+  * A normal tail is evaluated in this frame. An IF's sole-normal replay is
+  * not an executable tail and is never walked as part of its parent. */
+@@ -409,13 +426,8 @@ static bool copy_call_block(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         if (block_item || (item->kind == NL_CHECKED_STATEMENT &&
+                            value->kind == NL_CHECKED_BLOCK)) {
+-            const size_t visible = plan->visible_count;
+-            if (!plan->world_sealed ||
+-                (!value->terminates && value->type != plan->unit) ||
+-                depth >= NL_SEMANTIC_MAX_DEPTH ||
+-                !copy_call_block(plan, frame, value, depth + 1))
++            if (!copy_call_nested_block(plan, frame, value, depth))
+                 return false;
+-            plan->visible_count = visible;
+             terminates = value->terminates;
+         } else if (item->kind == NL_CHECKED_RETURN) {
+             if (!copy_call_return(plan, frame, item, depth))
+@@ -439,9 +451,19 @@ static bool copy_call_block(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (seen != root->item_count)
+         return false;
+     if (root->tail) {
+-        if (terminates || !copy_call_expression(plan, frame, root->tail, depth))
+-            return false;
+         const NLCheckedNodeView *tail = nl_checked_node_view(f, root->tail);
++        if (terminates || !tail)
++            return false;
++        if (tail->kind == NL_CHECKED_BLOCK) {
++            /* The terminating IF arm has no result to transport. Walk its
++             * actual tail through to the checked exit, just as for an item. */
++            const NLCheckedNodeView *arm = nl_checked_node_view(f, f->root);
++            return arm && arm->kind == NL_CHECKED_IF_ARM && arm->terminates &&
++                   root->terminates && tail->terminates && !frame->loan &&
++                   copy_call_nested_block(plan, frame, tail, depth);
++        }
++        if (!copy_call_expression(plan, frame, root->tail, depth))
++            return false;
+         if (!tail->terminates && tail->type != root->type)
+             return false;
+         terminates = tail->terminates;
+@@ -1193,6 +1215,16 @@ static bool copy_call_emit_return(FILE *stream, const NLCheckedFragment *f,
+ static bool copy_call_emit_block(FILE *, const NLCheckedFragment *,
+                                  const NLCheckedNodeView *, size_t, NLTypeId);
+ 
++static bool copy_call_emit_nested_block(FILE *stream,
++                                        const NLCheckedFragment *f,
++                                        const NLCheckedNodeView *block,
++                                        size_t depth, NLTypeId unit)
++{
++    return v0_indent(stream, depth) && fputs("{\n", stream) >= 0 &&
++           copy_call_emit_block(stream, f, block, depth + 1, unit) &&
++           v0_indent(stream, depth) && fputs("}\n", stream) >= 0;
++}
++
+ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+                                  const NLCheckedNodeView *block, size_t depth,
+                                  NLTypeId unit)
+@@ -1207,9 +1239,7 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+                                              ? item
+                                              : nl_checked_node_view(f, init);
+         if (value->kind == NL_CHECKED_BLOCK) {
+-            if (!v0_indent(stream, depth) || fputs("{\n", stream) < 0 ||
+-                !copy_call_emit_block(stream, f, value, depth + 1, unit) ||
+-                !v0_indent(stream, depth) || fputs("}\n", stream) < 0)
++            if (!copy_call_emit_nested_block(stream, f, value, depth, unit))
+                 return false;
+         } else if (!copy_call_emit_expression(stream, f, init, depth, unit))
+             return false;
+@@ -1245,9 +1275,14 @@ static bool copy_call_emit_block(FILE *stream, const NLCheckedFragment *f,
+                                  const NLCheckedNodeView *block, size_t depth,
+                                  NLTypeId unit)
+ {
+-    return copy_call_emit_items(stream, f, block, depth, unit) &&
+-           (!block->tail ||
+-            copy_call_emit_expression(stream, f, block->tail, depth, unit));
++    if (!copy_call_emit_items(stream, f, block, depth, unit))
++        return false;
++    if (!block->tail)
++        return true;
++    const NLCheckedNodeView *tail = nl_checked_node_view(f, block->tail);
++    if (tail->kind == NL_CHECKED_BLOCK)
++        return copy_call_emit_nested_block(stream, f, tail, depth, unit);
++    return copy_call_emit_expression(stream, f, block->tail, depth, unit);
+ }
+ 
+ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+diff --git a/tests/p2143/field_branches.py b/tests/p2143/field_branches.py
+index 6d708dfaa764ce063d5ee60d900a6acb19ec0fc3..04079dc2bd5c2a013ca3d9da51a8d806e62a1b66 100644
+--- a/tests/p2143/field_branches.py
++++ b/tests/p2143/field_branches.py
+@@ -90,6 +90,12 @@ def one(compiler,probe,cc,sanitizer,source,oracle):
+     require(emitted.returncode==0 and emitted.stdout and not emitted.stderr,emitted)
+     require(public.returncode==0 and not public.stderr,public)
+     evidence=json.loads(public.stdout);code=emitted.stdout.decode();observed=passive(code,evidence,oracle)
++    normal_stream = evidence["streams"][oracle["normal_arm"]]
++    replay = evidence["streams"][2]
++    require(evidence["return_node"] and normal_stream["changes"] == replay["changes"] == 1,
++            "the continuation replays only the normal Change")
++    require([r["index"] for r in evidence["reads"]] == [oracle["index"], 1 - oracle["index"]],
++            "post-loan current and sibling reads")
+     [(_, lhs, rhs)] = list(comparison_headers(code))
+     mutants = {'wrong_condition': observed.replace(f'{lhs} < {rhs}', f'{lhs} >= {rhs}', 1)}
+     normal=oracle['taken']==oracle['normal_arm']
+@@ -156,6 +162,13 @@ def check_source(source, digest):
+     require(hashlib.sha256(source.read_bytes()).hexdigest() == digest, source)
+ 
+ 
++def reject_and_rollback(compiler, source, status, diagnostic):
++    reject(compiler, source, status, diagnostic)
++    rollback = run([Path(compiler).parent / "p718_gate_test", "reject", source])
++    require(rollback.returncode == 0 and
++            b"rollback=PASS artifact=NULL" in rollback.stdout, rollback)
++
++
+ def field_returns(compiler, probe, cc, sanitizer):
+     folder = TESTS / "p718"
+     manifest = json.loads((folder / "freeze.json").read_text())
+@@ -171,10 +184,7 @@ def field_returns(compiler, probe, cc, sanitizer):
+         check_source(source, oracle["sha256"])
+         original = original_results[name]
+         diagnostic = original["diagnostic"].split("error(", 1)[1].split(":", 1)[0]
+-        reject(compiler, source, original["exit"], diagnostic.encode())
+-        rollback = run([Path(compiler).parent / "p718_gate_test", "reject", source])
+-        require(rollback.returncode == 0 and
+-                b"rollback=PASS artifact=NULL" in rollback.stdout, rollback)
++        reject_and_rollback(compiler, source, original["exit"], diagnostic.encode())
+     old = TESTS / "p713/sole_normal.nl"
+     check_source(old, "f3bc52b1631e791351c6324a51285f20bb79472a78040f4dfa817e955364ec2b")
+     rows.append(one(compiler, probe, cc, sanitizer, old, {
+@@ -184,30 +194,54 @@ def field_returns(compiler, probe, cc, sanitizer):
+     return rows
+ 
+ 
+-def terminal_tail_containment(compiler, probe, cc, sanitizer):
++def terminal_blocks(compiler, probe, cc, sanitizer):
++    # "unrendered" records the original failure. A block tail, a block
++    # item and a direct Return now share the same observable contract.
+     folder = TESTS / "p2099"
+     freeze = json.loads((folder / "freeze.json").read_text())
+     rows = []
+-    rejects = 0
+     for name, case in freeze.items():
+         source = folder / (name + ".nl")
+         check_source(source, case["source_sha256"])
+-        if case["form"] == "unrendered":
+-            reject(compiler, source, 0, b"V1-BACKEND-UNSUPPORTED")
+-            rejects += 1
+-        else:
+-            rows.append(one(compiler, probe, cc, sanitizer, source, {
+-                "normal_arm": case["normal_arm"], "taken": case["taken"],
+-                "index": 0, "old": 43, "normal_post": [173, 219],
+-                "initial": [43, 219], "terminal_store": None,
++        oracle = {
++            "normal_arm": case["normal_arm"], "taken": case["taken"],
++            "index": 0, "old": 43, "normal_post": [173, 219],
++            "initial": [43, 219], "terminal_store": None,
++        }
++        rows.append(one(compiler, probe, cc, sanitizer, source, oracle))
++        if case["form"] != "unrendered":
++            continue
++        # Cross the extra lexical scope with the other physical child.
++        with tempfile.TemporaryDirectory() as tmp:
++            deeper = Path(tmp) / (name.replace("unrendered", "deep") + ".nl")
++            deeper.write_text(source.read_text()
++                              .replace("{ return unit; }", "{ { return unit; } }")
++                              .replace("DecoderCell", "Route")
++                              .replace("value: u8, neighbour: u8", "neighbour: u8, value: u8")
++                              .replace("value: u8(43), neighbour: u8(219)",
++                                       "neighbour: u8(211), value: u8(67)")
++                              .replace("u8(173)", "u8(181)"))
++            rows.append(one(compiler, probe, cc, sanitizer, deeper, {
++                **oracle, "index": 1, "old": 67, "initial": [211, 67],
++                "normal_post": [211, 181],
+             }))
+-    require((len(rows), rejects) == (8, 4), "terminal-tail coverage drift")
++    require(len(rows) == 16, "terminal coverage drift")
++    original = (folder / "then-unrendered-29.nl").read_text()
++    with tempfile.TemporaryDirectory() as tmp:
++        for old, new, diagnostic in (
++            ("return unit;", "return u8(11);", "P9-RETURN-TYPE"),
++            ("|target| replace", "|target| return unit; replace", "P9-RETURN-CONTEXT"),
++        ):
++            source = Path(tmp) / (diagnostic + ".nl")
++            require(original.count(old) == 1, old)
++            source.write_text(original.replace(old, new))
++            reject_and_rollback(compiler, source, 3, diagnostic.encode())
+     return rows
+ 
+ 
+ def main(compiler, probe, cc, sanitizer):
+     rows = field_returns(compiler, probe, cc, sanitizer)
+-    rows += terminal_tail_containment(compiler, probe, cc, sanitizer)
++    rows += terminal_blocks(compiler, probe, cc, sanitizer)
+     print(json.dumps(rows, sort_keys=True))
+ 
+ 
+diff --git a/tests/p2177/if_coverage.py b/tests/p2177/if_coverage.py
+index 6693fc2e1cc75316b9cc0a4bf07e22069d895acb..4489fd643eb7d07a555263f53c7c0b8a36063585 100644
+--- a/tests/p2177/if_coverage.py
++++ b/tests/p2177/if_coverage.py
+@@ -115,6 +115,9 @@ ROWS = {
+         "same-field-twice": decoder_leave(),
+         "second-read-missing": decoder_leave(),
+         "reads-before-terminal-write": decoder_leave(77, 1),
++        "reads-before-unsupported-tail": decoder_leave(),
++        "registered-terminal-block": decoder_finish(),
++        "comparison-terminal-block": decoder_finish(),
+         "reads-transposed": decoder_leave(),
+         "comparison-named-displaced": decoder_finish(),
+         "comparison-separate-value": decoder_finish(39),
+@@ -129,6 +132,7 @@ ROWS = {
+         "read-inside-loan": parcel_finish(),
+         "read-after-loan": parcel_finish(),
+         "two-writes": parcel_finish(old=132, changes=2),
++        "terminal-tail": parcel_finish(),
+         "unit-outer-write": parcel_finish(),
+     },
+     "p2106": {
+@@ -195,7 +199,10 @@ OTHER_BRANCH = {
+     ("p1734", "independent-old"): (
+         "mode: u8(11)", "mode: u8(15)", descriptor()),
+     **{("p2095", name): ("usize(203)", "usize(205)", decoder_finish())
+-       for name in ("unit-guard-registered", "unit-guard-inline")},
++       for name in ("unit-guard-registered", "unit-guard-inline",
++                    "reads-before-unsupported-tail")},
++    **{("p2095", name): ("usize(205)", "usize(203)", decoder_leave())
++       for name in ("registered-terminal-block", "comparison-terminal-block")},
+     ("p508", "field_roots"): ("let b=usize(2)", "let b=usize(3)",
+                               finish(0, selected=8, copied=8, **{
+                                   "p.f0": 7, "p.f1": 9, "q.f0": 8, "q.f1": 9,
+@@ -205,6 +212,8 @@ OTHER_BRANCH = {
+                                    **{"dst.f0": 7, "dst.f1": 4})),
+     ("p2103", "unit-outer-write"): ("extent = usize(276)", "extent = usize(274)",
+                                    leave(0, **{"parcel.f0": 57, "parcel.f1": 218})),
++    ("p2103", "terminal-tail"): ("extent = usize(276)", "extent = usize(274)",
++                                leave(0, **{"parcel.f0": 57, "parcel.f1": 218})),
+     ("p2106", "unit-outer-write"): ("input_end = usize(146)", "input_end = usize(144)",
+                                    leave(0, **{"tag.f0": 41, "tag.f1": 207})),
+ }
+diff --git a/tests/p694/native.py b/tests/p694/native.py
+index 2c49f02bbe0a7d68e5776bb0edc0eaecf7b2dc81..4095b89431deefd91e10eb7f267a41c9043f7653 100644
+--- a/tests/p694/native.py
++++ b/tests/p694/native.py
+@@ -92,7 +92,15 @@ def exercise(compiler, array_compiler, faults, cc, sanitizer, folder):
+                 # and the actual still-unsupported output shape independently.
+                 current = runpy.run_path(str(root/'tests/p2177/if_coverage.py'))['observe']
+                 require(current('p685', root/name, d, compiler, cc, sanitizer), name)
+-                source = root/'tests/p2099/then-unrendered-27.nl'
++                # A lexical Return tail is supported. Keep the backend
++                # refusal at the distinct, value-producing Replace operand.
++                source = d/'block-operand.nl'
++                direct = (root/'tests/p2099/then-direct-27.nl').read_text()
++                source.write_text(direct.replace('replace(target, u8(173))',
++                                                 'replace(target, { u8(173) })'))
++                checked = run([compiler, '--check', source])
++                require(checked.returncode == 0 and not checked.stdout and
++                        not checked.stderr, checked)
+                 refused = run([compiler, source])
+                 require(refused.returncode == status and not refused.stdout and
+                         b'V1-BACKEND-UNSUPPORTED' in refused.stderr, refused)
