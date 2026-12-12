@@ -1,0 +1,460 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0da1921d0f0cd4c87e701581a55b1544b0e88a1c..2014398ab2a64a52451e07cc0ef58aaf25c7b137 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2411,6 +2411,17 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/NEG-REUSE.nl")
+     add_test(NAME p2199_owner_codegen_oom.unit COMMAND custody_source_test codegen-oom
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R1-then-true.nl")
++    add_executable(p2199_owned_view tests/p2199/owned_view.c)
++    target_link_libraries(p2199_owned_view PRIVATE newlang_semantic newlang_parser)
++    add_test(NAME p2199_owner_view.unit COMMAND p2199_owned_view
++        1 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R1-then-true.nl"
++        1 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R1-then-false.nl"
++        2 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R1-else-true.nl"
++        2 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R1-else-false.nl"
++        3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R0-true.nl"
++        3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R0-false.nl"
++        0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/N2-typed-true.nl"
++        0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/N2-typed-false.nl")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/checked_c_node.c b/src/checked_c_node.c
+index f8b50990eab76d411015d3a87196f05a419f89c4..09416ef968be87af9e4f6c31f52452bcd0baa8ea 100644
+--- a/src/checked_c_node.c
++++ b/src/checked_c_node.c
+@@ -195,6 +195,8 @@ typedef struct Env {
+     const NLCheckedNodeView *ptr_observation;
+     const NLCheckedNodeView *producer_change;
+     NLCheckedNodeId previous_item;
++    /* Whole IF result authenticated in this world. */
++    NLValueId live_tail_if_result;
+     bool relay_body, transport_arm, owner_prefix;
+     const struct Env *parent;
+     const NLCheckedFragment *artifact;
+@@ -517,15 +519,19 @@ static const char *transport_field(const Emit *e, NLTypeId type, size_t index)
+     return NULL;
+ }
+ 
+-/* The only added lexical chain is the consecutive one/two whole receivers
+- * after the producer loan closes. Its bounded length is a source choice. */
++/* A checked IF result can keep moving through fresh receivers in its world.
++ * The earlier producer forwarding profile still has its own source limits. */
+ static bool transport_binding(Emit *e, Env *env, NLSymbolId symbol,
+                               const NLCheckedNodeView *init, size_t temp)
+ {
+     if (!init || init->result_count != 1)
+         return reject(e);
+-    if (!e->owner_flow && !env->relay_body && !env->transport_arm &&
+-        init->kind == NL_CHECKED_IDENTIFIER) {
++    const NLCheckedResult result = init->results[0];
++    const bool checked_if_transfer =
++        env->artifact == e->producer_issuer && result.type == e->live_tail &&
++        result.value && result.value == env->live_tail_if_result;
++    if (!checked_if_transfer && !e->owner_flow && !env->relay_body &&
++        !env->transport_arm && init->kind == NL_CHECKED_IDENTIFIER) {
+         const NLCheckedNodeView *prior = get(env, env->previous_item);
+         const NLCheckedNodeView *detached =
+             prior && prior->kind == NL_CHECKED_BINDING &&
+@@ -542,7 +548,7 @@ static bool transport_binding(Emit *e, Env *env, NLSymbolId symbol,
+             return reject(e);
+         ++e->transport_rebindings;
+     }
+-    return consume_out(e, env, symbol, init->results[0], temp);
++    return consume_out(e, env, symbol, result, temp);
+ }
+ 
+ static bool transport_receive(Emit *e, Env *env, const NLCheckedNodeView *v,
+@@ -659,21 +665,18 @@ static bool transport_relay(Emit *e, Env *env, NLCheckedNodeId id,
+ static bool allocated_body(Emit *, Env *, NLCheckedNodeId, Value *);
+ static bool owner_body(Emit *, Env *, NLCheckedNodeId, Value *);
+ 
+-static bool owner_if(Emit *e, Env *env, const NLCheckedNodeView *v, size_t arm,
+-                     Value *out)
++static bool owner_if(Emit *e, Env *env, const NLCheckedNodeView *v,
++                     NLOwnerReplay replay, Value *out)
+ {
+     OwnerSplit *split = e->owner_split;
+-    const NLCheckedNodeView *replay = get(env, v->tail);
+     Value condition = {0};
+-    if (!split || split->predicate || split->arm != arm ||
+-        v->kind != NL_CHECKED_IF || !replay || replay->type != v->type ||
+-        replay->terminates != v->terminates ||
+-        !expr(e, env, v->initializer, &condition) ||
++    if (!split || split->predicate || split->arm != replay.arm ||
++        v->kind != NL_CHECKED_IF || !expr(e, env, v->initializer, &condition) ||
+         condition.type != e->boolean || !condition.temp)
+         return reject(e);
+     split->offset = e->used;
+     split->predicate = condition.temp;
+-    return owner_body(e, env, v->tail, out);
++    return owner_body(e, env, replay.body, out);
+ }
+ 
+ /* Same source-issued body/formal custody as the one-package relay. The
+@@ -742,8 +745,11 @@ static bool transport_same_if(Emit *e, Env *env, NLCheckedNodeId id, Value *out)
+         choice->result_count != 1)
+         return reject(e);
+     const NLCheckedResult result = choice->results[0];
++    const NLCheckedNodeView *producer = get(env, e->producer_node);
+     Value condition = {0};
+-    if (result.type != e->live_tail || !choice->initializer ||
++    if (env->artifact != e->producer_issuer || !producer ||
++        !producer->producer.return_proved || result.type != e->live_tail ||
++        result.value != producer->producer.result || !choice->initializer ||
+         choice->initializer >= id ||
+         !expr(e, env, choice->initializer, &condition) ||
+         condition.type != e->boolean || !condition.temp)
+@@ -778,6 +784,10 @@ static bool transport_same_if(Emit *e, Env *env, NLCheckedNodeId id, Value *out)
+             !put(e, i == 0 ? "} else {\n" : "}\n"))
+             return reject(e);
+     }
++    /* The arm checks above authenticate the actual common producer package.
++     * Later identifier emission checks the consumed binding and old place;
++     * consume_out checks the fresh receiver for this same value. */
++    env->live_tail_if_result = result.value;
+     *out = (Value){.type = result.type, .temp = slot};
+     return true;
+ }
+@@ -1570,9 +1580,9 @@ static bool expr(Emit *e, Env *env, NLCheckedNodeId id, Value *out)
+     if (v == NULL || v->result_count > 1)
+         return reject(e);
+     *out = (Value){.type = v->type};
+-    size_t owner_arm;
+-    if (e->owner_split && nl_h_owner_selection(env->artifact, id, &owner_arm))
+-        return owner_if(e, env, v, owner_arm, out);
++    NLOwnerReplay replay;
++    if (e->owner_split && nl_h_owner_replay(env->artifact, id, &replay))
++        return owner_if(e, env, v, replay, out);
+     if (e->owner_split && v->terminates) {
+         if (v->kind == NL_CHECKED_STATEMENT)
+             return expr(e, env, v->initializer, out);
+@@ -1717,6 +1727,8 @@ static bool expr(Emit *e, Env *env, NLCheckedNodeId id, Value *out)
+             return reject(e);
+         if (transport_type(e, env, r->type)) {
+             const NLCheckedNodeView *initial = get(env, v->initializer);
++            if (r->value_use != NL_VALUE_RECEIVED)
++                return reject(e);
+             out->type = e->unit;
+             return transport_binding(e, env, r->symbol, initial, value.temp);
+         }
+@@ -2368,8 +2380,15 @@ static bool owner_body(Emit *e, Env *env, NLCheckedNodeId id, Value *out)
+         Value ignored = {0};
+         if (!op || !expr(e, env, item, &ignored))
+             return reject(e);
++        NLOwnerReplay replay;
++        const NLCheckedNodeView *step =
++            nl_h_owner_replay(env->artifact, item, &replay)
++                ? get(env, replay.body)
++                : op;
++        if (!step)
++            return reject(e);
+         item = op->next_item;
+-        if (op->terminates) {
++        if (step->terminates) {
+             --env->depth;
+             *out = ignored;
+             return i + 1 == body->item_count && !item && !body->tail &&
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index fd27be3d73e1d687f0a7bb293ebdeb4acb67c7f0..d2d290a937d25e15f61d903606e1a2fda1d48bcb 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -63,7 +63,7 @@ typedef struct CustodyParent {
+     size_t issued_node_count, issued_node_capacity;
+     NLCheckedNodeId issued_root;
+     NLCheckedNodeId owner_if;
+-    size_t owner_arm;
++    NLOwnerReplay owner_replay;
+     NLSymbolId exact_formal_base; /* checked at BODY entry before any Change */
+     bool nodes_sealed;
+     unsigned char *issued_state; /* same result receipt, CHECK-issued bytes */
+@@ -230,27 +230,30 @@ void nl_h_custody_commit(NLCheckedFragment *parent, NLCheckedFragment *child,
+ }
+ 
+ NLCheckStatus nl_h_owner_select(NLCheckedFragment *f, NLCheckedNodeId id,
+-                                size_t arm)
++                                NLOwnerReplay replay)
+ {
+     CustodyParent *p = f ? custody_parent(f->h_origin, f) : NULL;
+-    if (!p || p->nodes_sealed || p->owner_if || !id || arm >= 2)
++    if (!p || p->nodes_sealed || p->owner_if || !id || replay.arm >= 2)
+         return NL_CHECK_INTERNAL_ERROR;
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-    if (!node || node->kind != NL_CHECKED_IF || !node->tail ||
+-        !nl_checked_if_arm(f, id, 0) || !nl_checked_if_arm(f, id, 1))
++    const NLCheckedNodeView *body = nl_checked_node_view(f, replay.body);
++    if (!node || node->kind != NL_CHECKED_IF || node->tail || !body ||
++        body->kind != NL_CHECKED_BLOCK || !nl_checked_if_arm(f, id, 0) ||
++        !nl_checked_if_arm(f, id, 1))
+         return NL_CHECK_INTERNAL_ERROR;
+     p->owner_if = id;
+-    p->owner_arm = arm;
++    p->owner_replay = replay;
+     return NL_CHECK_OK;
+ }
+ 
+-bool nl_h_owner_selection(const NLCheckedFragment *f, NLCheckedNodeId id,
+-                          size_t *arm)
++bool nl_h_owner_replay(const NLCheckedFragment *f, NLCheckedNodeId id,
++                       NLOwnerReplay *out)
+ {
+     const CustodyParent *p = f ? custody_parent(f->h_origin, f) : NULL;
+-    if (!p || !id || !arm || p->owner_if != id)
++    if (!p || !id || p->owner_if != id)
+         return false;
+-    *arm = p->owner_arm;
++    if (out)
++        *out = p->owner_replay;
+     return true;
+ }
+ 
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index c47080709943db4c83ed06717d414c2be0b87804..b9e69e94b8f9a571b63feebc63dc42d8a4f27b41 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -21,8 +21,16 @@ void nl_h_custody_commit(NLCheckedFragment *parent, NLCheckedFragment *child,
+ /* Two CHECK replays of one issued allocation success. The alternate owns a
+  * distinct world and borrows the already issued original grants. */
+ const NLCheckedFragment *nl_h_owner_alternate(const NLCheckedFragment *);
+-NLCheckStatus nl_h_owner_select(NLCheckedFragment *, NLCheckedNodeId, size_t);
+-bool nl_h_owner_selection(const NLCheckedFragment *, NLCheckedNodeId, size_t *);
++typedef struct {
++    size_t arm;
++    NLCheckedNodeId body;
++} NLOwnerReplay;
++/* The original IF owns its actual edges. C17 follows this private replay
++ * within the individual caller world. */
++NLCheckStatus nl_h_owner_select(NLCheckedFragment *, NLCheckedNodeId,
++                                NLOwnerReplay);
++bool nl_h_owner_replay(const NLCheckedFragment *, NLCheckedNodeId,
++                       NLOwnerReplay *);
+ /* CHECK-only result lineage. Seal records the actual call plus its complete
+  * owned callee subtree before publication. Validation authenticates those
+  * issued bytes; it never mints a value, owner, or source permission. A ptr IF
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 9b44f1f25ff9f871e51e483ddaaef4d3442fb625..6e3a90b7657b3fac30e53a43873360ea01b5e158 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -7287,10 +7287,13 @@ static NLCheckedNodeId source_owner_choice(Check *check, NLCheckedNodeId id,
+     OwnerChoice *choice = check->owner_choice;
+     NLSemanticContext *c = check->context;
+     NLCheckedResult result[2];
++    size_t normal_result_arm = choice->arm;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedNodeView *edge =
+             nl_checked_node_view(edges[i], edges[i]->root);
+         result[i] = edge->terminates ? edge->returned : edge->results[0];
++        if (normal == 1 && !edge->terminates)
++            normal_result_arm = i;
+         const NLControlExits *exits = edges[i]->exits;
+         if (!result[i].type || result[i].type > c->type_count ||
+             !c->types[result[i].type - 1].one_backing_target ||
+@@ -7352,13 +7355,19 @@ static NLCheckedNodeId source_owner_choice(Check *check, NLCheckedNodeId id,
+     }
+     NLCheckedNodeView *conditional = view(check, id);
+     conditional->normal_arms = normal;
+-    conditional->tail = replay;
+-    conditional->type = body.type;
+-    conditional->terminates = body.terminates;
+-    conditional->returned = body.returned;
+-    conditional->result_count = body.result_count;
+-    memcpy(conditional->results, body.results, sizeof(conditional->results));
+-    return host(check, nl_h_owner_select(check->artifact, id, choice->arm),
++    conditional->terminates = normal == 0;
++    if (normal) {
++        /* In a mixed IF the result belongs to its sole normal edge, even
++         * when this caller world takes the Return. The owned edge exposes
++         * the corresponding post-world. With two normal edges this caller
++         * world has the checked result of its selected edge. */
++        conditional->type = result[normal_result_arm].type;
++        conditional->result_count = 1;
++        conditional->results[0] = result[normal_result_arm];
++    }
++    return host(check,
++                nl_h_owner_select(check->artifact, id,
++                                  (NLOwnerReplay){choice->arm, replay}),
+                 span)
+                ? id
+                : 0;
+@@ -7895,8 +7904,7 @@ static bool if_exit_evidence(Check *check, const NLCheckedFragment *artifact,
+             nl_checked_node_view(artifact, artifact->arms[i].match);
+         if (parent->kind != NL_CHECKED_IF)
+             continue;
+-        size_t owner_arm;
+-        if (nl_h_owner_selection(artifact, artifact->arms[i].match, &owner_arm))
++        if (nl_h_owner_replay(artifact, artifact->arms[i].match, NULL))
+             continue;
+         const NLCheckedFragment *arm = artifact->arms[i].artifact;
+         const NLCheckedNodeView *result = nl_checked_node_view(arm, arm->root);
+diff --git a/tests/p2199/owned_view.c b/tests/p2199/owned_view.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..288b44d432b3355691944df403103532775705d5
+--- /dev/null
++++ b/tests/p2199/owned_view.c
+@@ -0,0 +1,129 @@
++#include "../../src/h_origin_internal.h"
++#include "../support/node_checked.h"
++#include "newlang/raw_storage.h"
++
++#include <stdio.h>
++#include <string.h>
++
++static NLCheckedNodeId find(const NLCheckedFragment *f, NLCheckedKind kind)
++{
++    for (NLCheckedNodeId i = 1; i <= nl_checked_node_count(f); ++i)
++        if (nl_checked_node_view(f, i)->kind == kind)
++            return i;
++    return 0;
++}
++
++static const NLCheckedFragment *actual_some(const NLCheckedFragment *f)
++{
++    const NLCheckedNodeId id = find(f, NL_CHECKED_MATCH);
++    return id ? nl_checked_match_arm(f, id, 1) : NULL;
++}
++
++/* Check the package and both original backing states in this edge's world. */
++static bool original_result(const NLSemanticContext *world,
++                            NLCheckedResult result, NLBackingRegionId original)
++{
++    NLSemanticValueView package, allocation, storage;
++    NLSemanticBackingView kept, peer;
++    CHECK(nl_semantic_value_view(world, result.value, &package) &&
++          package.type == result.type && package.carrier == NL_CARRIER_LOOSE &&
++          package.field_count == 2 && !package.owner_place &&
++          nl_semantic_value_view(world, package.fields[0], &allocation) &&
++          nl_semantic_value_view(world, package.fields[1], &storage) &&
++          allocation.allocation_region == original &&
++          storage.occupancy.region == original &&
++          storage.occupancy.start == 0 &&
++          nl_semantic_backing_view(world, original, &kept) && kept.live &&
++          storage.occupancy.length == kept.size &&
++          nl_semantic_backing_view(world, 3 - original, &peer) && !peer.live);
++    return true;
++}
++
++static bool observe_path(const NLCheckedFragment *caller, unsigned returns,
++                         size_t path, bool report_only)
++{
++    const NLCheckedNodeId call = find(caller, NL_CHECKED_REGISTERED_CALL);
++    const NLCheckedFragment *body = nl_checked_call_body(caller, call);
++    const NLCheckedNodeId id = find(body, NL_CHECKED_IF);
++    const NLCheckedNodeView *choice = nl_checked_node_view(body, id);
++    CHECK(choice);
++
++    NLCheckedResult normal = {0};
++    size_t normal_count = 0;
++    for (size_t a = 0; a < 2; ++a) {
++        const NLCheckedFragment *arm = nl_checked_if_arm(body, id, a);
++        const NLCheckedNodeView *edge =
++            nl_checked_node_view(arm, nl_checked_root(arm));
++        const bool returning = (returns & (1u << a)) != 0;
++        CHECK(edge && edge->kind == NL_CHECKED_IF_ARM &&
++              edge->terminates == returning);
++        const NLControlExits *exits = nl_checked_control_exits(arm);
++        CHECK(nl_control_exits_count(exits) == (returning ? 1u : 0u));
++        if (returning) {
++            const NLControlExitView *exit = nl_control_exit_view(exits, 0);
++            CHECK(exit && exit->kind == NL_EXIT_RETURN &&
++                  exit->target == body->function_target && exit->count == 1 &&
++                  !edge->result_count &&
++                  exit->values[0].type == edge->returned.type &&
++                  exit->values[0].value == edge->returned.value &&
++                  original_result(
++                      nl_control_state_context((NLControlState *)exit->state),
++                      exit->values[0], a + 1));
++        } else {
++            CHECK(edge->result_count == 1 &&
++                  original_result(nl_checked_context(arm), edge->results[0],
++                                  a + 1));
++            ++normal_count;
++            if (!normal.value || a == path)
++                normal = edge->results[0];
++        }
++    }
++    printf("replay=%zu normal=%zu terminates=%u type=%zu results=%zu"
++           " value=%zu issued_normal=%zu replay_node_visible=%u\n",
++           path, choice->normal_arms, (unsigned)choice->terminates,
++           choice->type, choice->result_count, choice->results[0].value,
++           normal.value, (unsigned)(choice->tail != 0));
++    if (report_only)
++        return true;
++    CHECK(choice->normal_arms == normal_count &&
++          choice->terminates == (normal_count == 0) && !choice->tail &&
++          !choice->returned.type && !choice->returned.value &&
++          choice->result_count == (normal_count ? 1u : 0u) &&
++          choice->type == normal.type &&
++          choice->results[0].type == normal.type &&
++          choice->results[0].value == normal.value);
++    const NLCheckedNodeView *completion =
++        nl_checked_node_view(body, nl_checked_root(body));
++    CHECK(completion &&
++          completion->terminates == ((returns & (1u << path)) != 0));
++    return true;
++}
++
++static bool observe(const char *path, unsigned returns, bool report_only)
++{
++    TestNode n = {0};
++    CHECK(node_checked_load(path, &n));
++    const NLCheckedFragment *invocation =
++        nl_checked_call_body(n.entry, nl_checked_root(n.entry));
++    const NLCheckedFragment *primary = actual_some(actual_some(invocation));
++    const NLCheckedFragment *alternate = nl_h_owner_alternate(primary);
++    printf("%s\n", path);
++    const bool ok = primary && alternate &&
++                    observe_path(primary, returns, 0, report_only) &&
++                    observe_path(alternate, returns, 1, report_only);
++    node_checked_destroy(&n);
++    return ok;
++}
++
++int main(int argc, char **argv)
++{
++    const bool report_only = argc > 1 && !strcmp(argv[1], "--observe");
++    const int first = report_only ? 2 : 1;
++    if (argc <= first || (argc - first) % 2)
++        return 2;
++    for (int i = first; i < argc; i += 2)
++        if (strlen(argv[i]) != 1 || argv[i][0] < '0' || argv[i][0] > '3' ||
++            !observe(argv[i + 1], (unsigned)(argv[i][0] - '0'), report_only))
++            return 1;
++    return 0;
++}
+diff --git a/tests/p2199/run.py b/tests/p2199/run.py
+index ee64c16a40f8abd12024c06e4f4224eff9a8a174..193517cecbe079ef03fdbecfff11b8fa91b08003 100644
+--- a/tests/p2199/run.py
++++ b/tests/p2199/run.py
+@@ -98,6 +98,31 @@ with tempfile.TemporaryDirectory(prefix="p2199-") as directory:
+             source = FIXTURES / f"{row}-{condition}.nl"
+             native(source, output, exe, row != "N2-raw", selected,
+                    control=row == "LT-same")
++            if row == "LT-same":
++                text = source.read_text()
++                destructure = "                    let LiveTail{owned_ptr,owned_allocation,owned_domain}=selected;"
++                assert text.count(destructure) == 1
++                move = "                    let forwarded = selected;\n"
++                one = root / f"{source.stem}-one-rebind.nl"
++                one.write_text(text.replace(
++                    destructure, move + destructure.replace("=selected;", "=forwarded;")
++                ))
++                native(one, output, exe, True, selected, control=True)
++                interleaved = root / f"{source.stem}-interleaved-rebinds.nl"
++                interleaved.write_text(text.replace(
++                    destructure,
++                    "                    let independent = u8(73);\n" + move +
++                    "                    let another = forwarded;\n"
++                    "                    let result = another;\n" +
++                    destructure.replace("=selected;", "=result;")
++                ))
++                native(interleaved, output, exe, True, selected, control=True)
++                if condition == "true":
++                    reused = root / "LT-NEG-reuse-after-forward.nl"
++                    reused.write_text(one.read_text().replace(
++                        move, move + "                    let duplicate = selected;\n"
++                    ))
++                    rejected(reused, output, b"P3-USE-AFTER-CONSUME")
+             if row.startswith("R1"):
+                 marker = "    let selected_again = chosen;"
+                 text = source.read_text()
