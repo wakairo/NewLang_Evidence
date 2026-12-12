@@ -1,0 +1,1594 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 2014398ab2a64a52451e07cc0ef58aaf25c7b137..c605fe1ae46a8b04aec52d8ba44bc8efd91109db 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2422,6 +2422,16 @@ include(tests/p1455/CMakeLists.txt)
+         3 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/R0-false.nl"
+         0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/N2-typed-true.nl"
+         0 "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2199/fixtures/N2-typed-false.nl")
++    add_executable(p2204_result_probe tests/p2204/probe.c)
++    target_link_libraries(p2204_result_probe PRIVATE newlang_semantic newlang_parser)
++    add_test(NAME p2204_result_native.integration
++        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2204/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2204_result_probe>
++        $<TARGET_FILE:p733_driver_test> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    foreach(case IN ITEMS u8-ok usize-err)
++        add_test(NAME p2204_result_${case}_oom.unit COMMAND p733_driver_test oom
++            "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2204/${case}.nl")
++    endforeach()
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 4d11ebd9e981b5a31b48184098a571602f37a0d0..dde332fe646122e5acf7a43f8cadd6144b137a88 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -19,7 +19,7 @@ typedef struct {
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+     size_t count, entry_function;
+     NLTypeId unit, u8, byte, usize, boolean;
+-    bool uses_usize, uses_product, uses_bool_layout, world_sealed;
++    bool uses_usize, uses_product, uses_result, uses_bool_layout, world_sealed;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallLoan {
+@@ -75,6 +75,27 @@ static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
+     NLSemanticValueView plain = *value;
+     plain.aggregate_owner = 0;
+     plain.field_count = 0;
++    if (nl_ordinary_result_type(c, type)) {
++        if (!value->variant)
++            return nl_sum_unknown_result(c, *value);
++        plain.variant = 0;
++        plain.sum_payload = 0;
++        NLSemanticValueView payload;
++        return value->variant <= 2 && !value->aggregate_owner &&
++               !value->scalar_known && !value->scalar_value &&
++               copy_if_plain(plain, type) &&
++               copy_call_package(
++                   c, c->types[type - 1].variant_types[value->variant - 1],
++                   value->sum_payload, depth + 1, &payload) &&
++               (value->carrier == NL_CARRIER_ENDED || payload.sum_owner == id);
++    }
++    if (value->sum_owner) {
++        NLSemanticValueView owner;
++        if (!nl_semantic_value_view(c, value->sum_owner, &owner) ||
++            !nl_ordinary_result_type(c, owner.type) || owner.sum_payload != id)
++            return false;
++        plain.sum_owner = 0;
++    }
+     if (!copy_if_plain(plain, type))
+         return false;
+     if (value->aggregate_owner) {
+@@ -118,7 +139,7 @@ static bool copy_call_scalar_value(const NLCheckedFragment *f,
+     return node->result_count == 1 && node->results[0].type == node->type &&
+            copy_call_package(f->context, node->type, node->results[0].value, 0,
+                              out) &&
+-           out->aggregate_owner &&
++           (out->aggregate_owner || out->sum_owner) &&
+            (!node->has_scalar_result ||
+             (node->scalar_result.type == node->type &&
+              node->scalar_result.known == out->scalar_known &&
+@@ -134,7 +155,12 @@ static bool copy_call_same_package(const NLSemanticContext *c, NLValueId left,
+         !nl_semantic_value_view(c, right, &b) || a.type != b.type ||
+         a.field_count != b.field_count ||
+         a.field_count > NL_SEMANTIC_MAX_FIELDS ||
+-        a.scalar_known != b.scalar_known || a.scalar_value != b.scalar_value)
++        a.scalar_known != b.scalar_known || a.scalar_value != b.scalar_value ||
++        a.variant != b.variant ||
++        ((a.sum_payload == 0) != (b.sum_payload == 0)))
++        return false;
++    if (a.sum_payload &&
++        !copy_call_same_package(c, a.sum_payload, b.sum_payload, depth + 1))
+         return false;
+     for (size_t i = 0; i < a.field_count; ++i)
+         if (!copy_call_same_package(c, a.fields[i], b.fields[i], depth + 1))
+@@ -156,6 +182,11 @@ static bool copy_call_value(const CopyCallPlan *plan,
+                !view.scalar_value;
+     if (copy_call_scalar(plan, node->type))
+         return copy_call_scalar_value(f, node, &view);
++    if (nl_ordinary_result_type(f->context, node->type))
++        return plan->world_sealed && node->result_count == 1 &&
++               node->results[0].type == node->type &&
++               copy_call_package(f->context, node->type, node->results[0].value,
++                                 0, &view);
+     return node->result_count == 1 && node->results[0].type == node->type &&
+            copy_call_product(f->context, node->type, node->results[0].value,
+                              &view);
+@@ -226,6 +257,13 @@ static bool copy_call_copy(const CopyCallPlan *plan, const CopyCallFrame *frame,
+     if (nl_ordinary_copy_product_type(c, node->type))
+         return plan->world_sealed &&
+                copy_call_product(c, node->type, node->results[0].value, &after);
++    if (nl_ordinary_result_type(c, node->type))
++        return plan->world_sealed && decl->view.value == original &&
++               (owner == f || original <= f->branch_value_prefix) &&
++               copy_call_package(c, node->type, original, 0, &before) &&
++               copy_call_package(c, node->type, node->results[0].value, 0,
++                                 &after) &&
++               copy_call_same_package(c, original, node->results[0].value, 0);
+     return decl->view.value == original &&
+            (owner == f || original <= f->branch_value_prefix) &&
+            nl_semantic_value_view(owner->context, original, &declared) &&
+@@ -351,8 +389,9 @@ static bool copy_call_block(CopyCallPlan *plan, CopyCallFrame *frame,
+             seen > nl_checked_node_count(f) ||
+             (item->next_item && item->next_item <= id))
+             return false;
+-        if (item->kind == NL_CHECKED_IF && item->terminates) {
+-            /* CHECK records a terminating IF item directly. Its condition
++        if ((item->kind == NL_CHECKED_IF || item->kind == NL_CHECKED_MATCH) &&
++            item->terminates) {
++            /* CHECK records a terminating selection item directly. Its input
+              * is an operand, and the retained arms supply the exits. */
+             if (!copy_call_expression(plan, frame, id, depth))
+                 return false;
+@@ -648,6 +687,109 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+     return true;
+ }
+ 
++static bool copy_call_result_constructor(CopyCallPlan *plan,
++                                         CopyCallFrame *frame,
++                                         const NLCheckedNodeView *node,
++                                         size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    NLSemanticValueView package;
++    const NLCheckedNodeView *operand =
++        nl_checked_node_view(f, node->initializer);
++    return plan->world_sealed &&
++           nl_ordinary_result_type(f->context, node->type) && node->variant &&
++           node->variant <= 2 && operand &&
++           operand->type == f->context->types[node->type - 1]
++                                .variant_types[node->variant - 1] &&
++           operand->result_count == 1 &&
++           copy_call_package(f->context, node->type, node->results[0].value, 0,
++                             &package) &&
++           node->variant == package.variant &&
++           operand->results[0].value == package.sum_payload &&
++           copy_call_expression(plan, frame, node->initializer, depth + 1);
++}
++
++static bool copy_call_result_match(CopyCallPlan *plan, CopyCallFrame *frame,
++                                   NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedNodeView *match = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *input =
++        nl_checked_node_view(f, match->initializer);
++    NLSemanticValueView value;
++    if (!plan->world_sealed || frame->loan || match->borrowed_match ||
++        match->item_count != 2 || !input || input->result_count != 1 ||
++        !nl_ordinary_result_type(f->context, input->type) ||
++        !copy_call_expression(plan, frame, match->initializer, depth + 1) ||
++        !copy_call_package(f->context, input->type, input->results[0].value, 0,
++                           &value) ||
++        (match->terminates ? (match->type || match->result_count)
++                           : !match->normal_frame_unchanged))
++        return false;
++    if (match->normal_arms == 1) {
++        const NLCheckedNodeView *replay = nl_checked_node_view(f, match->tail);
++        if (!replay || replay->kind != NL_CHECKED_BLOCK || replay->terminates ||
++            replay->type != match->type ||
++            replay->result_count != match->result_count ||
++            !copy_call_same_result(replay->results[0], match->results[0]))
++            return false;
++    }
++    bool seen[2] = {false, false};
++    size_t normal = 0;
++    frame->arms += 2;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
++        const NLCheckedNodeView *root =
++            nl_checked_node_view(arm, nl_checked_root(arm));
++        if (!arm || arm->h_origin != f->h_origin || arm->source != f->source ||
++            !copy_call_context(arm->context) || arm->context == f->context ||
++            !root || root->kind != NL_CHECKED_MATCH_ARM || !root->variant ||
++            root->variant > 2 || seen[root->variant - 1] ||
++            nl_control_exits_count(arm->loop_returns))
++            return false;
++        seen[root->variant - 1] = true;
++        const NLCheckedNodeView *block =
++            nl_checked_node_view(arm, root->initializer);
++        if (!block || block->kind != NL_CHECKED_BLOCK ||
++            root->terminates != block->terminates ||
++            root->type != block->type ||
++            root->result_count != block->result_count ||
++            !copy_call_same_result(root->results[0], block->results[0]) ||
++            !copy_call_same_result(root->returned, block->returned) ||
++            (!root->terminates && (root->type != match->type ||
++                                   root->result_count != match->result_count)))
++            return false;
++        normal += !root->terminates;
++        CopyCallFrame branch = {.fragment = arm,
++                                .outer = frame,
++                                .function = frame->function,
++                                .first_local = plan->visible_count};
++        if (root->symbol) {
++            NLSemanticBindingView binding;
++            const NLTypeId type = f->context->types[input->type - 1]
++                                      .variant_types[root->variant - 1];
++            if (root->symbol != match->match_binding_prefix + 1 ||
++                plan->visible_count == NL_SEMANTIC_MAX_ENTRIES ||
++                !nl_semantic_binding_view(arm->context, root->symbol,
++                                          &binding) ||
++                binding.type != type ||
++                (value.variant == root->variant
++                     ? binding.value != value.sum_payload
++                     : binding.value <= arm->branch_value_prefix))
++                return false;
++            plan->visible[plan->visible_count++] = root->symbol;
++        }
++        if (!copy_call_block(plan, &branch, block, depth + 1) ||
++            branch.calls > arm->body_count || branch.arms > arm->arm_count ||
++            branch.returns != nl_control_exits_count(arm->exits) ||
++            (root->terminates && !branch.returns))
++            return false;
++        frame->returns += branch.returns;
++        plan->visible_count = branch.first_local;
++    }
++    return match->normal_arms == normal && match->terminates == (normal == 0);
++}
++
+ static bool copy_call_quantity_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+                                       NLCheckedNodeId id, size_t depth)
+ {
+@@ -857,12 +999,14 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *f = frame->fragment;
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     if (depth >= NL_SEMANTIC_MAX_DEPTH || !node ||
+-        (node->terminates ? node->kind != NL_CHECKED_IF
+-                          : !copy_call_value(plan, f, node)))
++        (node->terminates
++             ? (node->kind != NL_CHECKED_IF && node->kind != NL_CHECKED_MATCH)
++             : !copy_call_value(plan, f, node)))
+         return false;
+     plan->uses_usize |= node->type == plan->usize;
+     const bool product = nl_ordinary_copy_product_type(f->context, node->type);
+     plan->uses_product |= product;
++    plan->uses_result |= nl_ordinary_result_type(f->context, node->type);
+     switch (node->kind) {
+     case NL_CHECKED_UNIT:
+         return node->type == plan->unit;
+@@ -888,6 +1032,10 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+         return copy_call_invocation(plan, frame, id, depth);
+     case NL_CHECKED_IF:
+         return copy_call_selection(plan, frame, id, depth);
++    case NL_CHECKED_SUM_CONSTRUCTOR:
++        return copy_call_result_constructor(plan, frame, node, depth);
++    case NL_CHECKED_MATCH:
++        return copy_call_result_match(plan, frame, id, depth);
+     case NL_CHECKED_NUMERIC_CONVERSION:
+         return copy_call_byte_producer(plan, frame, id, depth);
+     case NL_CHECKED_USIZE_EQUALITY:
+@@ -914,6 +1062,10 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         return fprintf(stream, "nl_call_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_IF)
+         return fprintf(stream, "nl_if_value_%zu_%zu", depth, id) >= 0;
++    if (node->kind == NL_CHECKED_MATCH)
++        return fprintf(stream, "nl_match_value_%zu_%zu", depth, id) >= 0;
++    if (node->kind == NL_CHECKED_SUM_CONSTRUCTOR)
++        return fprintf(stream, "nl_result_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_AGGREGATE)
+         return fprintf(stream, "nl_product_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_NUMERIC_CONVERSION)
+@@ -933,7 +1085,8 @@ static bool copy_call_emit_expression(FILE *, const NLCheckedFragment *,
+ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+                                 NLTypeId type)
+ {
+-    if (nl_ordinary_copy_product_type(c, type))
++    if (nl_ordinary_copy_product_type(c, type) ||
++        nl_ordinary_result_type(c, type))
+         return fprintf(stream, "nl_type_%zu", type) >= 0;
+     NLSemanticTypeView scalar;
+     if (!nl_semantic_type_view(c, type, &scalar))
+@@ -1046,7 +1199,8 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+ {
+     for (NLCheckedNodeId id = block->first_item; id;) {
+         const NLCheckedNodeView *item = nl_checked_node_view(f, id);
+-        if (item->kind == NL_CHECKED_IF && item->terminates)
++        if ((item->kind == NL_CHECKED_IF || item->kind == NL_CHECKED_MATCH) &&
++            item->terminates)
+             return copy_call_emit_expression(stream, f, id, depth, unit);
+         const NLCheckedNodeId init = item->initializer;
+         const NLCheckedNodeView *value = item->kind == NL_CHECKED_BLOCK
+@@ -1134,6 +1288,76 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+     return true;
+ }
+ 
++static bool copy_call_emit_result(FILE *stream, const NLCheckedFragment *f,
++                                  NLCheckedNodeId id, size_t depth,
++                                  NLTypeId unit)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    return copy_call_emit_expression(stream, f, node->initializer, depth,
++                                     unit) &&
++           v0_indent(stream, depth) &&
++           copy_call_emit_type(stream, f->context, node->type) &&
++           fprintf(stream, " nl_result_%zu = {.tag = %zu, .%s = ", id,
++                   node->variant, node->variant == 1 ? "ok" : "err") >= 0 &&
++           copy_call_emit_value(stream, f, node->initializer, depth) &&
++           fputs("};\n", stream) >= 0;
++}
++
++static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
++                                 NLCheckedNodeId id, size_t depth,
++                                 NLTypeId unit)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *input = nl_checked_node_view(f, node->initializer);
++    const NLTypeEntry *type = &f->context->types[input->type - 1];
++    const bool result = node->result_count && node->type != unit;
++    if (!copy_call_emit_expression(stream, f, node->initializer, depth, unit) ||
++        !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++        !copy_call_emit_type(stream, f->context, input->type) ||
++        fprintf(stream, " nl_matched_%zu_%zu = ", depth, id) < 0 ||
++        !copy_call_emit_value(stream, f, node->initializer, depth) ||
++        fputs(";\n", stream) < 0 ||
++        (result &&
++         (!v0_indent(stream, depth) ||
++          !copy_call_emit_type(stream, f->context, node->type) ||
++          fprintf(stream, " nl_match_value_%zu_%zu;\n", depth, id) < 0)))
++        return false;
++    const size_t inside = depth + 1;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
++        const NLCheckedNodeView *root =
++            nl_checked_node_view(arm, nl_checked_root(arm));
++        const NLCheckedNodeView *body =
++            nl_checked_node_view(arm, root->initializer);
++        if (!i && (!v0_indent(stream, depth) ||
++                   fprintf(stream, "if (nl_matched_%zu_%zu.tag == %zu) {\n",
++                           depth, id, root->variant) < 0))
++            return false;
++        if (root->symbol &&
++            (!v0_indent(stream, inside) || fputs("const ", stream) < 0 ||
++             !copy_call_emit_type(stream, arm->context,
++                                  type->variant_types[root->variant - 1]) ||
++             fprintf(stream, " nl_local_%zu = nl_matched_%zu_%zu.%s;\n",
++                     root->symbol, depth, id,
++                     root->variant == 1 ? "ok" : "err") < 0 ||
++             !v0_indent(stream, inside) ||
++             fprintf(stream, "(void)nl_local_%zu;\n", root->symbol) < 0))
++            return false;
++        if (!copy_call_emit_block(stream, arm, body, inside, unit))
++            return false;
++        if (result && !root->terminates &&
++            (!v0_indent(stream, inside) ||
++             fprintf(stream, "nl_match_value_%zu_%zu = ", depth, id) < 0 ||
++             !copy_call_emit_value(stream, arm, body->tail, inside) ||
++             fputs(";\n", stream) < 0))
++            return false;
++        if (!v0_indent(stream, depth) ||
++            fputs(i == 0 ? "} else {\n" : "}\n", stream) < 0)
++            return false;
++    }
++    return true;
++}
++
+ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+                                   NLCheckedNodeId id, size_t depth,
+                                   NLTypeId unit)
+@@ -1283,6 +1507,10 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+         return copy_call_emit_replace(stream, f, id, depth, unit);
+     if (kind == NL_CHECKED_IF)
+         return copy_call_emit_selection(stream, f, id, depth, unit);
++    if (kind == NL_CHECKED_SUM_CONSTRUCTOR)
++        return copy_call_emit_result(stream, f, id, depth, unit);
++    if (kind == NL_CHECKED_MATCH)
++        return copy_call_emit_match(stream, f, id, depth, unit);
+     if (nl_if_field_scalar_operation(kind))
+         return copy_call_emit_binary(stream, f, id, depth, unit);
+     return true;
+@@ -1332,6 +1560,21 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+         (plan->uses_usize &&
+          !emit_usize_target(stream, &native, plan->uses_product)))
+         return false;
++    if (plan->uses_result) {
++        const NLSemanticContext *c =
++            plan->functions[plan->count - 1].body->context;
++        for (NLTypeId i = 1; i <= c->type_count; ++i) {
++            if (!nl_ordinary_result_type(c, i))
++                continue;
++            const NLTypeEntry *t = &c->types[i - 1];
++            if (fputs("typedef struct { uint8_t tag; ", stream) < 0 ||
++                !copy_call_emit_type(stream, c, t->variant_types[0]) ||
++                fputs(" ok; ", stream) < 0 ||
++                !copy_call_emit_type(stream, c, t->variant_types[1]) ||
++                fprintf(stream, " err; } nl_type_%zu;\n", i) < 0)
++                return false;
++        }
++    }
+     if (plan->uses_product) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
+@@ -1405,6 +1648,12 @@ static CopyCallAdmission copy_call_prepare(CopyCallPlan *plan,
+     plan->world_sealed = evidence == NL_ENTRY_EVIDENCE_WORLD;
+     if (!copy_call_expression(plan, &frame, id, 0))
+         return COPY_CALL_UNSUPPORTED;
++    if (plan->uses_result)
++        for (NLTypeId i = 1; i <= c->type_count; ++i)
++            if (nl_ordinary_result_type(c, i))
++                plan->uses_usize |=
++                    c->types[i - 1].variant_types[0] == plan->usize ||
++                    c->types[i - 1].variant_types[1] == plan->usize;
+     if (!plan->uses_product)
+         return COPY_CALL_READY;
+     if (!plan->world_sealed)
+diff --git a/src/node_links.c b/src/node_links.c
+index a131ebb67862945f0f0dcecb3f543827147803f2..dd5665dade2a7ff975851b77ea66d3c414463e94 100644
+--- a/src/node_links.c
++++ b/src/node_links.c
+@@ -33,6 +33,7 @@ static bool same_types(const NLSemanticContext *issued,
+             x.variant_count > NL_SEMANTIC_MAX_VARIANTS ||
+             a->incomplete != b->incomplete ||
+             a->recursive_header != b->recursive_header ||
++            a->ordinary_result != b->ordinary_result ||
+             a->option_target != b->option_target ||
+             a->allocated_target != b->allocated_target ||
+             a->one_backing_target != b->one_backing_target ||
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index 1601b83fe64059d6f3712bd68ca12b2f75ba6f83..ab92e2f0e0ab7879bdb80eec5900d924a0b30bff 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -10,7 +10,8 @@
+ #include "unchecked_ref_internal.h"
+ 
+ typedef struct {
+-    bool selection, predicate_call, scalar_operation, product_value, dedicated;
++    bool selection, predicate_call, scalar_operation, product_value,
++        result_value, dedicated;
+ } NLOrdinaryControlProfile;
+ 
+ /* Describe the producer's operation. Its source owner, activation and
+@@ -41,14 +42,23 @@ static inline NLCheckStatus nl_control_profile_tree(
+     profile->dedicated |= f->array4_read || nl_usize_has_guarded_arithmetic(f);
+     for (size_t i = 0; i < f->count; ++i) {
+         const NLCheckedNodeView *node = &f->nodes[i];
++        const NLCheckedNodeView *matched =
++            node->kind == NL_CHECKED_MATCH
++                ? nl_checked_node_view(f, node->initializer)
++                : NULL;
++        const bool result_match = matched && !node->borrowed_match &&
++                                  nl_ordinary_result_type(world, matched->type);
+         profile->selection |= node->kind == NL_CHECKED_IF;
+         profile->scalar_operation |= nl_if_field_scalar_operation(node->kind);
+         profile->product_value |=
+             nl_ordinary_copy_product_type(world, node->type);
++        profile->result_value |=
++            result_match || nl_ordinary_result_type(world, node->type);
+         profile->predicate_call |=
+             predicate_body && nl_checked_usize_comparison_kind(node->kind);
+         profile->dedicated |=
+-            node->kind == NL_CHECKED_LOOP || node->kind == NL_CHECKED_MATCH ||
++            node->kind == NL_CHECKED_LOOP ||
++            (node->kind == NL_CHECKED_MATCH && !result_match) ||
+             node->kind == NL_CHECKED_ARRAY4_CONSTRUCTOR ||
+             node->kind == NL_CHECKED_ADDR_FROM_PTR ||
+             node->kind == NL_CHECKED_ADDRESS_DATA_CONVERSION ||
+@@ -85,8 +95,13 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+ {
+     *profile = (NLOrdinaryControlProfile){
+         .dedicated = c->domain_count || c->region_count ||
+-                     c->occurrence_count || nl_h_origin_has_sites(f) ||
+-                     nl_h_unchecked_present(f)};
++                     nl_h_origin_has_sites(f) || nl_h_unchecked_present(f)};
++    for (size_t i = 0; i < c->occurrence_count; ++i) {
++        const NLPlaceId root = c->occurrences[i].root;
++        profile->dedicated |=
++            !root || root > c->place_count ||
++            !nl_ordinary_result_type(c, c->places[root - 1].type);
++    }
+     for (size_t i = 0; i < c->type_count; ++i)
+         profile->dedicated |= c->types[i].recursive_header;
+     if (profile->dedicated)
+@@ -96,7 +111,7 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+ 
+ static inline bool nl_control_profile_needs_world(NLOrdinaryControlProfile p)
+ {
+-    return !p.dedicated && (p.selection || p.predicate_call);
++    return !p.dedicated && (p.selection || p.predicate_call || p.result_value);
+ }
+ 
+ #endif
+diff --git a/src/parser.c b/src/parser.c
+index 01523042542de3749a658de710409836099f1533..d57d8bd9a6886b595c46a969277d61b6e2482b4e 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -298,6 +298,31 @@ unsupported:
+ 
+ static NLSyntaxNode *nominal_type_list(NLParser *parser, bool formals);
+ 
++static NLSyntaxNode *type_application(NLParser *parser, NLSourceSpan name,
++                                      const NLSyntaxNode *arguments)
++{
++    if (!arguments)
++        return NULL;
++    NLSyntaxNode *result = node(parser, NL_SYNTAX_TYPE_APPLICATION, name);
++    if (result) {
++        result->view.data.aggregate.type_name = name;
++        result->view.data.aggregate.type_arguments = arguments;
++    }
++    return result;
++}
++
++/* The selected constructor syntax is a closed instance of the ordinary sum
++ * form. Keep the old source rejection for other Result applications. */
++static bool result_constructor_argument(const NLParser *parser,
++                                        const NLSyntaxNode *argument)
++{
++    NLSourceView name;
++    return argument && argument->view.kind == NL_SYNTAX_TYPE_NAME &&
++           nl_source_view(parser->source, argument->view.data.name, &name) &&
++           ((name.length == 2 && memcmp(name.bytes, "u8", 2) == 0) ||
++            (name.length == 5 && memcmp(name.bytes, "usize", 5) == 0));
++}
++
+ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+ {
+     if (!enter(parser)) {
+@@ -332,6 +357,7 @@ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+     const bool is_array =
+         NEWLANG_EXPERIMENTAL_OPTION_ARRAY4_SOURCE && word(parser, "Array");
+     const bool is_option = word(parser, "Option");
++    const bool is_result = word(parser, "Result");
+     const bool is_ptr = word(parser, "ptr");
+     const bool is_ref = word(parser, "ref");
+     consume(parser);
+@@ -346,16 +372,10 @@ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+         result = option_ptr(parser, name_span);
+         goto done;
+     }
+-    if (nominal_position && !is_exclusive && !is_ptr && !is_ref &&
+-        punct(parser, '<')) {
++    if ((nominal_position || is_result) && !is_exclusive && !is_ptr &&
++        !is_ref && punct(parser, '<')) {
+         const NLSyntaxNode *arguments = nominal_type_list(parser, false);
+-        if (arguments != NULL) {
+-            result = node(parser, NL_SYNTAX_TYPE_APPLICATION, name_span);
+-            if (result != NULL) {
+-                result->view.data.aggregate.type_name = name_span;
+-                result->view.data.aggregate.type_arguments = arguments;
+-            }
+-        }
++        result = type_application(parser, name_span, arguments);
+         goto done;
+     }
+     if (!is_ptr && !is_ref && punct(parser, '<')) {
+@@ -1163,12 +1183,12 @@ static NLSyntaxNode *allocated_call(NLParser *parser, NLSourceSpan name,
+     return result;
+ }
+ 
+-/* After a name, look for a complete type argument list followed by {. A
++/* After a name, look for a type argument list followed by { or Result's ::. A
+  * comparison keeps the existing expression path, including comparisons in
+  * an IF condition. Retained-body parsing uses the same token lookahead. */
+-static bool applied_constructor(NLParser *parser)
++static bool applied_constructor(NLParser *parser, bool result_type)
+ {
+-    if (parser->match_scrutinee || !punct(parser, '<'))
++    if (!punct(parser, '<') || (parser->match_scrutinee && !result_type))
+         return false;
+     NLLexer look = parser->lexer;
+     NLToken token;
+@@ -1186,11 +1206,14 @@ static bool applied_constructor(NLParser *parser)
+                 return false;
+             break;
+         case '>':
+-            if (--depth == 0)
+-                return nl_lexer_next(&look, &token) == NL_LEX_TOKEN &&
+-                       token.kind == NL_TOKEN_PUNCTUATION &&
+-                       nl_source_view(parser->source, token.span, &spelling) &&
+-                       spelling.bytes[0] == '{';
++            if (--depth == 0) {
++                if (nl_lexer_next(&look, &token) != NL_LEX_TOKEN ||
++                    token.kind != NL_TOKEN_PUNCTUATION ||
++                    !nl_source_view(parser->source, token.span, &spelling))
++                    return false;
++                return (spelling.bytes[0] == '{' && !parser->match_scrutinee) ||
++                       (result_type && spelling.bytes[0] == ':');
++            }
+             break;
+         case ',':
+             break;
+@@ -1302,6 +1325,7 @@ ordinary_name:
+     }
+     const bool exact_array = !ordinary_unchecked && word(parser, "Array");
+     const bool exact_option = !ordinary_unchecked && word(parser, "Option");
++    const bool exact_result = !ordinary_unchecked && word(parser, "Result");
+     const bool u8_literal = !ordinary_unchecked && word(parser, "u8");
+     const bool usize_literal = !ordinary_unchecked && word(parser, "usize");
+     const bool read_loan = !ordinary_unchecked && word(parser, "loan_read");
+@@ -1318,7 +1342,7 @@ ordinary_name:
+         ordinary_unchecked ? unchecked_name : parser->token.span;
+     if (!ordinary_unchecked)
+         consume(parser);
+-    const bool applied = applied_constructor(parser);
++    const bool applied = applied_constructor(parser, exact_result);
+     if (exact_array && !applied && punct(parser, '<')) {
+         parser->array4_initializer = true;
+         NLSyntaxNode *t = array4_type(parser, name);
+@@ -1377,10 +1401,10 @@ ordinary_name:
+         applied ? nominal_type_list(parser, false) : NULL;
+     if (applied && type_arguments == NULL)
+         goto done;
+-    NLSyntaxNode *option_type = NULL;
++    NLSyntaxNode *qualified_type = NULL;
+     if (!applied && exact_option && punct(parser, '<')) {
+-        option_type = option_ptr(parser, name);
+-        if (option_type == NULL)
++        qualified_type = option_ptr(parser, name);
++        if (qualified_type == NULL)
+             goto done;
+         if (!punct(parser, ':') && !punct(parser, '.')) {
+             fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+@@ -1395,7 +1419,7 @@ ordinary_name:
+              ". is reserved; use bounded local@field or SumType::Variant");
+         goto done;
+     }
+-    if (option_type == NULL && punct(parser, '@')) {
++    if (qualified_type == NULL && punct(parser, '@')) {
+         consume(parser);
+         NLSyntaxNode *field = source_name(parser, NL_SYNTAX_RECEIVER, false);
+         if (field == NULL)
+@@ -1408,6 +1432,22 @@ ordinary_name:
+         result->view.data.field_designator.base = name;
+         result->view.data.field_designator.field = field->view.data.name;
+     } else if (punct(parser, ':')) {
++        if (type_arguments) {
++            const NLSyntaxNode *second =
++                nl_syntax_next_argument(type_arguments);
++            if (!result_constructor_argument(parser, type_arguments) ||
++                !result_constructor_argument(parser, second) ||
++                nl_syntax_next_argument(second)) {
++                fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, name,
++                     "RESULT-CONSTRUCTOR-TYPE-PROFILE",
++                     "Result constructor requires two u8 or usize payload "
++                     "types");
++                goto done;
++            }
++            qualified_type = type_application(parser, name, type_arguments);
++            if (!qualified_type)
++                goto done;
++        }
+         const size_t first_end = parser->token.span.end_byte;
+         consume(parser);
+         if (!punct(parser, ':') || parser->token.span.start_byte != first_end) {
+@@ -1423,7 +1463,7 @@ ordinary_name:
+         result = node(parser, NL_SYNTAX_SUM_CONSTRUCTOR, name);
+         if (result == NULL)
+             goto done;
+-        result->view.data.constructor.type = option_type;
++        result->view.data.constructor.type = qualified_type;
+         result->view.data.constructor.qualifier = name;
+         result->view.data.constructor.variant = variant->view.data.name;
+         result->view.span.end_byte = variant->view.span.end_byte;
+@@ -2104,6 +2144,12 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+     if (!families)
+         for (const NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next)
+             if (n->view.kind == NL_SYNTAX_TYPE_APPLICATION) {
++                NLSourceView name;
++                if (nl_source_view(parser->source,
++                                   n->view.data.aggregate.type_name, &name) &&
++                    name.length == sizeof("Result") - 1 &&
++                    memcmp(name.bytes, "Result", name.length) == 0)
++                    continue;
+                 fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, n->view.span,
+                      "P2-SYNTAX-UNSUPPORTED",
+                      "explicit application needs a declared nominal family");
+diff --git a/src/semantic.c b/src/semantic.c
+index 3ababca00c67d24cd29092de65b3a5acad50deb9..63748ff6a459f3b4936bdc2272afe3e62de8bedc 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -126,6 +126,7 @@ NLCheckStatus nl_sem_clone(const NLSemanticContext *source,
+                 .nominal_argument = source->types[i].nominal_argument,
+                 .incomplete = source->types[i].incomplete,
+                 .recursive_header = source->types[i].recursive_header,
++                .ordinary_result = source->types[i].ordinary_result,
+                 .option_target = source->types[i].option_target,
+                 .allocated_target = source->types[i].allocated_target,
+                 .one_backing_target = source->types[i].one_backing_target,
+@@ -1445,6 +1446,60 @@ NLCheckStatus nl_semantic_seed_scalar(NLSemanticContext *c, const char *name,
+     return status;
+ }
+ 
++static bool result_scalar(const NLSemanticContext *c, NLTypeId type)
++{
++    return type && (type == nl_semantic_core_type(c, NL_TYPE_U8) ||
++                    type == nl_semantic_core_type(c, NL_TYPE_USIZE));
++}
++
++bool nl_ordinary_result_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!c || !type || type > c->type_count)
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    return entry->ordinary_result && entry->view.kind == NL_TYPE_SUM &&
++           entry->view.is_copy && entry->view.is_discardable &&
++           entry->view.variant_count == 2 &&
++           result_scalar(c, entry->variant_types[0]) &&
++           result_scalar(c, entry->variant_types[1]);
++}
++
++NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *c, NLTypeId ok,
++                                          NLTypeId err, NLTypeId *out)
++{
++    if (!result_scalar(c, ok) || !result_scalar(c, err))
++        return NL_CHECK_SEMANTIC_UNSUPPORTED;
++    /* Intern by the ordered pair. Equal payload types still have two tags. */
++    for (size_t i = 0; i < c->type_count; ++i)
++        if (c->types[i].ordinary_result && c->types[i].variant_types[0] == ok &&
++            c->types[i].variant_types[1] == err) {
++            *out = i + 1;
++            return NL_CHECK_OK;
++        }
++    NLTypeEntry type = {.ordinary_result = true,
++                        .view = {.kind = NL_TYPE_SUM,
++                                 .is_copy = true,
++                                 .is_discardable = true,
++                                 .variant_count = 2},
++                        .variant_types = {ok, err}};
++    NLCheckStatus status = copy_name("Ok", &type.variant_names[0]);
++    if (status == NL_CHECK_OK)
++        status = copy_name("Err", &type.variant_names[1]);
++    void *storage = NULL;
++    if (status == NL_CHECK_OK)
++        status = append_storage(c->types, c->type_count, sizeof(*c->types),
++                                &storage);
++    if (status != NL_CHECK_OK) {
++        free(type.variant_names[0]);
++        free(type.variant_names[1]);
++        return status;
++    }
++    c->types = storage;
++    c->types[c->type_count++] = type;
++    *out = c->type_count;
++    return NL_CHECK_OK;
++}
++
+ NLCheckStatus nl_semantic_register_sum(NLSemanticContext *c, const char *name,
+                                        const NLSumVariant *variants,
+                                        size_t count, NLTypeId *out)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 6e3a90b7657b3fac30e53a43873360ea01b5e158..ca9d074d37e85f340329ab2227446293e7f7a828 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -274,6 +274,16 @@ static bool enter(Check *check, NLSourceSpan span)
+ }
+ 
+ static NLTypeId nominal_application(Check *, const NLSyntaxView *, bool);
++static NLTypeId result_application(Check *, const NLSyntaxView *);
++
++static bool predefined_result_application(Check *check, const NLSyntaxView *s)
++{
++    const NLNominalFamily *family = check->context->nominal_family;
++    const NLSourceSpan name = s->data.aggregate.type_name;
++    return equal_name(check, name, "Result") &&
++           (!family || !equal_name(check, name, family->name) ||
++            nl_syntax_next_argument(s->data.aggregate.type_arguments));
++}
+ 
+ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+ {
+@@ -290,7 +300,9 @@ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+                                       &result),
+                    node->span);
+     } else if (node->kind == NL_SYNTAX_TYPE_APPLICATION) {
+-        result = nominal_application(check, node, false);
++        result = predefined_result_application(check, node)
++                     ? result_application(check, node)
++                     : nominal_application(check, node, false);
+     } else if (node->kind == NL_SYNTAX_TYPE_NAME) {
+         for (size_t i = 0; i < check->context->type_count; ++i) {
+             const char *const name = check->context->types[i].name;
+@@ -6405,12 +6417,42 @@ static size_t sum_variant(Check *check, NLTypeId type, NLSourceSpan name)
+     return 0;
+ }
+ 
++static NLTypeId result_application(Check *check, const NLSyntaxView *s)
++{
++    const NLSyntaxNode *ok = s->data.aggregate.type_arguments;
++    const NLSyntaxNode *err = nl_syntax_next_argument(ok);
++    if (!ok || !err || nl_syntax_next_argument(err)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, s->span, "RESULT-TYPE-ARITY",
++             "Result requires exactly two type arguments");
++        return 0;
++    }
++    const NLTypeId success = check_type(check, ok);
++    const NLTypeId failure = success ? check_type(check, err) : 0;
++    if (!failure)
++        return 0;
++    NLTypeId type;
++    const NLCheckStatus status =
++        nl_ordinary_result_registry(check->context, success, failure, &type);
++    if (status == NL_CHECK_SEMANTIC_UNSUPPORTED)
++        fail(check, status, s->span, "RESULT-TYPE-PROFILE",
++             "ordinary Result currently supports u8 and usize payloads");
++    else if (host(check, status, s->span))
++        return type;
++    return 0;
++}
++
+ static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s,
+                                        bool array_element)
+ {
+     NLSemanticContext *c = check->context;
+     NLTypeId type = 0;
+-    if (s->data.constructor.type != NULL) {
++    const NLSyntaxView *qualifier =
++        nl_syntax_node_view(s->data.constructor.type);
++    if (qualifier && qualifier->kind == NL_SYNTAX_TYPE_APPLICATION) {
++        type = result_application(check, qualifier);
++        if (!type)
++            return 0;
++    } else if (qualifier) {
+         type = check_type(check, s->data.constructor.type);
+         if (type == 0)
+             return 0;
+@@ -7692,7 +7734,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     bool changed[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     NLSemanticValueView joined_ref = {.type = types[0]};
+     const bool reference = c->types[types[0] - 1].view.kind == NL_TYPE_REF;
+-    const bool copying = flat_copy(c, types[0]);
++    const bool copying =
++        flat_copy(c, types[0]) || nl_ordinary_result_type(c, types[0]);
+     const bool pointer = c->types[types[0] - 1].view.kind == NL_TYPE_PTR;
+     NLValueId pointer_prefix = 0;
+     NLValueId opaque_prefix[2] = {0};
+@@ -7890,19 +7933,26 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+ }
+ 
+ /* Return edges bypass the local normal join, but still contribute to the
+- * enclosing function's result and caller-visible effects. Inspect IF evidence
+- * only: P9 match has its own proven concrete-variant interpretation. No branch
+- * locals or hypothetical identities are imported. */
+-static bool if_exit_evidence(Check *check, const NLCheckedFragment *artifact,
+-                             NLCheckedResult final, size_t prefix,
+-                             NLValueFactId fact_prefix, bool *found,
+-                             bool changed[NL_SEMANTIC_MAX_ENTRIES])
++ * enclosing function's result and caller-visible effects. Ordinary Result
++ * matches use the same exit rule as IF. P9 retains its concrete-variant path.
++ * Branch-local identities stay in their issuing worlds. */
++static bool branch_exit_evidence(Check *check,
++                                 const NLCheckedFragment *artifact,
++                                 NLCheckedResult final, size_t prefix,
++                                 NLValueFactId fact_prefix, bool *found,
++                                 bool changed[NL_SEMANTIC_MAX_ENTRIES])
+ {
+     NLSemanticContext *c = check->context;
+     for (size_t i = 0; i < artifact->arm_count; ++i) {
+         const NLCheckedNodeView *parent =
+             nl_checked_node_view(artifact, artifact->arms[i].match);
+-        if (parent->kind != NL_CHECKED_IF)
++        const NLCheckedNodeView *input =
++            parent->kind == NL_CHECKED_MATCH
++                ? nl_checked_node_view(artifact, parent->initializer)
++                : NULL;
++        if (parent->kind != NL_CHECKED_IF &&
++            (!input ||
++             !nl_ordinary_result_type(artifact->context, input->type)))
+             continue;
+         if (nl_h_owner_replay(artifact, artifact->arms[i].match, NULL))
+             continue;
+@@ -7916,8 +7966,8 @@ static bool if_exit_evidence(Check *check, const NLCheckedFragment *artifact,
+                                             : arm->branch_fact_prefix;
+         if (!result->terminates || !result->returned.type ||
+             !nl_control_exits_only_return(arm->exits, check->function_target)) {
+-            if (!if_exit_evidence(check, arm, final, arm_prefix, arm_facts,
+-                                  found, changed))
++            if (!branch_exit_evidence(check, arm, final, arm_prefix, arm_facts,
++                                      found, changed))
+                 return false;
+             continue;
+         }
+@@ -7929,6 +7979,7 @@ static bool if_exit_evidence(Check *check, const NLCheckedFragment *artifact,
+         }
+         const bool product = nl_ordinary_copy_product_type(c, final.type);
+         if (!product && !flat_copy(c, final.type) &&
++            !nl_ordinary_result_type(c, final.type) &&
+             (final.value == 0 || final.value != result->returned.value ||
+              final.value > arm_prefix)) {
+             if_precision(check, parent->span);
+@@ -7990,9 +8041,9 @@ static bool join_if_function_exits(Check *check)
+                                 : root.results[0];
+     bool found = false, changed[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     NLPlaceId call_root = nl_if_call_root(check->artifact);
+-    if (!if_exit_evidence(check, check->artifact, final,
+-                          check->context->value_count,
+-                          check->context->last_value_fact, &found, changed))
++    if (!branch_exit_evidence(check, check->artifact, final,
++                              check->context->value_count,
++                              check->context->last_value_fact, &found, changed))
+         return false;
+     for (size_t i = 0;
+          i < nl_control_exits_count(check->artifact->loop_returns); ++i) {
+@@ -8054,7 +8105,9 @@ static bool join_if_function_exits(Check *check)
+             end_temporary(check, final.value);
+             final.value = joined;
+         }
+-    } else if (flat_copy(check->context, final.type) && final.value != 0) {
++    } else if ((flat_copy(check->context, final.type) ||
++                nl_ordinary_result_type(check->context, final.type)) &&
++               final.value != 0) {
+         nl_sem_end_value(check->context, final.value);
+         final.value = new_value(
+             check, (NLSemanticValueView){.type = final.type}, root.span);
+@@ -9409,6 +9462,7 @@ static bool linear_world_matches(const NLSemanticContext *c,
+             a->one_backing_target != b->one_backing_target ||
+             a->live_tail_target != b->live_tail_target ||
+             a->option_target != b->option_target ||
++            a->ordinary_result != b->ordinary_result ||
+             ((a->name == NULL) != (b->name == NULL)) ||
+             (a->name && strcmp(a->name, b->name)))
+             return false;
+@@ -10722,6 +10776,7 @@ bool nl_packet_same_entry(const NLSemanticContext *a,
+             x->one_backing_target != y->one_backing_target ||
+             x->live_tail_target != y->live_tail_target ||
+             x->option_target != y->option_target ||
++            x->ordinary_result != y->ordinary_result ||
+             memcmp(x->field_types, y->field_types, sizeof(x->field_types)) !=
+                 0 ||
+             memcmp(x->variant_types, y->variant_types,
+@@ -11379,13 +11434,21 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+     NLSemanticContext *c = check->context;
+     const NLSemanticValueView value = c->values[input - 1];
+     const NLTypeId type = value.type;
++    const bool result_match = nl_ordinary_result_type(c, type);
++    if (result_match && (check->in_source_loan || check->loop)) {
++        fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
++             "RESULT-MATCH-PROFILE",
++             "ordinary Result match requires an unloaned function body");
++        return 0;
++    }
+     if (nl_sum_unknown_node_option(c, value)) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+              "NODE-JOIN-POST-PRECISION",
+              "joined Node link has unknown variant and pointer provenance");
+         return 0;
+     }
+-    if (c->types[type - 1].view.kind != NL_TYPE_SUM || value.variant == 0) {
++    if (c->types[type - 1].view.kind != NL_TYPE_SUM ||
++        (!value.variant && !nl_sum_unknown_result(c, value))) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+              "P9-MATCH-PRECISION",
+              "function match requires a concrete registered sum value");
+@@ -11626,10 +11689,12 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, a->span);
+             goto failure;
+         }
+-        *branch.artifact =
+-            (NLCheckedFragment){.source = check->source,
+-                                .context = branch.context,
+-                                .destroy_context = nl_semantic_destroy};
++        *branch.artifact = (NLCheckedFragment){
++            .source = check->source,
++            .context = branch.context,
++            .destroy_context = nl_semantic_destroy,
++            .branch_value_prefix = result_match ? c->value_count : 0,
++            .branch_fact_prefix = result_match ? c->last_value_fact : 0};
+         if (!host(&branch,
+                   nl_h_custody_attach(check->artifact, branch.artifact),
+                   a->span))
+@@ -11657,6 +11722,20 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             normal_index = i;
+         }
+         const NLCheckedNodeView result = *view(&branch, body);
++        if (result_match && !branch.terminated &&
++            ((normal_type && normal_type != result.type) ||
++             !closed_copy_arm_frame(c, branch.context, input, NULL) ||
++             (result.type != 1 &&
++              (!nl_ordinary_copy_member_type(branch.context, result.type) ||
++               !normal_scalar_result(
++                   branch.context, &result,
++                   branch.context->types[result.type - 1].view.kind))))) {
++            fail(&branch, NL_CHECK_ANALYSIS_PRECISION_LIMIT, a->span,
++                 "RESULT-MATCH-CONTINUATION",
++                 "normal Result arm requires a plain Copy result and an "
++                 "unchanged caller frame");
++            goto failure;
++        }
+         if (array_update) {
+             const NLCheckedField *change =
+                 variants[i] == 2
+@@ -11763,6 +11842,10 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         return id;
+     }
+     if (normal > 1 && !array_update) {
++        if (result_match) {
++            node_unit_join = normal_type == 1;
++            scalar_copy_join = normal_type != 1;
++        }
+         if (packet_join && custody_symbol != 0) {
+             check->custody_pending = id;
+             check->artifact->custody_join = id;
+@@ -11832,13 +11915,13 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "multiple normal function-match states require a richer join");
+         return 0;
+     }
+-    /* Registration checks the sole normal continuation, or all return exits.
+-     * A real call applies only its proven concrete variant against actual IDs.
+-     */
++    /* An ordinary Result has a runtime tag. Only a normal arm feeds the
++     * lexical continuation. The Return edge stays in the function exit set.
++     * The older concrete match still replays its actual variant. */
++    const bool normal_replay =
++        result_match || (!array_update && (check->definition || check->loop));
+     size_t chosen_index =
+-        (!array_update && (check->definition || check->loop != NULL))
+-            ? (normal == 0 ? 0 : normal_index)
+-            : actual_index;
++        normal_replay ? (normal == 0 ? 0 : normal_index) : actual_index;
+     const NLSyntaxView *chosen_arm = nl_syntax_node_view(arms[chosen_index]);
+     Check chosen = *check;
+     chosen.in_match_arm = true;
+@@ -11846,9 +11929,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+     chosen.has_arm_floor = true;
+     NLSymbolId binder = 0;
+     if (!function_arm(&chosen, chosen_arm, input, variants[chosen_index],
+-                      !array_update &&
+-                          (check->definition || check->loop != NULL),
+-                      array_update ? &binder : NULL))
++                      normal_replay, array_update ? &binder : NULL))
+         goto chosen_failure;
+     NLCheckedNodeId body = expression(&chosen, chosen_arm->data.arm.body);
+     if (body == 0)
+@@ -11859,6 +11940,8 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+     view(check, id)->terminates = chosen.terminated;
+     view(check, id)->returned = chosen.returned;
+     view(check, id)->tail = body;
++    if (result_match && !chosen.terminated)
++        view(check, id)->normal_frame_unchanged = true;
+     if (!chosen.terminated) {
+         const NLCheckedNodeView result = *view(check, body);
+         if (array_update) {
+@@ -14603,18 +14686,24 @@ static bool body_signature(const NLSemanticContext *c,
+         return false;
+     bool has_product = nl_ordinary_copy_product_type(c, result);
+     bool by_value = has_product || nl_ordinary_copy_member_type(c, result);
++    bool has_result = nl_ordinary_result_type(c, result);
++    bool scalar_or_result = has_result || result == nl_semantic_unit_type(c) ||
++                            nl_ordinary_copy_member_type(c, result);
+     for (size_t i = 0; i < count; ++i) {
+         const NLTypeId type = parameters[i];
+         if (!body_signature_type(c, type, true))
+             return false;
+         const bool product = nl_ordinary_copy_product_type(c, type);
++        const bool sum = nl_ordinary_result_type(c, type);
+         has_product |= product;
++        has_result |= sum;
+         by_value &= product || nl_ordinary_copy_member_type(c, type);
++        scalar_or_result &= sum || nl_ordinary_copy_member_type(c, type);
+     }
+     /* §16.4 composes product inputs and results with ordinary by-value data.
+      * Standalone signatures for the existing ref/ptr/sum routes use their
+      * own rules; their position-wise admission does not cover a product. */
+-    return !has_product || by_value;
++    return (!has_product || by_value) && (!has_result || scalar_or_result);
+ }
+ 
+ /* Definition checking must not depend on any caller's runtime/fixture state. */
+@@ -14809,7 +14898,7 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                 true,  t.kind == NL_TYPE_PTR || t.access == NL_ACCESS_WRITE,
+                 0};
+         }
+-        if (t.kind == NL_TYPE_SUM) {
++        if (t.kind == NL_TYPE_SUM && !nl_ordinary_result_type(c, type)) {
+             value.variant = 1;
+             NLTypeId payload_type = c->types[type - 1].variant_types[0];
+             if (payload_type != 0) {
+@@ -15477,7 +15566,10 @@ static bool complete_nominal_applications(Check *check,
+              v->kind == NL_SYNTAX_AGGREGATE ||
+              v->kind == NL_SYNTAX_AGGREGATE_BINDING) &&
+             v->data.aggregate.type_arguments &&
+-            !nominal_application(check, v, true))
++            !(v->kind == NL_SYNTAX_TYPE_APPLICATION &&
++                      predefined_result_application(check, v)
++                  ? result_application(check, v)
++                  : nominal_application(check, v, true)))
+             return false;
+     }
+     return true;
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 38c744ea9d37d7ba8dee3c73552a3d09266b2725..87aab8e05292b5a7882942420a5a796d60063472 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -50,7 +50,7 @@ typedef struct {
+     char *name;
+     const NLNominalFamily *nominal_family; /* borrowed from owning context */
+     NLTypeId nominal_argument;
+-    bool incomplete, recursive_header;
++    bool incomplete, recursive_header, ordinary_result;
+     NLTypeId allocated_target, one_backing_target,
+         live_tail_target; /* closed allocation/result registry */
+     NLTypeId
+@@ -401,6 +401,10 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *, NLPlaceId);
+ void nl_sum_detach(NLSemanticContext *, NLPlaceId);
+ NLCheckStatus nl_sum_payload_changed(NLSemanticContext *, NLPlaceId);
+ bool nl_sum_authority(const NLSemanticContext *, NLTypeId);
++bool nl_ordinary_result_type(const NLSemanticContext *, NLTypeId);
++bool nl_sum_unknown_result(const NLSemanticContext *, NLSemanticValueView);
++NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *, NLTypeId,
++                                          NLTypeId, NLTypeId *);
+ 
+ void nl_raw_dispose(NLSemanticContext *);
+ NLCheckStatus nl_raw_clone(const NLSemanticContext *, NLSemanticContext *);
+diff --git a/src/sum.c b/src/sum.c
+index 37291948e852d583f315e10eec2221dbb514007a..8ad847cf6290b40cdbc154fcf00ea2ca54d976ee 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -20,21 +20,29 @@ bool nl_sum_authority(const NLSemanticContext *c, NLTypeId type)
+     return false;
+ }
+ 
++static bool unknown_sum(NLSemanticValueView v)
++{
++    return !v.variant && !v.sum_payload &&
++           v.dependencies == NL_DEPENDENCY_FREE && !v.value_dependency_count &&
++           !v.reference_count && !v.reference.place &&
++           !v.reference.incarnation && !v.reference.scope &&
++           v.reference.provenance == NL_PROVENANCE_UNKNOWN &&
++           !v.reference.readable && !v.reference.writable &&
++           !v.reference.occurrence_dependency && !v.field_count &&
++           !v.scalar_known && !v.scalar_value && !v.domain && !v.slot_place &&
++           !v.allocation_region && !v.occupancy.region && !v.occupancy.start &&
++           !v.occupancy.length;
++}
++
++bool nl_sum_unknown_result(const NLSemanticContext *c, NLSemanticValueView v)
++{
++    return nl_ordinary_result_type(c, v.type) && unknown_sum(v);
++}
++
+ bool nl_sum_unknown_node_option(const NLSemanticContext *c,
+                                 NLSemanticValueView v)
+ {
+-    if (v.type == 0 || v.type > c->type_count || v.variant != 0 ||
+-        v.sum_payload != 0 || v.dependencies != NL_DEPENDENCY_FREE ||
+-        v.value_dependency_count != 0 || v.reference_count != 0 ||
+-        v.reference.place != 0 || v.reference.incarnation != 0 ||
+-        v.reference.scope != 0 ||
+-        v.reference.provenance != NL_PROVENANCE_UNKNOWN ||
+-        v.reference.readable || v.reference.writable ||
+-        v.reference.occurrence_dependency != 0 || v.field_count != 0 ||
+-        v.scalar_known || v.scalar_value != 0 || v.domain != 0 ||
+-        v.slot_place != 0 || v.allocation_region != 0 ||
+-        v.occupancy.region != 0 || v.occupancy.start != 0 ||
+-        v.occupancy.length != 0)
++    if (!v.type || v.type > c->type_count || !unknown_sum(v))
+         return false;
+     const NLTypeEntry *t = &c->types[v.type - 1];
+     const NLTypeId pointer = t->option_target;
+@@ -53,7 +61,7 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *c, NLPlaceId root)
+         return NL_CHECK_OK;
+     const NLSemanticValueView v = c->values[r.current_value - 1];
+     if (v.variant == 0)
+-        return nl_sum_unknown_node_option(c, v)
++        return (nl_sum_unknown_node_option(c, v) || nl_sum_unknown_result(c, v))
+                    ? NL_CHECK_OK /* no unconditionally present occurrence */
+                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+     if (v.sum_payload == 0)
+@@ -134,7 +142,7 @@ NLCheckStatus nl_sum_validate(const NLSemanticContext *c)
+         const NLTypeEntry *t = &c->types[v.type - 1];
+         if (v.carrier == NL_CARRIER_ENDED || t->view.kind != NL_TYPE_SUM)
+             continue;
+-        if (nl_sum_unknown_node_option(c, v))
++        if (nl_sum_unknown_node_option(c, v) || nl_sum_unknown_result(c, v))
+             continue;
+         if (v.variant == 0 || v.variant > t->view.variant_count)
+             return NL_CHECK_INTERNAL_ERROR;
+diff --git a/tests/p2204/probe.c b/tests/p2204/probe.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..33c519ffd7fb6e66d5dca1aca5501980eab8fccd
+--- /dev/null
++++ b/tests/p2204/probe.c
+@@ -0,0 +1,184 @@
++#include "../../src/h_origin_internal.h"
++#include "../support/node_checked.h"
++
++#include <stdio.h>
++
++static NLCheckedNodeId find_after(const NLCheckedFragment *f,
++                                  NLCheckedKind kind, NLCheckedNodeId start)
++{
++    for (NLCheckedNodeId i = start + 1; i <= nl_checked_node_count(f); ++i)
++        if (nl_checked_node_view(f, i)->kind == kind)
++            return i;
++    return 0;
++}
++
++static bool same_result(NLCheckedResult a, NLCheckedResult b)
++{
++    return a.type == b.type && a.value == b.value;
++}
++
++static const NLCheckedNodeView *block(const NLCheckedFragment *f)
++{
++    return nl_checked_node_view(f, nl_checked_root(f));
++}
++
++static bool producer_values(const NLCheckedFragment *adapter,
++                            NLCheckedNodeId id)
++{
++    const NLCheckedNodeView *call = nl_checked_node_view(adapter, id);
++    const NLCheckedFragment *producer = nl_checked_call_body(adapter, id);
++    const NLSymbolId first = nl_h_custody_exact_formals(adapter, id);
++    CHECK(call && producer && block(producer) && call->argument_count == 3 &&
++          first && same_result(call->results[0], block(producer)->results[0]));
++    const NLSemanticContext *world = nl_checked_context(producer);
++    NLCheckedNodeId arg = call->first_argument;
++    for (size_t i = 0; i < 3; ++i) {
++        const NLCheckedNodeView *actual = nl_checked_node_view(adapter, arg);
++        NLSemanticBindingView formal;
++        CHECK(actual && actual->result_count == 1 &&
++              nl_semantic_binding_view(world, first + i, &formal) &&
++              formal.value == actual->results[0].value &&
++              formal.type == actual->type);
++        arg = actual->next_argument;
++    }
++    const NLCheckedNodeId selection = find_after(producer, NL_CHECKED_IF, 0);
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm =
++            nl_checked_if_arm(producer, selection, i);
++        const NLCheckedNodeView *edge = block(arm);
++        CHECK(edge && !edge->terminates && edge->result_count == 1);
++        const NLCheckedNodeView *body =
++            nl_checked_node_view(arm, edge->initializer);
++        CHECK(body && same_result(body->results[0], edge->results[0]));
++        const NLCheckedNodeView *construct =
++            nl_checked_node_view(arm, body->tail);
++        CHECK(construct && construct->kind == NL_CHECKED_SUM_CONSTRUCTOR &&
++              construct->variant == i + 1);
++        const NLCheckedNodeView *operand =
++            nl_checked_node_view(arm, construct->initializer);
++        NLSemanticBindingView formal;
++        NLSemanticValueView package, payload, incoming;
++        const NLSemanticContext *post = nl_checked_context(arm);
++        CHECK(operand && operand->symbol == first + i + 1 &&
++              nl_semantic_binding_view(world, operand->symbol, &formal) &&
++              nl_semantic_value_view(world, formal.value, &incoming) &&
++              nl_semantic_value_view(post, edge->results[0].value, &package) &&
++              package.variant == i + 1 &&
++              package.sum_payload == operand->results[0].value &&
++              nl_semantic_value_view(post, package.sum_payload, &payload) &&
++              payload.type == incoming.type && payload.scalar_known &&
++              incoming.scalar_known &&
++              payload.scalar_value == incoming.scalar_value);
++    }
++    return true;
++}
++
++static bool adapter_exits(const NLCheckedFragment *adapter)
++{
++    const NLCheckedNodeId id = find_after(adapter, NL_CHECKED_MATCH, 0);
++    const NLCheckedNodeView *match = nl_checked_node_view(adapter, id);
++    CHECK(match && !match->terminates && match->normal_arms == 1 &&
++          match->result_count == 1 && !match->returned.type);
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(adapter, id, i);
++        const NLCheckedNodeView *edge = block(arm);
++        CHECK(edge && edge->kind == NL_CHECKED_MATCH_ARM);
++        const NLCheckedNodeView *body =
++            nl_checked_node_view(arm, edge->initializer);
++        CHECK(body && edge->symbol);
++        const NLControlExits *exits = nl_checked_control_exits(arm);
++        if (edge->variant == 1) {
++            const NLCheckedNodeView *tail =
++                nl_checked_node_view(arm, body->tail);
++            CHECK(!edge->terminates && !nl_control_exits_count(exits) &&
++                  edge->type == match->type && edge->result_count == 1 &&
++                  tail && tail->symbol == edge->symbol &&
++                  same_result(edge->results[0], tail->results[0]));
++        } else {
++            CHECK(edge->variant == 2 && edge->terminates &&
++                  nl_control_exits_count(exits) == 1 && !edge->result_count);
++            const NLCheckedNodeView *ret =
++                nl_checked_node_view(arm, body->first_item);
++            const NLControlExitView *exit = nl_control_exit_view(exits, 0);
++            CHECK(ret && ret->kind == NL_CHECKED_RETURN && ret->terminates &&
++                  exit && exit->kind == NL_EXIT_RETURN && exit->count == 1 &&
++                  exit->target == adapter->function_target &&
++                  same_result(ret->returned, exit->values[0]) &&
++                  same_result(edge->returned, exit->values[0]));
++            const NLCheckedNodeView *construct =
++                nl_checked_node_view(arm, ret->initializer);
++            CHECK(construct && construct->kind == NL_CHECKED_SUM_CONSTRUCTOR &&
++                  construct->variant == 2);
++            const NLCheckedNodeView *operand =
++                nl_checked_node_view(arm, construct->initializer);
++            NLSemanticValueView package;
++            CHECK(operand && operand->symbol == edge->symbol &&
++                  nl_semantic_value_view(
++                      nl_control_state_context((NLControlState *)exit->state),
++                      exit->values[0].value, &package) &&
++                  package.variant == 2 &&
++                  package.sum_payload == operand->results[0].value);
++        }
++    }
++    return true;
++}
++
++static bool observe(const TestNode *n)
++{
++    const NLCheckedNodeId entry = nl_checked_root(n->entry);
++    const NLCheckedFragment *caller = nl_checked_call_body(n->entry, entry);
++    CHECK(caller &&
++          nl_h_custody_entry_evidence(n->entry) == NL_ENTRY_EVIDENCE_WORLD);
++    const NLCheckedNodeId id =
++        find_after(caller, NL_CHECKED_REGISTERED_CALL, 0);
++    const NLCheckedNodeView *call = nl_checked_node_view(caller, id);
++    const NLCheckedFragment *adapter = nl_checked_call_body(caller, id);
++    CHECK(call && adapter && block(adapter) &&
++          same_result(call->results[0], block(adapter)->results[0]));
++    const NLCheckedNodeId producer =
++        find_after(adapter, NL_CHECKED_REGISTERED_CALL, 0);
++    const NLCheckedNodeId post =
++        find_after(adapter, NL_CHECKED_REGISTERED_CALL, producer);
++    const NLCheckedNodeView *ack = nl_checked_node_view(adapter, post);
++    const NLCheckedNodeId matching = find_after(caller, NL_CHECKED_MATCH, 0);
++    const NLCheckedNodeView *match = nl_checked_node_view(caller, matching);
++    CHECK(producer_values(adapter, producer) && adapter_exits(adapter) && ack &&
++          nl_checked_call_body(adapter, post) && match &&
++          match->normal_arms == 2);
++    const NLCheckedNodeView *input =
++        nl_checked_node_view(caller, match->initializer);
++    NLSemanticBindingView received;
++    CHECK(input &&
++          nl_semantic_binding_view(n->context, input->symbol, &received) &&
++          received.value == call->results[0].value);
++    printf("%zu %zu %zu", nl_checked_node_view(n->entry, entry)->function,
++           ack->function, input->symbol);
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm =
++            nl_checked_match_arm(caller, matching, i);
++        const NLCheckedNodeView *edge = block(arm);
++        CHECK(edge && !edge->terminates && edge->symbol);
++        const NLCheckedNodeView *body =
++            nl_checked_node_view(arm, edge->initializer);
++        CHECK(body);
++        const NLCheckedNodeView *observation =
++            nl_checked_node_view(arm, body->first_item);
++        CHECK(observation && observation->kind == NL_CHECKED_BINDING);
++        const NLCheckedNodeView *value =
++            nl_checked_node_view(arm, observation->initializer);
++        CHECK(value && value->symbol == edge->symbol);
++        printf(" %zu %zu", edge->variant, observation->symbol);
++    }
++    puts("");
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc != 2)
++        return 2;
++    TestNode n = {0};
++    const bool ok = node_checked_load(argv[1], &n) && observe(&n);
++    node_checked_destroy(&n);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2204/run.py b/tests/p2204/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..beb9f2c493a01470d404a6d460b53122df593020
+--- /dev/null
++++ b/tests/p2204/run.py
+@@ -0,0 +1,144 @@
++"""Measure source-issued Result control and actual C17 caller behavior."""
++import hashlib
++from pathlib import Path
++import re
++import subprocess
++import sys
++import tempfile
++
++
++compiler, probe, rollback, cc, sanitizer, *optimization = sys.argv[1:]
++here = Path(__file__).resolve().parent
++u8 = (here / "u8-ok.nl").read_text()
++wide = (here / "usize-err.nl").read_text()
++sentinel = b"preserve this named output\n"
++
++
++def run(*command):
++    return subprocess.run(command, capture_output=True)
++
++
++def success(*command):
++    result = run(*command)
++    assert result.returncode == 0 and not result.stderr, (command, result)
++    return result.stdout
++
++
++def with_body(c, function, change):
++    pattern = rf"(^static [^\n]+ nl_fn_{function}\([^\n]*\)\n\{{\n)(.*?)(^\}}\n)"
++    altered, count = re.subn(
++        pattern, lambda m: m[1] + change(m[2]) + m[3], c, flags=re.M | re.S
++    )
++    assert count == 1, function
++    return altered
++
++
++def instrument(c, caller, ack, received, observations):
++    c = with_body(c, ack, lambda body: '    puts("ack");\n' + body)
++
++    def observe(body):
++        needle = f"    (void)nl_local_{received};\n"
++        assert body.count(needle) == 1
++        name = f"nl_local_{received}"
++        body = body.replace(
++            needle, needle +
++            f'    printf("received %u %ju\\n", (unsigned){name}.tag, '
++            f'(uintmax_t)({name}.tag == 1 ? {name}.ok : {name}.err));\n'
++        )
++        remaining = body
++        chunks = []
++        for tag, symbol in observations:
++            name = f"nl_local_{symbol}"
++            needle = f"        (void){name};\n"
++            prefix, found, remaining = remaining.partition(needle)
++            assert found, (tag, symbol, body)
++            chunks.append(prefix + found +
++                          f'        printf("caller {tag} %ju\\n", (uintmax_t){name});\n')
++        return "".join(chunks) + remaining
++
++    return '#include <stdio.h>\n' + with_body(c, caller, observe)
++
++
++def positive(root, name, text, tag, payload):
++    source = root / f"{name}.nl"
++    source.write_text(text)
++    assert not success(compiler, "--check", source)
++    c = success(compiler, source)
++    ids = list(map(int, success(probe, source).split()))
++    assert len(ids) == 7
++    caller, ack, received, first, first_value, second, second_value = ids
++    assert {first, second} == {1, 2}
++    output = root / "output.c"
++    output.write_bytes(sentinel)
++    assert not success(compiler, "--emit-c17-to", output, source)
++    assert output.read_bytes() == c
++    observed = root / "observed.c"
++    observed.write_text(instrument(
++        c.decode(), caller, ack, received,
++        [(first, first_value), (second, second_value)]
++    ))
++    expected = ((b"ack\n" if tag == 1 else b"") +
++                f"received {tag} {payload}\ncaller {tag} {payload}\n".encode())
++    flags = [
++        cc, "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
++        optimization[0] if optimization else "-O2", "-DNDEBUG",
++    ]
++    if sanitizer != "none":
++        flags += [f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all",
++                  "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
++    binary = root / "native"
++    for candidate, log in [(output, b""), (observed, expected)]:
++        assert not success(*flags, candidate, "-o", binary)
++        assert success(binary) == log, (name, log)
++    print(name, hashlib.sha256(source.read_bytes()).hexdigest(),
++          f"tag={tag} payload={payload} continuation={int(tag == 1)}")
++
++
++def reject(root, name, text, diagnostic):
++    source = root / f"{name}.nl"
++    source.write_text(text)
++    output = root / "rejected.c"
++    restored = success(rollback, "reject", source).decode().strip()
++    for options in (["--check"], []):
++        result = run(compiler, *options, source)
++        assert result.returncode == 3 and not result.stdout and diagnostic in result.stderr
++    for prior in (None, sentinel):
++        output.unlink(missing_ok=True)
++        if prior:
++            output.write_bytes(prior)
++        result = run(compiler, "--emit-c17-to", output, source)
++        assert result.returncode == 3 and not result.stdout and diagnostic in result.stderr
++        assert (output.read_bytes() if output.exists() else None) == prior
++    print(name, diagnostic.decode(), "stdout=0 named unchanged", restored)
++
++
++with tempfile.TemporaryDirectory(prefix="p2204-") as directory:
++    root = Path(directory)
++    for name, text, tag, payload in (
++        ("u8-ok", u8, 1, 37),
++        ("u8-err", u8.replace("usize(1) <", "usize(4) <"), 2, 91),
++        ("usize-err", wide, 2, 91),
++        ("usize-ok", wide.replace("usize(4) <", "usize(1) <"), 1, 301),
++    ):
++        positive(root, name, text, tag, payload)
++    equal = u8.replace("u8(37)", "u8(53)").replace("u8(91)", "u8(53)")
++    positive(root, "same-u8-ok", equal, 1, 53)
++    positive(root, "same-u8-err", equal.replace("usize(1) <", "usize(4) <"), 2, 53)
++    names = {"select_value": "inspect", "deliver": "decode", "acknowledge": "keep",
++             "actual": "decoded", "failure": "fault", "received": "outcome"}
++    renamed = re.sub(r"\b\w+\b", lambda token: names.get(token[0], token[0]), wide)
++    renamed = renamed.replace("let completed =", "let unrelated = u8(59);\n    let completed =")
++    positive(root, "renamed-with-copy", renamed.replace("usize(4) <", "usize(1) <"), 1, 301)
++    err = "        Err(failure) => { return Result<u8, u8>::Err(failure); },\n"
++    assert u8.count(err) == 1
++    for name, text, diagnostic in (
++        ("missing-arm", u8.replace(err, ""), b"P6-EXHAUSTIVENESS"),
++        ("duplicate-arm", u8.replace(err, err + err), b"P6-EXHAUSTIVENESS"),
++        ("wrong-payload", wide.replace("::Ok(good)", "::Ok(bad)"), b"P6-PAYLOAD-TYPE"),
++        ("wrong-return", u8.replace("return Result<u8, u8>::Err(failure);",
++                                    "return failure;"), b"P9-RETURN-TYPE"),
++        ("wrong-instantiation", u8.replace("return Result<u8, u8>::Err(failure);",
++                                           "return Result<usize, u8>::Err(failure);"),
++         b"P9-RETURN-TYPE"),
++    ):
++        reject(root, name, text, diagnostic)
+diff --git a/tests/p2204/u8-ok.nl b/tests/p2204/u8-ok.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..40f699f1e8467037989fcc5567428b5ee4cd4453
+--- /dev/null
++++ b/tests/p2204/u8-ok.nl
+@@ -0,0 +1,33 @@
++fn select_value(ready: bool, good: u8, bad: u8) -> Result<u8, u8> {
++    if (ready) {
++        Result<u8, u8>::Ok(good)
++    } else {
++        Result<u8, u8>::Err(bad)
++    }
++}
++
++fn acknowledge(payload: u8) -> u8 {
++    payload
++}
++
++fn deliver(ready: bool, first: u8, second: u8) -> Result<u8, u8> {
++    let incoming = select_value(ready, first, second);
++    let success = match incoming {
++        Ok(actual) => { actual },
++        Err(failure) => { return Result<u8, u8>::Err(failure); },
++    };
++    let completed = acknowledge(success);
++    Result<u8, u8>::Ok(completed)
++}
++
++fn main() -> unit {
++    let ready = usize(1) < usize(2);
++    let first = u8(37);
++    let second = u8(91);
++    let received = deliver(ready, first, second);
++    match received {
++        Ok(value) => { let accepted = value; unit },
++        Err(error) => { let reported = error; unit },
++    };
++    unit
++}
+diff --git a/tests/p2204/usize-err.nl b/tests/p2204/usize-err.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cb6431b1453dc5f0ee12e478031cd1de3719d33b
+--- /dev/null
++++ b/tests/p2204/usize-err.nl
+@@ -0,0 +1,33 @@
++fn select_value(ready: bool, good: usize, bad: u8) -> Result<usize, u8> {
++    if (ready) {
++        Result<usize, u8>::Ok(good)
++    } else {
++        Result<usize, u8>::Err(bad)
++    }
++}
++
++fn acknowledge(payload: usize) -> usize {
++    payload
++}
++
++fn deliver(ready: bool, first: usize, second: u8) -> Result<usize, u8> {
++    let incoming = select_value(ready, first, second);
++    let success = match incoming {
++        Err(failure) => { return Result<usize, u8>::Err(failure); },
++        Ok(actual) => { actual },
++    };
++    let completed = acknowledge(success);
++    Result<usize, u8>::Ok(completed)
++}
++
++fn main() -> unit {
++    let ready = usize(4) < usize(2);
++    let first = usize(301);
++    let second = u8(91);
++    let received = deliver(ready, first, second);
++    match received {
++        Err(error) => { let reported = error; unit },
++        Ok(value) => { let accepted = value; unit },
++    };
++    unit
++}
