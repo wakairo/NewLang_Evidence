@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-provenance/final/tools/newlangc --emit-c17-to /workspace/scratch/p2212-provenance/final/original-controls/escaping-loan-binding/absent.c /workspace/scratch/p2212-trial15/first/inputs/escaping-loan-binding.nl 

@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-provenance/final/tools/newlangc --emit-c17-to /workspace/scratch/p2212-provenance/final/raw/direct-old-0/existing.c /workspace/scratch/p2212-provenance/first/public-inputs/direct-old-0.nl 

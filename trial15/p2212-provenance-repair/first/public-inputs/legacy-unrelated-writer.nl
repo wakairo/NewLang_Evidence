@@ -1,0 +1,20 @@
+struct ModeLatch { mode: u8, mask: u8 }
+
+fn change_mode(cell: ref<write,u8>, incoming: u8) -> u8 {
+    let displaced = replace(cell, incoming);
+    u8(37)
+}
+
+fn revise_mode() -> u8 {
+    let latch = ModeLatch{mode: u8(37), mask: u8(202)};
+    let displaced = loan_write(latch@mode) { |cell|
+        change_mode(cell, u8(149))
+    };
+    displaced
+}
+
+fn main() -> unit {
+    let received = revise_mode();
+    let reported = received;
+    return unit;
+}
