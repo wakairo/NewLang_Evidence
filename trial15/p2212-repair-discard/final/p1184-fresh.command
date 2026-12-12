@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/python3.12 /workspace/scratch/p2212-trial15/source/tests/p1184/run.py /workspace/scratch/p2212-trial15/build/newlangc /workspace/scratch/p2212-trial15/build/p1184_safety /usr/bin/cc /usr/bin/cc none /workspace/scratch/p2212-trial15/build/p1184-native 

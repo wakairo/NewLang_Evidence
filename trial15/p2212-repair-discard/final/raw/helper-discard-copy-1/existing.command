@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-repair/final/tool-bin/newlangc --emit-c17-to /workspace/scratch/p2212-repair/final/raw/helper-discard-copy-1/existing.c /workspace/scratch/p2212-repair/first/public-inputs/helper-discard-copy-1.nl 

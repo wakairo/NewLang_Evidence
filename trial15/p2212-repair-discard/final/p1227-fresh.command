@@ -1,0 +1,1 @@
+/workspace/newlang-tools/bin/python3.12 /workspace/scratch/p2212-trial15/source/tests/p1227/oom_gate.py /workspace/scratch/p2212-trial15/build/p1227_oom /workspace/scratch/p2212-trial15/build/p1227-oom 

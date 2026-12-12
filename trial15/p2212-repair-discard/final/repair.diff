@@ -1,0 +1,243 @@
+diff --git a/src/main.c b/src/main.c
+index 59f0eb2649bb381925812e000d47c15766f8929c..745c1f713ea39e38618cd354cf0f1039a33e694b 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -3177,7 +3177,17 @@ static bool v1_composed_body(const NLCheckedFragment *f, V0Program *p,
+     size_t count = 0;
+     for (NLCheckedNodeId id = root->first_item; id;) {
+         const NLCheckedNodeView *n = nl_checked_node_view(f, id);
+-        if (!n || ++count > f->count || n->kind != NL_CHECKED_BINDING)
++        if (!n || ++count > f->count)
++            return false;
++        /* A checked u8 discard uses the ordinary statement emitter and
++         * leaves the authenticated writer as the sole effect. */
++        if (n->kind == NL_CHECKED_STATEMENT && n->type == p->unit &&
++            !n->terminates && !n->result_count &&
++            v1_scalar(f, n->initializer, p)) {
++            id = n->next_item;
++            continue;
++        }
++        if (n->kind != NL_CHECKED_BINDING)
+             return false;
+         const NLCheckedNodeView *init = nl_checked_node_view(f, n->initializer);
+         if (!init || (init->kind != NL_CHECKED_U8_LITERAL &&
+diff --git a/tests/p2212/helper-discard-0.nl b/tests/p2212/helper-discard-0.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ca710ae94de233ff4265ec9c355dcf5b65204a66
+--- /dev/null
++++ b/tests/p2212/helper-discard-0.nl
+@@ -0,0 +1,22 @@
++struct ModeLatch { mode: u8, mask: u8 }
++
++fn change_mode(cell: ref<write,u8>, incoming: u8) -> u8 {
++    replace(cell, incoming)
++}
++
++fn revise_mode() -> u8 {
++    let latch = ModeLatch{mode: u8(37), mask: u8(202)};
++    let displaced = loan_write(latch@mode) { |cell|
++        let previous = change_mode(cell, u8(149));
++        previous
++    };
++    latch@mode;
++    latch@mask;
++    displaced
++}
++
++fn main() -> unit {
++    let received = revise_mode();
++    let reported = received;
++    return unit;
++}
+diff --git a/tests/p2212/helper-discard-copy-1.nl b/tests/p2212/helper-discard-copy-1.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..6eeb54685e645d06a518b13c1e2643aa51b4e330
+--- /dev/null
++++ b/tests/p2212/helper-discard-copy-1.nl
+@@ -0,0 +1,26 @@
++struct ChannelCell { limit: u8, flags: u8 }
++
++fn update_slot(slot: ref<write,u8>, next: u8) -> u8 {
++    replace(slot, next)
++}
++
++fn refresh_channel() -> u8 {
++    let original = ChannelCell{flags: u8(83), limit: u8(174)};
++    let desired = u8(9);
++    let prior = loan_write(original@flags) { |permit|
++        let displaced = update_slot(permit, desired);
++        displaced
++    };
++    let nearby = original@limit;
++    let current = original@flags;
++    nearby;
++    current;
++    let result = prior;
++    result
++}
++
++fn main() -> unit {
++    let delivered = refresh_channel();
++    let reported = delivered;
++    return unit;
++}
+diff --git a/tests/p2212/probe.c b/tests/p2212/probe.c
+index b1944b753e40a873fc09980b57b774f3bb65677d..e6f1eb5a7099355bd47fb463b7acac463dc1e3e8 100644
+--- a/tests/p2212/probe.c
++++ b/tests/p2212/probe.c
+@@ -29,6 +29,30 @@ static const NLCheckedNodeView *binding_for(const NLCheckedFragment *fragment,
+     return NULL;
+ }
+ 
++static const NLCheckedNodeView *
++field_observation(const NLCheckedFragment *fragment, NLCheckedNodeId item,
++                  NLPlaceId child, NLSymbolId *binding)
++{
++    for (; item;) {
++        const NLCheckedNodeView *statement =
++            nl_checked_node_view(fragment, item);
++        if (!statement)
++            return NULL;
++        const NLCheckedNodeView *value =
++            nl_checked_node_view(fragment, statement->initializer);
++        if ((statement->kind == NL_CHECKED_BINDING ||
++             statement->kind == NL_CHECKED_STATEMENT) &&
++            value && value->kind == NL_CHECKED_FIELD_READ &&
++            value->field.child == child) {
++            *binding =
++                statement->kind == NL_CHECKED_BINDING ? statement->symbol : 0;
++            return value;
++        }
++        item = statement->next_item;
++    }
++    return NULL;
++}
++
+ static NLCheckedNodeId origin(const NLCheckedFragment *fragment,
+                               NLCheckedNodeId id)
+ {
+@@ -168,21 +192,6 @@ static bool observe(const TestNode *test)
+     const NLCheckedNodeView *incoming =
+         nl_checked_node_view(helper, parameters.arguments[1]);
+     const NLCheckedNodeView *loan_binding = binding_for(helper, loan_id);
+-    const NLCheckedNodeView *current_binding =
+-        loan_binding ? nl_checked_node_view(helper, loan_binding->next_item)
+-                     : NULL;
+-    const NLCheckedNodeView *sibling_binding =
+-        current_binding
+-            ? nl_checked_node_view(helper, current_binding->next_item)
+-            : NULL;
+-    const NLCheckedNodeView *current_read =
+-        current_binding
+-            ? nl_checked_node_view(helper, current_binding->initializer)
+-            : NULL;
+-    const NLCheckedNodeView *sibling_read =
+-        sibling_binding
+-            ? nl_checked_node_view(helper, sibling_binding->initializer)
+-            : NULL;
+     size_t requested, old, current, sibling, delivered, copy;
+     CHECK(
+         incoming && incoming->result_count == 1 &&
+@@ -201,20 +210,23 @@ static bool observe(const TestNode *test)
+         requested == current);
+     size_t current_copy, sibling_copy;
+     NLSemanticPlaceView original, neighbor;
+-    CHECK(nl_semantic_place_view(change.after, loan->field.parent, &original) &&
+-          nl_semantic_place_view(change.after,
+-                                 original.fixed_fields[1 - loan->field.index],
+-                                 &neighbor) &&
+-          current_read && current_read->kind == NL_CHECKED_FIELD_READ &&
+-          current_read->field.child == change.field.child &&
++    CHECK(loan_binding &&
++          nl_semantic_place_view(change.after, loan->field.parent, &original));
++    const NLPlaceId neighbor_place =
++        original.fixed_fields[1 - loan->field.index];
++    NLSymbolId current_binding = 0, sibling_binding = 0;
++    const NLCheckedNodeView *current_read = field_observation(
++        helper, loan_binding->next_item, change.field.child, &current_binding);
++    const NLCheckedNodeView *sibling_read = field_observation(
++        helper, loan_binding->next_item, neighbor_place, &sibling_binding);
++    CHECK(nl_semantic_place_view(change.after, neighbor_place, &neighbor) &&
++          current_read && current_read->value_use == NL_VALUE_COPIED &&
+           current_read->field.child_incarnation ==
+               change.field.child_incarnation &&
+           current_read->field.child_fact == change.field.child_post_fact &&
+           u8_value(world, current_read->results[0].value, &current_copy) &&
+           current_copy == current && sibling_read &&
+-          sibling_read->kind == NL_CHECKED_FIELD_READ &&
+-          sibling_read->field.child ==
+-              original.fixed_fields[1 - loan->field.index] &&
++          sibling_read->value_use == NL_VALUE_COPIED &&
+           sibling_read->field.child_incarnation == neighbor.incarnation &&
+           sibling_read->field.child_fact == neighbor.current_fact &&
+           u8_value(world, sibling_read->results[0].value, &sibling_copy) &&
+@@ -236,8 +248,8 @@ static bool observe(const TestNode *test)
+     printf("%zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu %zu\n",
+            main_call->function, helper_call->function, writer->function,
+            parameters.parameters[0], loan->field.base, loan->field.index,
+-           current_binding->symbol, sibling_binding->symbol, received->symbol,
+-           report->symbol, old, current, sibling);
++           current_binding, sibling_binding, received->symbol, report->symbol,
++           old, current, sibling);
+     return true;
+ }
+ 
+diff --git a/tests/p2212/run.py b/tests/p2212/run.py
+index 9234e19f03da6e0d89f1fa26fcbbe5b9f9a98b8a..347ca4165fc882b4774f9283cc319f572ca03a4e 100644
+--- a/tests/p2212/run.py
++++ b/tests/p2212/run.py
+@@ -37,8 +37,19 @@ def instrument(code, ids):
+     def helper_body(body):
+         anchor = f"    (void)nl_local_{root};\n".encode()
+         assert body.count(anchor) == 1 and body.count(b"    return ") == 1
+-        reads = (f'    printf("%u %u %u %u %u\\n", (unsigned)nl_local_{current}, '
+-                 f'(unsigned)nl_local_{sibling}, (unsigned){target}, '
++
++        def observe_read(code, symbol, field, name):
++            if symbol:
++                return code, f"nl_local_{symbol}"
++            statement = f"    (void){field};\n".encode()
++            assert code.count(statement) == 1, (statement, code)
++            capture = f"    const uint8_t {name} = {field};\n".encode()
++            return code.replace(statement, capture), name
++
++        body, current_read = observe_read(body, current, target, "p2212_current")
++        body, sibling_read = observe_read(body, sibling, neighbor, "p2212_sibling")
++        reads = (f'    printf("%u %u %u %u %u\\n", (unsigned){current_read}, '
++                 f'(unsigned){sibling_read}, (unsigned){target}, '
+                  f'(unsigned){neighbor}, p2212_changes);\n')
+         return body.replace(anchor, anchor + f"    p2212_target = &{target};\n".encode()).replace(
+             b"    return ", reads.encode() + b"    p2212_target = NULL;\n    return "
+@@ -76,6 +87,12 @@ def positive(compiler, probe, host, sanitizer, opt, folder, source, index, value
+ def main(compiler, probe, rollback, host, sanitizer, opt="-O2"):
+     inputs = {path.stem: path.read_text() for path in sorted(here.glob("*.nl"))}
+     bound = inputs["helper-bound-0"]
++    discard = inputs["helper-discard-0"]
++    bound_writer = "        let previous = change_mode(cell, u8(149));\n        previous\n"
++    assert discard.count(bound_writer) == 1
++    inputs["helper-discard-direct-0"] = discard.replace(
++        bound_writer, "        change_mode(cell, u8(149))\n"
++    )
+     chain = bound.replace(
+         "        displaced\n", "        let old = displaced;\n        // Copy the old value.\n        old\n"
+     ).replace("    result\n", "    let relayed = result;\n    relayed\n")
+@@ -88,6 +105,8 @@ def main(compiler, probe, rollback, host, sanitizer, opt="-O2"):
+             folder.mkdir()
+             index = int(name.endswith("-1"))
+             oracle = ((61, 143, 211), (83, 9, 174))[index]
++            if name in ("helper-discard-0", "helper-discard-direct-0"):
++                oracle = (37, 149, 202)
+             code = positive(compiler, probe, host, sanitizer, opt, folder, text, index, oracle)
+             if name == "helper-bound-0":
+                 target = b"_Static_assert(UINT8_MAX == 255"
+@@ -122,8 +141,9 @@ def main(compiler, probe, rollback, host, sanitizer, opt="-O2"):
+             ("unrelated-equal-helper", bound.replace("let result = prior",
+                                                      "let result = u8(61)")),
+             ("unrelated-equal-loan", bound.replace("        displaced\n", "        u8(61)\n")),
++            ("discard-equal-other", discard.replace("    displaced\n", "    u8(37)\n")),
+         ):
+-            assert text != bound
++            assert text not in (bound, discard)
+             folder = root / name
+             folder.mkdir()
+             emit(compiler, folder, text, False)

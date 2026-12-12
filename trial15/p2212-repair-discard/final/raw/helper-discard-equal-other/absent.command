@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-repair/final/tool-bin/newlangc --emit-c17-to /workspace/scratch/p2212-repair/final/raw/helper-discard-equal-other/absent.c /workspace/scratch/p2212-repair/first/public-inputs/helper-discard-equal-other.nl 

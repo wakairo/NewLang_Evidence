@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-repair/final/tool-bin/newlangc --emit-c17-to /workspace/scratch/p2212-repair/final/old-controls/wrong-writer-actual/absent.c /workspace/scratch/p2212-trial15/first/inputs/wrong-writer-actual.nl 

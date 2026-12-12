@@ -1,0 +1,1 @@
+/workspace/scratch/p2212-repair/final/tool-bin/newlangc --emit-c17-to /workspace/scratch/p2212-repair/final/old-controls/escaping-loan-binding/absent.c /workspace/scratch/p2212-trial15/first/inputs/escaping-loan-binding.nl 
