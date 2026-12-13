@@ -1,0 +1,60 @@
+/* North Star V0/V1/AVS Checked-C reference output. */
+#include <stdint.h>
+
+#include <limits.h>
+_Static_assert(CHAR_BIT == 8, "NewLang C17 requires 8-bit bytes");
+_Static_assert(UINT8_MAX == 255 && sizeof(uint8_t) == 1 && ((uint8_t)-1) == 255, "NewLang C17 requires exact 8-bit uint8_t");
+typedef struct { uint8_t f0; uint8_t f1; } nl_type_10;
+
+static void nl_fn_11(void);
+static uint8_t nl_fn_10(uint8_t *nl_local_3, uint8_t nl_local_4);
+static uint8_t nl_fn_12(void);
+
+static void nl_fn_11(void)
+{
+    const uint8_t nl_call_2 = nl_fn_12();
+    (void)nl_call_2;
+    const uint8_t nl_local_7 = nl_call_2;
+    (void)nl_local_7;
+    const uint8_t nl_local_8 = nl_local_7;
+    (void)nl_local_8;
+    (void)0;
+    return;
+}
+
+static uint8_t nl_fn_10(uint8_t *nl_local_3, uint8_t nl_local_4)
+{
+    (void)nl_local_4;
+    (void)nl_local_3;
+    const uint8_t nl_replace_old_2 = *nl_local_3;
+    *nl_local_3 = nl_local_4;
+    return nl_replace_old_2;
+}
+
+static uint8_t nl_fn_12(void)
+{
+    nl_type_10 nl_local_1 = { .f0 = 37, .f1 = 202, };
+    (void)nl_local_1;
+    uint8_t nl_loan_result_1;
+    {
+        uint8_t *const nl_local_2 = &nl_local_1.f0;
+        (void)nl_local_2;
+        const uint8_t nl_call_11 = nl_fn_10(nl_local_2, 149);
+        (void)nl_call_11;
+        const uint8_t nl_local_5 = nl_call_11;
+        (void)nl_local_5;
+        nl_loan_result_1 = nl_local_5;
+    }
+    (void)nl_loan_result_1;
+    const uint8_t nl_local_6 = nl_loan_result_1;
+    (void)nl_local_6;
+    (void)nl_local_1.f0;
+    (void)nl_local_1.f1;
+    return nl_local_6;
+}
+
+int main(void)
+{
+    nl_fn_11();
+    return 0;
+}
