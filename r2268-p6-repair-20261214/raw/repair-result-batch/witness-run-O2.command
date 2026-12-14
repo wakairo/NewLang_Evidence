@@ -1,0 +1,1 @@
+LC_ALL=C timeout 45s build/repair-result-batch-witness-O2
