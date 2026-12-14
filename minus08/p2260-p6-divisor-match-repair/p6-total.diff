@@ -1,0 +1,2739 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c4296d693c403394ed4e69c9776e0dd229032ef2..ad4b118d6da970abec8e90355520c2ec97a3b302 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -664,7 +664,11 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2177/inequality_current.py"
+         "${CMAKE_CURRENT_BINARY_DIR}/p1117-current"
+         COMMAND_ERROR_IS_FATAL ANY)
+-    add_executable(p603_comparison_test "${CMAKE_CURRENT_BINARY_DIR}/p1117-current/p603_current_v3_trial9.c")
++    execute_process(COMMAND "${Python3_EXECUTABLE}"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2260/parser_current.py"
++        "${CMAKE_CURRENT_BINARY_DIR}/p1117-current"
++        COMMAND_ERROR_IS_FATAL ANY)
++    add_executable(p603_comparison_test "${CMAKE_CURRENT_BINARY_DIR}/p1117-current/p603_current_v3_integer.c")
+     target_include_directories(p603_comparison_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/p603")
+     target_link_libraries(p603_comparison_test PRIVATE newlang_semantic)
+     target_link_options(p603_comparison_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+@@ -680,7 +684,7 @@ include(tests/p1455/CMakeLists.txt)
+     target_link_libraries(p504_public_probe PRIVATE newlang_semantic)
+     add_executable(p504_gate_probe tests/p504/gate_probe.c)
+     target_link_libraries(p504_gate_probe PRIVATE newlang_checked_c_node newlang_semantic)
+-    add_executable(p504_equality_test "${CMAKE_CURRENT_BINARY_DIR}/p1117-current/p504_current_trial9.c")
++    add_executable(p504_equality_test "${CMAKE_CURRENT_BINARY_DIR}/p1117-current/p504_current_integer.c")
+     target_include_directories(p504_equality_test PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests/p504")
+     target_link_libraries(p504_equality_test PRIVATE newlang_semantic)
+     target_link_options(p504_equality_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+@@ -2477,6 +2481,10 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2234_serial}")
+     add_test(NAME p2234_guarded_division_named_output.unit COMMAND p694_fault_test
+         "${p2234_serial}" "${CMAKE_CURRENT_BINARY_DIR}/p2234-rollback-output.c")
++    add_test(NAME p2260_ordinary_integer.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2260/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+@@ -2762,7 +2770,7 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p589_parser_oom.unit
+         COMMAND p589_parser_oom_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/p589/names.nl")
+     add_test(NAME p589_usize_addition.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p589/integration_test.py"
++        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2260/arithmetic_current.py" p589
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p589_public_probe>" "$<TARGET_FILE:p589_gate_test>"
+         "$<TARGET_FILE:p534_semantic_gate>" "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p589" "${NEWLANG_SANITIZER}")
+     add_executable(p596_public_probe tests/p596/public_probe.c)
+@@ -2782,7 +2790,7 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p596_parser_oom.unit
+         COMMAND p596_parser_oom_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/p596/names.nl")
+     add_test(NAME p596_usize_subtraction.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p596/integration_test.py"
++        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2260/arithmetic_current.py" p596
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p596_public_probe>" "$<TARGET_FILE:p596_gate_test>"
+         "$<TARGET_FILE:p534_semantic_gate>" "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p596" "${NEWLANG_SANITIZER}")
+     add_test(NAME c17_target_model.integration
+diff --git a/include/newlang/checked.h b/include/newlang/checked.h
+index ba6052165bc1f7cc8f144c5748fcf125a2586f06..1611fd281761914b85ae2e3a9cddb1816e95738a 100644
+--- a/include/newlang/checked.h
++++ b/include/newlang/checked.h
+@@ -79,7 +79,9 @@ typedef enum {
+     /* Other flat usize comparisons: !=, <=, >, >=. The same Bool result,
+      * LTR operand links and operator span as USIZE_EQUALITY apply. */
+     NL_CHECKED_USIZE_COMPARISON,
+-    NL_CHECKED_U16_LITERAL /* exact fixed-width §6 scalar */
++    NL_CHECKED_U16_LITERAL, /* exact fixed-width §6 scalar */
++    NL_CHECKED_INTEGER_LITERAL,
++    NL_CHECKED_INTEGER_BINARY
+ } NLCheckedKind;
+ typedef enum {
+     NL_VALUE_USE_NONE,
+@@ -231,6 +233,7 @@ typedef struct {
+                             */
+     size_t continue_edges, break_edges, return_edges;
+     NLValueUse value_use;
++    NLValueId copied_from; /* Checked scalar identifier's evaluated input. */
+     bool contextually_weakened;
+     NLTypeId parameter_type;
+     NLScopeId reborrow_scope;
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 54561931b285b2ee4d7b4fdd55caae9589552738..2ce9d22a06df0b8cda410fbd1f366ea98dc1ae24 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -56,7 +56,17 @@ typedef enum {
+     NL_TYPE_BOOL,
+     NL_TYPE_ARRAY, /* structural builtin, never a user nominal */
+     NL_TYPE_UINTPTR,
+-    NL_TYPE_U16
++    NL_TYPE_U16,
++    NL_TYPE_U32,
++    NL_TYPE_U64,
++    NL_TYPE_I8,
++    NL_TYPE_I16,
++    NL_TYPE_I32,
++    NL_TYPE_I64,
++    NL_TYPE_M8,
++    NL_TYPE_M16,
++    NL_TYPE_M32,
++    NL_TYPE_M64
+ } NLSemanticTypeKind;
+ typedef struct {
+     NLSemanticTypeKind kind;
+diff --git a/include/newlang/syntax.h b/include/newlang/syntax.h
+index a02573955006380c6ef0a78a9fabea5639baa4cb..490899c07596e6b59b68196cc62b765d8f1a270f 100644
+--- a/include/newlang/syntax.h
++++ b/include/newlang/syntax.h
+@@ -61,7 +61,8 @@ typedef enum {
+     NL_SYNTAX_USIZE_ORDERING,   /* flat <=, >, >=; data.equality atoms */
+     NL_SYNTAX_NOMINAL_FAMILY,   /* avs_struct union with scoped formals */
+     NL_SYNTAX_TYPE_APPLICATION, /* aggregate union, explicit type arguments */
+-    NL_SYNTAX_U16_LITERAL       /* §6 checked decimal payload */
++    NL_SYNTAX_U16_LITERAL,      /* §6 checked decimal payload */
++    NL_SYNTAX_INTEGER_LITERAL   /* §6 typed decimal payload */
+ } NLSyntaxKind;
+ 
+ /* Requested source spelling only: not checked access permission/authority. */
+@@ -100,6 +101,10 @@ typedef struct {
+         } parameter;
+         NLSourceSpan u8_digits;  /* U8_LITERAL: unchecked decimal payload. */
+         NLSourceSpan u16_digits; /* U16_LITERAL: unchecked decimal payload. */
++        struct {
++            NLSourceSpan type, digits;
++            bool negative;
++        } integer_literal;
+         NLSourceSpan
+             usize_digits;  /* USIZE_LITERAL: decimal mathematical integer. */
+         NLSourceSpan name; /* TYPE_NAME / EXPR_NAME / RECEIVER. */
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 95c5d6e6c01b2c7903d76f51be68f32fec5b1f05..3e1f59c999f971b83c9859d68b8546a9b4363c99 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -44,11 +44,26 @@ static bool copy_call_context(const NLSemanticContext *c)
+            c->binding_count <= NL_SEMANTIC_MAX_ENTRIES;
+ }
+ 
+-static bool copy_call_scalar(const CopyCallPlan *plan, NLTypeId type)
++static const NLIntegerType *copy_call_integer_type(const NLSemanticContext *c,
++                                                   NLTypeId type)
+ {
+-    return type &&
+-           (type == plan->u8 || type == plan->u16 || type == plan->byte ||
+-            type == plan->usize || type == plan->boolean);
++    NLSemanticTypeView view;
++    const NLIntegerType *integer = nl_semantic_type_view(c, type, &view)
++                                       ? nl_integer_kind(view.kind)
++                                       : NULL;
++    if (!nl_integer_representation(integer) ||
++        (integer->kind != NL_TYPE_USIZE && integer->kind != NL_TYPE_U8 &&
++         (!view.layout_known || view.size != integer->size ||
++          view.alignment != integer->alignment)))
++        return NULL;
++    return integer;
++}
++
++static bool copy_call_scalar(const CopyCallPlan *plan,
++                             const NLSemanticContext *context, NLTypeId type)
++{
++    return type && (type == plan->byte || type == plan->boolean ||
++                    copy_call_integer_type(context, type));
+ }
+ 
+ static bool copy_call_layout(const NLSemanticContext *c, NLTypeId type,
+@@ -182,10 +197,12 @@ static bool copy_call_value(const CopyCallPlan *plan,
+     if (node->type == plan->unit)
+         return copy_call_scalar_value(f, node, &view) && !view.scalar_known &&
+                !view.scalar_value;
+-    if (copy_call_scalar(plan, node->type))
++    if (copy_call_scalar(plan, f->context, node->type)) {
++        const NLIntegerType *integer =
++            copy_call_integer_type(f->context, node->type);
+         return copy_call_scalar_value(f, node, &view) &&
+-               (node->type != plan->u16 || !view.scalar_known ||
+-                view.scalar_value <= UINT16_MAX);
++               (!integer || view.scalar_value <= nl_integer_mask(integer));
++    }
+     if (nl_ordinary_result_type(f->context, node->type))
+         return plan->world_sealed && node->result_count == 1 &&
+                node->results[0].type == node->type &&
+@@ -597,7 +614,7 @@ static bool copy_call_reference(const CopyCallPlan *plan,
+     }
+     const NLCheckedFragment *owner =
+         copy_call_visible(plan, frame, ref->symbol);
+-    if (!copy_call_scalar(plan, target) || !owner)
++    if (!copy_call_scalar(plan, c, target) || !owner)
+         return false;
+     NLSemanticBindingView binding, declared;
+     NLSemanticValueView original;
+@@ -657,7 +674,7 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         if (copy_call_write_target(c, actual->type)) {
+             NLSemanticValueView capability;
+-            if (!copy_call_scalar(plan,
++            if (!copy_call_scalar(plan, c,
+                                   copy_call_write_target(c, actual->type)) ||
+                 !copy_call_reference(plan, frame, actual, &capability))
+                 return false;
+@@ -902,6 +919,36 @@ static bool copy_call_quantity_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+                                               plan->boolean, &a, &b, &result);
+ }
+ 
++static bool copy_call_integer_binary(CopyCallPlan *plan, CopyCallFrame *frame,
++                                     NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *left =
++        nl_checked_node_view(f, node->first_argument);
++    const NLTypeId type = left ? left->type : 0;
++    const NLIntegerType *integer = copy_call_integer_type(f->context, type);
++    const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
++    NLCheckedUsizeOperands operands;
++    NLSemanticValueView a, b, result;
++    bool known;
++    size_t bits;
++    if (!plan->world_sealed || !integer ||
++        !nl_checked_usize_operands(f, id, node, type, &operands) ||
++        node->type != (nl_integer_comparison(op) ? plan->boolean : type) ||
++        !copy_call_expression(plan, frame, node->first_argument, depth + 1) ||
++        !copy_call_expression(plan, frame, left->next_argument, depth + 1) ||
++        !copy_call_scalar_value(f, left, &a) ||
++        !copy_call_scalar_value(f, operands.right, &b) ||
++        !copy_call_scalar_value(f, node, &result) ||
++        nl_integer_eval(integer, op, a, b, &known, &bits) != NL_INTEGER_PROVEN)
++        return false;
++    return node->has_scalar_result && node->scalar_result.type == node->type &&
++           result.scalar_known == known && result.scalar_value == bits &&
++           node->scalar_result.known == known &&
++           node->scalar_result.value == bits;
++}
++
+ static bool copy_call_construct(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 const NLCheckedNodeView *node, size_t depth)
+ {
+@@ -1150,6 +1197,15 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+         return copy_call_loan(plan, frame, node, depth);
+     case NL_CHECKED_REPLACE:
+         return copy_call_replace(plan, frame, node, depth);
++    case NL_CHECKED_INTEGER_LITERAL: {
++        const NLIntegerType *integer =
++            copy_call_integer_type(f->context, node->type);
++        return plan->world_sealed && integer && node->has_scalar_result &&
++               node->scalar_result.known &&
++               node->scalar_result.value <= nl_integer_mask(integer);
++    }
++    case NL_CHECKED_INTEGER_BINARY:
++        return copy_call_integer_binary(plan, frame, id, depth);
+     case NL_CHECKED_U8_LITERAL:
+         return node->type == plan->u8 && node->has_scalar_result &&
+                node->scalar_result.known &&
+@@ -1185,6 +1241,20 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     }
+ }
+ 
++static bool copy_call_emit_integer_literal(FILE *stream,
++                                           const NLIntegerType *integer,
++                                           size_t value)
++{
++    const uint64_t bits = value;
++    if (bits & nl_integer_sign(integer)) {
++        const uint64_t complement = nl_integer_mask(integer) - bits;
++        return fprintf(stream, "((%s)(-INTMAX_C(%ju) - INTMAX_C(1)))",
++                       integer->c_type, (uintmax_t)complement) >= 0;
++    }
++    return fprintf(stream, "((%s)UINTMAX_C(%ju))", integer->c_type,
++                   (uintmax_t)bits) >= 0;
++}
++
+ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+                                  NLCheckedNodeId id, size_t depth)
+ {
+@@ -1207,12 +1277,17 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         return fprintf(stream, "nl_loan_result_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_BLOCK)
+         return fprintf(stream, "nl_block_result_%zu", id) >= 0;
++    if (node->kind == NL_CHECKED_INTEGER_LITERAL)
++        return copy_call_emit_integer_literal(
++            stream, copy_call_integer_type(f->context, node->type),
++            node->scalar_result.value);
+     if (node->kind == NL_CHECKED_U16_LITERAL)
+         return fprintf(stream, "((uint16_t)UINT16_C(%zu))",
+                        node->scalar_result.value) >= 0;
+     if (node->kind == NL_CHECKED_REPLACE)
+         return fprintf(stream, "nl_replace_old_%zu", id) >= 0;
+-    if (nl_if_field_scalar_operation(node->kind))
++    if (node->kind == NL_CHECKED_INTEGER_BINARY ||
++        nl_if_field_scalar_operation(node->kind))
+         return fprintf(stream, "nl_binary_%zu", id) >= 0;
+     return v1_emit_scalar(stream, node);
+ }
+@@ -1229,13 +1304,12 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+     NLSemanticTypeView scalar;
+     if (!nl_semantic_type_view(c, type, &scalar))
+         return false;
++    const NLIntegerType *integer = copy_call_integer_type(c, type);
++    if (integer)
++        return fputs(integer->c_type, stream) >= 0;
+     switch (scalar.kind) {
+     case NL_TYPE_BOOL:
+         return fputs("_Bool", stream) >= 0;
+-    case NL_TYPE_USIZE:
+-        return fputs("size_t", stream) >= 0;
+-    case NL_TYPE_U16:
+-        return fputs("uint16_t", stream) >= 0;
+     case NL_TYPE_U8:
+     case NL_TYPE_BYTE:
+     case NL_TYPE_UNIT:
+@@ -1512,6 +1586,42 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+     return true;
+ }
+ 
++static bool copy_call_emit_integer_binary(FILE *stream,
++                                          const NLCheckedFragment *f,
++                                          NLCheckedNodeId id, size_t depth,
++                                          NLTypeId unit)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeId left = node->first_argument;
++    const NLCheckedNodeView *lhs = nl_checked_node_view(f, left);
++    const NLCheckedNodeId right = lhs->next_argument;
++    const NLIntegerType *integer =
++        copy_call_integer_type(f->context, lhs->type);
++    const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
++    const NLCheckedNodeId actuals[] = {left, right};
++    for (size_t i = 0; i < 2; ++i)
++        if (!copy_call_emit_expression(stream, f, actuals[i], depth, unit) ||
++            !v0_indent(stream, depth) ||
++            fprintf(stream, "const %s nl_int_%zu_%zu = ", integer->c_type, id,
++                    i) < 0 ||
++            !copy_call_emit_value(stream, f, actuals[i], depth) ||
++            fputs(";\n", stream) < 0)
++            return false;
++    if (!v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
++        !copy_call_emit_type(stream, f->context, node->type) ||
++        fprintf(stream, " nl_binary_%zu = ", id) < 0)
++        return false;
++    const bool signed_type = integer->family == NL_INTEGER_SIGNED;
++    if (op == NL_INTEGER_REM && signed_type &&
++        fprintf(stream, "nl_int_%zu_1 == -1 ? 0 : ", id) < 0)
++        return false;
++    const char *wide = signed_type ? "intmax_t" : "uintmax_t";
++    return fputc('(', stream) >= 0 &&
++           copy_call_emit_type(stream, f->context, node->type) &&
++           fprintf(stream, ")((%s)nl_int_%zu_0 %s (%s)nl_int_%zu_1);\n", wide,
++                   id, nl_integer_operators[op], wide, id) >= 0;
++}
++
+ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+                                   NLCheckedNodeId id, size_t depth,
+                                   NLTypeId unit)
+@@ -1544,8 +1654,12 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeId rhs = left->next_argument;
+     if (!op || !copy_call_emit_expression(stream, f, lhs, depth, unit))
+         return false;
+-    /* An inline place read must precede evaluation of the right operand. */
+-    const bool capture_left = left->kind == NL_CHECKED_FIELD_READ;
++    /* Stage the evaluated left value before the right operand can run work
++     * of its own. A right name or literal has no effects. */
++    const NLCheckedNodeView *right = nl_checked_node_view(f, rhs);
++    const bool capture_left = left->kind == NL_CHECKED_FIELD_READ ||
++                              (right->kind != NL_CHECKED_IDENTIFIER &&
++                               right->kind != NL_CHECKED_USIZE_LITERAL);
+     if (capture_left &&
+         (!v0_indent(stream, depth) ||
+          fprintf(stream, "const size_t nl_left_%zu = ", id) < 0 ||
+@@ -1671,6 +1785,8 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+         return copy_call_emit_result(stream, f, id, depth, unit);
+     if (kind == NL_CHECKED_MATCH)
+         return copy_call_emit_match(stream, f, id, depth, unit);
++    if (kind == NL_CHECKED_INTEGER_BINARY)
++        return copy_call_emit_integer_binary(stream, f, id, depth, unit);
+     if (nl_if_field_scalar_operation(kind))
+         return copy_call_emit_binary(stream, f, id, depth, unit);
+     return true;
+diff --git a/src/division_usize_internal.h b/src/division_usize_internal.h
+index c64ef039e8f9cd642584b86d39c7768814852759..1228f826d7380569deff6c13e69ed0ccd68e9c13 100644
+--- a/src/division_usize_internal.h
++++ b/src/division_usize_internal.h
+@@ -32,6 +32,7 @@ typedef struct {
+ } NLDivisionUsizePlan;
+ /* Known multiplication shares the existing usize arithmetic receipt. */
+ bool nl_usize_product_fits(size_t lhs, size_t rhs);
++bool nl_usize_has_ordinary_divrem(const NLCheckedFragment *);
+ bool nl_usize_multiplication_valid(const NLCheckedFragment *, NLCheckedNodeId);
+ /* Borrow the operation receipt inside an already authenticated IF replay.
+  * The caller selects the issued normal or Return world. */
+@@ -42,22 +43,18 @@ bool nl_usize_replay_arithmetic_valid(const NLCheckedFragment *,
+ bool nl_usize_division_operands(const NLCheckedFragment *,
+                                 const NLSemanticContext *, const NLSyntaxNode *,
+                                 NLCheckedNodeId, NLCheckedNodeId);
+-/* The existing arithmetic receipt can privately refer to an ordinary
+- * nonzero IF edge and the exact scalar binding read by its comparison. */
++/* An ordinary nonzero edge qualifies the comparison's evaluated value. */
+ typedef struct {
+     const NLCheckedFragment *owner;
+     NLCheckedNodeId conditional, continuation_block;
+     size_t arm;
+-    NLSymbolId symbol;
+-    NLPlaceId place;
+-    NLIncarnationId incarnation;
+-    NLValueFactId fact;
+-    NLValueId value;
++    NLValueId values[2];
+ } NLUsizeNonzeroGuard;
+ bool nl_usize_nonzero_guard(const NLCheckedFragment *,
+                             const NLSemanticContext *, NLCheckedNodeId,
+                             NLUsizeNonzeroGuard *);
+-bool nl_usize_nonzero_operand(const NLSemanticContext *,
++bool nl_usize_nonzero_operand(const NLCheckedFragment *,
++                              const NLSemanticContext *,
+                               const NLCheckedNodeView *,
+                               const NLUsizeNonzeroGuard *);
+ bool nl_ordinary_division_operands(const NLCheckedFragment *,
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 7a53a8a7e70d423e78148f1372aafe6c1cc82b76..7de745bf1468ac5d6d598f1f2b22fc4ce872cdc4 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -1,4 +1,5 @@
+ #include "fixed_field_internal.h"
++#include "ordinary_integer_internal.h"
+ #include "semantic_internal.h"
+ #include <stdint.h>
+ #include <string.h>
+@@ -52,9 +53,8 @@ bool nl_semantic_recursive_link_types(const NLSemanticContext *c, NLTypeId type,
+ 
+ static bool ordinary_copy_scalar(NLSemanticTypeKind kind)
+ {
+-    return kind == NL_TYPE_U8 || kind == NL_TYPE_U16 || kind == NL_TYPE_BYTE ||
+-           kind == NL_TYPE_USIZE || kind == NL_TYPE_BOOL ||
+-           kind == NL_TYPE_UNIT;
++    return nl_integer_representation(nl_integer_kind(kind)) ||
++           kind == NL_TYPE_BYTE || kind == NL_TYPE_BOOL || kind == NL_TYPE_UNIT;
+ }
+ 
+ bool nl_ordinary_copy_product_type(const NLSemanticContext *c, NLTypeId type)
+@@ -133,11 +133,11 @@ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+         return false;
+     if (value.scalar_known) {
+         const NLNominalUsizeTarget *target = nl_nominal_usize_target(c);
++        const NLIntegerType *integer = nl_integer_kind(t->view.kind);
+         if (product || t->view.kind == NL_TYPE_UNIT ||
+             (t->view.kind == NL_TYPE_BOOL && value.scalar_value > 1) ||
+-            ((t->view.kind == NL_TYPE_U8 || t->view.kind == NL_TYPE_BYTE) &&
+-             value.scalar_value > UINT8_MAX) ||
+-            (t->view.kind == NL_TYPE_U16 && value.scalar_value > UINT16_MAX) ||
++            (t->view.kind == NL_TYPE_BYTE && value.scalar_value > UINT8_MAX) ||
++            (integer && value.scalar_value > nl_integer_mask(integer)) ||
+             (t->view.kind == NL_TYPE_USIZE && target &&
+              value.scalar_value > target->maximum))
+             return false;
+diff --git a/src/h_result_state_internal.h b/src/h_result_state_internal.h
+index d84afa17be97c96fd0d84e1100a053210e288486..666e5e1288cc9ad04f4256a8883425b59c9c6c56 100644
+--- a/src/h_result_state_internal.h
++++ b/src/h_result_state_internal.h
+@@ -209,6 +209,9 @@ static bool result_state(HResultBytes *s, const NLCheckedFragment *f,
+     PART(f->if_parent);
+     PART(f->if_parent_node);
+     PART(f->if_arm_index);
++    PART(f->result_match_parent);
++    PART(f->result_match_node);
++    PART(f->result_match_arm_index);
+     PART(f->branch_value_prefix);
+     PART(f->branch_fact_prefix);
+     /* The Array read's retained pre-arm world and original capture belong
+diff --git a/src/main.c b/src/main.c
+index 5f0498da7656371543679e79b4463877c723f48d..e63b0369f9c0fa23fa7c3060b55d6c4d96ca7ce6 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -24,6 +24,7 @@
+ #include "newlang/usize_subtraction.h"
+ #include "numeric_conversion_internal.h"
+ #include "ordinary_control_internal.h"
++#include "ordinary_integer_internal.h"
+ #include "pure_u8_internal.h"
+ #include "scalar_comparison_internal.h"
+ #include "semantic_internal.h"
+@@ -5009,10 +5010,11 @@ static const char *v1_c_scalar_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     if (type == nl_semantic_core_type(c, NL_TYPE_BOOL))
+         return "_Bool";
+-    if (type && type == nl_semantic_core_type(c, NL_TYPE_U16))
+-        return "uint16_t";
+-    return type == nl_semantic_core_type(c, NL_TYPE_USIZE) ? "size_t"
+-                                                           : "uint8_t";
++    NLSemanticTypeView view;
++    const NLIntegerType *integer = nl_semantic_type_view(c, type, &view)
++                                       ? nl_integer_kind(view.kind)
++                                       : NULL;
++    return integer ? integer->c_type : "uint8_t";
+ }
+ 
+ static bool v1_emit_call(FILE *stream, const NLCheckedFragment *f,
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index bbfdb89d1689e9a144ba41745f892bf3270843d4..a543d52b34e0c1e3b1a495ce8c258e9033b6b051 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -1,6 +1,7 @@
+ #ifndef NEWLANG_ORDINARY_CONTROL_INTERNAL_H
+ #define NEWLANG_ORDINARY_CONTROL_INTERNAL_H
+ 
++#include "division_usize_internal.h"
+ #include "fixed_field_internal.h"
+ #include "guarded_usize_internal.h"
+ #include "h_origin_internal.h"
+@@ -10,8 +11,8 @@
+ #include "unchecked_ref_internal.h"
+ 
+ typedef struct {
+-    bool selection, predicate_call, scalar_operation, product_value,
+-        result_value, scoped_write, dedicated;
++    bool selection, predicate_call, scalar_operation, integer_expression,
++        product_value, result_value, scoped_write, dedicated;
+ } NLOrdinaryControlProfile;
+ 
+ /* Describe the producer's operation. Its source owner, activation and
+@@ -40,6 +41,7 @@ static inline NLCheckStatus nl_control_profile_tree(
+     const NLSemanticContext *world =
+         f->context == destination ? candidate : f->context;
+     profile->dedicated |= f->array4_read || nl_usize_has_guarded_arithmetic(f);
++    profile->integer_expression |= nl_usize_has_ordinary_divrem(f);
+     for (size_t i = 0; i < f->count; ++i) {
+         const NLCheckedNodeView *node = &f->nodes[i];
+         const NLCheckedNodeView *matched =
+@@ -50,6 +52,9 @@ static inline NLCheckStatus nl_control_profile_tree(
+                                   nl_ordinary_result_type(world, matched->type);
+         profile->selection |= node->kind == NL_CHECKED_IF;
+         profile->scalar_operation |= nl_if_field_scalar_operation(node->kind);
++        profile->integer_expression |=
++            node->kind == NL_CHECKED_INTEGER_LITERAL ||
++            node->kind == NL_CHECKED_INTEGER_BINARY;
+         profile->product_value |=
+             nl_ordinary_copy_product_type(world, node->type);
+         profile->result_value |=
+@@ -117,7 +122,7 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+ static inline bool nl_control_profile_needs_world(NLOrdinaryControlProfile p)
+ {
+     return !p.dedicated && (p.selection || p.predicate_call || p.result_value ||
+-                            p.scoped_write);
++                            p.scoped_write || p.integer_expression);
+ }
+ 
+ #endif
+diff --git a/src/ordinary_integer_internal.h b/src/ordinary_integer_internal.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..684133afc7a04e09e2cd2bf443470ed35fb3f20e
+--- /dev/null
++++ b/src/ordinary_integer_internal.h
+@@ -0,0 +1,233 @@
++#ifndef NEWLANG_ORDINARY_INTEGER_INTERNAL_H
++#define NEWLANG_ORDINARY_INTEGER_INTERNAL_H
++
++#include "newlang/semantic.h"
++#include <limits.h>
++#include <stdint.h>
++#include <string.h>
++
++typedef enum {
++    NL_INTEGER_UNSIGNED,
++    NL_INTEGER_SIGNED,
++    NL_INTEGER_MODULAR
++} NLIntegerFamily;
++
++typedef struct {
++    const char *name, *c_type;
++    NLSemanticTypeKind kind;
++    NLIntegerFamily family;
++    unsigned bits;
++    size_t size, alignment;
++} NLIntegerType;
++
++#define NL_INTEGER_TYPE(name, kind, family, bits, type)                        \
++    {#name, #type,        NL_TYPE_##kind, NL_INTEGER_##family,                 \
++     bits,  sizeof(type), _Alignof(type)}
++static const NLIntegerType nl_integer_types[] = {
++    NL_INTEGER_TYPE(u8, U8, UNSIGNED, 8, uint8_t),
++    NL_INTEGER_TYPE(u16, U16, UNSIGNED, 16, uint16_t),
++    NL_INTEGER_TYPE(u32, U32, UNSIGNED, 32, uint32_t),
++    NL_INTEGER_TYPE(u64, U64, UNSIGNED, 64, uint64_t),
++    NL_INTEGER_TYPE(i8, I8, SIGNED, 8, int8_t),
++    NL_INTEGER_TYPE(i16, I16, SIGNED, 16, int16_t),
++    NL_INTEGER_TYPE(i32, I32, SIGNED, 32, int32_t),
++    NL_INTEGER_TYPE(i64, I64, SIGNED, 64, int64_t),
++    NL_INTEGER_TYPE(m8, M8, MODULAR, 8, uint8_t),
++    NL_INTEGER_TYPE(m16, M16, MODULAR, 16, uint16_t),
++    NL_INTEGER_TYPE(m32, M32, MODULAR, 32, uint32_t),
++    NL_INTEGER_TYPE(m64, M64, MODULAR, 64, uint64_t),
++    NL_INTEGER_TYPE(usize, USIZE, UNSIGNED, sizeof(size_t) * CHAR_BIT, size_t),
++};
++#undef NL_INTEGER_TYPE
++
++static inline const NLIntegerType *nl_integer_kind(NLSemanticTypeKind kind)
++{
++    for (size_t i = 0; i < sizeof(nl_integer_types) / sizeof(*nl_integer_types);
++         ++i)
++        if (nl_integer_types[i].kind == kind)
++            return &nl_integer_types[i];
++    return NULL;
++}
++
++static inline const NLIntegerType *nl_integer_type_name(const NLSource *source,
++                                                        NLSourceSpan span)
++{
++    NLSourceView name;
++    if (!nl_source_view(source, span, &name))
++        return NULL;
++    for (size_t i = 0; i < sizeof(nl_integer_types) / sizeof(*nl_integer_types);
++         ++i) {
++        const NLIntegerType *type = &nl_integer_types[i];
++        if (strlen(type->name) == name.length &&
++            !memcmp(name.bytes, type->name, name.length))
++            return type;
++    }
++    return NULL;
++}
++
++static inline bool nl_integer_representation(const NLIntegerType *type)
++{
++    return type && type->bits <= sizeof(size_t) * CHAR_BIT && type->bits <= 64;
++}
++
++static inline uint64_t nl_integer_mask(const NLIntegerType *type)
++{
++    return UINT64_MAX >> (64 - type->bits);
++}
++
++static inline uint64_t nl_integer_sign(const NLIntegerType *type)
++{
++    return type->family == NL_INTEGER_SIGNED ? UINT64_C(1) << (type->bits - 1)
++                                             : 0;
++}
++
++/* The checked scalar slot holds the exact width-bit representation. */
++static inline bool nl_integer_payload(const NLIntegerType *type,
++                                      const NLSource *source,
++                                      NLSourceSpan spelling, bool negative,
++                                      size_t *out)
++{
++    NLSourceView digits;
++    if (!nl_integer_representation(type) ||
++        !nl_source_view(source, spelling, &digits) || !digits.length)
++        return false;
++    const uint64_t sign = nl_integer_sign(type);
++    const uint64_t limit = sign       ? sign - !negative
++                           : negative ? 0
++                                      : nl_integer_mask(type);
++    uint64_t magnitude = 0;
++    for (size_t i = 0; i < digits.length; ++i) {
++        if (digits.bytes[i] < '0' || digits.bytes[i] > '9')
++            return false;
++        const uint64_t digit = digits.bytes[i] - '0';
++        if (magnitude > limit / 10 ||
++            (magnitude == limit / 10 && digit > limit % 10))
++            return false;
++        magnitude = magnitude * 10 + digit;
++    }
++    *out = (size_t)((negative ? UINT64_C(0) - magnitude : magnitude) &
++                    nl_integer_mask(type));
++    return true;
++}
++
++typedef enum {
++    NL_INTEGER_INVALID,
++    NL_INTEGER_EQ,
++    NL_INTEGER_NE,
++    NL_INTEGER_LT,
++    NL_INTEGER_LE,
++    NL_INTEGER_GT,
++    NL_INTEGER_GE,
++    NL_INTEGER_ADD,
++    NL_INTEGER_SUB,
++    NL_INTEGER_MUL,
++    NL_INTEGER_DIV,
++    NL_INTEGER_REM
++} NLIntegerOp;
++
++static const char *const nl_integer_operators[] = {
++    NULL, "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%"};
++
++static inline NLIntegerOp nl_integer_read_op(const NLSource *source,
++                                             NLSourceSpan span)
++{
++    NLSourceView spelling;
++    if (!nl_source_view(source, span, &spelling))
++        return NL_INTEGER_INVALID;
++    for (size_t i = 1;
++         i < sizeof(nl_integer_operators) / sizeof(*nl_integer_operators); ++i)
++        if (strlen(nl_integer_operators[i]) == spelling.length &&
++            !memcmp(nl_integer_operators[i], spelling.bytes, spelling.length))
++            return (NLIntegerOp)i;
++    return NL_INTEGER_INVALID;
++}
++
++static inline bool nl_integer_comparison(NLIntegerOp op)
++{
++    return op >= NL_INTEGER_EQ && op <= NL_INTEGER_GE;
++}
++
++typedef enum {
++    NL_INTEGER_PROVEN,
++    NL_INTEGER_UNPROVEN,
++    NL_INTEGER_FORBIDDEN,
++    NL_INTEGER_OUT_OF_RANGE,
++    NL_INTEGER_ZERO_DIVISOR
++} NLIntegerEvaluation;
++
++/* Use unsigned intermediates even when computing a signed result. Both
++ * CHECK and the ordinary C emitter's validation replay this calculation. */
++static inline NLIntegerEvaluation nl_integer_eval(const NLIntegerType *type,
++                                                  NLIntegerOp op,
++                                                  NLSemanticValueView lhs,
++                                                  NLSemanticValueView rhs,
++                                                  bool *known, size_t *bits)
++{
++    if (!nl_integer_representation(type) || op == NL_INTEGER_INVALID ||
++        (type->family == NL_INTEGER_MODULAR && op != NL_INTEGER_EQ &&
++         op != NL_INTEGER_NE &&
++         !(op >= NL_INTEGER_ADD && op <= NL_INTEGER_MUL)))
++        return NL_INTEGER_FORBIDDEN;
++    const uint64_t mask = nl_integer_mask(type), sign = nl_integer_sign(type);
++    const uint64_t a = lhs.scalar_value, b = rhs.scalar_value;
++    if (a > mask || b > mask || (!lhs.scalar_known && a) ||
++        (!rhs.scalar_known && b))
++        return NL_INTEGER_OUT_OF_RANGE;
++    *known = lhs.scalar_known && rhs.scalar_known;
++    *bits = 0;
++    if (nl_integer_comparison(op)) {
++        const uint64_t x = a ^ sign, y = b ^ sign;
++        const bool truth = op == NL_INTEGER_EQ   ? x == y
++                           : op == NL_INTEGER_NE ? x != y
++                           : op == NL_INTEGER_LT ? x < y
++                           : op == NL_INTEGER_LE ? x <= y
++                           : op == NL_INTEGER_GT ? x > y
++                                                 : x >= y;
++        *bits = *known && truth;
++        return NL_INTEGER_PROVEN;
++    }
++    if ((op == NL_INTEGER_DIV || op == NL_INTEGER_REM) && !b)
++        return rhs.scalar_known ? NL_INTEGER_ZERO_DIVISOR : NL_INTEGER_UNPROVEN;
++    if (!*known) {
++        if (type->family == NL_INTEGER_MODULAR ||
++            (rhs.scalar_known &&
++             (op == NL_INTEGER_REM ||
++              (op == NL_INTEGER_DIV && (!sign || b != mask)))))
++            return NL_INTEGER_PROVEN;
++        /* These identities are representable over the entire operand type. */
++        if ((op == NL_INTEGER_ADD && lhs.scalar_known && a == 0) ||
++            ((op == NL_INTEGER_ADD || op == NL_INTEGER_SUB) &&
++             rhs.scalar_known && b == 0) ||
++            (op == NL_INTEGER_MUL &&
++             ((lhs.scalar_known && a <= 1) || (rhs.scalar_known && b <= 1))))
++            return NL_INTEGER_PROVEN;
++        return NL_INTEGER_UNPROVEN;
++    }
++    if (op == NL_INTEGER_ADD || op == NL_INTEGER_SUB) {
++        const bool add = op == NL_INTEGER_ADD;
++        const uint64_t result = (add ? a + b : a - b) & mask;
++        if (type->family != NL_INTEGER_MODULAR &&
++            (sign ? (((add ? b ^ result : a ^ b) & (a ^ result) & sign) != 0)
++                  : (add ? a > mask - b : a < b)))
++            return NL_INTEGER_OUT_OF_RANGE;
++        *bits = (size_t)result;
++        return NL_INTEGER_PROVEN;
++    }
++    const bool a_negative = (a & sign) != 0, b_negative = (b & sign) != 0;
++    const uint64_t am = a_negative ? (UINT64_C(0) - a) & mask : a;
++    const uint64_t bm = b_negative ? (UINT64_C(0) - b) & mask : b;
++    const bool negative =
++        op == NL_INTEGER_REM ? a_negative : a_negative != b_negative;
++    const uint64_t limit = sign ? sign - !negative : mask;
++    if ((op == NL_INTEGER_MUL && type->family != NL_INTEGER_MODULAR && bm &&
++         am > limit / bm) ||
++        (op == NL_INTEGER_DIV && sign && a == sign && b == mask))
++        return NL_INTEGER_OUT_OF_RANGE;
++    const uint64_t magnitude = op == NL_INTEGER_MUL   ? am * bm
++                               : op == NL_INTEGER_DIV ? am / bm
++                                                      : am % bm;
++    *bits = (size_t)((negative ? UINT64_C(0) - magnitude : magnitude) & mask);
++    return NL_INTEGER_PROVEN;
++}
++
++#endif
+diff --git a/src/parser.c b/src/parser.c
+index a0fbdcce4e81aad4bdab315039757a7be2743fea..51a5ae9339fbda2cb1f767a8bf86ec4980810f77 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -1,6 +1,7 @@
+ #include "newlang/parser.h"
+ #include "array4_source_internal.h"
+ #include "newlang/lexer.h"
++#include "ordinary_integer_internal.h"
+ #include "ordinary_name.h"
+ #include "syntax_internal.h"
+ 
+@@ -1247,7 +1248,7 @@ static NLSyntaxNode *nominal_type_list(NLParser *parser, bool formals)
+     return head;
+ }
+ 
+-static NLSyntaxNode *source_primary(NLParser *parser, bool flat_atom)
++static NLSyntaxNode *source_primary(NLParser *parser)
+ {
+     if (!enter(parser))
+         return NULL;
+@@ -1326,9 +1327,10 @@ ordinary_name:
+     const bool exact_array = !ordinary_unchecked && word(parser, "Array");
+     const bool exact_option = !ordinary_unchecked && word(parser, "Option");
+     const bool exact_result = !ordinary_unchecked && word(parser, "Result");
+-    const bool u8_literal = !ordinary_unchecked && word(parser, "u8");
+-    const bool u16_literal = !ordinary_unchecked && word(parser, "u16");
+-    const bool usize_literal = !ordinary_unchecked && word(parser, "usize");
++    const NLIntegerType *integer =
++        ordinary_unchecked
++            ? NULL
++            : nl_integer_type_name(parser->source, parser->token.span);
+     const bool read_loan = !ordinary_unchecked && word(parser, "loan_read");
+     const bool ending_loan =
+         !ordinary_unchecked && word(parser, "loan_exclusive_read");
+@@ -1549,33 +1551,50 @@ ordinary_name:
+         result->view.span.end_byte = end;
+     } else if (punct(parser, '(')) {
+         consume(parser);
+-        /* Recognize only the authorized positive-DIGITS profile. Other
+-         * operands keep the existing call path; negative spelling is Deferred.
+-         */
+-        if ((u8_literal || u16_literal || usize_literal) && peek(parser) &&
+-            parser->token.kind == NL_TOKEN_DIGITS) {
+-            result = node(parser,
+-                          u8_literal    ? NL_SYNTAX_U8_LITERAL
+-                          : u16_literal ? NL_SYNTAX_U16_LITERAL
+-                                        : NL_SYNTAX_USIZE_LITERAL,
+-                          name);
+-            if (result == NULL)
++        /* A typed decimal is one literal, including a signed payload.
++         * Ordinary argument expressions still use the call/conversion path. */
++        if (integer && peek(parser) &&
++            (parser->token.kind == NL_TOKEN_DIGITS || punct(parser, '-'))) {
++            const bool negative = punct(parser, '-');
++            if (negative)
++                consume(parser);
++            if (!peek(parser) || parser->token.kind != NL_TOKEN_DIGITS) {
++                fail(parser, NL_PARSE_SYNTAX_ERROR, parser->token.span,
++                     "INTEGER-LITERAL-PAYLOAD", "expected decimal digits");
+                 goto done;
+-            if (u8_literal)
+-                result->view.data.u8_digits = parser->token.span;
+-            else if (u16_literal)
+-                result->view.data.u16_digits = parser->token.span;
+-            else
+-                result->view.data.usize_digits = parser->token.span;
++            }
++            const NLSyntaxKind kind =
++                negative                         ? NL_SYNTAX_INTEGER_LITERAL
++                : integer->kind == NL_TYPE_U8    ? NL_SYNTAX_U8_LITERAL
++                : integer->kind == NL_TYPE_U16   ? NL_SYNTAX_U16_LITERAL
++                : integer->kind == NL_TYPE_USIZE ? NL_SYNTAX_USIZE_LITERAL
++                                                 : NL_SYNTAX_INTEGER_LITERAL;
++            result = node(parser, kind, name);
++            if (!result)
++                goto done;
++            const NLSourceSpan digits = parser->token.span;
++            if (kind == NL_SYNTAX_INTEGER_LITERAL) {
++                result->view.data.integer_literal.type = name;
++                result->view.data.integer_literal.digits = digits;
++                result->view.data.integer_literal.negative = negative;
++            } else if (kind == NL_SYNTAX_U8_LITERAL) {
++                result->view.data.u8_digits = digits;
++            } else if (kind == NL_SYNTAX_U16_LITERAL) {
++                result->view.data.u16_digits = digits;
++            } else {
++                result->view.data.usize_digits = digits;
++            }
+             consume(parser);
+             if (!peek(parser))
+                 goto done;
+             const size_t end = parser->token.span.end_byte;
+-            if (!expect_punct(parser, ')',
+-                              u8_literal    ? "V1-U8-LITERAL-END"
+-                              : u16_literal ? "U16-LITERAL-END"
+-                                            : "USIZE-LITERAL-END",
+-                              "expected ) after typed decimal payload"))
++            if (!expect_punct(
++                    parser, ')',
++                    kind == NL_SYNTAX_U8_LITERAL      ? "V1-U8-LITERAL-END"
++                    : kind == NL_SYNTAX_U16_LITERAL   ? "U16-LITERAL-END"
++                    : kind == NL_SYNTAX_USIZE_LITERAL ? "USIZE-LITERAL-END"
++                                                      : "INTEGER-LITERAL-END",
++                    "expected ) after typed decimal payload"))
+                 goto done;
+             result->view.span.end_byte = end;
+             goto done;
+@@ -1624,11 +1643,7 @@ ordinary_name:
+             result->view.data.name = name;
+     }
+     if (peek(parser) && expression_extension(parser) && !punct(parser, ';') &&
+-        !punct(parser, '=') &&
+-        !(flat_atom && flat_operator(parser) &&
+-          (result->view.kind == NL_SYNTAX_EXPR_NAME ||
+-           (punct(parser, '/') &&
+-            result->view.kind == NL_SYNTAX_FIELD_DESIGNATOR))) &&
++        !punct(parser, '=') && !flat_operator(parser) &&
+         !(parser->match_scrutinee && punct(parser, '{'))) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+              "P5-EXPRESSION-UNSUPPORTED", "expression extension outside P5");
+@@ -1639,23 +1654,12 @@ done:
+     return parser->status == NL_PARSE_OK ? result : NULL;
+ }
+ 
+-static bool equality_operand(const NLSyntaxNode *operand)
+-{
+-    const NLSyntaxKind kind = operand->view.kind;
+-    return kind == NL_SYNTAX_EXPR_NAME || kind == NL_SYNTAX_U8_LITERAL ||
+-           kind == NL_SYNTAX_USIZE_LITERAL;
+-}
+-
+-static bool usize_name_or_literal(NLSyntaxKind kind)
+-{
+-    return kind == NL_SYNTAX_EXPR_NAME || kind == NL_SYNTAX_USIZE_LITERAL;
+-}
+-
+-/* One flat operation, no precedence grammar.
+- * Compound operands and chaining remain unsupported source profiles. */
++/* Operands are ordinary expressions in their respective source positions.
++ * The selected infix spelling still has one operator at each syntactic level.
++ */
+ static NLSyntaxNode *source_expression(NLParser *parser)
+ {
+-    NLSyntaxNode *left = source_primary(parser, true);
++    NLSyntaxNode *left = source_primary(parser);
+     if (left == NULL || !flat_operator(parser))
+         return left;
+     const bool equality = punct(parser, '=');
+@@ -1685,17 +1689,10 @@ static NLSyntaxNode *source_expression(NLParser *parser)
+     if (suffix)
+         consume(parser);
+     const bool ordering = greater || (less && suffix);
+-    NLSyntaxNode *right = source_primary(parser, true);
++    NLSyntaxNode *right = source_primary(parser);
+     if (right == NULL)
+         return NULL;
+-    const bool operands =
+-        division    ? ((usize_name_or_literal(left->view.kind) ||
+-                        left->view.kind == NL_SYNTAX_FIELD_DESIGNATOR) &&
+-                       usize_name_or_literal(right->view.kind))
+-        : remainder ? (usize_name_or_literal(left->view.kind) &&
+-                       right->view.kind == NL_SYNTAX_USIZE_LITERAL)
+-                    : equality_operand(left) && equality_operand(right);
+-    if (!operands || flat_operator(parser)) {
++    if (flat_operator(parser)) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, operator_span,
+              remainder        ? "USIZE-REMAINDER-SOURCE-PRECISION"
+              : division       ? "USIZE-DIVISION-SOURCE-PRECISION"
+@@ -1706,11 +1703,7 @@ static NLSyntaxNode *source_expression(NLParser *parser)
+              : less           ? "USIZE-LESS-THAN-SOURCE-PRECISION"
+              : inequality     ? "ADDR-INEQUALITY-SOURCE-PRECISION"
+                               : "USIZE-EQUALITY-SOURCE-PRECISION",
+-             division
+-                 ? "one flat quotient requires a name, literal, or field "
+-                   "dividend and a name or literal divisor"
+-                 : "only one flat binary operation of names or typed literals "
+-                   "is supported");
++             "only one infix operator is selected at this expression level");
+         return NULL;
+     }
+     NLSyntaxNode *result = node(
+diff --git a/src/scalar_comparison_internal.h b/src/scalar_comparison_internal.h
+index a38b69b55b943e98515013b878f109e2da0823b8..1d54165846e133c9c4cddacc69295cf6ca0597f7 100644
+--- a/src/scalar_comparison_internal.h
++++ b/src/scalar_comparison_internal.h
+@@ -117,13 +117,12 @@ static inline bool nl_checked_usize_operands(const NLCheckedFragment *f,
+ /* The caller authenticates the packages and walks each operand in its own
+  * lexical/loan context. The checked operator and result must agree in both
+  * the node and the actual value package. */
+-static inline bool nl_checked_usize_comparison_result(
+-    const NLSource *source, const NLCheckedNodeView *node,
++static inline bool nl_checked_comparison_result(
++    NLScalarComparison op, const NLCheckedNodeView *node,
+     NLCheckedUsizeOperands operands, NLTypeId boolean,
+     const NLSemanticValueView *left, const NLSemanticValueView *right,
+     const NLSemanticValueView *result)
+ {
+-    const NLScalarComparison op = nl_checked_usize_comparison(source, node);
+     const bool known = left->scalar_known && right->scalar_known;
+     const size_t truth = known && nl_comparison_truth(op, left->scalar_value,
+                                                       right->scalar_value);
+@@ -139,4 +138,15 @@ static inline bool nl_checked_usize_comparison_result(
+            node->name.end_byte <= operands.right->span.start_byte;
+ }
+ 
++static inline bool nl_checked_usize_comparison_result(
++    const NLSource *source, const NLCheckedNodeView *node,
++    NLCheckedUsizeOperands operands, NLTypeId boolean,
++    const NLSemanticValueView *left, const NLSemanticValueView *right,
++    const NLSemanticValueView *result)
++{
++    return nl_checked_comparison_result(
++        nl_checked_usize_comparison(source, node), node, operands, boolean,
++        left, right, result);
++}
++
+ #endif
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 1e82e1f6cc923b04efd1483325aac612672d8bb7..d999eae930b37518f1ffc757f068b9791c28fed4 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -15,6 +15,7 @@
+ #include "newlang/parser.h"
+ #include "numeric_conversion_internal.h"
+ #include "ordinary_control_internal.h"
++#include "ordinary_integer_internal.h"
+ #include "producer_local_internal.h"
+ #include "pure_u8_internal.h"
+ #include "scalar_comparison_internal.h"
+@@ -286,18 +287,26 @@ static NLTypeId result_application(Check *, const NLSyntaxView *);
+ 
+ /* Exact builtin type registration is part of the unpublished CHECK world.
+  * Source units reserve it before resolving dependent product layouts. */
+-static NLTypeId u16_type(Check *check, NLSourceSpan span)
++static NLTypeId integer_type(Check *check, const NLIntegerType *integer,
++                             NLSourceSpan span)
+ {
+     NLSemanticContext *c = check->context;
+-    NLTypeId type = nl_semantic_core_type(c, NL_TYPE_U16);
++    NLTypeId type = nl_semantic_core_type(c, integer->kind);
+     if (type)
+         return type;
+-    if (!host(check, nl_sem_nominal(c, "u16", true, true, &type), span))
++    if (!nl_integer_representation(integer)) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++             "INTEGER-TARGET-PRECISION",
++             "target needs a wider checked scalar representation");
++        return 0;
++    }
++    if (!host(check, nl_sem_nominal(c, integer->name, true, true, &type), span))
+         return 0;
+-    c->types[type - 1].view.kind = NL_TYPE_U16;
+-    c->types[type - 1].view.layout_known = true;
+-    c->types[type - 1].view.size = sizeof(uint16_t);
+-    c->types[type - 1].view.alignment = _Alignof(uint16_t);
++    NLSemanticTypeView *view = &c->types[type - 1].view;
++    view->kind = integer->kind;
++    view->layout_known = true;
++    view->size = integer->size;
++    view->alignment = integer->alignment;
+     return type;
+ }
+ 
+@@ -329,8 +338,10 @@ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+                      ? result_application(check, node)
+                      : nominal_application(check, node, false);
+     } else if (node->kind == NL_SYNTAX_TYPE_NAME) {
+-        if (equal_name(check, node->data.name, "u16"))
+-            result = u16_type(check, node->span);
++        const NLIntegerType *integer =
++            nl_integer_type_name(check->source, node->data.name);
++        if (integer)
++            result = integer_type(check, integer, node->span);
+         for (size_t i = 0; !result && i < check->context->type_count; ++i) {
+             const char *const name = check->context->types[i].name;
+             if (name != NULL && equal_name(check, node->data.name, name)) {
+@@ -710,6 +721,8 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+             .name = name,
+             .type = binding.type,
+             .symbol = symbol,
++            .copied_from =
++                type.is_copy && nl_integer_kind(type.kind) ? binding.value : 0,
+             .value_use = type.is_copy ? NL_VALUE_COPIED : NL_VALUE_CONSUMED,
+             .result_count = 1,
+             .results = {{binding.type, value}},
+@@ -1015,9 +1028,8 @@ static bool scalar_root_type(Check *check, NLTypeId type, NLSourceSpan span)
+     if (check->context->types[type - 1].view.field_count != 0 ||
+         ((kind != NL_TYPE_NOMINAL || type == 2) && kind != NL_TYPE_STORAGE &&
+          kind != NL_TYPE_ALLOCATION && kind != NL_TYPE_BOOL &&
+-         kind != NL_TYPE_BYTE && kind != NL_TYPE_U8 && kind != NL_TYPE_U16 &&
+-         kind != NL_TYPE_USIZE && kind != NL_TYPE_ADDR &&
+-         kind != NL_TYPE_SUM)) {
++         kind != NL_TYPE_BYTE && !nl_integer_kind(kind) &&
++         kind != NL_TYPE_ADDR && kind != NL_TYPE_SUM)) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, span,
+              "P3-ROOT-PAYLOAD-UNSUPPORTED",
+              "root transitions support flat payloads; nested ref/slot/domain "
+@@ -3731,55 +3743,48 @@ static NLCheckedNodeId typed_literal(Check *check, const NLSyntaxView *syntax)
+ {
+     const bool quantity = syntax->kind == NL_SYNTAX_USIZE_LITERAL;
+     const bool wide = syntax->kind == NL_SYNTAX_U16_LITERAL;
+-    const size_t maximum = quantity ? SIZE_MAX : wide ? UINT16_MAX : UINT8_MAX;
+-    const NLSourceSpan payload = quantity ? syntax->data.usize_digits
+-                                 : wide   ? syntax->data.u16_digits
+-                                          : syntax->data.u8_digits;
+-    NLSourceView digits;
+-    if (!nl_source_view(check->source, payload, &digits) ||
+-        digits.length == 0) {
+-        fail(check, NL_CHECK_INTERNAL_ERROR, syntax->span, "P3-INTERNAL",
+-             "invalid typed literal payload span");
+-        return 0;
+-    }
+-    size_t value = 0;
+-    for (size_t i = 0; i < digits.length; ++i) {
+-        const unsigned char digit = digits.bytes[i];
+-        if (digit < '0' || digit > '9') {
+-            fail(check, NL_CHECK_INTERNAL_ERROR, syntax->span, "P3-INTERNAL",
+-                 "expected decimal typed payload");
+-            return 0;
+-        }
+-        const size_t n = digit - '0';
+-        if (value > (maximum - n) / 10) {
+-            fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->span,
+-                 quantity ? "USIZE-LITERAL-RANGE"
+-                 : wide   ? "U16-LITERAL-RANGE"
+-                          : "V1-U8-LITERAL-RANGE",
+-                 quantity ? "usize literal is outside native target range"
+-                 : wide   ? "u16 literal is outside 0..65535"
+-                          : "u8 literal is outside 0..255");
+-            return 0;
+-        }
+-        value = value * 10 + n;
+-    }
+-    const NLTypeId type =
+-        wide ? u16_type(check, syntax->span)
+-             : nl_semantic_core_type(check->context,
+-                                     quantity ? NL_TYPE_USIZE : NL_TYPE_U8);
++    const bool general = syntax->kind == NL_SYNTAX_INTEGER_LITERAL;
++    const bool negative = general && syntax->data.integer_literal.negative;
++    const NLIntegerType *integer =
++        general ? nl_integer_type_name(check->source,
++                                       syntax->data.integer_literal.type)
++                : nl_integer_kind(quantity ? NL_TYPE_USIZE
++                                  : wide   ? NL_TYPE_U16
++                                           : NL_TYPE_U8);
++    const NLSourceSpan payload = general ? syntax->data.integer_literal.digits
++                                 : quantity ? syntax->data.usize_digits
++                                 : wide     ? syntax->data.u16_digits
++                                            : syntax->data.u8_digits;
++    if (!integer) {
++        (void)host(check, NL_CHECK_INTERNAL_ERROR, syntax->span);
++        return 0;
++    }
++    const NLTypeId type = integer_type(check, integer, syntax->span);
++    size_t value;
+     if (!type)
+         return 0;
++    if (!nl_integer_payload(integer, check->source, payload, negative,
++                            &value)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->span,
++             general    ? "INTEGER-LITERAL-RANGE"
++             : quantity ? "USIZE-LITERAL-RANGE"
++             : wide     ? "U16-LITERAL-RANGE"
++                        : "V1-U8-LITERAL-RANGE",
++             "decimal literal is outside the specified integer type's range");
++        return 0;
++    }
+     const NLValueId package = new_value(
+         check,
+         (NLSemanticValueView){
+             .type = type, .scalar_known = true, .scalar_value = value},
+         syntax->span);
+-    if (package == 0)
++    if (!package)
+         return 0;
+     return add(check,
+-               (NLCheckedNodeView){.kind = quantity ? NL_CHECKED_USIZE_LITERAL
+-                                           : wide   ? NL_CHECKED_U16_LITERAL
+-                                                    : NL_CHECKED_U8_LITERAL,
++               (NLCheckedNodeView){.kind = general ? NL_CHECKED_INTEGER_LITERAL
++                                           : quantity ? NL_CHECKED_USIZE_LITERAL
++                                           : wide     ? NL_CHECKED_U16_LITERAL
++                                                      : NL_CHECKED_U8_LITERAL,
+                                    .span = syntax->span,
+                                    .type = type,
+                                    .result_count = 1,
+@@ -3788,6 +3793,104 @@ static NLCheckedNodeId typed_literal(Check *check, const NLSyntaxView *syntax)
+                                    .scalar_result = {type, true, value}});
+ }
+ 
++static const NLIntegerType *checked_integer(const NLSemanticContext *c,
++                                            NLTypeId type)
++{
++    NLSemanticTypeView t;
++    return nl_semantic_type_view(c, type, &t) ? nl_integer_kind(t.kind) : NULL;
++}
++
++/* The older quantity consumers share the usize diagnostics and receipts.
++ * Fixed-width operators have their own exact-type check. */
++static bool fixed_width_operands(const NLSemanticContext *c, NLTypeId left,
++                                 NLTypeId right)
++{
++    const NLTypeId quantity = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    return left != quantity && right != quantity &&
++           (checked_integer(c, left) || checked_integer(c, right));
++}
++
++static bool quantity_atom(const NLCheckedNodeView *value)
++{
++    return value->kind == NL_CHECKED_IDENTIFIER ||
++           value->kind == NL_CHECKED_USIZE_LITERAL;
++}
++
++static NLCheckedNodeId integer_binary(Check *check, const NLSyntaxView *syntax,
++                                      NLCheckedNodeId left,
++                                      NLCheckedNodeId right)
++{
++    const NLSourceSpan operator= syntax->data.equality.operator_span;
++    const NLCheckedNodeView lhs = *view(check, left), rhs = *view(check, right);
++    NLSemanticContext *c = check->context;
++    const NLIntegerType *integer = checked_integer(c, lhs.type);
++    if (check->terminated || !integer || lhs.type != rhs.type ||
++        lhs.result_count != 1 || rhs.result_count != 1 ||
++        lhs.results[0].type != lhs.type || rhs.results[0].type != rhs.type) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, operator, "INTEGER-OPERAND-TYPE",
++             "integer operands must have the same exact type");
++        return 0;
++    }
++    const NLSemanticValueView a = c->values[lhs.results[0].value - 1];
++    const NLSemanticValueView b = c->values[rhs.results[0].value - 1];
++    if (a.dependencies != NL_DEPENDENCY_FREE ||
++        b.dependencies != NL_DEPENDENCY_FREE || a.value_dependency_count ||
++        b.value_dependency_count) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, operator,
++             "INTEGER-DEPENDENCY-PRECISION",
++             "integer operands need dependency-free values");
++        return 0;
++    }
++    const NLIntegerOp op = nl_integer_read_op(check->source, operator);
++    bool known;
++    size_t bits;
++    const NLIntegerEvaluation result =
++        nl_integer_eval(integer, op, a, b, &known, &bits);
++    if (result != NL_INTEGER_PROVEN) {
++        fail(check,
++             result == NL_INTEGER_UNPROVEN ? NL_CHECK_ANALYSIS_PRECISION_LIMIT
++                                           : NL_CHECK_SEMANTIC_ERROR,
++             operator,
++             result == NL_INTEGER_FORBIDDEN  ? "INTEGER-OPERATOR-TYPE"
++             : result == NL_INTEGER_UNPROVEN ? "INTEGER-ARITHMETIC-PRECISION"
++             : result == NL_INTEGER_ZERO_DIVISOR ? "INTEGER-DIVISOR-ZERO"
++                                                 : "INTEGER-ARITHMETIC-RANGE",
++             result == NL_INTEGER_FORBIDDEN
++                 ? "operation is not selected for this integer type"
++             : result == NL_INTEGER_UNPROVEN
++                 ? "the integer arithmetic precondition cannot be proved"
++             : result == NL_INTEGER_ZERO_DIVISOR
++                 ? "the divisor must be nonzero"
++                 : "the mathematical result is outside the integer type's "
++                   "range");
++        return 0;
++    }
++    const NLTypeId type = nl_integer_comparison(op)
++                              ? nl_semantic_core_type(c, NL_TYPE_BOOL)
++                              : lhs.type;
++    const NLValueId value = new_value(
++        check,
++        (NLSemanticValueView){
++            .type = type, .scalar_known = known, .scalar_value = bits},
++        syntax->span);
++    if (!value)
++        return 0;
++    end_temporary(check, lhs.results[0].value);
++    end_temporary(check, rhs.results[0].value);
++    view(check, left)->next_argument = right;
++    return add(check,
++               (NLCheckedNodeView){.kind = NL_CHECKED_INTEGER_BINARY,
++                                   .span = syntax->span,
++                                   .name = operator,
++                                   .type = type,
++                                   .first_argument = left,
++                                   .argument_count = 2,
++                                   .result_count = 1,
++                                   .results = {{type, value}},
++                                   .has_scalar_result = true,
++                                   .scalar_result = {type, known, bits}});
++}
++
+ /* Numeric comparison never proves root identity or memory access. Unknown
+  * dependency-free operands produce an ordinary unknown Bool; dependent
+  * operands still require a richer dependency representation. */
+@@ -3820,7 +3923,12 @@ static NLCheckedNodeId scalar_comparison(Check *check,
+         return 0;
+     const NLCheckedNodeView lhs = *view(check, left), rhs = *view(check, right);
+     NLSemanticContext *const c = check->context;
++    if (fixed_width_operands(c, lhs.type, rhs.type))
++        return integer_binary(check, syntax, left, right);
+     const NLTypeId quantity = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    if (lhs.type == quantity && rhs.type == quantity &&
++        (!quantity_atom(&lhs) || !quantity_atom(&rhs)))
++        return integer_binary(check, syntax, left, right);
+     const NLTypeId addr = nl_semantic_core_type(c, NL_TYPE_ADDR);
+     const NLTypeId coordinate = nl_semantic_core_type(c, NL_TYPE_UINTPTR);
+     const bool point = coordinate != 0 && (equal || unequal) &&
+@@ -3970,8 +4078,8 @@ static NLCheckedNodeId local_coordinate_arithmetic(Check *check,
+     return local_scalar_result(check, syntax->span, left, right, kind, result);
+ }
+ 
+-/* The fixed-divisor receipts and the ordinary guarded quotient share the
+- * checked arithmetic result. Remainder retains its fixed-divisor contract. */
++/* Both division operators retain the checked operands and their proof of
++ * nonzero. The historical literal receipts keep their public contract. */
+ static NLCheckedNodeId usize_divisor(Check *check, const NLSyntaxNode *source)
+ {
+     const NLSyntaxView *s = nl_syntax_node_view(source);
+@@ -3984,6 +4092,8 @@ static NLCheckedNodeId usize_divisor(Check *check, const NLSyntaxNode *source)
+         return 0;
+     const NLCheckedNodeView a = *view(check, left), b = *view(check, right);
+     NLSemanticContext *c = check->context;
++    if (fixed_width_operands(c, a.type, b.type))
++        return integer_binary(check, s, left, right);
+     const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     const NLTypeId coordinate = nl_semantic_core_type(c, NL_TYPE_UINTPTR);
+     if (remainder && coordinate != 0 && a.type == coordinate &&
+@@ -3999,16 +4109,16 @@ static NLCheckedNodeId usize_divisor(Check *check, const NLSyntaxNode *source)
+                        : "/ requires exact core usize operands");
+         return 0;
+     }
+-    const bool named = b.kind == NL_CHECKED_IDENTIFIER;
+     const bool ordinary =
+-        !remainder && (named || a.kind == NL_CHECKED_FIELD_READ);
++        b.kind != NL_CHECKED_USIZE_LITERAL ||
++        (a.kind != NL_CHECKED_IDENTIFIER && a.kind != NL_CHECKED_USIZE_LITERAL);
+     const bool valid =
+-        remainder  ? nl_usize_remainder_operands(check->artifact, c, source,
+-                                                 left, right)
+-        : ordinary ? nl_ordinary_division_operands(check->artifact, c, source,
+-                                                   left, right)
+-                   : nl_usize_division_operands(check->artifact, c, source,
+-                                                left, right);
++        ordinary    ? nl_ordinary_division_operands(check->artifact, c, source,
++                                                    left, right)
++        : remainder ? nl_usize_remainder_operands(check->artifact, c, source,
++                                                  left, right)
++                    : nl_usize_division_operands(check->artifact, c, source,
++                                                 left, right);
+     if (!valid) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
+              s->data.equality.operator_span,
+@@ -4021,23 +4131,22 @@ static NLCheckedNodeId usize_divisor(Check *check, const NLSyntaxNode *source)
+         return 0;
+     }
+     const NLUsizeNonzeroGuard *guard = NULL;
+-    if (named) {
++    if (ordinary && check->in_function_body && !check->loop &&
++        !check->allocated_slice) {
+         for (const NonzeroPath *p = check->nonzero_path; p; p = p->outer)
+-            if (nl_usize_nonzero_operand(c, &b, &p->guard)) {
++            if (nl_usize_nonzero_operand(check->artifact, c, &b, &p->guard)) {
+                 guard = &p->guard;
+                 break;
+             }
+-        if (!guard || !check->in_function_body || check->loop ||
+-            check->allocated_slice) {
+-            fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
+-                 s->data.equality.operator_span, "USIZE-DIVISION-NONZERO",
+-                 "this current divisor requires a nonzero guard on the "
+-                 "continuing path");
+-            return 0;
+-        }
+     }
+     const NLSemanticValueView numerator = c->values[a.results[0].value - 1];
+     const NLSemanticValueView divisor = c->values[b.results[0].value - 1];
++    if (!guard && !divisor.scalar_known) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
++             s->data.equality.operator_span, "USIZE-DIVISION-NONZERO",
++             "the evaluated divisor needs a nonzero proof");
++        return 0;
++    }
+     if (!guard && !divisor.scalar_value) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, s->data.equality.operator_span,
+              remainder ? "USIZE-REMAINDER-ZERO" : "USIZE-DIVISION-ZERO",
+@@ -4100,6 +4209,8 @@ static NLCheckedNodeId usize_arithmetic(Check *check,
+         return 0;
+     const NLCheckedNodeView lhs = *view(check, left), rhs = *view(check, right);
+     NLSemanticContext *const c = check->context;
++    if (fixed_width_operands(c, lhs.type, rhs.type))
++        return integer_binary(check, syntax, left, right);
+     const NLTypeId quantity = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     const NLTypeId coordinate = nl_semantic_core_type(c, NL_TYPE_UINTPTR);
+     if (!multiplication && coordinate != 0 && lhs.type == coordinate &&
+@@ -4132,13 +4243,29 @@ static NLCheckedNodeId usize_arithmetic(Check *check,
+         nl_guarded_usize_permitted(check->artifact, c, check->guard_entry,
+                                    check->body_function, formal, source, left,
+                                    right);
++    const bool dependent = a.dependencies != NL_DEPENDENCY_FREE ||
++                           b.dependencies != NL_DEPENDENCY_FREE ||
++                           a.value_dependency_count || b.value_dependency_count;
+     const bool known = !guarded && a.scalar_known && b.scalar_known;
+-    if (a.dependencies != NL_DEPENDENCY_FREE ||
+-        b.dependencies != NL_DEPENDENCY_FREE || a.value_dependency_count != 0 ||
+-        b.value_dependency_count != 0 ||
+-        (!known && !guarded &&
+-         (multiplication || (!stutter_quantity(check, source, left, right) &&
+-                             !current_quantity(check, source, left, right))))) {
++    const bool legacy_operands = quantity_atom(&lhs) && quantity_atom(&rhs);
++    if (!guarded && !legacy_operands)
++        return integer_binary(check, syntax, left, right);
++    const bool loop_proof = !dependent && !known && !guarded &&
++                            !multiplication &&
++                            (stutter_quantity(check, source, left, right) ||
++                             current_quantity(check, source, left, right));
++    if (!dependent && !known && !guarded && !loop_proof) {
++        const NLIntegerType *integer = nl_integer_kind(NL_TYPE_USIZE);
++        bool known_result;
++        size_t bits;
++        const NLIntegerOp op = multiplication ? NL_INTEGER_MUL
++                               : subtraction  ? NL_INTEGER_SUB
++                                              : NL_INTEGER_ADD;
++        if (nl_integer_eval(integer, op, a, b, &known_result, &bits) ==
++            NL_INTEGER_PROVEN)
++            return integer_binary(check, syntax, left, right);
++    }
++    if (dependent || (!known && !guarded && !loop_proof)) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
+              syntax->data.equality.operator_span,
+              multiplication ? "USIZE-MULTIPLICATION-PRECISION"
+@@ -4213,7 +4340,7 @@ static NLCheckedNodeId usize_arithmetic(Check *check,
+                                        formal),
+               syntax->span))
+         return 0;
+-    if (id && !known && !guarded) {
++    if (id && loop_proof) {
+         if (check->loop && check->loop->current)
+             current_quantity_record(check, id);
+         else
+@@ -4421,6 +4548,7 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+         node->kind != NL_SYNTAX_MATCH && node->kind != NL_SYNTAX_IF &&
+         node->kind != NL_SYNTAX_LOOP && node->kind != NL_SYNTAX_U8_LITERAL &&
+         node->kind != NL_SYNTAX_U16_LITERAL &&
++        node->kind != NL_SYNTAX_INTEGER_LITERAL &&
+         node->kind != NL_SYNTAX_USIZE_LITERAL &&
+         node->kind != NL_SYNTAX_USIZE_EQUALITY &&
+         node->kind != NL_SYNTAX_ADDR_INEQUALITY &&
+@@ -4479,6 +4607,7 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+         result = usize_arithmetic(check, syntax);
+     } else if (node->kind == NL_SYNTAX_U8_LITERAL ||
+                node->kind == NL_SYNTAX_U16_LITERAL ||
++               node->kind == NL_SYNTAX_INTEGER_LITERAL ||
+                node->kind == NL_SYNTAX_USIZE_LITERAL) {
+         result = typed_literal(check, node);
+     } else if (node->kind == NL_SYNTAX_ALLOCATED_INTO_SLOT ||
+@@ -6756,8 +6885,7 @@ static bool flat_copy(const NLSemanticContext *c, NLTypeId type)
+     return t.is_copy && t.field_count == 0 &&
+            (t.kind == NL_TYPE_NOMINAL || t.kind == NL_TYPE_BOOL ||
+             t.kind == NL_TYPE_UNIT || t.kind == NL_TYPE_BYTE ||
+-            t.kind == NL_TYPE_U8 || t.kind == NL_TYPE_U16 ||
+-            t.kind == NL_TYPE_USIZE || t.kind == NL_TYPE_ADDR);
++            nl_integer_kind(t.kind) || t.kind == NL_TYPE_ADDR);
+ }
+ 
+ static void match_precision(Check *check, NLSourceSpan span)
+@@ -11843,6 +11971,9 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             .source = check->source,
+             .context = branch.context,
+             .destroy_context = nl_semantic_destroy,
++            .result_match_parent = result_match ? check->artifact : NULL,
++            .result_match_node = result_match ? id : 0,
++            .result_match_arm_index = result_match ? i : 0,
+             .branch_value_prefix = result_match ? c->value_count : 0,
+             .branch_fact_prefix = result_match ? c->last_value_fact : 0};
+         if (!host(&branch,
+@@ -14809,8 +14940,7 @@ static bool body_plain_type(const NLSemanticContext *c, NLTypeId type)
+     return t.field_count == 0 && type != 2 &&
+            (t.kind == NL_TYPE_NOMINAL || t.kind == NL_TYPE_BOOL ||
+             t.kind == NL_TYPE_UNIT || t.kind == NL_TYPE_BYTE ||
+-            t.kind == NL_TYPE_U8 || t.kind == NL_TYPE_U16 ||
+-            t.kind == NL_TYPE_USIZE || t.kind == NL_TYPE_ADDR);
++            nl_integer_kind(t.kind) || t.kind == NL_TYPE_ADDR);
+ }
+ static bool body_signature_type(const NLSemanticContext *c, NLTypeId type,
+                                 bool parameter)
+@@ -15827,26 +15957,32 @@ register_function_unit(NLSemanticContext *context,
+         goto failure;
+     for (input = 0; input < count; ++input) {
+         check.source = nl_syntax_tree_source(inputs[input]);
+-        if (!nl_semantic_core_type(check.context, NL_TYPE_U16)) {
+-            for (const NLSyntaxNode *n = inputs[input]->nodes; n;
+-                 n = n->owned_next) {
+-                const NLSyntaxView *v = nl_syntax_node_view(n);
+-                const bool nominal_declaration =
+-                    v->kind == NL_SYNTAX_AVS_STRUCT ||
+-                    v->kind == NL_SYNTAX_RECURSIVE_STRUCT ||
+-                    v->kind == NL_SYNTAX_NOMINAL_FAMILY;
+-                /* Give the existing namespace checks the core identity even
+-                 * when its only use is an attempted nominal declaration. */
+-                if (v->kind == NL_SYNTAX_U16_LITERAL ||
+-                    (v->kind == NL_SYNTAX_TYPE_NAME &&
+-                     equal_name(&check, v->data.name, "u16")) ||
+-                    (nominal_declaration &&
+-                     equal_name(&check, v->data.avs_struct.name, "u16"))) {
+-                    if (!u16_type(&check, v->span))
+-                        goto failure;
+-                    break;
+-                }
++        for (const NLSyntaxNode *n = inputs[input]->nodes; n;
++             n = n->owned_next) {
++            const NLSyntaxView *v = nl_syntax_node_view(n);
++            const NLIntegerType *integer = NULL;
++            switch (v->kind) {
++            case NL_SYNTAX_U16_LITERAL:
++                integer = nl_integer_kind(NL_TYPE_U16);
++                break;
++            case NL_SYNTAX_INTEGER_LITERAL:
++                integer = nl_integer_type_name(check.source,
++                                               v->data.integer_literal.type);
++                break;
++            case NL_SYNTAX_TYPE_NAME:
++                integer = nl_integer_type_name(check.source, v->data.name);
++                break;
++            case NL_SYNTAX_AVS_STRUCT:
++            case NL_SYNTAX_RECURSIVE_STRUCT:
++            case NL_SYNTAX_NOMINAL_FAMILY:
++                integer =
++                    nl_integer_type_name(check.source, v->data.avs_struct.name);
++                break;
++            default:
++                break;
+             }
++            if (integer && !integer_type(&check, integer, v->span))
++                goto failure;
+         }
+         const NLSyntaxView *root =
+             nl_syntax_node_view(nl_syntax_tree_root(inputs[input]));
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 87aab8e05292b5a7882942420a5a796d60063472..43c0b5775c61ddfcf7ece978aafe6eee4aba42d7 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -183,6 +183,9 @@ struct NLCheckedFragment {
+     const struct NLCheckedFragment *if_parent;
+     NLCheckedNodeId if_parent_node;
+     size_t if_arm_index;
++    const struct NLCheckedFragment *result_match_parent;
++    NLCheckedNodeId result_match_node;
++    size_t result_match_arm_index;
+     const NLNodeJoinProof *node_join_parent; /* finite fork lineage only */
+     NLNodeJoinProof *node_joins; /* owned finite source-issued checkpoints */
+     void (*destroy_node_joins)(NLCheckedFragment *);
+diff --git a/src/usize_addition.c b/src/usize_addition.c
+index 9398c22f6f641e6ff76b731c86adbfcd916322ec..aa25bba5cd82aa9aaf485a73c7c7c7c1104a5323 100644
+--- a/src/usize_addition.c
++++ b/src/usize_addition.c
+@@ -85,9 +85,6 @@ static bool node_value(const NLCheckedFragment *, const NLSemanticContext *,
+                        NLCheckedNodeId, NLValueId *);
+ static bool literal(const NLCheckedFragment *, const NLSemanticContext *,
+                     const NLCheckedNodeView *, const NLSyntaxNode *, size_t *);
+-static const NLCheckedNodeView *usize_zero_test(const NLCheckedFragment *,
+-                                                const NLSemanticContext *,
+-                                                NLCheckedNodeId, size_t *);
+ 
+ static bool fixed_divisor(NLUsizeOperation operation)
+ {
+@@ -143,7 +140,7 @@ capture_arithmetic(NLCheckedFragment *f, NLCheckedNodeId id,
+     while (op < count && arithmetic_operation[op].checked != n->kind)
+         ++op;
+     if (op == count || arithmetic_operation[op].syntax != s->kind ||
+-        (ordinary && op != NL_USIZE_DIVIDE))
++        (ordinary && op != NL_USIZE_DIVIDE && op != NL_USIZE_REMAINDER))
+         return NL_CHECK_INTERNAL_ERROR;
+     NLUsizeAdditionProof *p = calloc(1, sizeof(*p));
+     if (!p)
+@@ -200,8 +197,7 @@ capture_arithmetic(NLCheckedFragment *f, NLCheckedNodeId id,
+             v->incarnations[i] = place.incarnation;
+             v->facts[i] = place.current_fact;
+             p->binding_values[i] = b.value;
+-        } else if (a->kind != NL_CHECKED_USIZE_LITERAL &&
+-                   !(ordinary && !i && a->kind == NL_CHECKED_FIELD_READ))
++        } else if (a->kind != NL_CHECKED_USIZE_LITERAL && !ordinary)
+             goto invalid;
+         if (i == 0)
+             v->operands[1] = a->next_argument;
+@@ -447,6 +443,84 @@ static bool contains_span(NLSourceSpan parent, NLSourceSpan child)
+            child.end_byte <= parent.end_byte;
+ }
+ 
++/* Authenticate the exact retained arm before crossing a control edge during
++ * replay. A Result MATCH has no IF test or synthetic normal edge. */
++static const NLCheckedFragment *
++arithmetic_arm_parent(const NLCheckedFragment *arm, NLCheckedNodeId *site,
++                      size_t *index)
++{
++    const NLCheckedFragment *parent = arm->if_parent;
++    if (parent) {
++        *site = arm->if_parent_node;
++        *index = arm->if_arm_index;
++        return nl_checked_if_arm(parent, *site, *index) == arm ? parent : NULL;
++    }
++    parent = arm->result_match_parent;
++    if (!parent)
++        return NULL;
++    *site = arm->result_match_node;
++    *index = arm->result_match_arm_index;
++    const NLCheckedNodeView *match = nl_checked_node_view(parent, *site);
++    const NLCheckedNodeView *input =
++        match ? nl_checked_node_view(parent, match->initializer) : NULL;
++    return match && match->kind == NL_CHECKED_MATCH && !match->borrowed_match &&
++                   match->item_count == 2 && *index < match->item_count &&
++                   input &&
++                   nl_ordinary_result_type(parent->context, input->type) &&
++                   nl_checked_match_arm(parent, *site, *index) == arm
++               ? parent
++               : NULL;
++}
++
++/* An immutable Copy has a fresh package but keeps the evaluated value.
++ * Qualify each result ID by the actual ancestor prefix before following its
++ * checked identifier. A sibling arm can reuse the same numeric IDs. */
++static NLValueId usize_copy_origin(const NLCheckedFragment *f,
++                                   const NLSemanticContext *c, NLValueId value)
++{
++    const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    if (!quantity(c, value, type))
++        return 0;
++    for (size_t depth = 0; value && depth < NL_SEMANTIC_MAX_DEPTH; ++depth) {
++        const NLCheckedFragment *parent =
++            f->if_parent ? f->if_parent : f->result_match_parent;
++        if (parent && value <= f->branch_value_prefix) {
++            f = parent;
++            continue;
++        }
++        const NLCheckedNodeView *copy = NULL;
++        for (size_t i = 0; i < f->count; ++i) {
++            const NLCheckedNodeView *n = &f->nodes[i];
++            if (n->kind == NL_CHECKED_IDENTIFIER && n->type == type &&
++                n->value_use == NL_VALUE_COPIED && n->result_count == 1 &&
++                n->results[0].value == value) {
++                copy = n;
++                break;
++            }
++        }
++        if (!copy)
++            return value;
++        if (!copy->copied_from || copy->copied_from >= value)
++            return 0;
++        const NLSemanticValueView v = c->values[value - 1];
++        if (!arithmetic_fact(c, copy->copied_from, type, v.scalar_known,
++                             v.scalar_value))
++            return 0;
++        value = copy->copied_from;
++    }
++    return 0;
++}
++
++static bool same_usize_copy(const NLCheckedFragment *f,
++                            const NLSemanticContext *c, NLValueId value,
++                            const NLUsizeNonzeroGuard *guard)
++{
++    const NLValueId original = usize_copy_origin(f, c, value);
++    return original &&
++           (usize_copy_origin(guard->owner, c, guard->values[0]) == original ||
++            usize_copy_origin(guard->owner, c, guard->values[1]) == original);
++}
++
+ /* Follow canonical IF ancestry, or the lexical block whose direct IF item
+  * had a single normal edge. The enclosing sealed walk supplies the actual
+  * operation and world. A source offset by itself never supplies a guard. */
+@@ -458,27 +532,22 @@ static bool nonzero_dominates(const NLCheckedFragment *f,
+     const NLUsizeNonzeroGuard *g = &p->nonzero;
+     const NLCheckedNodeView *choice =
+         nl_checked_node_view(g->owner, g->conditional);
+-    const NLCheckedNodeView *tested;
+-    size_t arm;
++    NLUsizeNonzeroGuard issued;
+     if (!choice ||
+-        !(tested = usize_zero_test(g->owner, world, g->conditional, &arm)) ||
+-        arm != g->arm || tested->symbol != p->issued.symbols[1] ||
+-        g->symbol != p->issued.symbols[1] || g->place != p->issued.places[1] ||
+-        g->incarnation != p->issued.incarnations[1] ||
+-        g->fact != p->issued.facts[1] || g->value != p->binding_values[1])
++        !nl_usize_nonzero_guard(g->owner, world, g->conditional, &issued) ||
++        issued.arm != g->arm || issued.values[0] != g->values[0] ||
++        issued.values[1] != g->values[1] ||
++        !same_usize_copy(f, world, p->issued.values[1], g))
+         return false;
+     const NLCheckedFragment *edge = f;
+     NLCheckedNodeId site = p->issued.node;
+     size_t arm_at_site = 2;
+     for (size_t depth = 0; edge != g->owner; ++depth) {
+-        if (depth >= NL_SEMANTIC_MAX_DEPTH || edge == body ||
+-            !edge->if_parent ||
+-            nl_checked_if_arm(edge->if_parent, edge->if_parent_node,
+-                              edge->if_arm_index) != edge)
++        if (depth >= NL_SEMANTIC_MAX_DEPTH || edge == body)
++            return false;
++        edge = arithmetic_arm_parent(edge, &site, &arm_at_site);
++        if (!edge)
+             return false;
+-        site = edge->if_parent_node;
+-        arm_at_site = edge->if_arm_index;
+-        edge = edge->if_parent;
+     }
+     if (!g->continuation_block) {
+         if (site == g->conditional && arm_at_site == g->arm)
+@@ -646,9 +715,8 @@ static bool operation_matches(const NLCheckedFragment *f,
+             operand->next_argument != (i == 0 ? v->operands[1] : 0) ||
+             !arithmetic_fact(c, v->values[i], v->type, known, v->numbers[i]))
+             return false;
+-        if (fixed_divisor(operation) && i &&
+-            a->kind != (p->nonzero.owner ? NL_SYNTAX_EXPR_NAME
+-                                         : NL_SYNTAX_USIZE_LITERAL))
++        if (fixed_divisor(operation) && i && !p->ordinary_division &&
++            a->kind != NL_SYNTAX_USIZE_LITERAL)
+             return false;
+         if (a->kind == NL_SYNTAX_USIZE_LITERAL) {
+             size_t number = 0;
+@@ -680,9 +748,11 @@ static bool operation_matches(const NLCheckedFragment *f,
+                 !arithmetic_fact(c, p->binding_values[i], v->type, known,
+                                  v->numbers[i]))
+                 return false;
+-        } else if (!(p->ordinary_division && !i &&
+-                     field_dividend(f, c, operand, a, v->type)))
++        } else if (!p->ordinary_division ||
++                   (a->kind == NL_SYNTAX_FIELD_DESIGNATOR &&
++                    !field_dividend(f, c, operand, a, v->type))) {
+             return false;
++        }
+     }
+     return true;
+ }
+@@ -713,23 +783,25 @@ bool nl_usize_replay_arithmetic_valid(const NLCheckedFragment *f,
+         p->issued.origin != f)
+         return false;
+     const NLCheckedFragment *edge = f;
++    NLCheckedNodeId site;
++    size_t index;
+     for (size_t depth = 0; edge != body; ++depth) {
+-        const NLCheckedFragment *parent = edge->if_parent;
+-        if (depth >= NL_SEMANTIC_MAX_DEPTH || !parent ||
+-            nl_checked_if_arm(parent, edge->if_parent_node,
+-                              edge->if_arm_index) != edge)
++        if (depth >= NL_SEMANTIC_MAX_DEPTH)
++            return false;
++        edge = arithmetic_arm_parent(edge, &site, &index);
++        if (!edge)
+             return false;
+-        edge = parent;
+     }
+     /* A field replay can start at the owner of an inner IF. The operation
+      * still belongs to the original registered function's lexical body. */
+-    for (size_t depth = 0; p->ordinary_division && body->if_parent; ++depth) {
+-        const NLCheckedFragment *parent = body->if_parent;
+-        if (depth >= NL_SEMANTIC_MAX_DEPTH ||
+-            nl_checked_if_arm(parent, body->if_parent_node,
+-                              body->if_arm_index) != body)
++    for (size_t depth = 0;
++         p->ordinary_division && (body->if_parent || body->result_match_parent);
++         ++depth) {
++        if (depth >= NL_SEMANTIC_MAX_DEPTH)
++            return false;
++        body = arithmetic_arm_parent(body, &site, &index);
++        if (!body)
+             return false;
+-        body = parent;
+     }
+     return operation_matches(f, p, world, body->body_owner) &&
+            (!p->nonzero.owner || nonzero_dominates(f, p, world, body));
+@@ -865,9 +937,9 @@ bool nl_checked_usize_remainder_view(const NLCheckedFragment *f,
+                                      NLUsizeRemainderView *out)
+ {
+     const NLUsizeAdditionProof *p = find(f, id);
+-    if (!out || !p || p->guarded || p->operation != NL_USIZE_REMAINDER ||
+-        p->issued.origin != f || !f->source ||
+-        (f->body_owner && f->source != f->body_owner->source) ||
++    if (!out || !unguarded_receipt(f, p) ||
++        p->operation != NL_USIZE_REMAINDER || p->issued.origin != f ||
++        !f->source || (f->body_owner && f->source != f->body_owner->source) ||
+         !nl_h_custody_borrow_valid(f))
+         return false;
+     NLUsizeRemainderView v = {0};
+@@ -1275,6 +1347,14 @@ NLCheckStatus nl_guarded_usize_capture(NLCheckedFragment *f, NLCheckedNodeId id,
+     f->destroy_usize_additions = destroy;
+     return NL_CHECK_OK;
+ }
++bool nl_usize_has_ordinary_divrem(const NLCheckedFragment *f)
++{
++    for (const NLUsizeAdditionProof *p = f->usize_additions; p; p = p->next)
++        if (p->ordinary_division)
++            return true;
++    return false;
++}
++
+ bool nl_usize_has_guarded_arithmetic(const NLCheckedFragment *f)
+ {
+     for (const NLUsizeAdditionProof *p = f->usize_additions; p; p = p->next)
+@@ -1655,6 +1735,22 @@ static bool division_name(const NLCheckedFragment *f,
+            span_equal(node->name, source->data.name);
+ }
+ 
++static bool ordinary_division_operand(const NLCheckedFragment *f,
++                                      const NLSemanticContext *c,
++                                      const NLCheckedNodeView *node,
++                                      const NLSyntaxView *source, NLTypeId type)
++{
++    if (!node || !source || node->terminates || node->type != type ||
++        node->result_count != 1 || node->results[0].type != type ||
++        !span_equal(node->span, source->span))
++        return false;
++    if (source->kind == NL_SYNTAX_FIELD_DESIGNATOR)
++        return field_dividend(f, c, node, source, type);
++    if (source->kind == NL_SYNTAX_EXPR_NAME)
++        return division_name(f, c, node, source);
++    return quantity(c, node->results[0].value, type);
++}
++
+ static bool division_operands(const NLCheckedFragment *f,
+                               const NLSemanticContext *c,
+                               const NLSyntaxNode *syntax, NLSyntaxKind kind,
+@@ -1668,91 +1764,71 @@ static bool division_operands(const NLCheckedFragment *f,
+     const NLCheckedNodeView *x = nl_checked_node_view(f, left);
+     const NLCheckedNodeView *y = nl_checked_node_view(f, right);
+     const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    if (ordinary)
++        return ordinary_division_operand(f, c, x, nl_syntax_node_view(a),
++                                         type) &&
++               ordinary_division_operand(f, c, y, nl_syntax_node_view(b), type);
+     size_t number;
+     return (literal(f, c, x, a, &number) ||
+-            division_name(f, c, x, nl_syntax_node_view(a)) ||
+-            (ordinary &&
+-             field_dividend(f, c, x, nl_syntax_node_view(a), type))) &&
+-           (literal(f, c, y, b, &number) ||
+-            (ordinary && division_name(f, c, y, nl_syntax_node_view(b))));
++            division_name(f, c, x, nl_syntax_node_view(a))) &&
++           literal(f, c, y, b, &number);
+ }
+ 
+-/* The zero side must be a source literal. The other operand is the exact
+- * Copy use tested by this checked ordinary comparison, in either order. */
+-static const NLCheckedNodeView *usize_zero_test(const NLCheckedFragment *f,
+-                                                const NLSemanticContext *c,
+-                                                NLCheckedNodeId site,
+-                                                size_t *arm)
++/* A known zero may have been forwarded through a Copy. In a hypothetical
++ * continuation both operands can be zero, so keep the fact for either side. */
++bool nl_usize_nonzero_guard(const NLCheckedFragment *f,
++                            const NLSemanticContext *c, NLCheckedNodeId site,
++                            NLUsizeNonzeroGuard *out)
+ {
+     const NLCheckedNodeView *choice = nl_checked_node_view(f, site);
+     if (!choice || choice->kind != NL_CHECKED_IF)
+-        return NULL;
++        return false;
+     const NLCheckedNodeView *test =
+         nl_checked_node_view(f, choice->initializer);
+-    if (!test || !nl_checked_usize_comparison_kind(test->kind))
+-        return NULL;
+-    const NLScalarComparison op = nl_checked_usize_comparison(f->source, test);
++    if (!test)
++        return false;
++    const NLScalarComparison op =
++        test->kind == NL_CHECKED_INTEGER_BINARY
++            ? nl_comparison_read(f->source, test->name)
++            : nl_checked_usize_comparison(f->source, test);
+     const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
+     const NLTypeId boolean = nl_semantic_core_type(c, NL_TYPE_BOOL);
+     NLCheckedUsizeOperands x;
+     if ((op != NL_COMPARE_EQUAL && op != NL_COMPARE_UNEQUAL) ||
+         !nl_checked_usize_operands(f, choice->initializer, test, type, &x))
+-        return NULL;
+-    const bool left_literal = x.left->kind == NL_CHECKED_USIZE_LITERAL;
+-    const NLCheckedNodeView *zero = left_literal ? x.left : x.right;
+-    const NLCheckedNodeView *tested = left_literal ? x.right : x.left;
++        return false;
+     NLSemanticValueView a, b, result;
+-    if (zero->kind != NL_CHECKED_USIZE_LITERAL || !zero->has_scalar_result ||
+-        zero->scalar_result.type != type || !zero->scalar_result.known ||
+-        zero->scalar_result.value ||
+-        !arithmetic_fact(c, zero->results[0].value, type, true, 0) ||
+-        tested->kind != NL_CHECKED_IDENTIFIER ||
+-        tested->value_use != NL_VALUE_COPIED || !tested->symbol ||
+-        x.left->result_count != 1 || x.right->result_count != 1 ||
++    if (x.left->result_count != 1 || x.right->result_count != 1 ||
++        x.left->results[0].type != type || x.right->results[0].type != type ||
+         test->result_count != 1 || test->results[0].type != boolean ||
++        !quantity(c, x.left->results[0].value, type) ||
++        !quantity(c, x.right->results[0].value, type) ||
+         !nl_semantic_value_view(c, x.left->results[0].value, &a) ||
+         !nl_semantic_value_view(c, x.right->results[0].value, &b) ||
+         !nl_semantic_value_view(c, test->results[0].value, &result) ||
+-        !nl_checked_usize_comparison_result(f->source, test, x, boolean, &a, &b,
+-                                            &result))
+-        return NULL;
+-    *arm = op == NL_COMPARE_EQUAL ? 1 : 0;
+-    return tested;
+-}
+-
+-bool nl_usize_nonzero_guard(const NLCheckedFragment *f,
+-                            const NLSemanticContext *c,
+-                            NLCheckedNodeId conditional,
+-                            NLUsizeNonzeroGuard *out)
+-{
+-    size_t arm;
+-    NLSemanticBindingView binding;
+-    NLSemanticPlaceView place;
+-    const NLCheckedNodeView *node = usize_zero_test(f, c, conditional, &arm);
+-    if (!current_usize_copy(c, node, &binding, &place))
++        result.type != boolean ||
++        !nl_checked_comparison_result(op, test, x, boolean, &a, &b, &result))
++        return false;
++    const NLValueId left =
++        b.scalar_known && !b.scalar_value ? x.left->results[0].value : 0;
++    const NLValueId right =
++        a.scalar_known && !a.scalar_value ? x.right->results[0].value : 0;
++    if (!left && !right)
+         return false;
+     *out = (NLUsizeNonzeroGuard){.owner = f,
+-                                 .conditional = conditional,
+-                                 .arm = arm,
+-                                 .symbol = node->symbol,
+-                                 .place = binding.place,
+-                                 .incarnation = place.incarnation,
+-                                 .fact = place.current_fact,
+-                                 .value = binding.value};
++                                 .conditional = site,
++                                 .arm = op == NL_COMPARE_EQUAL ? 1 : 0,
++                                 .values = {left, right}};
+     return true;
+ }
+ 
+-bool nl_usize_nonzero_operand(const NLSemanticContext *c,
++bool nl_usize_nonzero_operand(const NLCheckedFragment *f,
++                              const NLSemanticContext *c,
+                               const NLCheckedNodeView *node,
+                               const NLUsizeNonzeroGuard *guard)
+ {
+-    NLSemanticBindingView binding;
+-    NLSemanticPlaceView place;
+-    return node->symbol == guard->symbol &&
+-           current_usize_copy(c, node, &binding, &place) &&
+-           binding.place == guard->place && binding.value == guard->value &&
+-           place.incarnation == guard->incarnation &&
+-           place.current_fact == guard->fact;
++    return node->result_count == 1 &&
++           same_usize_copy(f, c, node->results[0].value, guard);
+ }
+ 
+ bool nl_usize_division_operands(const NLCheckedFragment *f,
+@@ -1769,8 +1845,11 @@ bool nl_ordinary_division_operands(const NLCheckedFragment *f,
+                                    const NLSyntaxNode *syntax,
+                                    NLCheckedNodeId left, NLCheckedNodeId right)
+ {
+-    return division_operands(f, c, syntax, NL_SYNTAX_USIZE_DIVISION, left,
+-                             right, true);
++    const NLSyntaxView *source = nl_syntax_node_view(syntax);
++    if (!source || (source->kind != NL_SYNTAX_USIZE_DIVISION &&
++                    source->kind != NL_SYNTAX_USIZE_REMAINDER))
++        return false;
++    return division_operands(f, c, syntax, source->kind, left, right, true);
+ }
+ 
+ bool nl_usize_remainder_operands(const NLCheckedFragment *f,
+diff --git a/tests/integration/check_cli_test.py b/tests/integration/check_cli_test.py
+index 60542a24d6899f007d7b4f81e6551ef2fde0a6d0..3fbd0395eede9cb960e6bea1ac1f467da37be1f6 100644
+--- a/tests/integration/check_cli_test.py
++++ b/tests/integration/check_cli_test.py
+@@ -28,8 +28,7 @@ def main() -> None:
+         "escape": ("fn main()->unit{let x=u8(7);"
+                    "let bad=loan_write(x){|w|w};unit}\n", 3,
+                    "P8-EXIT-DEPENDENCY"),
+-        "plus": ("fn main()->unit{let x=u8(7)+u8(2);unit}\n", 3,
+-                 "USIZE-ADDITION-TYPE"),
++        "plus": ("fn main()->unit{let x=u8(7)+u8(2);unit}\n", 0, ""),
+         "missing_main": ("fn other()->unit{unit}\n", 3, "P3-UNKNOWN-CALLEE"),
+     }
+     with tempfile.TemporaryDirectory(prefix="newlang-check-") as temp:
+@@ -55,7 +54,7 @@ def main() -> None:
+             if name == "backend":
+                 assert ordinary.returncode == 4 and not ordinary.stdout
+                 assert b"[V1-BACKEND-UNSUPPORTED]" in ordinary.stderr
+-            elif name in ("u8", "node"):
++            elif name in ("u8", "node", "plus"):
+                 assert ordinary.returncode == 0 and not ordinary.stderr
+                 assert b"int main(void)" in ordinary.stdout
+             else:
+diff --git a/tests/p1572/run.py b/tests/p1572/run.py
+index 935e8272b6a6d2864b2cf4a2d86362d833e829b9..cd79f46ed598ae1c163aec0311020588155e5768 100644
+--- a/tests/p1572/run.py
++++ b/tests/p1572/run.py
+@@ -212,11 +212,10 @@ def positive():
+ 
+ 
+ def negative():
+-    for name in ("equal-helper", "divisor-zero", "operand-type", "dynamic-divisor", "invalid-return"):
++    for name in ("equal-helper", "divisor-zero", "operand-type", "invalid-return"):
+         case = ORACLE[name]
+-        # The unchanged parser refuses a legal named divisor before the
+-        # semantic precision diagnostic predicted in the frozen FIRST.
+-        diagnostic = "USIZE-REMAINDER-SOURCE-PRECISION" if name == "dynamic-divisor" else case["check"]
++        # P2260 observes the original dynamic-divisor input with its known divisor.
++        diagnostic = case["check"]
+         checked = run([CLI, "--check", source(name)], success=diagnostic == "PASS")
+         assert not checked.stdout
+         if "helper" in case:
+diff --git a/tests/p1579/run.py b/tests/p1579/run.py
+index 1b14ec09f52ad8263af583d37087ec7c0f2750e1..1c0851514c09b2dd5db79ff8dec4dcbaa8705eb3 100644
+--- a/tests/p1579/run.py
++++ b/tests/p1579/run.py
+@@ -228,7 +228,8 @@ def positive():
+ 
+ 
+ def negative():
+-    for name in ("equal-unrelated", "unknown-plus", "zero-inner", "named-divisor", "recursive-call"):
++    # P2260 observes the original named-divisor input with its known divisor.
++    for name in ("equal-unrelated", "unknown-plus", "zero-inner", "recursive-call"):
+         case = ORACLE[name]
+         diagnostic = case["check"]
+         checked = run([CLI, "--check", source(name)], success=diagnostic == "PASS")
+diff --git a/tests/p1596/run.py b/tests/p1596/run.py
+index 86e877e40a51bb820a9a90f63d5604f1efc48076..570b98584e13bdc89857142d7d827dd2cb2fceee 100644
+--- a/tests/p1596/run.py
++++ b/tests/p1596/run.py
+@@ -161,6 +161,25 @@ def main():
+         case.mkdir()
+         source = fixtures / "source" / f"{name}.nl"
+         pristine = case / "pristine.c"
++        if name == "fresh-numerator":
++            # The frozen rejection stays in oracle.json. This source now uses
++            # ordinary checked C17; p2260 also observes its native value.
++            assert expected == {"check": 3, "emit": 3,
++                                "diagnostic": "P5-EXPRESSION-UNSUPPORTED"}
++            checked = run([cli, "--check", source], 0, case / "check")
++            stdout = run([cli, source], 0, case / "stdout")
++            named = run([cli, "--emit-c17-to", pristine, source], 0, case / "emit")
++            assert not (checked.stdout or checked.stderr or stdout.stderr or
++                        named.stdout or named.stderr)
++            assert stdout.stdout and pristine.read_bytes() == stdout.stdout
++            for cc in compilers:
++                binary = case / f"{Path(cc).name}.bin"
++                run([cc, "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
++                     "-O2", pristine, "-o", binary], 0, binary)
++                executed = run([binary], 0, case / f"{Path(cc).name}-native")
++                assert not (executed.stdout or executed.stderr)
++            print(f"{name}: ordinary CHECK and strict C17 PASS")
++            continue
+         checked = run([cli, "--check", source], expected.get("check", 0), case / "check")
+         if "emit" in expected:
+             diagnostic = expected["diagnostic"].encode()
+diff --git a/tests/p1673/run.py b/tests/p1673/run.py
+index 08a39c9de122f595587871ae4b016bae0bc6aafc..e4b15c812f7170333a6f0bb80ffae53059e95b50 100644
+--- a/tests/p1673/run.py
++++ b/tests/p1673/run.py
+@@ -27,6 +27,13 @@ def snapshot(path):
+ 
+ 
+ def observable(code, name):
++    if name in {"call-operand", "unknown-zero"}:
++        traced, count = re.subn(
++            r"(^    const size_t (nl_binary_\d+) = .* \* .*;\n)",
++            lambda m: m[1] + f'    printf("%zu\\n", {m[2]});\n',
++            code, flags=re.M)
++        assert count == 1, code
++        return "#include <stdio.h>\n" + traced
+     ordered = re.findall(
+         r"    const size_t nl_mul_left_(\d+) = [^;]+;\n"
+         r"    const size_t nl_mul_right_\1 = [^;]+;\n"
+@@ -56,6 +63,8 @@ def verify(compiler, source, host, out):
+     arithmetic = {
+         "product": b"391\n493\n253\n247\n0\n23\n18446744073709551615\n0\n",
+         "discard-product": b"333\n",
++        "call-operand": b"161\n",
++        "unknown-zero": b"0\n",
+     }
+     c = Capture(out)
+     assert c.run("host-version", host, "--version").returncode == 0
+@@ -92,11 +101,9 @@ def verify(compiler, source, host, out):
+         "overflow": "USIZE-MULTIPLICATION-OVERFLOW",
+         "overflow-reverse": "USIZE-MULTIPLICATION-OVERFLOW",
+         "unknown": "USIZE-MULTIPLICATION-PRECISION",
+-        "unknown-zero": "USIZE-MULTIPLICATION-PRECISION",
+         "wrong-type": "USIZE-MULTIPLICATION-TYPE",
+         "chain": "USIZE-MULTIPLICATION-SOURCE-PRECISION",
+         "grouped": "P5-EXPECTED-EXPRESSION",
+-        "call-operand": "USIZE-MULTIPLICATION-SOURCE-PRECISION",
+         "mixed-precedence": "USIZE-ADDITION-SOURCE-PRECISION",
+     }
+     for name, diagnostic in refused.items():
+diff --git a/tests/p1694/run.py b/tests/p1694/run.py
+index 9156d86cf624d48c3fb67e052dfef5184e9f0f99..99654b8f99bcc74e89b15688e084f62f57a9e9c3 100644
+--- a/tests/p1694/run.py
++++ b/tests/p1694/run.py
+@@ -23,7 +23,6 @@ refused = {
+     "zero-divisor": (3, b"USIZE-DIVISION-ZERO"),
+     "zero-remainder": (3, b"USIZE-REMAINDER-ZERO"),
+     "overflow": (3, b"USIZE-MULTIPLICATION-OVERFLOW"),
+-    "named-divisor": (3, b"USIZE-DIVISION-NONZERO"),
+     "same-value-decoy": (4, b"V1-BACKEND-UNSUPPORTED"),
+     "wrong-result": (4, b"V1-BACKEND-UNSUPPORTED"),
+     "unused-step": (4, b"V1-BACKEND-UNSUPPORTED"),
+diff --git a/tests/p1878/run.py b/tests/p1878/run.py
+index e1760a896d777f83a9335d06092d4c0acccd28c9..7ca32c2c7d4ddf5eba49a9b6b7a99fd71bf6054f 100644
+--- a/tests/p1878/run.py
++++ b/tests/p1878/run.py
+@@ -84,7 +84,7 @@ def main():
+             ("coordinate-mixed-equality", "UINTPTR-COMPARISON-TYPE"),
+             ("coordinate-as-pointer", "P3-PTR-REQUIRED"),
+             ("coordinate-mixed-plus", "UINTPTR-ARITHMETIC-TYPE"),
+-            ("coordinate-residue", "USIZE-REMAINDER-SOURCE-PRECISION"),
++            ("coordinate-residue", "UINTPTR-ARITHMETIC-TYPE"),
+             ("coordinate-residue-zero-literal", "UINTPTR-REMAINDER-ZERO"),
+             ("coordinate-offset-unknown", "UINTPTR-ARITHMETIC-PRECISION"),
+             ("coordinate-offset-underflow", "UINTPTR-OFFSET-RANGE"),
+diff --git a/tests/p1907/run.py b/tests/p1907/run.py
+index bc2507a7104f7e09757ffe8655d877b53738bb10..45c91d65ac2f49a64a118d1be7ca3336447f1b7f 100644
+--- a/tests/p1907/run.py
++++ b/tests/p1907/run.py
+@@ -166,8 +166,8 @@ def suite(root, compiler, cc):
+         exercise(root / name, compiler, cc, name)
+     for name in ("wrong-nominal", "local-wrong-nominal"):
+         refusal(root / name, compiler, name, 3, 3, b"[USIZE-EQUALITY-TYPE]")
+-    refusal(root / "inline-operand", compiler, "inline-operand", 3, 3,
+-            b"[USIZE-EQUALITY-SOURCE-PRECISION]")
++    refusal(root / "inline-operand", compiler, "inline-operand", 0, 4,
++            b"[V1-BACKEND-UNSUPPORTED]")
+     refusal(root / "inline-actual", compiler, "inline-actual", 0, 4,
+             b"[V1-BACKEND-UNSUPPORTED]")
+     # The frozen caller-if source now reaches strict native in P1931.
+diff --git a/tests/p1931/cases.py b/tests/p1931/cases.py
+index fc1131cb72c94dff066f54e3d201c96ad1a9650b..a611f50950067ec484b33ad149b2349eefc0a698 100644
+--- a/tests/p1931/cases.py
++++ b/tests/p1931/cases.py
+@@ -83,7 +83,7 @@ def refusals():
+             local.replace("if (reading == bound)", "if (reading)"), (3, 3, "P13-IF-CONDITION")),
+         "inline-conversion": (
+             local.replace("if (reading == bound)", "if (usize(octet) == bound)"),
+-            (3, 3, "USIZE-EQUALITY-SOURCE-PRECISION")),
++            backend),
+         "extra-prefix-call": (
+             local.replace("let octet = sample_octet(load);",
+                           "let extra = sample_octet(load);\n    let octet = sample_octet(load);"), backend),
+diff --git a/tests/p2007/run.py b/tests/p2007/run.py
+index d046ac22a82d69d0a90b4f88ff359cccb79930a5..8585bbc9592103b1302f6c43f42d4969f0d6438e 100644
+--- a/tests/p2007/run.py
++++ b/tests/p2007/run.py
+@@ -119,8 +119,6 @@ def main(compiler, cc, sanitizer, record=None):
+             native(work, cc, sanitizer, watched, expected)
+             print(name, expected.decode().strip().replace("\n", " -> "), flush=True)
+         for name, source, verdict in refused():
+-            if name == "inline-conversion":
+-                verdict = (3, 3, "P5-EXPRESSION-UNSUPPORTED")
+             work = root / name
+             work.mkdir()
+             verify(work, source, compiler, verdict)
+diff --git a/tests/p2011/fixtures.py b/tests/p2011/fixtures.py
+index b474d2780f2e6a91a0a0df81599f12be945ce0ab..7c57036be7dab60e73cea967adcbc92c78e605d1 100644
+--- a/tests/p2011/fixtures.py
++++ b/tests/p2011/fixtures.py
+@@ -131,8 +131,7 @@ def refused():
+             ("wrong-widening-copy", "usize(saved)", "usize(returned)", REJECT),
+             ("backwards-limit", "expanded < usize(156)", "usize(156) < expanded", REJECT),
+             ("fallback-from-peer", "else { u8(69) };", "else { neighbor };", REJECT),
+-            ("inline-conversion", "expanded < usize(156)", "usize(saved) < usize(156)",
+-             (3, 3, "P5-EXPRESSION-UNSUPPORTED")),
++            ("inline-conversion", "expanded < usize(156)", "usize(saved) < usize(156)", REJECT),
+             ("same-byte-unrelated-reader", "let copied = input;", "let copied = u8(160);",
+              (0, 4, "V1-BACKEND-UNSUPPORTED")),
+         ):
+diff --git a/tests/p2177/run.py b/tests/p2177/run.py
+index 4c2c6580d4fdcef9bbf21b7d310076aafc84a08a..c1f677fcd5d01e95ab1e25ae5345505451fd08f5 100644
+--- a/tests/p2177/run.py
++++ b/tests/p2177/run.py
+@@ -452,7 +452,7 @@ def negatives(root, compiler):
+         ("usize(17) / usize(0)", b"USIZE-DIVISION-ZERO"),
+         ("usize(17) % usize(0)", b"USIZE-REMAINDER-ZERO"),
+         ("usize(17) / divisor", b"USIZE-DIVISION-NONZERO"),
+-        ("usize(17) % divisor", b"USIZE-REMAINDER-SOURCE-PRECISION"),
++        ("usize(17) % divisor", b"USIZE-DIVISION-NONZERO"),
+         ("usize(17) != u8(17)", b"ADDR-COMPARISON-TYPE"),
+     )):
+         text = ("fn calculate(divisor: usize) -> unit { "
+diff --git a/tests/p2186/q_current.py b/tests/p2186/q_current.py
+index 17bed031ec6860eba3cd2c55413c9e7d5e11c7dc..6eb737becb6806f486c60ce4a1b7d483a275f7bd 100644
+--- a/tests/p2186/q_current.py
++++ b/tests/p2186/q_current.py
+@@ -45,10 +45,19 @@ def replace_exact(text, old, new):
+ def migrate(text, family):
+     if family == "p603":
+         old = "        for mode, args in (('check', ['--check']), ('c17', [])):"
+-        return replace_exact(text, old, """        if path == 'tests/p504/unknown.nl':
++        text = replace_exact(text, old, """        if path == 'tests/p504/unknown.nl':
+             observe_unknown(compiler, cc, sanitizer, source)
+             continue
+ """ + old)
++        old = "                    if oracle['stage'] == 'source':"
++        return replace_exact(text, old, """                    if name in ('call.nl', 'loan.nl', 'field.nl'):
++                        phase = {
++                            'call.nl': 'error(semantic)[P3-UNKNOWN-CALLEE]',
++                            'loan.nl': 'error(semantic)[P3-UNKNOWN-BINDING]',
++                            'field.nl': 'error(unsupported)[FIELD-PROFILE]',
++                        }[name]
++                        require(phase in result.stderr, f'operand boundary {name}: {result.stderr}')
++                    elif oracle['stage'] == 'source':""")
+     start = text.index('            elif name in ("if_true.nl", "if_false.nl"):')
+     end = text.index("            else:\n                status, category, code", start)
+     return text[:start] + """            elif name in ("if_true.nl", "if_false.nl"):
+diff --git a/tests/p2234/run.py b/tests/p2234/run.py
+index ac274f726dd62f942412e48378cebe6135698e08..b899662155d87654e546e03bedfbd931d4abd0a9 100644
+--- a/tests/p2234/run.py
++++ b/tests/p2234/run.py
+@@ -37,7 +37,7 @@ def success(raw, label, *command):
+     return p.stdout
+ 
+ 
+-def check_refusal(raw, compiler, source):
++def check_refusal(raw, compiler, source, diagnostic):
+     existing = raw / "existing.c"
+     absent = raw / "absent.c"
+     sentinel = b"complete prior C output\x00\xff\n"
+@@ -48,7 +48,7 @@ def check_refusal(raw, compiler, source):
+                         ("absent", ("--emit-c17-to", absent))):
+         p = run(raw, label, compiler, *args, source)
+         assert p.returncode == 3 and not p.stdout, p
+-        assert b"[USIZE-DIVISION-NONZERO]" in p.stderr, p
++        assert b"[" + diagnostic + b"]" in p.stderr, p
+     end = existing.stat()
+     assert (start.st_ino, start.st_mtime_ns, start.st_ctime_ns) == (
+         end.st_ino, end.st_mtime_ns, end.st_ctime_ns)
+@@ -214,7 +214,9 @@ def main(compiler, observer, receipt, cc, sanitizer, *raw_path):
+             if source.stem in positives:
+                 accept(folder, source, compiler, observer, receipt, cc, sanitizer)
+             else:
+-                check_refusal(folder, compiler, source)
++                diagnostic = (b"USIZE-DIVISION-NONZERO" if source.stem == "all-actuals-nonzero"
++                              else b"USIZE-DIVISION-ZERO")
++                check_refusal(folder, compiler, source, diagnostic)
+             print(source.stem, "PASS", flush=True)
+ 
+ 
+diff --git a/tests/p2260/arithmetic_current.py b/tests/p2260/arithmetic_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..634eac3e7007975f833ffc8866abe0177890bb71
+--- /dev/null
++++ b/tests/p2260/arithmetic_current.py
+@@ -0,0 +1,46 @@
++"""Run the frozen usize suites with the current call operand and literal rules."""
++
++from pathlib import Path
++import runpy
++import sys
++
++
++TESTS = Path(__file__).resolve().parents[1]
++TRACE = runpy.run_path(str(TESTS / 'p2143' / 'scalar_native.py'))['positive']
++
++
++def observe_call_operand(compiler, cc, sanitizer, folder, source, expected):
++    flags = [] if sanitizer == 'none' else [
++        '-fno-pie', '-no-pie', f'-fsanitize={sanitizer}', '-fno-sanitize-recover=all',
++    ]
++    callee, operand, value = expected
++    TRACE(compiler, cc, flags, folder, source, ('main', callee),
++          ['call main', f'call {callee}', f'return {callee} {operand}', f'local {value}'])
++
++
++def main():
++    family = sys.argv.pop(1)
++    call_oracle = {'p589': ('f', 2, 5), 'p596': ('scalar', 7, 3)}[family]
++    runner = TESTS / family / 'integration_test.py'
++    code = runner.read_text()
++    old = "            if oracle['candidate_cli']:"
++    assert code.count(old) == 1
++    code = code.replace(old, """            if name == 'call_operand':
++                observe_call_operand(compiler, cc, sanitizer, folder, source, call_oracle)
++                print(json.dumps(dict(source=name, check=0, c17=0, native_value=call_oracle[2],
++                                      frozen_prediction=oracle['expected'])))
++                continue
++""" + old, 1)
++    if family == 'p596':
++        old = "                expected = oracle['expected']"
++        assert code.count(old) == 1
++        code = code.replace(old, old + "\n                if name == 'negative_literal':\n"
++                            "                    expected = 'INTEGER-LITERAL-RANGE'", 1)
++    sys.argv[0] = str(runner)
++    exec(compile(code, str(runner), 'exec'),
++         {'__file__': str(runner), '__name__': '__main__', 'call_oracle': call_oracle,
++          'observe_call_operand': observe_call_operand})
++
++
++if __name__ == '__main__':
++    main()
+diff --git a/tests/p2260/block-divisor.pank b/tests/p2260/block-divisor.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..7d08bfb2f79d47f2c0c037596da21337e0f24eb9
+--- /dev/null
++++ b/tests/p2260/block-divisor.pank
+@@ -0,0 +1,10 @@
++fn remainder(amount: usize, divisor: usize) -> usize {
++    if (usize(0) == divisor) { usize(17) } else {
++        amount % { let copy = divisor; copy }
++    }
++}
++fn main() -> unit {
++    let result = remainder(usize(29), usize(6));
++    let zero_edge = remainder(usize(29), usize(0));
++    result; zero_edge; unit
++}
+diff --git a/tests/p2260/combined-continuation.pank b/tests/p2260/combined-continuation.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..9764bcc635eaf5632a0c6d1be78df8f236746751
+--- /dev/null
++++ b/tests/p2260/combined-continuation.pank
+@@ -0,0 +1,11 @@
++fn continue_after(amount: usize, divisor: usize) -> usize {
++    let zero = usize(0);
++    let copy = divisor;
++    if ({ zero } == divisor) { return usize(17); } else { unit };
++    amount / { copy }
++}
++fn main() -> unit {
++    let result = continue_after(usize(29), usize(6));
++    let zero_edge = continue_after(usize(29), usize(0));
++    result; zero_edge; unit
++}
+diff --git a/tests/p2260/copy-zero.pank b/tests/p2260/copy-zero.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..e956b45b7a1e8bf507f3b22197b5638888519ff9
+--- /dev/null
++++ b/tests/p2260/copy-zero.pank
+@@ -0,0 +1,10 @@
++fn divide(amount: usize, divisor: usize) -> usize {
++    let zero = usize(0);
++    let saved_zero = zero;
++    if (divisor != saved_zero) { amount / divisor } else { usize(17) }
++}
++fn main() -> unit {
++    let result = divide(usize(29), usize(6));
++    let zero_edge = divide(usize(29), usize(0));
++    result; zero_edge; unit
++}
+diff --git a/tests/p2260/copy.pank b/tests/p2260/copy.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..6bf5557bb7d6b7a4b293df76beb1e896904ff8af
+--- /dev/null
++++ b/tests/p2260/copy.pank
+@@ -0,0 +1,34 @@
++fn pass(x: usize) -> usize { x }
++
++fn quotient(amount: usize, lanes: usize) -> usize {
++    let first = lanes;
++    let divisor = first;
++    if (lanes == usize(0)) {
++        usize(0)
++    } else {
++        if (amount == usize(0)) { usize(0) } else { pass(amount) / divisor }
++    }
++}
++
++fn remainder(amount: usize, lanes: usize) -> usize {
++    let saved = lanes;
++    if (usize(0) != saved) { amount % lanes } else { usize(0) }
++}
++
++fn main() -> unit {
++    let share = quotient(usize(29), usize(6));
++    let zero = quotient(usize(29), usize(0));
++    let empty = quotient(usize(0), usize(6));
++    let residual = remainder(usize(29), usize(6));
++    let no_residual = remainder(usize(29), usize(0));
++    let compound = pass(usize(1)) + usize(2);
++    let compared = pass(usize(1)) < pass(usize(2));
++    share;
++    zero;
++    empty;
++    residual;
++    no_residual;
++    compound;
++    compared;
++    unit
++}
+diff --git a/tests/p2260/different-value-after-copy.pank b/tests/p2260/different-value-after-copy.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..6da108c26880470204ea6824b8b3497a973e0982
+--- /dev/null
++++ b/tests/p2260/different-value-after-copy.pank
+@@ -0,0 +1,8 @@
++fn divide(amount: usize, divisor: usize, other: usize) -> usize {
++    let zero = usize(0);
++    if (other != zero) { amount / { divisor } } else { usize(17) }
++}
++fn main() -> unit {
++    let result = divide(usize(29), usize(6), usize(6));
++    result; unit
++}
+diff --git a/tests/p2260/field.pank b/tests/p2260/field.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..a4eaf5ad75fe2db47bacc2f1afa0d007e16aca5b
+--- /dev/null
++++ b/tests/p2260/field.pank
+@@ -0,0 +1,22 @@
++struct Meter { count: m16, marker: u8 }
++
++fn add_one(start: Meter) -> Meter {
++    let next = start@count + m16(1);
++    loan_write(start@count) { |w|
++        replace(w, next);
++        unit
++    };
++    start
++}
++
++fn main() -> unit {
++    let original = Meter { count: m16(17), marker: u8(43) };
++    let updated = add_one(original);
++    let current = updated@count;
++    let sibling = updated@marker;
++    let previous = original@count;
++    current;
++    sibling;
++    previous;
++    unit
++}
+diff --git a/tests/p2260/integers.pank b/tests/p2260/integers.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..d87256e39ef6bf90cb33864eb590329ab40171bc
+--- /dev/null
++++ b/tests/p2260/integers.pank
+@@ -0,0 +1,55 @@
++fn step(base: m8, delta: m8) -> m8 {
++    base + delta
++}
++
++fn compare_signed(left: i16, right: i16) -> bool {
++    left < right
++}
++
++fn select(primary: bool, id: u8) -> u8 {
++    let registered = id;
++    if (primary) {
++        if (registered == u8(37)) { id } else { u8(61) }
++    } else { registered }
++}
++
++fn carry(x: u32) -> u32 { x }
++
++fn main() -> unit {
++    let registered = select(compare_signed(i16(-32768), i16(32767)), u8(37));
++    let alternative = select(u16(200) >= u16(200), u8(19));
++    let fallback = select(u8(8) > u8(9), u8(19));
++    let equality = carry(u32(4294967295)) == u32(4294967295);
++    let inequality = u64(18446744073709551615) != u64(0);
++    let ordering = i32(-2147483648) <= i32(-2147483647);
++    let small_signed = i8(-128) + i8(2);
++    let signed_divide = i8(-17) / i8(5);
++    let signed_remainder = i8(-17) % i8(5);
++    let min_remainder = i64(-9223372036854775808) % i64(-1);
++    let unsigned_product = u16(255) * u16(257);
++    let unsigned_difference = u64(18446744073709551615) - u64(18446744073709551614);
++    let wrapped = step(m8(247), m8(18));
++    let next = step(wrapped, m8(18));
++    let modular_subtract = m16(0) - m16(1);
++    let modular_product = m32(4294967295) * m32(4294967295);
++    let modular_overflow = m64(18446744073709551615) + m64(3);
++    let modular_equal = next == m8(27);
++    registered;
++    alternative;
++    fallback;
++    equality;
++    inequality;
++    ordering;
++    small_signed;
++    signed_divide;
++    signed_remainder;
++    min_remainder;
++    unsigned_product;
++    unsigned_difference;
++    next;
++    modular_subtract;
++    modular_product;
++    modular_overflow;
++    modular_equal;
++    unit
++}
+diff --git a/tests/p2260/normal-join-after-copy.pank b/tests/p2260/normal-join-after-copy.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..657f3593db8baf5cd66e3a678c0c5cfe4fb9f41d
+--- /dev/null
++++ b/tests/p2260/normal-join-after-copy.pank
+@@ -0,0 +1,9 @@
++fn divide(amount: usize, divisor: usize) -> usize {
++    let zero = usize(0);
++    if (divisor != zero) { unit } else { unit };
++    amount / { divisor }
++}
++fn main() -> unit {
++    let result = divide(usize(29), usize(6));
++    result; unit
++}
+diff --git a/tests/p2260/parser_current.py b/tests/p2260/parser_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f55792124006fe9186977a002771c6ba467a32dd
+--- /dev/null
++++ b/tests/p2260/parser_current.py
+@@ -0,0 +1,29 @@
++"""Project the current block operand case without rewriting frozen tests."""
++from pathlib import Path
++import re
++import sys
++
++root = Path(sys.argv[1])
++for name, operator, kind in (
++    ('p504_current', '==', 'EQUALITY'),
++    ('p603_current_v3', '<', 'LESS_THAN'),
++):
++    old = (root / (name + '_trial9.c')).read_text()
++    exercise = '{usize(2)}' + operator + 'usize(2)'
++    marker = '    const char *rejected[] = {'
++    assert old.count(marker) == old.count('"' + exercise + '"') == 1
++    current, count = re.subn(r',\s*' + re.escape(f'"{exercise}"') + r'(?=\};)', '', old)
++    assert count == 1
++    positive = f'''    source = NULL;
++    syntax = NULL;
++    CHECK(tree("{exercise}", false, &source, &syntax));
++    v = nl_syntax_node_view(nl_syntax_tree_root(syntax));
++    CHECK(v && v->kind == NL_SYNTAX_USIZE_{kind});
++    left = nl_syntax_node_view(v->data.equality.left);
++    right = nl_syntax_node_view(v->data.equality.right);
++    CHECK(left && right && left->kind == NL_SYNTAX_BLOCK &&
++          right->kind == NL_SYNTAX_USIZE_LITERAL);
++    nl_syntax_tree_destroy(syntax);
++    nl_source_destroy(source);
++'''
++    (root / (name + '_integer.c')).write_text(current.replace(marker, positive + marker))
+diff --git a/tests/p2260/quantity.pank b/tests/p2260/quantity.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6cd32a0df804f3747f4df6aa93b93e6ed9e1adc
+--- /dev/null
++++ b/tests/p2260/quantity.pank
+@@ -0,0 +1,21 @@
++struct Meter { count: usize, marker: u8 }
++
++fn keep(n: usize) -> usize { n + usize(0) }
++fn keep_block(n: usize) -> usize { { n } + usize(0) }
++
++fn main() -> unit {
++    let width = usize(6);
++    let named = usize(29) / width;
++    let literal = usize(29) / usize(6);
++    let residual = usize(29) % width;
++    let atom = keep(usize(250));
++    let block = keep_block(usize(250));
++    let meter = Meter { count: usize(11), marker: u8(43) };
++    let total = meter@count + loan_write(meter@count) { |w|
++        replace(w, usize(7))
++    };
++    let current = meter@count;
++    let sibling = meter@marker;
++    named; literal; residual; atom; block; total; current; sibling;
++    unit
++}
+diff --git a/tests/p2260/replaced-field.pank b/tests/p2260/replaced-field.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..9e0c21cfa7986b9cd2805cfa5f5fd03e280f263f
+--- /dev/null
++++ b/tests/p2260/replaced-field.pank
+@@ -0,0 +1,15 @@
++struct Limits { width: usize, marker: u8 }
++fn divide(amount: usize, limits: Limits, replacement: usize) -> usize {
++    let tested = limits@width;
++    let zero = usize(0);
++    if (tested != zero) {
++        loan_write(limits@width) { |w| replace(w, replacement); unit };
++        let current = limits@width;
++        amount / { current }
++    } else { usize(17) }
++}
++fn main() -> unit {
++    let input = Limits { width: usize(6), marker: u8(43) };
++    let result = divide(usize(29), input, usize(6));
++    result; unit
++}
+diff --git a/tests/p2260/result-arm-guard.pank b/tests/p2260/result-arm-guard.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..b0389442a31aa1ea8f13ded43815acad51d669a3
+--- /dev/null
++++ b/tests/p2260/result-arm-guard.pank
+@@ -0,0 +1,16 @@
++fn measure(packet: Result<usize, u8>, divisor: usize) -> usize {
++    let zero = usize(0);
++    let same = divisor;
++    if (divisor == zero) { return usize(17); } else { unit };
++    match packet {
++        Err(code) => { usize(23) },
++        Ok(payload) => { payload % { same } },
++    }
++}
++fn main() -> unit {
++    let payload = Result<usize, u8>::Ok(usize(29));
++    let result = measure(payload, usize(6));
++    let zero_edge = measure(payload, usize(0));
++    let error = measure(Result<usize, u8>::Err(u8(13)), usize(6));
++    result; zero_edge; error; unit
++}
+diff --git a/tests/p2260/result-arm.pank b/tests/p2260/result-arm.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..37fe3c879763c48246a4c2ee15e21d019cb0a134
+--- /dev/null
++++ b/tests/p2260/result-arm.pank
+@@ -0,0 +1,19 @@
++fn measure(packet: Result<usize, u8>, use_remainder: bool) -> usize {
++    match packet {
++        Ok(payload) => {
++            let q = payload / usize(6);
++            let r = payload % usize(6);
++            if (use_remainder) { r } else { q }
++        },
++        Err(code) => { usize(17) },
++    }
++}
++fn main() -> unit {
++    let yes = usize(1) < usize(2);
++    let no = usize(2) < usize(1);
++    let payload = Result<usize, u8>::Ok(usize(29));
++    let result = measure(payload, no);
++    let residual = measure(payload, yes);
++    let error = measure(Result<usize, u8>::Err(u8(13)), no);
++    result; residual; error; unit
++}
+diff --git a/tests/p2260/run.py b/tests/p2260/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..01e01867bf3027b8e2ee6712bacfc6f2a842146a
+--- /dev/null
++++ b/tests/p2260/run.py
+@@ -0,0 +1,127 @@
++"""Exercise ordinary integer values through CLI, owned metadata and native C."""
++from contextlib import nullcontext
++from pathlib import Path
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++HERE = Path(__file__).resolve().parent
++SUPPORT = runpy.run_path(str(HERE.parent / 'p2234' / 'run.py'))
++run, success = SUPPORT['run'], SUPPORT['success']
++
++HISTORICAL = {
++    'fresh-numerator': 'p1596/source/fresh-numerator.nl',
++    'local-remainder': 'p1572/source/dynamic-divisor.nl',
++    'helper-remainder': 'p1579/source/named-divisor.nl',
++    'helper-division': 'p1694/source/named-divisor.nl',
++}
++
++EXPECTED = {
++    'integers': {
++        'registered': 37, 'alternative': 61, 'fallback': 19, 'equality': 1,
++        'inequality': 1, 'ordering': 1, 'small_signed': -126,
++        'signed_divide': -3, 'signed_remainder': -2, 'min_remainder': 0,
++        'unsigned_product': 65535, 'unsigned_difference': 1, 'next': 27,
++        'modular_subtract': 65535, 'modular_product': 1,
++        'modular_overflow': 2, 'modular_equal': 1,
++    },
++    'copy': {'share': 4, 'zero': 0, 'empty': 0, 'residual': 5,
++             'no_residual': 0, 'compound': 3, 'compared': 1},
++    'field': {'current': 18, 'sibling': 43, 'previous': 17},
++    'fresh-numerator': {'value': 2},
++    'local-remainder': {'result': 4},
++    'helper-remainder': {'result': 5},
++    'helper-division': {'count': 34, 'copy': 34},
++    'quantity': {'named': 4, 'literal': 4, 'residual': 5, 'atom': 250,
++                 'block': 250, 'total': 22, 'current': 7, 'sibling': 43},
++    'copy-zero': {'result': 4, 'zero_edge': 17},
++    'block-divisor': {'result': 5, 'zero_edge': 17},
++    'combined-continuation': {'result': 4, 'zero_edge': 17},
++    'result-arm': {'result': 4, 'residual': 5, 'error': 17},
++    'result-arm-guard': {'result': 5, 'zero_edge': 17, 'error': 23},
++}
++
++
++def exercise(raw, name, expected, compiler, observer, cc, sanitizer):
++    raw.mkdir()
++    source = HERE.parent / HISTORICAL[name] if name in HISTORICAL else HERE / (name + '.pank')
++    assert not success(raw, 'check', compiler, '--check', source)
++    emitted = success(raw, 'emit', compiler, source)
++    named = raw / 'named.c'
++    assert not success(raw, 'named', compiler, '--emit-c17-to', named, source)
++    assert emitted and emitted == named.read_bytes()
++    owned = success(raw, 'owned', observer, source)
++    code = SUPPORT['observe_scalar_results'](emitted.decode(), owned, expected)
++    native = SUPPORT['native']
++    native(raw, source, cc, sanitizer, 'pristine', emitted, b'')
++    native(raw, source, cc, sanitizer, 'observed', code.encode(), b'')
++    print(name, 'CHECK, owned, strict C17 O0/O2 and native values', flush=True)
++
++
++def refusal(raw, text, diagnostic, compiler):
++    raw.mkdir()
++    source = raw / 'control.pank'
++    source.write_text(text)
++    existing, absent = raw / 'existing.c', raw / 'absent.c'
++    original = b'complete prior C output\x00\xff\n'
++    existing.write_bytes(original)
++    before = existing.stat()
++    for label, flags in (('check', ('--check',)), ('emit', ()),
++                         ('named', ('--emit-c17-to', existing)),
++                         ('absent', ('--emit-c17-to', absent))):
++        observed = run(raw, label, compiler, *flags, source)
++        assert observed.returncode == 3 and not observed.stdout, observed
++        assert ('[' + diagnostic + ']').encode() in observed.stderr, observed
++    after = existing.stat()
++    assert (before.st_ino, before.st_mtime_ns, before.st_ctime_ns) == (
++        after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
++    assert existing.read_bytes() == original and not absent.exists()
++    assert not list(raw.glob('*.tmp.*'))
++    print(raw.name, diagnostic, 'stdout/named output preserved', flush=True)
++
++
++def main(compiler, observer, host, sanitizer, *raw_path):
++    scope = nullcontext(raw_path[0]) if raw_path else TemporaryDirectory(prefix='p2260-')
++    with scope as output:
++        root = Path(output).resolve()
++        root.mkdir(parents=True, exist_ok=True)
++        for name, values in EXPECTED.items():
++            exercise(root / name, name, values, compiler, observer, host, sanitizer)
++        for name, spelling, diagnostic in (
++            ('mismatched-width', 'u8(2) == u16(2)', 'INTEGER-OPERAND-TYPE'),
++            ('mismatched-family', 'm8(2) == u8(2)', 'INTEGER-OPERAND-TYPE'),
++            ('signed-literal-range', 'i8(-129)', 'INTEGER-LITERAL-RANGE'),
++            ('modular-literal-range', 'm8(256)', 'INTEGER-LITERAL-RANGE'),
++            ('unsigned-literal-range', 'u64(18446744073709551616)', 'INTEGER-LITERAL-RANGE'),
++            ('unsigned-overflow', 'u8(255) + u8(1)', 'INTEGER-ARITHMETIC-RANGE'),
++            ('signed-overflow', 'i8(-128) - i8(1)', 'INTEGER-ARITHMETIC-RANGE'),
++            ('signed-min-overflow', 'i64(-9223372036854775808) / i64(-1)',
++             'INTEGER-ARITHMETIC-RANGE'),
++            ('modular-ordering', 'm32(7) < m32(8)', 'INTEGER-OPERATOR-TYPE'),
++            ('modular-remainder', 'm8(7) % m8(3)', 'INTEGER-OPERATOR-TYPE'),
++            ('zero-divisor', 'i8(2) / i8(0)', 'INTEGER-DIVISOR-ZERO'),
++        ):
++            refusal(root / name, 'fn main() -> unit { ' + spelling + '; unit }\n',
++                    diagnostic, compiler)
++        source = (HERE / 'copy.pank').read_text()
++        different_value = source.replace('lanes == usize(0)', 'amount == usize(0)')
++        refusal(root / 'different-value', different_value, 'USIZE-DIVISION-ZERO', compiler)
++        refusal(root / 'different-value-favorable-calls', different_value.replace(
++            'quotient(usize(29), usize(0))', 'quotient(usize(29), usize(9))'),
++            'USIZE-DIVISION-NONZERO', compiler)
++        refusal(root / 'no-guard-after-join', source.replace(
++            'if (lanes == usize(0)) {\n        usize(0)\n    } else {\n'
++            '        if (amount == usize(0)) { usize(0) } else { pass(amount) / divisor }\n'
++            '    }', 'if (lanes == usize(0)) { unit } else { unit }; pass(amount) / divisor'),
++                'USIZE-DIVISION-ZERO', compiler)
++        refusal(root / 'unproved-overflow',
++                'fn bad(x: u8, y: u8) -> u8 { x + y }\n'
++                'fn main() -> unit { bad(u8(2), u8(3)); unit }\n',
++                'INTEGER-ARITHMETIC-PRECISION', compiler)
++        for name in ('different-value-after-copy', 'normal-join-after-copy', 'replaced-field'):
++            refusal(root / name, (HERE / (name + '.pank')).read_text(),
++                    'USIZE-DIVISION-NONZERO', compiler)
++
++
++if __name__ == '__main__':
++    main(*sys.argv[1:])
