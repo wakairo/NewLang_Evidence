@@ -1,0 +1,5 @@
+# C baseline calibration for #2256
+
+Protected compiler commit 3452a83fee2679057ff1c5366d1f7026cee774f2, tree b6bb3c7b254ef9e05adb9c1926fb4a25102b544a. GitHub commit tarball, with all the newlangc units from the fixed CMakeLists. The first attempt found CMake unavailable. GCC Debian 14.2.0-19 compiled those units using -std=c17 -O1 -pedantic-errors -Wall -Wextra -Werror -Iinclude. Newlangc binary SHA-256 534b2811ef989dd891fe47bb8866152ee4669fef320bee0483c1c255650f6551.
+
+The 22 initial observations in raw/observations.json use ordinary --check and C17 emission. The local calibration script uses published spec examples and C-authored minimal probes. Native tests p2234, p1184 and p2199 use their existing project fixture and oracle. This is C calibration, not a new independent author run. Compiled and executable artifacts can be rebuilt and are excluded. Existing unchanged fixtures and test code are in the pinned Compiler commit. Recording destination: https://github.com/wakairo/NewLang_Compiler/issues/2256
