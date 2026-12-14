@@ -1,0 +1,51 @@
+struct Meter { level: u8 }
+
+fn reset_meter(active: bool) -> unit {
+    match try_allocate_one<Meter>() {
+        None => { unit },
+        Some(grant) => {
+            let OneBacking { allocation, raw } = grant;
+            let empty = into_slot<Meter>(raw);
+            let life = lifetime_domain();
+            let root = loan_read(life) { |stable|
+                initialize(empty, Meter { level: u8(17) }, stable)
+            };
+            let address = root;
+            let old = loan_read(life) { |outer|
+                if (active) {
+                    loan_read(life) { |inside|
+                        let target = ref_from_ptr(write, address, outer);
+                        let observer = ref_from_ptr(read, root, inside);
+                        let previous = replace(target, Meter { level: u8(46) });
+                        let updated = read(observer);
+                        assert(updated@level == u8(46));
+                        previous
+                    }
+                } else {
+                    let observer = ref_from_ptr(read, address, outer);
+                    read(observer)
+                }
+            };
+            let current = loan_read(life) { |stable|
+                let observer = ref_from_ptr(read, address, stable);
+                read(observer)
+            };
+            let expected = if (active) { u8(46) } else { u8(17) };
+            assert(old@level == u8(17));
+            assert(current@level == expected);
+            let empty_again = loan_exclusive_read(life) { |ending|
+                destroy(address, ending)
+            };
+            let full_raw = erase_slot<Meter>(empty_again);
+            finalize_domain(life);
+            deallocate(allocation, full_raw);
+            unit
+        },
+    }
+}
+
+fn main() -> unit {
+    reset_meter(u8(3) == u8(3));
+    reset_meter(u8(3) == u8(4));
+    unit
+}
