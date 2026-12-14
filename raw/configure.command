@@ -1,0 +1,1 @@
+CC=gcc cmake -S . -B "$trial_build" -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=OFF
