@@ -1,0 +1,1441 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5846eee22510cdaaf98f7454cff7e3aaa5d9aa43..06c8614264001094409afc623a3a88660ff128c1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2466,6 +2466,17 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2208/replace-bound-control.nl")
+     add_test(NAME p2227_u16_namespace_rollback.unit COMMAND p733_driver_test reject
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2227/unused-u16-collision.nl")
++    add_executable(p2234_owned tests/p2234/owned.c)
++    target_link_libraries(p2234_owned PRIVATE newlang_semantic newlang_parser)
++    set(p2234_serial "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2234/serial_rate_guard.pank")
++    add_test(NAME p2234_guarded_division.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2234/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe> $<TARGET_FILE:p2234_owned>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2234_guarded_division_rollback.unit COMMAND p2119_owned rollback
++        "${p2234_serial}")
++    add_test(NAME p2234_guarded_division_named_output.unit COMMAND p694_fault_test
++        "${p2234_serial}" "${CMAKE_CURRENT_BINARY_DIR}/p2234-rollback-output.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+@@ -2847,6 +2858,9 @@ include(tests/p1455/CMakeLists.txt)
+         p2177_frozen_if_native.integration p2177_stdout_oom.unit
+         PROPERTIES TIMEOUT 480)
+     set_tests_properties(p2227_route7.integration PROPERTIES TIMEOUT 240)
++    set_tests_properties(p2234_guarded_division.integration
++        p2234_guarded_division_rollback.unit p2234_guarded_division_named_output.unit
++        PROPERTIES TIMEOUT 240)
+     set_tests_properties(p1756_delegated_policy_rollback.unit PROPERTIES TIMEOUT 180)
+     # Full registration/invocation/named-output fault enumeration with host
+     # ASan checks thousands of independent retries. Keep every location and
+diff --git a/src/division_usize_internal.h b/src/division_usize_internal.h
+index 39e78f5b07d7c6746cf9d1565a3d559c1220569e..c64ef039e8f9cd642584b86d39c7768814852759 100644
+--- a/src/division_usize_internal.h
++++ b/src/division_usize_internal.h
+@@ -42,6 +42,32 @@ bool nl_usize_replay_arithmetic_valid(const NLCheckedFragment *,
+ bool nl_usize_division_operands(const NLCheckedFragment *,
+                                 const NLSemanticContext *, const NLSyntaxNode *,
+                                 NLCheckedNodeId, NLCheckedNodeId);
++/* The existing arithmetic receipt can privately refer to an ordinary
++ * nonzero IF edge and the exact scalar binding read by its comparison. */
++typedef struct {
++    const NLCheckedFragment *owner;
++    NLCheckedNodeId conditional, continuation_block;
++    size_t arm;
++    NLSymbolId symbol;
++    NLPlaceId place;
++    NLIncarnationId incarnation;
++    NLValueFactId fact;
++    NLValueId value;
++} NLUsizeNonzeroGuard;
++bool nl_usize_nonzero_guard(const NLCheckedFragment *,
++                            const NLSemanticContext *, NLCheckedNodeId,
++                            NLUsizeNonzeroGuard *);
++bool nl_usize_nonzero_operand(const NLSemanticContext *,
++                              const NLCheckedNodeView *,
++                              const NLUsizeNonzeroGuard *);
++bool nl_ordinary_division_operands(const NLCheckedFragment *,
++                                   const NLSemanticContext *,
++                                   const NLSyntaxNode *, NLCheckedNodeId,
++                                   NLCheckedNodeId);
++NLCheckStatus nl_ordinary_division_capture(NLCheckedFragment *, NLCheckedNodeId,
++                                           const NLSyntaxNode *,
++                                           const NLSemanticContext *,
++                                           const NLUsizeNonzeroGuard *);
+ bool nl_usize_remainder_operands(const NLCheckedFragment *,
+                                  const NLSemanticContext *,
+                                  const NLSyntaxNode *, NLCheckedNodeId,
+diff --git a/src/parser.c b/src/parser.c
+index 94d6cdf47d113e048e0db280e030f9e689b1eda6..a0fbdcce4e81aad4bdab315039757a7be2743fea 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -1626,7 +1626,9 @@ ordinary_name:
+     if (peek(parser) && expression_extension(parser) && !punct(parser, ';') &&
+         !punct(parser, '=') &&
+         !(flat_atom && flat_operator(parser) &&
+-          result->view.kind == NL_SYNTAX_EXPR_NAME) &&
++          (result->view.kind == NL_SYNTAX_EXPR_NAME ||
++           (punct(parser, '/') &&
++            result->view.kind == NL_SYNTAX_FIELD_DESIGNATOR))) &&
+         !(parser->match_scrutinee && punct(parser, '{'))) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+              "P5-EXPRESSION-UNSUPPORTED", "expression extension outside P5");
+@@ -1644,6 +1646,11 @@ static bool equality_operand(const NLSyntaxNode *operand)
+            kind == NL_SYNTAX_USIZE_LITERAL;
+ }
+ 
++static bool usize_name_or_literal(NLSyntaxKind kind)
++{
++    return kind == NL_SYNTAX_EXPR_NAME || kind == NL_SYNTAX_USIZE_LITERAL;
++}
++
+ /* One flat operation, no precedence grammar.
+  * Compound operands and chaining remain unsupported source profiles. */
+ static NLSyntaxNode *source_expression(NLParser *parser)
+@@ -1681,12 +1688,14 @@ static NLSyntaxNode *source_expression(NLParser *parser)
+     NLSyntaxNode *right = source_primary(parser, true);
+     if (right == NULL)
+         return NULL;
+-    if (!equality_operand(left) || !equality_operand(right) ||
+-        ((division || remainder) &&
+-         ((left->view.kind != NL_SYNTAX_EXPR_NAME &&
+-           left->view.kind != NL_SYNTAX_USIZE_LITERAL) ||
+-          right->view.kind != NL_SYNTAX_USIZE_LITERAL)) ||
+-        flat_operator(parser)) {
++    const bool operands =
++        division    ? ((usize_name_or_literal(left->view.kind) ||
++                        left->view.kind == NL_SYNTAX_FIELD_DESIGNATOR) &&
++                       usize_name_or_literal(right->view.kind))
++        : remainder ? (usize_name_or_literal(left->view.kind) &&
++                       right->view.kind == NL_SYNTAX_USIZE_LITERAL)
++                    : equality_operand(left) && equality_operand(right);
++    if (!operands || flat_operator(parser)) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, operator_span,
+              remainder        ? "USIZE-REMAINDER-SOURCE-PRECISION"
+              : division       ? "USIZE-DIVISION-SOURCE-PRECISION"
+@@ -1697,8 +1706,11 @@ static NLSyntaxNode *source_expression(NLParser *parser)
+              : less           ? "USIZE-LESS-THAN-SOURCE-PRECISION"
+              : inequality     ? "ADDR-INEQUALITY-SOURCE-PRECISION"
+                               : "USIZE-EQUALITY-SOURCE-PRECISION",
+-             "only one flat binary operation of names or typed literals is "
+-             "supported");
++             division
++                 ? "one flat quotient requires a name, literal, or field "
++                   "dividend and a name or literal divisor"
++                 : "only one flat binary operation of names or typed literals "
++                   "is supported");
+         return NULL;
+     }
+     NLSyntaxNode *result = node(
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 4ecfe798424117fd44ab8c95f6a4254b0759e810..1e82e1f6cc923b04efd1483325aac612672d8bb7 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -67,6 +67,11 @@ typedef struct {
+     NLValueId selected;
+ } OwnerChoice;
+ 
++typedef struct NonzeroPath {
++    NLUsizeNonzeroGuard guard;
++    struct NonzeroPath *outer;
++} NonzeroPath;
++
+ typedef struct Check {
+     NLCheckedFragment *origin_root, *origin_invocation;
+     NLCheckedNodeId origin_call;
+@@ -76,6 +81,9 @@ typedef struct Check {
+     NLCheckedFragment *artifact;
+     const NLSource *source;
+     const NLSemanticContext *guard_entry; /* synchronous actual IF prefix */
++    NonzeroPath *nonzero_path; /* borrowed through the current lexical walk */
++    const NLSyntaxView *nonzero_item;
++    NLUsizeNonzeroGuard *normal_nonzero; /* current block item's output */
+     OwnerChoice *owner_choice;
+     size_t depth;
+     size_t binding_floor, namespace_floor;
+@@ -3962,10 +3970,9 @@ static NLCheckedNodeId local_coordinate_arithmetic(Check *check,
+     return local_scalar_result(check, syntax->span, left, right, kind, result);
+ }
+ 
+-/* Division and remainder by a nonzero literal work for Unknown numerators.
+- * The Known-only +/- rules are separate. */
+-static NLCheckedNodeId usize_literal_divisor(Check *check,
+-                                             const NLSyntaxNode *source)
++/* The fixed-divisor receipts and the ordinary guarded quotient share the
++ * checked arithmetic result. Remainder retains its fixed-divisor contract. */
++static NLCheckedNodeId usize_divisor(Check *check, const NLSyntaxNode *source)
+ {
+     const NLSyntaxView *s = nl_syntax_node_view(source);
+     const bool remainder = s->kind == NL_SYNTAX_USIZE_REMAINDER;
+@@ -3992,32 +3999,59 @@ static NLCheckedNodeId usize_literal_divisor(Check *check,
+                        : "/ requires exact core usize operands");
+         return 0;
+     }
+-    const bool valid = remainder
+-                           ? nl_usize_remainder_operands(check->artifact, c,
+-                                                         source, left, right)
+-                           : nl_usize_division_operands(check->artifact, c,
+-                                                        source, left, right);
++    const bool named = b.kind == NL_CHECKED_IDENTIFIER;
++    const bool ordinary =
++        !remainder && (named || a.kind == NL_CHECKED_FIELD_READ);
++    const bool valid =
++        remainder  ? nl_usize_remainder_operands(check->artifact, c, source,
++                                                 left, right)
++        : ordinary ? nl_ordinary_division_operands(check->artifact, c, source,
++                                                   left, right)
++                   : nl_usize_division_operands(check->artifact, c, source,
++                                                left, right);
+     if (!valid) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
+              s->data.equality.operator_span,
+              remainder ? "USIZE-REMAINDER-PRECISION"
+                        : "USIZE-DIVISION-PRECISION",
+-             "operation requires a dependency-free usize Copy or literal "
+-             "numerator and a typed literal divisor");
++             ordinary ? "quotient operands need exact dependency-free usize "
++                        "values"
++                      : "operation requires a dependency-free usize Copy or "
++                        "literal numerator and a typed literal divisor");
+         return 0;
+     }
++    const NLUsizeNonzeroGuard *guard = NULL;
++    if (named) {
++        for (const NonzeroPath *p = check->nonzero_path; p; p = p->outer)
++            if (nl_usize_nonzero_operand(c, &b, &p->guard)) {
++                guard = &p->guard;
++                break;
++            }
++        if (!guard || !check->in_function_body || check->loop ||
++            check->allocated_slice) {
++            fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT,
++                 s->data.equality.operator_span, "USIZE-DIVISION-NONZERO",
++                 "this current divisor requires a nonzero guard on the "
++                 "continuing path");
++            return 0;
++        }
++    }
+     const NLSemanticValueView numerator = c->values[a.results[0].value - 1];
+-    const size_t divisor = c->values[b.results[0].value - 1].scalar_value;
+-    if (!divisor) {
++    const NLSemanticValueView divisor = c->values[b.results[0].value - 1];
++    if (!guard && !divisor.scalar_value) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, s->data.equality.operator_span,
+              remainder ? "USIZE-REMAINDER-ZERO" : "USIZE-DIVISION-ZERO",
+              "usize divisor must be nonzero");
+         return 0;
+     }
+-    const bool known = numerator.scalar_known;
+-    const size_t answer = !known      ? 0
+-                          : remainder ? numerator.scalar_value % divisor
+-                                      : numerator.scalar_value / divisor;
++    /* A concrete zero caller can still have a hypothetical normal edge. Its
++     * quotient has no concrete value in that world. */
++    const bool known = numerator.scalar_known && divisor.scalar_known &&
++                       divisor.scalar_value != 0;
++    const size_t answer = !known ? 0
++                          : remainder
++                              ? numerator.scalar_value % divisor.scalar_value
++                              : numerator.scalar_value / divisor.scalar_value;
+     const NLValueId value = new_value(
+         check,
+         (NLSemanticValueView){
+@@ -4042,17 +4076,15 @@ static NLCheckedNodeId usize_literal_divisor(Check *check,
+                                 .has_scalar_result = true,
+                                 .scalar_result = {type, known, answer}});
+     if (id && !host(check,
+-                    nl_usize_arithmetic_capture(check->artifact, id, source, c),
++                    ordinary ? nl_ordinary_division_capture(check->artifact, id,
++                                                            source, c, guard)
++                             : nl_usize_arithmetic_capture(check->artifact, id,
++                                                           source, c),
+                     s->span))
+         return 0;
+     return id;
+ }
+ 
+-static NLCheckedNodeId usize_division(Check *check, const NLSyntaxNode *source)
+-{
+-    return usize_literal_divisor(check, source);
+-}
+-
+ static NLCheckedNodeId usize_arithmetic(Check *check,
+                                         const NLSyntaxNode *source)
+ {
+@@ -4438,10 +4470,9 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+                node->kind == NL_SYNTAX_USIZE_LESS_THAN ||
+                node->kind == NL_SYNTAX_USIZE_ORDERING) {
+         result = scalar_comparison(check, node);
+-    } else if (node->kind == NL_SYNTAX_USIZE_DIVISION) {
+-        result = usize_division(check, syntax);
+-    } else if (node->kind == NL_SYNTAX_USIZE_REMAINDER) {
+-        result = usize_literal_divisor(check, syntax);
++    } else if (node->kind == NL_SYNTAX_USIZE_DIVISION ||
++               node->kind == NL_SYNTAX_USIZE_REMAINDER) {
++        result = usize_divisor(check, syntax);
+     } else if (node->kind == NL_SYNTAX_USIZE_ADDITION ||
+                node->kind == NL_SYNTAX_USIZE_SUBTRACTION ||
+                node->kind == NL_SYNTAX_USIZE_MULTIPLICATION) {
+@@ -5435,8 +5466,13 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+     const size_t previous_floor = check->binding_floor;
+     const NLSyntaxView *saved_block = check->current_block;
+     const NLCheckedNodeId saved_previous = check->block_previous;
++    NonzeroPath *const saved_nonzero = check->nonzero_path;
++    const NLSyntaxView *const saved_item = check->nonzero_item;
++    NLUsizeNonzeroGuard *const saved_normal = check->normal_nonzero;
+     check->current_block = syntax;
+     check->block_previous = 0;
++    check->nonzero_item = NULL;
++    check->normal_nonzero = NULL;
+     const size_t floor =
+         check->has_arm_floor ? check->arm_floor : c->binding_count;
+     check->has_arm_floor = false;
+@@ -5468,6 +5504,14 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+                                    &v->data.binding.name, 1, 0))
+             check->ptr_value_demand =
+                 nl_syntax_node_view(v->data.binding.initializer);
++        NLUsizeNonzeroGuard guard = {0};
++        check->nonzero_item =
++            v->kind == NL_SYNTAX_BINDING
++                ? nl_syntax_node_view(v->data.binding.initializer)
++            : v->kind == NL_SYNTAX_STATEMENT
++                ? nl_syntax_node_view(v->data.statement.expression)
++                : NULL;
++        check->normal_nonzero = &guard;
+         const NLCheckedNodeId child =
+             v->kind == NL_SYNTAX_CONTINUE || v->kind == NL_SYNTAX_BREAK
+                 ? source_control(check, v)
+@@ -5475,6 +5519,8 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+             : v->kind == NL_SYNTAX_STATEMENT ? source_statement(check, v)
+                                              : source_binding(check, v);
+         check->ptr_value_demand = saved_demand;
++        check->nonzero_item = NULL;
++        check->normal_nonzero = NULL;
+         if (child == 0)
+             goto cleanup;
+         if (previous == 0)
+@@ -5484,6 +5530,16 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+         previous = child;
+         check->block_previous = child;
+         ++view(check, id)->item_count;
++        if (guard.owner) {
++            NonzeroPath *path = malloc(sizeof(*path));
++            if (!path) {
++                (void)host(check, NL_CHECK_OUT_OF_MEMORY, v->span);
++                goto cleanup;
++            }
++            guard.continuation_block = id;
++            *path = (NonzeroPath){guard, check->nonzero_path};
++            check->nonzero_path = path;
++        }
+         if (check->custody_pending != 0) {
+             if (!custody_continue_block(
+                     check, syntax, nl_syntax_next_argument(item), floor, id))
+@@ -5522,6 +5578,13 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->returned = check->returned;
+     }
+ cleanup:
++    while (check->nonzero_path != saved_nonzero) {
++        NonzeroPath *path = check->nonzero_path;
++        check->nonzero_path = path->outer;
++        free(path);
++    }
++    check->nonzero_item = saved_item;
++    check->normal_nonzero = saved_normal;
+     check->binding_floor = previous_floor;
+     check->current_block = saved_block;
+     check->block_previous = saved_previous;
+@@ -7556,6 +7619,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     if (id == 0)
+         return 0;
+     NLSemanticContext *c = check->context;
++    NonzeroPath nonzero = {.outer = check->nonzero_path};
++    (void)nl_usize_nonzero_guard(check->artifact, c, id, &nonzero.guard);
+     if (!host(check, nl_if_field_prepare(check->artifact, id, c), syntax->span))
+         return 0;
+     const NLSyntaxNode *arms[] = {syntax->data.conditional.then_block,
+@@ -7567,6 +7632,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         Check branch = *check;
+         branch.owner_choice = NULL;
+         branch.guard_entry = c;
++        if (nonzero.guard.owner && i == nonzero.guard.arm)
++            branch.nonzero_path = &nonzero;
+         branch.context = NULL;
+         branch.artifact = NULL;
+         if (!host(&branch, nl_sem_clone(c, &branch.context), syntax->span))
+@@ -7686,7 +7753,11 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+             return 0;
+         check->artifact->exits = NULL;
+         check->artifact->loop_returns = NULL;
++        const bool guarded = nonzero.guard.owner && sole == nonzero.guard.arm;
++        if (guarded)
++            check->nonzero_path = &nonzero;
+         NLCheckedNodeId body = expression(check, arms[sole]);
++        check->nonzero_path = nonzero.outer;
+         nl_control_exits_destroy(check->artifact->exits);
+         check->artifact->exits = proof;
+         nl_control_exits_destroy(check->artifact->loop_returns);
+@@ -7702,6 +7773,10 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         if (!host(check, nl_if_return_finish(check->artifact, id, c),
+                   syntax->span))
+             return 0;
++        if (guarded && check->normal_nonzero && check->nonzero_item == syntax &&
++            nl_control_exits_only_return(evidence[1 - sole]->exits,
++                                         check->function_target))
++            *check->normal_nonzero = nonzero.guard;
+         if (check->result_world &&
+             (product_exit || nl_ordinary_copy_product_type(c, result.type) ||
+              nl_if_return_caller_change(check->artifact)))
+diff --git a/src/usize_addition.c b/src/usize_addition.c
+index e5712f903a8c59431b8f74b1018587a41cf3894f..9398c22f6f641e6ff76b731c86adbfcd916322ec 100644
+--- a/src/usize_addition.c
++++ b/src/usize_addition.c
+@@ -1,5 +1,6 @@
+ #include "newlang/usize_addition.h"
+ #include "c17_local_field_internal.h"
++#include "control.h"
+ #include "copy_body_internal.h"
+ #include "division_usize_internal.h"
+ #include "guarded_usize_internal.h"
+@@ -9,6 +10,7 @@
+ #include "newlang/usize_remainder.h"
+ #include "newlang/usize_subtraction.h"
+ #include "pure_u8_internal.h"
++#include "scalar_comparison_internal.h"
+ #include "semantic_internal.h"
+ #include "syntax_internal.h"
+ 
+@@ -62,6 +64,8 @@ typedef struct NLUsizeAdditionProof {
+     NLValueId binding_values[2];
+     bool guarded;
+     bool numerator_known, result_known;
++    bool ordinary_division, divisor_known;
++    NLUsizeNonzeroGuard nonzero;
+     const NLCheckedFragment *guard_parent;
+     NLCheckedNodeId conditional;
+     size_t function, limit, step;
+@@ -81,6 +85,9 @@ static bool node_value(const NLCheckedFragment *, const NLSemanticContext *,
+                        NLCheckedNodeId, NLValueId *);
+ static bool literal(const NLCheckedFragment *, const NLSemanticContext *,
+                     const NLCheckedNodeView *, const NLSyntaxNode *, size_t *);
++static const NLCheckedNodeView *usize_zero_test(const NLCheckedFragment *,
++                                                const NLSemanticContext *,
++                                                NLCheckedNodeId, size_t *);
+ 
+ static bool fixed_divisor(NLUsizeOperation operation)
+ {
+@@ -121,10 +128,10 @@ static void destroy(NLCheckedFragment *f)
+     }
+ }
+ 
+-NLCheckStatus nl_usize_arithmetic_capture(NLCheckedFragment *f,
+-                                          NLCheckedNodeId id,
+-                                          const NLSyntaxNode *syntax,
+-                                          const NLSemanticContext *working)
++static NLCheckStatus
++capture_arithmetic(NLCheckedFragment *f, NLCheckedNodeId id,
++                   const NLSyntaxNode *syntax, const NLSemanticContext *working,
++                   bool ordinary, const NLUsizeNonzeroGuard *nonzero)
+ {
+     const NLCheckedNodeView *n = nl_checked_node_view(f, id);
+     const NLSyntaxView *s = nl_syntax_node_view(syntax);
+@@ -135,12 +142,16 @@ NLCheckStatus nl_usize_arithmetic_capture(NLCheckedFragment *f,
+         sizeof(arithmetic_operation) / sizeof(*arithmetic_operation);
+     while (op < count && arithmetic_operation[op].checked != n->kind)
+         ++op;
+-    if (op == count || arithmetic_operation[op].syntax != s->kind)
++    if (op == count || arithmetic_operation[op].syntax != s->kind ||
++        (ordinary && op != NL_USIZE_DIVIDE))
+         return NL_CHECK_INTERNAL_ERROR;
+     NLUsizeAdditionProof *p = calloc(1, sizeof(*p));
+     if (!p)
+         return NL_CHECK_OUT_OF_MEMORY;
+     p->operation = (NLUsizeOperation)op;
++    p->ordinary_division = ordinary;
++    if (nonzero)
++        p->nonzero = *nonzero;
+     p->result_known = n->scalar_result.known;
+     p->syntax = syntax;
+     /* f->context is the publication destination; CHECK still operates on its
+@@ -168,6 +179,8 @@ NLCheckStatus nl_usize_arithmetic_capture(NLCheckedFragment *f,
+         v->numbers[i] = value.scalar_value;
+         if (!i)
+             p->numerator_known = value.scalar_known;
++        else
++            p->divisor_known = value.scalar_known;
+         if (a->kind == NL_CHECKED_IDENTIFIER) {
+             NLSemanticBindingView b;
+             NLSemanticPlaceView place;
+@@ -187,7 +200,8 @@ NLCheckStatus nl_usize_arithmetic_capture(NLCheckedFragment *f,
+             v->incarnations[i] = place.incarnation;
+             v->facts[i] = place.current_fact;
+             p->binding_values[i] = b.value;
+-        } else if (a->kind != NL_CHECKED_USIZE_LITERAL)
++        } else if (a->kind != NL_CHECKED_USIZE_LITERAL &&
++                   !(ordinary && !i && a->kind == NL_CHECKED_FIELD_READ))
+             goto invalid;
+         if (i == 0)
+             v->operands[1] = a->next_argument;
+@@ -201,6 +215,23 @@ invalid:
+     return NL_CHECK_INTERNAL_ERROR;
+ }
+ 
++NLCheckStatus nl_usize_arithmetic_capture(NLCheckedFragment *f,
++                                          NLCheckedNodeId id,
++                                          const NLSyntaxNode *syntax,
++                                          const NLSemanticContext *working)
++{
++    return capture_arithmetic(f, id, syntax, working, false, NULL);
++}
++
++NLCheckStatus nl_ordinary_division_capture(NLCheckedFragment *f,
++                                           NLCheckedNodeId id,
++                                           const NLSyntaxNode *syntax,
++                                           const NLSemanticContext *working,
++                                           const NLUsizeNonzeroGuard *nonzero)
++{
++    return capture_arithmetic(f, id, syntax, working, true, nonzero);
++}
++
+ static const NLUsizeAdditionProof *find(const NLCheckedFragment *f,
+                                         NLCheckedNodeId id)
+ {
+@@ -406,8 +437,143 @@ static const NLFunctionBody *arm_arithmetic_owner(
+ static bool unguarded_receipt(const NLCheckedFragment *f,
+                               const NLUsizeAdditionProof *p)
+ {
+-    return p && !p->guarded && p->context == f->context &&
+-           p->issued.origin == f;
++    return p && !p->guarded && !p->ordinary_division &&
++           p->context == f->context && p->issued.origin == f;
++}
++
++static bool contains_span(NLSourceSpan parent, NLSourceSpan child)
++{
++    return parent.start_byte <= child.start_byte &&
++           child.end_byte <= parent.end_byte;
++}
++
++/* Follow canonical IF ancestry, or the lexical block whose direct IF item
++ * had a single normal edge. The enclosing sealed walk supplies the actual
++ * operation and world. A source offset by itself never supplies a guard. */
++static bool nonzero_dominates(const NLCheckedFragment *f,
++                              const NLUsizeAdditionProof *p,
++                              const NLSemanticContext *world,
++                              const NLCheckedFragment *body)
++{
++    const NLUsizeNonzeroGuard *g = &p->nonzero;
++    const NLCheckedNodeView *choice =
++        nl_checked_node_view(g->owner, g->conditional);
++    const NLCheckedNodeView *tested;
++    size_t arm;
++    if (!choice ||
++        !(tested = usize_zero_test(g->owner, world, g->conditional, &arm)) ||
++        arm != g->arm || tested->symbol != p->issued.symbols[1] ||
++        g->symbol != p->issued.symbols[1] || g->place != p->issued.places[1] ||
++        g->incarnation != p->issued.incarnations[1] ||
++        g->fact != p->issued.facts[1] || g->value != p->binding_values[1])
++        return false;
++    const NLCheckedFragment *edge = f;
++    NLCheckedNodeId site = p->issued.node;
++    size_t arm_at_site = 2;
++    for (size_t depth = 0; edge != g->owner; ++depth) {
++        if (depth >= NL_SEMANTIC_MAX_DEPTH || edge == body ||
++            !edge->if_parent ||
++            nl_checked_if_arm(edge->if_parent, edge->if_parent_node,
++                              edge->if_arm_index) != edge)
++            return false;
++        site = edge->if_parent_node;
++        arm_at_site = edge->if_arm_index;
++        edge = edge->if_parent;
++    }
++    if (!g->continuation_block) {
++        if (site == g->conditional && arm_at_site == g->arm)
++            return true;
++        /* The checker also retains the sole-normal replay in the owner.
++         * It is the same source arm and does not become a second edge. */
++        const NLCheckedNodeView *replay =
++            nl_checked_node_view(edge, choice->tail);
++        const NLCheckedFragment *normal =
++            nl_checked_if_arm(edge, g->conditional, g->arm);
++        const NLCheckedNodeView *root =
++            normal ? nl_checked_node_view(normal, normal->root) : NULL;
++        return choice->normal_arms == 1 && root && !root->terminates &&
++               replay && replay->kind == NL_CHECKED_BLOCK &&
++               span_equal(root->span, replay->span) &&
++               contains_span(replay->span, p->issued.span);
++    }
++    const NLCheckedFragment *normal =
++        nl_checked_if_arm(edge, g->conditional, g->arm);
++    const NLCheckedFragment *other =
++        nl_checked_if_arm(edge, g->conditional, 1 - g->arm);
++    const NLCheckedNodeView *live =
++        normal ? nl_checked_node_view(normal, normal->root) : NULL;
++    const NLCheckedNodeView *ended =
++        other ? nl_checked_node_view(other, other->root) : NULL;
++    const NLCheckedNodeView *block =
++        nl_checked_node_view(edge, g->continuation_block);
++    const NLCheckedNodeView *use = nl_checked_node_view(edge, site);
++    if (choice->normal_arms != 1 || !live || live->terminates || !ended ||
++        !ended->terminates ||
++        !nl_control_exits_only_return(other->exits, body->function_target) ||
++        !block || block->kind != NL_CHECKED_BLOCK || !use ||
++        !contains_span(block->span, use->span))
++        return false;
++    bool after = false;
++    NLCheckedNodeId item = block->first_item;
++    for (size_t i = 0; item && i < block->item_count; ++i) {
++        const NLCheckedNodeView *n = nl_checked_node_view(edge, item);
++        if (!n || (n->next_item && n->next_item <= item))
++            return false;
++        if (after && contains_span(n->span, use->span))
++            return true;
++        if ((n->kind == NL_CHECKED_STATEMENT ||
++             n->kind == NL_CHECKED_BINDING) &&
++            n->initializer == g->conditional)
++            after = true;
++        item = n->next_item;
++    }
++    const NLCheckedNodeView *tail = nl_checked_node_view(edge, block->tail);
++    return after && tail && contains_span(tail->span, use->span);
++}
++
++static bool division_observation(const NLUsizeAdditionProof *p,
++                                 const NLCheckedNodeView *node,
++                                 const NLSemanticContext *c)
++{
++    const NLUsizeArithmeticView *v = &p->issued;
++    const bool nonzero_number = p->divisor_known && v->numbers[1] != 0;
++    const bool known = p->numerator_known && nonzero_number;
++    return (nonzero_number || p->nonzero.owner) && p->result_known == known &&
++           node->scalar_result.known == known &&
++           (known ? arithmetic_result(p->operation, v->numbers[0],
++                                      v->numbers[1], v->answer)
++                  : v->answer == 0) &&
++           arithmetic_fact(c, v->result, v->type, known, v->answer);
++}
++
++static bool field_dividend(const NLCheckedFragment *f,
++                           const NLSemanticContext *c,
++                           const NLCheckedNodeView *node,
++                           const NLSyntaxView *source, NLTypeId type)
++{
++    NLSemanticValueView original;
++    return node && source && source->kind == NL_SYNTAX_FIELD_DESIGNATOR &&
++           node->kind == NL_CHECKED_FIELD_READ && node->field.present &&
++           node->field.dependency_compatible &&
++           node->field.access == NL_ACCESS_READ && node->type == type &&
++           node->field.type == type && node->symbol == node->field.base &&
++           node->value_use == NL_VALUE_COPIED && node->result_count == 1 &&
++           node->results[0].type == type &&
++           span_equal(source->span, node->span) && node->field.nominal &&
++           node->field.nominal <= c->type_count &&
++           node->field.index <
++               c->types[node->field.nominal - 1].view.field_count &&
++           node->field.index < NL_SEMANTIC_MAX_FIELDS &&
++           token(f->source, source->data.field_designator.field,
++                 c->types[node->field.nominal - 1]
++                     .field_names[node->field.index]) &&
++           node->symbol && node->symbol <= c->binding_count &&
++           token(f->source, source->data.field_designator.base,
++                 c->bindings[node->symbol - 1].name) &&
++           nl_semantic_value_view(c, node->field.old_value, &original) &&
++           original.type == type &&
++           arithmetic_fact(c, node->results[0].value, type,
++                           original.scalar_known, original.scalar_value);
+ }
+ 
+ static bool operation_matches(const NLCheckedFragment *f,
+@@ -454,14 +620,7 @@ static bool operation_matches(const NLCheckedFragment *f,
+         n->scalar_result.type != v->type ||
+         n->scalar_result.value != v->answer ||
+         (fixed_divisor(operation)
+-             ? (p->result_known != p->numerator_known ||
+-                n->scalar_result.known != p->result_known || !v->numbers[1] ||
+-                (p->numerator_known
+-                     ? !arithmetic_result(operation, v->numbers[0],
+-                                          v->numbers[1], v->answer)
+-                     : (v->numbers[0] != 0 || v->answer != 0)) ||
+-                !arithmetic_fact(c, v->result, v->type, p->result_known,
+-                                 v->answer))
++             ? !division_observation(p, n, c)
+              : (!n->scalar_result.known || !p->numerator_known ||
+                 !p->result_known ||
+                 !arithmetic_result(operation, v->numbers[0], v->numbers[1],
+@@ -474,6 +633,8 @@ static bool operation_matches(const NLCheckedFragment *f,
+         const NLSyntaxView *a = nl_syntax_node_view(atoms[i]);
+         const NLCheckedNodeView *operand =
+             nl_checked_node_view(f, v->operands[i]);
++        const bool known = !fixed_divisor(operation) ||
++                           (i ? p->divisor_known : p->numerator_known);
+         if (!a || !operand || v->operands[i] >= id ||
+             (i == 0 && v->operands[0] >= v->operands[1]) ||
+             v->values[i] == v->result ||
+@@ -483,12 +644,11 @@ static bool operation_matches(const NLCheckedFragment *f,
+             operand->results[0].type != v->type ||
+             operand->results[0].value != v->values[i] ||
+             operand->next_argument != (i == 0 ? v->operands[1] : 0) ||
+-            !arithmetic_fact(c, v->values[i], v->type,
+-                             !fixed_divisor(operation) || i ||
+-                                 p->numerator_known,
+-                             v->numbers[i]))
++            !arithmetic_fact(c, v->values[i], v->type, known, v->numbers[i]))
+             return false;
+-        if (fixed_divisor(operation) && i && a->kind != NL_SYNTAX_USIZE_LITERAL)
++        if (fixed_divisor(operation) && i &&
++            a->kind != (p->nonzero.owner ? NL_SYNTAX_EXPR_NAME
++                                         : NL_SYNTAX_USIZE_LITERAL))
+             return false;
+         if (a->kind == NL_SYNTAX_USIZE_LITERAL) {
+             size_t number = 0;
+@@ -517,12 +677,11 @@ static bool operation_matches(const NLCheckedFragment *f,
+                                 place.current_fact > c->last_value_fact)) ||
+                 place.incarnation != v->incarnations[i] || !v->facts[i] ||
+                 v->facts[i] > c->last_value_fact ||
+-                !arithmetic_fact(c, p->binding_values[i], v->type,
+-                                 !fixed_divisor(operation) || i ||
+-                                     p->numerator_known,
++                !arithmetic_fact(c, p->binding_values[i], v->type, known,
+                                  v->numbers[i]))
+                 return false;
+-        } else
++        } else if (!(p->ordinary_division && !i &&
++                     field_dividend(f, c, operand, a, v->type)))
+             return false;
+     }
+     return true;
+@@ -550,7 +709,8 @@ bool nl_usize_replay_arithmetic_valid(const NLCheckedFragment *f,
+                                       const NLCheckedFragment *body)
+ {
+     const NLUsizeAdditionProof *p = find(f, id);
+-    if (!world || !body || !unguarded_receipt(f, p))
++    if (!world || !body || !p || p->guarded || p->context != f->context ||
++        p->issued.origin != f)
+         return false;
+     const NLCheckedFragment *edge = f;
+     for (size_t depth = 0; edge != body; ++depth) {
+@@ -561,7 +721,18 @@ bool nl_usize_replay_arithmetic_valid(const NLCheckedFragment *f,
+             return false;
+         edge = parent;
+     }
+-    return operation_matches(f, p, world, body->body_owner);
++    /* A field replay can start at the owner of an inner IF. The operation
++     * still belongs to the original registered function's lexical body. */
++    for (size_t depth = 0; p->ordinary_division && body->if_parent; ++depth) {
++        const NLCheckedFragment *parent = body->if_parent;
++        if (depth >= NL_SEMANTIC_MAX_DEPTH ||
++            nl_checked_if_arm(parent, body->if_parent_node,
++                              body->if_arm_index) != body)
++            return false;
++        body = parent;
++    }
++    return operation_matches(f, p, world, body->body_owner) &&
++           (!p->nonzero.owner || nonzero_dominates(f, p, world, body));
+ }
+ 
+ /* Preserve the existing Known-only private entry point as well as its public
+@@ -658,7 +829,7 @@ bool nl_checked_usize_division_view(const NLCheckedFragment *f,
+                                     NLUsizeDivisionView *out)
+ {
+     const NLUsizeAdditionProof *p = find(f, id);
+-    if (!p || p->guarded || p->operation != NL_USIZE_DIVIDE || !out)
++    if (!unguarded_receipt(f, p) || p->operation != NL_USIZE_DIVIDE || !out)
+         return false;
+     NLUsizeDivisionView v = {0};
+     COPY_METADATA(v, p->issued);
+@@ -1448,44 +1619,140 @@ bool nl_guarded_usize_call_valid(const NLCheckedFragment *f,
+     return true;
+ }
+ 
+-static bool literal_divisor_operands(const NLCheckedFragment *f,
+-                                     const NLSemanticContext *c,
+-                                     const NLSyntaxNode *syntax,
+-                                     NLSyntaxKind kind, NLCheckedNodeId left,
+-                                     NLCheckedNodeId right)
++static bool current_usize_copy(const NLSemanticContext *c,
++                               const NLCheckedNodeView *node,
++                               NLSemanticBindingView *binding,
++                               NLSemanticPlaceView *place)
+ {
+-    const NLSyntaxView *s = nl_syntax_node_view(syntax);
+-    const NLSyntaxView *a =
+-        s ? nl_syntax_node_view(s->data.equality.left) : NULL;
+-    const NLCheckedNodeView *x = nl_checked_node_view(f, left);
+-    const NLCheckedNodeView *k = nl_checked_node_view(f, right);
+     const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
+-    size_t divisor;
+-    if (!s || s->kind != kind || !a ||
+-        !literal(f, c, k, s->data.equality.right, &divisor))
++    NLSemanticValueView value;
++    if (!node || node->kind != NL_CHECKED_IDENTIFIER ||
++        node->value_use != NL_VALUE_COPIED || node->type != type ||
++        node->result_count != 1 || node->results[0].type != type ||
++        !nl_semantic_binding_view(c, node->symbol, binding) ||
++        binding->type != type || binding->availability != NL_AVAILABLE ||
++        !nl_semantic_place_view(c, binding->place, place) || !place->live ||
++        !place->current_fact || place->current_value != binding->value ||
++        place->type != type || !quantity(c, binding->value, type) ||
++        !nl_semantic_value_view(c, binding->value, &value))
+         return false;
+-    if (a->kind == NL_SYNTAX_USIZE_LITERAL) {
+-        size_t numerator;
+-        return literal(f, c, x, s->data.equality.left, &numerator);
+-    }
++    return arithmetic_fact(c, node->results[0].value, type, value.scalar_known,
++                           value.scalar_value);
++}
++
++static bool division_name(const NLCheckedFragment *f,
++                          const NLSemanticContext *c,
++                          const NLCheckedNodeView *node,
++                          const NLSyntaxView *source)
++{
+     NLSemanticBindingView binding;
+     NLSemanticPlaceView place;
+-    if (a->kind != NL_SYNTAX_EXPR_NAME || !x ||
+-        x->kind != NL_CHECKED_IDENTIFIER || x->value_use != NL_VALUE_COPIED ||
+-        x->type != type || x->result_count != 1 ||
+-        !quantity(c, x->results[0].value, type) || !x->symbol ||
+-        x->symbol > c->binding_count ||
+-        !nl_semantic_binding_view(c, x->symbol, &binding) ||
+-        binding.type != type || binding.availability != NL_AVAILABLE ||
+-        !nl_semantic_place_view(c, binding.place, &place) || !place.live ||
+-        !place.current_fact || place.current_value != binding.value ||
+-        place.type != type || !quantity(c, binding.value, type) ||
+-        !token(f->source, a->data.name, c->bindings[x->symbol - 1].name) ||
+-        !span_equal(x->span, a->span) || !span_equal(x->name, a->data.name))
++    return source && source->kind == NL_SYNTAX_EXPR_NAME &&
++           current_usize_copy(c, node, &binding, &place) &&
++           token(f->source, source->data.name,
++                 c->bindings[node->symbol - 1].name) &&
++           span_equal(node->span, source->span) &&
++           span_equal(node->name, source->data.name);
++}
++
++static bool division_operands(const NLCheckedFragment *f,
++                              const NLSemanticContext *c,
++                              const NLSyntaxNode *syntax, NLSyntaxKind kind,
++                              NLCheckedNodeId left, NLCheckedNodeId right,
++                              bool ordinary)
++{
++    const NLSyntaxView *s = nl_syntax_node_view(syntax);
++    if (!s || s->kind != kind)
+         return false;
+-    const NLSemanticValueView original = c->values[binding.value - 1];
+-    return arithmetic_fact(c, x->results[0].value, type, original.scalar_known,
+-                           original.scalar_value);
++    const NLSyntaxNode *a = s->data.equality.left, *b = s->data.equality.right;
++    const NLCheckedNodeView *x = nl_checked_node_view(f, left);
++    const NLCheckedNodeView *y = nl_checked_node_view(f, right);
++    const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    size_t number;
++    return (literal(f, c, x, a, &number) ||
++            division_name(f, c, x, nl_syntax_node_view(a)) ||
++            (ordinary &&
++             field_dividend(f, c, x, nl_syntax_node_view(a), type))) &&
++           (literal(f, c, y, b, &number) ||
++            (ordinary && division_name(f, c, y, nl_syntax_node_view(b))));
++}
++
++/* The zero side must be a source literal. The other operand is the exact
++ * Copy use tested by this checked ordinary comparison, in either order. */
++static const NLCheckedNodeView *usize_zero_test(const NLCheckedFragment *f,
++                                                const NLSemanticContext *c,
++                                                NLCheckedNodeId site,
++                                                size_t *arm)
++{
++    const NLCheckedNodeView *choice = nl_checked_node_view(f, site);
++    if (!choice || choice->kind != NL_CHECKED_IF)
++        return NULL;
++    const NLCheckedNodeView *test =
++        nl_checked_node_view(f, choice->initializer);
++    if (!test || !nl_checked_usize_comparison_kind(test->kind))
++        return NULL;
++    const NLScalarComparison op = nl_checked_usize_comparison(f->source, test);
++    const NLTypeId type = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    const NLTypeId boolean = nl_semantic_core_type(c, NL_TYPE_BOOL);
++    NLCheckedUsizeOperands x;
++    if ((op != NL_COMPARE_EQUAL && op != NL_COMPARE_UNEQUAL) ||
++        !nl_checked_usize_operands(f, choice->initializer, test, type, &x))
++        return NULL;
++    const bool left_literal = x.left->kind == NL_CHECKED_USIZE_LITERAL;
++    const NLCheckedNodeView *zero = left_literal ? x.left : x.right;
++    const NLCheckedNodeView *tested = left_literal ? x.right : x.left;
++    NLSemanticValueView a, b, result;
++    if (zero->kind != NL_CHECKED_USIZE_LITERAL || !zero->has_scalar_result ||
++        zero->scalar_result.type != type || !zero->scalar_result.known ||
++        zero->scalar_result.value ||
++        !arithmetic_fact(c, zero->results[0].value, type, true, 0) ||
++        tested->kind != NL_CHECKED_IDENTIFIER ||
++        tested->value_use != NL_VALUE_COPIED || !tested->symbol ||
++        x.left->result_count != 1 || x.right->result_count != 1 ||
++        test->result_count != 1 || test->results[0].type != boolean ||
++        !nl_semantic_value_view(c, x.left->results[0].value, &a) ||
++        !nl_semantic_value_view(c, x.right->results[0].value, &b) ||
++        !nl_semantic_value_view(c, test->results[0].value, &result) ||
++        !nl_checked_usize_comparison_result(f->source, test, x, boolean, &a, &b,
++                                            &result))
++        return NULL;
++    *arm = op == NL_COMPARE_EQUAL ? 1 : 0;
++    return tested;
++}
++
++bool nl_usize_nonzero_guard(const NLCheckedFragment *f,
++                            const NLSemanticContext *c,
++                            NLCheckedNodeId conditional,
++                            NLUsizeNonzeroGuard *out)
++{
++    size_t arm;
++    NLSemanticBindingView binding;
++    NLSemanticPlaceView place;
++    const NLCheckedNodeView *node = usize_zero_test(f, c, conditional, &arm);
++    if (!current_usize_copy(c, node, &binding, &place))
++        return false;
++    *out = (NLUsizeNonzeroGuard){.owner = f,
++                                 .conditional = conditional,
++                                 .arm = arm,
++                                 .symbol = node->symbol,
++                                 .place = binding.place,
++                                 .incarnation = place.incarnation,
++                                 .fact = place.current_fact,
++                                 .value = binding.value};
++    return true;
++}
++
++bool nl_usize_nonzero_operand(const NLSemanticContext *c,
++                              const NLCheckedNodeView *node,
++                              const NLUsizeNonzeroGuard *guard)
++{
++    NLSemanticBindingView binding;
++    NLSemanticPlaceView place;
++    return node->symbol == guard->symbol &&
++           current_usize_copy(c, node, &binding, &place) &&
++           binding.place == guard->place && binding.value == guard->value &&
++           place.incarnation == guard->incarnation &&
++           place.current_fact == guard->fact;
+ }
+ 
+ bool nl_usize_division_operands(const NLCheckedFragment *f,
+@@ -1493,8 +1760,17 @@ bool nl_usize_division_operands(const NLCheckedFragment *f,
+                                 const NLSyntaxNode *syntax,
+                                 NLCheckedNodeId left, NLCheckedNodeId right)
+ {
+-    return literal_divisor_operands(f, c, syntax, NL_SYNTAX_USIZE_DIVISION,
+-                                    left, right);
++    return division_operands(f, c, syntax, NL_SYNTAX_USIZE_DIVISION, left,
++                             right, false);
++}
++
++bool nl_ordinary_division_operands(const NLCheckedFragment *f,
++                                   const NLSemanticContext *c,
++                                   const NLSyntaxNode *syntax,
++                                   NLCheckedNodeId left, NLCheckedNodeId right)
++{
++    return division_operands(f, c, syntax, NL_SYNTAX_USIZE_DIVISION, left,
++                             right, true);
+ }
+ 
+ bool nl_usize_remainder_operands(const NLCheckedFragment *f,
+@@ -1502,8 +1778,8 @@ bool nl_usize_remainder_operands(const NLCheckedFragment *f,
+                                  const NLSyntaxNode *syntax,
+                                  NLCheckedNodeId left, NLCheckedNodeId right)
+ {
+-    return literal_divisor_operands(f, c, syntax, NL_SYNTAX_USIZE_REMAINDER,
+-                                    left, right);
++    return division_operands(f, c, syntax, NL_SYNTAX_USIZE_REMAINDER, left,
++                             right, false);
+ }
+ 
+ /* These consumers borrow the checked lexical order and existing result/world
+diff --git a/tests/p1544/run.py b/tests/p1544/run.py
+index 77437ad8a8f3eaa363996288bb91c7493a50d299..7318aa6f433b26397130de52297ffcf0f3e49516 100644
+--- a/tests/p1544/run.py
++++ b/tests/p1544/run.py
+@@ -87,6 +87,11 @@ def positive(name):
+ 
+ 
+ def negative(name, diagnostic):
++    # The frozen source has an unguarded current divisor. Its refusal now
++    # belongs to semantic CHECK, after parsing the flat quotient.
++    if name == "N-dynamic.nl":
++        assert diagnostic == "SOURCE"
++        diagnostic = "USIZE-DIVISION-NONZERO"
+     result = run([CLI, "--check", source(name)], expect=1, selected=True)
+     assert not result.stdout
+     if diagnostic != "SOURCE":
+diff --git a/tests/p1694/run.py b/tests/p1694/run.py
+index 605f3b1a40c42c5e4a153827f1befa48ecf102fa..9156d86cf624d48c3fb67e052dfef5184e9f0f99 100644
+--- a/tests/p1694/run.py
++++ b/tests/p1694/run.py
+@@ -23,7 +23,7 @@ refused = {
+     "zero-divisor": (3, b"USIZE-DIVISION-ZERO"),
+     "zero-remainder": (3, b"USIZE-REMAINDER-ZERO"),
+     "overflow": (3, b"USIZE-MULTIPLICATION-OVERFLOW"),
+-    "named-divisor": (3, b"USIZE-DIVISION-SOURCE-PRECISION"),
++    "named-divisor": (3, b"USIZE-DIVISION-NONZERO"),
+     "same-value-decoy": (4, b"V1-BACKEND-UNSUPPORTED"),
+     "wrong-result": (4, b"V1-BACKEND-UNSUPPORTED"),
+     "unused-step": (4, b"V1-BACKEND-UNSUPPORTED"),
+diff --git a/tests/p2177/run.py b/tests/p2177/run.py
+index 131eb9d581de021bfaede67bdec4bf923bd31624..4c2c6580d4fdcef9bbf21b7d310076aafc84a08a 100644
+--- a/tests/p2177/run.py
++++ b/tests/p2177/run.py
+@@ -447,11 +447,11 @@ def negatives(root, compiler):
+         ("ending-scope", b"P8-EXIT-DEPENDENCY"),
+     ):
+         rejection(root / name, compiler, (R / f"{name}.nl").read_text(), 3, marker)
+-    # Proof zero is distinct from a dynamic divisor that is unselected here.
++    # A proved zero is distinct from a dynamic divisor without a nonzero edge.
+     for index, (expression, diagnostic) in enumerate((
+         ("usize(17) / usize(0)", b"USIZE-DIVISION-ZERO"),
+         ("usize(17) % usize(0)", b"USIZE-REMAINDER-ZERO"),
+-        ("usize(17) / divisor", b"USIZE-DIVISION-SOURCE-PRECISION"),
++        ("usize(17) / divisor", b"USIZE-DIVISION-NONZERO"),
+         ("usize(17) % divisor", b"USIZE-REMAINDER-SOURCE-PRECISION"),
+         ("usize(17) != u8(17)", b"ADDR-COMPARISON-TYPE"),
+     )):
+diff --git a/tests/p2234/arm-quotient.pank b/tests/p2234/arm-quotient.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..edcca615c002e53a16382412bd51dd38f37d5703
+--- /dev/null
++++ b/tests/p2234/arm-quotient.pank
+@@ -0,0 +1,14 @@
++fn quotient(n: usize, divisor: usize) -> usize {
++    if (usize(0) != divisor) {
++        n / divisor
++    } else {
++        usize(17)
++    }
++}
++fn main() -> unit {
++    let nonzero = quotient(usize(62400), usize(200));
++    let zero = quotient(usize(62400), usize(0));
++    nonzero;
++    zero;
++    unit
++}
+diff --git a/tests/p2234/field-literal.pank b/tests/p2234/field-literal.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..ae327c7f32e888beb332107930f91e6d90f225a6
+--- /dev/null
++++ b/tests/p2234/field-literal.pank
+@@ -0,0 +1,7 @@
++struct Rate { clock: usize, divider: usize }
++fn main() -> unit {
++    let request = Rate{clock: usize(62400), divider: usize(200)};
++    let quotient = request@clock / usize(200);
++    quotient;
++    unit
++}
+diff --git a/tests/p2234/owned.c b/tests/p2234/owned.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..1b72c08e5d004bcdc9e24c089d11bb31484eee67
+--- /dev/null
++++ b/tests/p2234/owned.c
+@@ -0,0 +1,57 @@
++#include "../../src/division_usize_internal.h"
++#include "../../src/h_origin_internal.h"
++#include "../support/node_checked.h"
++#include "newlang/usize_division.h"
++
++static bool observe(const NLCheckedFragment *f, const NLCheckedFragment *body,
++                    size_t *count)
++{
++    const NLSemanticContext *c = nl_checked_context(f);
++    for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(f); ++id) {
++        const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++        if (node->kind != NL_CHECKED_USIZE_DIVISION)
++            continue;
++        const NLCheckedNodeView *left =
++            nl_checked_node_view(f, node->first_argument);
++        const NLCheckedNodeView *right =
++            left ? nl_checked_node_view(f, left->next_argument) : NULL;
++        CHECK(right &&
++              (right->kind == NL_CHECKED_IDENTIFIER ||
++               (right->kind == NL_CHECKED_USIZE_LITERAL &&
++                left->kind == NL_CHECKED_FIELD_READ)) &&
++              nl_usize_replay_arithmetic_valid(f, id, c, body));
++        NLUsizeDivisionView public_view = {.node = id};
++        CHECK(!nl_checked_usize_division_view(f, id, &public_view) &&
++              public_view.node == id &&
++              !nl_checked_usize_division_valid(f, id, NULL));
++        ++*count;
++    }
++    for (size_t i = 0; i < f->arm_count; ++i) {
++        const NLCheckedFragment *arm = f->arms[i].artifact;
++        CHECK(nl_checked_if_arm(f, arm->if_parent_node, arm->if_arm_index) ==
++                  arm &&
++              observe(arm, body, count));
++    }
++    for (size_t i = 0; i < f->body_count; ++i) {
++        const NLCheckedNodeId call = f->body_calls[i];
++        const NLCheckedFragment *called = nl_h_custody_observe_body(f, call);
++        CHECK(called && called == nl_checked_call_body(f, call) &&
++              observe(called, called, count));
++    }
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    TestNode node = {0};
++    if (argc != 2 || !node_checked_load(argv[1], &node))
++        return 1;
++    size_t count = 0;
++    const bool valid =
++        nl_h_custody_entry_evidence(node.entry) == NL_ENTRY_EVIDENCE_WORLD &&
++        observe(node.entry, node.entry, &count) && count;
++    if (valid)
++        printf("ordinary quotient receipts %zu\n", count);
++    node_checked_destroy(&node);
++    return valid ? 0 : 1;
++}
+diff --git a/tests/p2234/run.py b/tests/p2234/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ac274f726dd62f942412e48378cebe6135698e08
+--- /dev/null
++++ b/tests/p2234/run.py
+@@ -0,0 +1,222 @@
++"""Measure source, checked ownership and the executed serial staging path."""
++from contextlib import nullcontext
++from hashlib import sha256
++from pathlib import Path
++import re
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++
++HERE = Path(__file__).resolve().parent
++FROZEN = {
++    "serial_rate_guard.pank": "dce34794d7bd261f1fb8a0e83d5526703bb95209b3671a62ee245ac00a770075",
++    "serial_rate_named_clock.pank": "ca4e019ed24275a860f778f8ea0387ec2e837db06905461fba8e3f2a3a2b3b3c",
++    "serial_rate_oracle.txt": "07ebcd4e7da952a48db54c3c6acb44f1d1e179a0d5a5f4603c1507bf22c9d21e",
++}
++GUARD = """    if (rate == usize(0)) {
++        return SerialStage { plan: plan, status: u8(2), ticket: ticket };
++    } else {
++        unit
++    };
++"""
++EXPECTED = b"staged 0 312 2 41\nbusy 1 625 2 42\nzero 2 625 2 43\ncaller 625 2\n"
++
++
++def run(raw, label, *command):
++    command = list(map(str, command))
++    p = subprocess.run(command, capture_output=True, timeout=80)
++    (raw / (label + ".stdout")).write_bytes(p.stdout)
++    (raw / (label + ".stderr")).write_bytes(p.stderr)
++    (raw / (label + ".status")).write_text(f"{p.returncode}\n")
++    return p
++
++
++def success(raw, label, *command):
++    p = run(raw, label, *command)
++    assert not p.returncode and not p.stderr, (command, p)
++    return p.stdout
++
++
++def check_refusal(raw, compiler, source):
++    existing = raw / "existing.c"
++    absent = raw / "absent.c"
++    sentinel = b"complete prior C output\x00\xff\n"
++    existing.write_bytes(sentinel)
++    start = existing.stat()
++    for label, args in (("check", ("--check",)), ("emit", ()),
++                        ("named", ("--emit-c17-to", existing)),
++                        ("absent", ("--emit-c17-to", absent))):
++        p = run(raw, label, compiler, *args, source)
++        assert p.returncode == 3 and not p.stdout, p
++        assert b"[USIZE-DIVISION-NONZERO]" in p.stderr, p
++    end = existing.stat()
++    assert (start.st_ino, start.st_mtime_ns, start.st_ctime_ns) == (
++        end.st_ino, end.st_mtime_ns, end.st_ctime_ns)
++    assert existing.read_bytes() == sentinel and not absent.exists()
++    assert not list(raw.glob("*.tmp.*"))
++
++
++def checked_names(output):
++    functions, locals_ = {}, {}
++    for line in output.decode().splitlines():
++        kind, *fields = line.split()
++        if kind == "function":
++            name, id_ = fields
++            functions[name] = id_
++        if kind == "binding":
++            function, name, id_ = fields
++            locals_[function, name] = f"nl_local_{id_}"
++    return functions, locals_
++
++
++def insert_main(code, fn, observations):
++    regex = rf"(static void nl_fn_{fn}\(void\)\n\{{\n)(.*?)(^\}}\n)"
++    def instrument(match):
++        main = match[2]
++        for name, operation in observations:
++            if name == "exit":
++                anchor = r"(^    return;\n)"
++                main, count = re.subn(anchor, lambda m: operation + "\n" + m[0],
++                                      main, flags=re.M)
++            else:
++                anchor = rf"(^    const \w+ {name} = [^;\n]+;\n)"
++                main, count = re.subn(anchor, lambda m: m[0] + operation + "\n",
++                                      main, flags=re.M)
++            assert count == 1, (name, main)
++        return match[1] + main + match[3]
++    changed, count = re.subn(regex, instrument, code, flags=re.M | re.S)
++    assert count == 1
++    return changed
++
++
++def observe_serial(code, owned):
++    functions, local = checked_names(owned)
++    writes = re.findall(rb"^write plan (\d+) (\d+) (\d+) ", owned, re.M)
++    assert writes == [(b"0", b"625", b"312")], owned
++    assert re.search(rb"^value main \d+ live_divider 625 ", owned, re.M)
++    observed = []
++    for tag, binding, count in (("staged", "staged", 1), ("busy", "held", 1),
++                                ("zero", "rejected", 1)):
++        name = local["main", binding]
++        observed.append((name,
++            f'    if (divisions != {count} || changes != {count}) abort();\n'
++            f'    printf("{tag} %u %zu %u %zu\\n", (unsigned){name}.f1, '
++            f'{name}.f0.f0, (unsigned){name}.f0.f1, {name}.f2);'))
++    original = local["main", "current"]
++    observed.append(("exit", f'    printf("caller %zu %u\\n", {original}.f0, (unsigned){original}.f1);'))
++    code = insert_main(code, functions["main"], observed)
++    plan = local["stage_rate", "plan"]
++    loan = re.findall(rf"size_t \*const (nl_local_\d+) = &{plan}\.f0;", code)
++    assert len(loan) == 1
++    store = rf"(^ +\*{loan[0]} = nl_incoming_(\d+);\n)"
++    code, stores = re.subn(store, lambda m: f"        if ({loan[0]} != &{plan}.f0 || "
++                            f"nl_replace_old_{m[2]} != 625 || nl_incoming_{m[2]} != 312) abort();\n"
++                            "        ++changes;\n" + m[0], code, flags=re.M)
++    quotient = r"(const size_t nl_binary_\d+ = )(nl_\w+) / (nl_local_\d+);"
++    code, quotients = re.subn(quotient, r"\1measure_division(\2, \3);", code)
++    assert stores == quotients == 1
++    return """#include <stdio.h>
++#include <stdlib.h>
++static unsigned divisions, changes;
++static size_t measure_division(size_t n, size_t d)
++{
++    if (n != 62400 || d != 200) abort();
++    ++divisions;
++    return n / d;
++}
++""" + code
++
++
++def observe_scalar_results(code, owned, expected):
++    functions, local = checked_names(owned)
++    uses = []
++    for name, value in expected.items():
++        symbol = local["main", name]
++        uses.append((symbol, f"    if ({symbol} != {value}) abort();"))
++    return "#include <stdlib.h>\n" + insert_main(code, functions["main"], uses)
++
++
++def native(raw, source, cc, sanitizer, label, program, output):
++    src, exe = raw / (label + ".c"), raw / label
++    src.write_bytes(program)
++    options = ["-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
++    if sanitizer != "none":
++        options += [f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all",
++                    "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
++    for opt in ("-O0", "-O2"):
++        command = (cc, *options, opt, src, "-o", exe)
++        assert not success(raw, label + opt + "-build", *command)
++        assert success(raw, label + opt + "-native", exe) == output, (source, opt)
++    exe.unlink()
++
++
++def accept(raw, source, compiler, observer, receipt, cc, sanitizer):
++    assert not success(raw, "check", compiler, "--check", source)
++    original = success(raw, "emit", compiler, source)
++    target = raw / "named.c"
++    assert not success(raw, "named", compiler, "--emit-c17-to", target, source)
++    assert target.read_bytes() == original and original
++    owned = success(raw, "owned", observer, source)
++    receipts = success(raw, "receipt", receipt, source)
++    scalar = {"arm-quotient": {"nonzero": 312, "zero": 17},
++              "field-literal": {"quotient": 312}}.get(source.stem)
++    if scalar:
++        assert receipts == f"ordinary quotient receipts {len(scalar)}\n".encode(), receipts
++        observed, result = observe_scalar_results(original.decode(), owned, scalar), b""
++    else:
++        assert receipts == b"ordinary quotient receipts 3\n", receipts
++        observed, result = observe_serial(original.decode(), owned), EXPECTED
++    native(raw, source, cc, sanitizer, "pristine", original, b"")
++    native(raw, source, cc, sanitizer, "observed", observed.encode(), result)
++
++
++def main(compiler, observer, receipt, cc, sanitizer, *raw_path):
++    for name, digest in FROZEN.items():
++        assert sha256((HERE / name).read_bytes()).hexdigest() == digest
++    assert EXPECTED in (HERE / "serial_rate_oracle.txt").read_bytes()
++    named = (HERE / "serial_rate_named_clock.pank").read_text()
++    assert named.count(GUARD) == 1
++    inputs = {
++        "mirrored-guard": named.replace(
++            GUARD, "    if (usize(0) != rate) {\n        unit\n    } else {\n"
++            "        return SerialStage { plan: plan, status: u8(2), ticket: ticket };\n    };\n"),
++        "different-guard": named.replace(
++            GUARD, "    let other = requested@clock;\n" + GUARD.replace("rate ==", "other ==")),
++        "reachable-zero": named.replace(GUARD, ""),
++        "zero-at-join": named.replace(
++            GUARD, "    if (rate == usize(0)) { unit } else { unit };\n"),
++        "zero-edge-continues": named.replace(
++            GUARD, "    if (rate == usize(0)) {\n        unit\n    } else {\n"
++            "        return SerialStage { plan: plan, status: u8(2), ticket: ticket };\n    };\n"),
++        "all-actuals-nonzero": named.replace(GUARD, "").replace(
++            "stage_rate(current, invalid, drained, usize(43))",
++            "stage_rate(current, valid, drained, usize(43))"),
++        "shadowed-divisor": named.replace(
++            "        let divider = clock / rate;",
++            "        let rate = usize(0);\n        let divider = clock / rate;"),
++    }
++    scope = nullcontext(raw_path[0]) if raw_path else TemporaryDirectory(prefix="p2234-")
++    with scope as root:
++        root = Path(root).resolve()
++        root.mkdir(parents=True, exist_ok=True)
++        cases = [HERE / name for name in
++                 ("serial_rate_guard.pank", "serial_rate_named_clock.pank",
++                  "arm-quotient.pank", "field-literal.pank")]
++        for name, text in inputs.items():
++            source = root / (name + ".pank")
++            source.write_text(text)
++            cases.append(source)
++        positives = {"serial_rate_guard", "serial_rate_named_clock",
++                     "arm-quotient", "field-literal", "mirrored-guard"}
++        for source in cases:
++            folder = root / source.stem
++            folder.mkdir()
++            if source.stem in positives:
++                accept(folder, source, compiler, observer, receipt, cc, sanitizer)
++            else:
++                check_refusal(folder, compiler, source)
++            print(source.stem, "PASS", flush=True)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2234/serial_rate_guard.pank b/tests/p2234/serial_rate_guard.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..19c6abe65ea1c2975b070f2c960a71b649e5bc21
+--- /dev/null
++++ b/tests/p2234/serial_rate_guard.pank
+@@ -0,0 +1,40 @@
++struct SerialPlan { divider: usize, parity: u8 }
++struct RateRequest { clock: usize, rate: usize }
++struct SerialStage { plan: SerialPlan, status: u8, ticket: usize }
++
++fn stage_rate(plan: SerialPlan, requested: RateRequest, drained: bool, ticket: usize) -> SerialStage {
++    let rate = requested@rate;
++    if (rate == usize(0)) {
++        return SerialStage { plan: plan, status: u8(2), ticket: ticket };
++    } else {
++        unit
++    };
++    let status = if (drained) {
++        let divider = requested@clock / rate;
++        loan_write(plan@divider) { |w|
++            replace(w, divider);
++            unit
++        };
++        u8(0)
++    } else {
++        u8(1)
++    };
++    SerialStage { plan: plan, status: status, ticket: ticket }
++}
++
++fn main() -> unit {
++    let current = SerialPlan { divider: usize(625), parity: u8(2) };
++    let valid = RateRequest { clock: usize(62400), rate: usize(200) };
++    let invalid = RateRequest { clock: usize(62400), rate: usize(0) };
++    let drained = usize(0) < usize(1);
++    let busy = usize(1) < usize(0);
++    let staged = stage_rate(current, valid, drained, usize(41));
++    let held = stage_rate(current, valid, busy, usize(42));
++    let rejected = stage_rate(current, invalid, drained, usize(43));
++    let live_divider = current@divider;
++    staged;
++    held;
++    rejected;
++    live_divider;
++    unit
++}
+diff --git a/tests/p2234/serial_rate_named_clock.pank b/tests/p2234/serial_rate_named_clock.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..2e424d123483fee58f78ee85d52da4209c9cc4af
+--- /dev/null
++++ b/tests/p2234/serial_rate_named_clock.pank
+@@ -0,0 +1,41 @@
++struct SerialPlan { divider: usize, parity: u8 }
++struct RateRequest { clock: usize, rate: usize }
++struct SerialStage { plan: SerialPlan, status: u8, ticket: usize }
++
++fn stage_rate(plan: SerialPlan, requested: RateRequest, drained: bool, ticket: usize) -> SerialStage {
++    let rate = requested@rate;
++    if (rate == usize(0)) {
++        return SerialStage { plan: plan, status: u8(2), ticket: ticket };
++    } else {
++        unit
++    };
++    let status = if (drained) {
++        let clock = requested@clock;
++        let divider = clock / rate;
++        loan_write(plan@divider) { |w|
++            replace(w, divider);
++            unit
++        };
++        u8(0)
++    } else {
++        u8(1)
++    };
++    SerialStage { plan: plan, status: status, ticket: ticket }
++}
++
++fn main() -> unit {
++    let current = SerialPlan { divider: usize(625), parity: u8(2) };
++    let valid = RateRequest { clock: usize(62400), rate: usize(200) };
++    let invalid = RateRequest { clock: usize(62400), rate: usize(0) };
++    let drained = usize(0) < usize(1);
++    let busy = usize(1) < usize(0);
++    let staged = stage_rate(current, valid, drained, usize(41));
++    let held = stage_rate(current, valid, busy, usize(42));
++    let rejected = stage_rate(current, invalid, drained, usize(43));
++    let live_divider = current@divider;
++    staged;
++    held;
++    rejected;
++    live_divider;
++    unit
++}
+diff --git a/tests/p2234/serial_rate_oracle.txt b/tests/p2234/serial_rate_oracle.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..c41c2b1cd67fce1f6410aff402abab8ea3252bba
+--- /dev/null
++++ b/tests/p2234/serial_rate_oracle.txt
+@@ -0,0 +1,20 @@
++Serial request to divider, Trial 19 V follow-up
++
++The serial clock helper accepts clock and requested symbol rate instead of a known
++divider. Requests have board-validated device limits apart from a zero rate, which
++the helper rejects explicitly. Other serial staging and caller-owned copy rules are
++the same as serial_oracle.txt. The rate is copied once from the exact field. A zero
++value exits before division or write. Only a drained valid rate reaches division
++and the one write of the computed divider in the callee copy. Busy exits without
++division and without updating the copy. The old caller plan survives all worlds.
++
++Expected exact C stdout (LF), empty stderr, successful exit
++staged 0 312 2 41
++busy 1 625 2 42
++zero 2 625 2 43
++caller 625 2
++
++The Pank unit main has no stdout. Its three exact result products and live original
++must match these values if independently observed. Draft17.49 §§5.2/5.4 require a
++nonzero divisor, and §§27.3/.4/.9 keep only the nonterminating guard edge at the
++continuation. A precision rejection is a compiler stop with no executed division.
