@@ -1,0 +1,2 @@
+/workspace/scratch/p2282/build-frontend/newlangc
+/workspace/scratch/p2282/evidence/candidate/normal/prior40-raw/i8-sum-min/source.pank

@@ -1,0 +1,277 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index b7e9671636df38cbd5668b1b18a92ae700e897a2..0343fb9bfa29166780d5bb5e9c476dcd8bbfd14b 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2535,6 +2535,15 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2277_asserted_bool}")
+     add_test(NAME p2277_shared_bool_named_output.unit COMMAND p694_fault_test
+         "${p2277_asserted_bool}" "${CMAKE_CURRENT_BINARY_DIR}/p2277-shared-bool-output.c")
++    set(p2282_copy "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2282/sole-block-copy.pank")
++    add_test(NAME p2282_normal_facts.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2282/normal_facts.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2282_normal_facts_rollback.unit COMMAND p2119_owned rollback
++        "${p2282_copy}")
++    add_test(NAME p2282_normal_facts_named_output.unit COMMAND p694_fault_test
++        "${p2282_copy}" "${CMAKE_CURRENT_BINARY_DIR}/p2282-normal-facts-output.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 8a2829a5b5fbb3dfedf1269d6a5ef19a8eba8cf9..dcef37e709906dfe4209064237dc3b28bf9c29cb 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -653,10 +653,10 @@ static GuardAnswer guard_answers(const NLCheckedFragment *owner,
+                                  NLCheckedNodeId site, size_t arm,
+                                  const GuardQuery *query, size_t depth);
+ 
+-static GuardAnswer normal_assertions(const NLCheckedFragment *f,
+-                                     const NLSemanticContext *world,
+-                                     NLCheckedNodeId site,
+-                                     const GuardQuery *query, size_t depth)
++static GuardAnswer normal_facts(const NLCheckedFragment *f,
++                                const NLSemanticContext *world,
++                                NLCheckedNodeId site, const GuardQuery *query,
++                                size_t depth)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, site);
+     if (node && node->kind == NL_CHECKED_IF)
+@@ -688,7 +688,7 @@ static GuardAnswer joined_guard_answers(const NLCheckedFragment *f,
+     if (!choice || !choice->normal_arms || choice->normal_arms > 2 ||
+         choice->terminates)
+         return no_fact;
+-    bool has_assertion = false;
++    bool has_arm_fact = false;
+     size_t normal = 0;
+     GuardAnswer joined = no_fact;
+     for (size_t i = 0; i < 2; ++i) {
+@@ -703,9 +703,9 @@ static GuardAnswer joined_guard_answers(const NLCheckedFragment *f,
+                 return no_fact;
+             continue;
+         }
+-        GuardAnswer answer = normal_assertions(
+-            arm, arm->context, root->initializer, query, depth + 1);
+-        has_assertion |= answer.proved;
++        GuardAnswer answer = normal_facts(arm, arm->context, root->initializer,
++                                          query, depth + 1);
++        has_arm_fact |= answer.proved;
+         if (!answered(query, answer))
+             answer = meet_facts(answer,
+                                 comparison_answers(f, world, site, i, query));
+@@ -714,10 +714,10 @@ static GuardAnswer joined_guard_answers(const NLCheckedFragment *f,
+         joined = normal ? join_facts(joined, answer) : answer;
+         ++normal;
+     }
+-    /* Searching for a new continuation only needs an IF with a fact
+-     * introduced on an arm. Its bare condition on both edges adds none. */
++    /* A sole normal arm can carry its condition once the other arm's
++     * Return is verified. Two normal arms need a fact from an arm body. */
+     if (normal != choice->normal_arms ||
+-        (query->question == FIND_COMPARISON && !has_assertion))
++        (query->question == FIND_COMPARISON && normal == 2 && !has_arm_fact))
+         return no_fact;
+     return joined;
+ }
+@@ -745,16 +745,16 @@ static GuardAnswer guard_answers(const NLCheckedFragment *owner,
+         const NLCheckedNodeView *v = nl_checked_node_view(owner, item);
+         if (!v || item <= site || (v->next_item && v->next_item <= item))
+             return no_fact;
+-        answer = meet_facts(answer, normal_assertions(owner, world,
+-                                                      item_input(owner, item),
+-                                                      query, depth + 1));
++        answer = meet_facts(answer,
++                            normal_facts(owner, world, item_input(owner, item),
++                                         query, depth + 1));
+         if (answered(query, answer))
+             return answer;
+         item = v->next_item;
+     }
+     if (n->tail > site)
+         answer = meet_facts(
+-            answer, normal_assertions(owner, world, n->tail, query, depth + 1));
++            answer, normal_facts(owner, world, n->tail, query, depth + 1));
+     return answer;
+ }
+ 
+diff --git a/tests/p2282/normal_facts.py b/tests/p2282/normal_facts.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6bd75ae435a7f4188956852f2497541795b7c0c5
+--- /dev/null
++++ b/tests/p2282/normal_facts.py
+@@ -0,0 +1,155 @@
++"""Range facts on the normal edges of ordinary blocks and IFs."""
++from pathlib import Path
++import sys
++from textwrap import indent
++
++HERE = Path(__file__).resolve().parent
++PRECISION = "INTEGER-ARITHMETIC-PRECISION"
++TRACE = {
++    "short-circuit-both-facts": b"12",
++    "short-circuit-right-false": b"12",
++    "short-circuit-right-skipped": b"1",
++}
++
++
++def source(body, values, *, kind="u8", parameters=None, declarations=""):
++    parameters = parameters or f"x: {kind}"
++    return f"""{declarations}fn calculate({parameters}) -> {kind} {{
++{indent(body, '    ')}
++}}
++
++fn main() -> unit {{
++    let observed = calculate({values});
++    observed;
++    unit
++}}
++"""
++
++
++def guard(condition, kind="u8", *, on_true=True):
++    live, ended = "unit", f"return {kind}(0);"
++    if not on_true:
++        live, ended = ended, live
++    return f"if ({condition}) {{ {live} }} else {{ {ended} }};"
++
++
++def block(*items):
++    return "{\n" + indent("\n".join((*items, "unit")), "    ") + "\n};"
++
++
++def cases():
++    copy = (HERE / "sole-block-copy.pank").read_text(encoding="utf-8")
++    yield "sole-block-copy", copy, 252
++    yield "sole-block-return", copy.replace("calculate(u8(247))", "calculate(u8(251))"), 0
++    yield (
++        "reversed-signed-subtraction",
++        source(block(guard("i16(32760) >= x", "i16")) + "\nx - i16(-7)",
++               "i16(32758)", kind="i16"),
++        32765,
++    )
++    yield (
++        "signed-multiplication",
++        source(block(guard("i8(-10) <= x", "i8"), guard("x <= i8(10)", "i8"))
++               + "\nx * i8(12)", "i8(-7)", kind="i8"),
++        -84,
++    )
++    yield (
++        "equality-true",
++        source(block(guard("x == u8(250)")) + "\nx + u8(5)", "u8(250)"),
++        255,
++    )
++    yield (
++        "equality-false",
++        source(block(guard("x == u8(255)", on_true=False)) + "\nx + u8(1)", "u8(254)"),
++        255,
++    )
++    quotient = block(guard("x != u8(0)")) + "\nu8(29) / x"
++    yield "sole-block-divisor", source(quotient, "u8(6)"), 4
++    yield "zero-divisor-return", source(quotient, "u8(0)"), 0
++    yield (
++        "guard-only-on-return",
++        source(block(guard("x <= u8(250)", on_true=False)) + "\nx + u8(5)", "u8(251)"),
++        PRECISION,
++    )
++    yield (
++        "different-value",
++        source("let saved = y;\n" + block(guard("x <= u8(250)")) + "\nsaved + u8(5)",
++               "u8(247), u8(251)", parameters="x: u8, y: u8"),
++        PRECISION,
++    )
++
++    left = guard("x <= u8(249)")
++    right = guard("u8(250) >= x")
++    joined = block(f"if (take) {{ {left} unit }} else {{ {right} unit }};") + "\nx + u8(5)"
++    branch_parameters = "x: u8, take: bool"
++    yield ("all-normal-edges-true",
++           source(joined, "u8(248), u8(1) == u8(1)", parameters=branch_parameters), 253)
++    yield ("all-normal-edges-false",
++           source(joined, "u8(250), u8(1) != u8(1)", parameters=branch_parameters), 255)
++    yield (
++        "another-normal-edge-without-fact",
++        source(joined.replace(right, ""), "u8(251), u8(1) != u8(1)",
++               parameters=branch_parameters),
++        PRECISION,
++    )
++
++    conjunction = block(guard("x <= u8(250) && y <= u8(5)")) + "\nx + y"
++    pair = "x: u8, y: u8"
++    yield ("short-circuit-both-facts", source(conjunction, "u8(247), u8(5)", parameters=pair), 252)
++    yield ("short-circuit-right-false", source(conjunction, "u8(247), u8(6)", parameters=pair), 0)
++    yield ("short-circuit-right-skipped", source(conjunction, "u8(251), u8(5)", parameters=pair), 0)
++    yield (
++        "short-circuit-alternative-weak",
++        source(conjunction.replace("&&", "||"), "u8(250), u8(6)", parameters=pair),
++        PRECISION,
++    )
++
++    record = "struct Pair { value: u8, sibling: u8 }\n"
++    update = ("let saved = pair@value;\n" + block(guard("saved <= u8(250)"))
++              + "\nloan_write(pair@value) { |slot| replace(slot, fresh); unit };\n")
++    field_arguments = "Pair { value: u8(247), sibling: u8(12) }, u8(255)"
++    field_parameters = "pair: Pair, fresh: u8"
++    yield (
++        "snapshot-after-field-change",
++        source(update + "saved + u8(5)", field_arguments,
++               parameters=field_parameters, declarations=record),
++        252,
++    )
++    yield (
++        "field-version-expired",
++        source(update + "pair@value + u8(5)", field_arguments,
++               parameters=field_parameters, declarations=record),
++        PRECISION,
++    )
++
++    helper = """fn evaluate(x: u8) -> unit {
++    if (x <= u8(250)) { unit } else { return unit; };
++    unit
++}
++
++"""
++    yield (
++        "callee-return-is-not-current-return",
++        source(block("evaluate(x);") + "\nx + u8(5)", "u8(251)", declarations=helper),
++        PRECISION,
++    )
++    yield (
++        "flat-continuation-control",
++        source(guard("x <= u8(250)") + "\nx + u8(5)", "u8(247)"),
++        252,
++    )
++    yield (
++        "loop-break-normal-exit",
++        source("loop () {\n"
++               "    if (x > u8(250)) { break unit; } else { unit };\n"
++               "    break unit;\n"
++               "};\nx + u8(5)", "u8(251)"),
++        PRECISION,
++    )
++
++
++if __name__ == "__main__":
++    sys.path.insert(0, str(HERE.parent / "p2271"))
++    from perturbations import run_cases
++
++    run_cases(cases(), TRACE, *sys.argv[1:])
+diff --git a/tests/p2282/sole-block-copy.pank b/tests/p2282/sole-block-copy.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..2b89d3817ce15d04d9d062286d868206d9b681a9
+--- /dev/null
++++ b/tests/p2282/sole-block-copy.pank
+@@ -0,0 +1,14 @@
++fn calculate(x: u8) -> u8 {
++    let saved = x;
++    {
++        if (x <= u8(250)) { unit } else { return u8(0); };
++        unit
++    };
++    saved + u8(5)
++}
++
++fn main() -> unit {
++    let observed = calculate(u8(247));
++    observed;
++    unit
++}
