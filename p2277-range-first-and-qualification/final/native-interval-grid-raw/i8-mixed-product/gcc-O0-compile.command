@@ -1,0 +1,10 @@
+/usr/bin/gcc
+-std=c17
+-pedantic-errors
+-Wall
+-Wextra
+-Werror
+-O0
+/workspace/scratch/p2277/evidence/final/native-interval-grid-raw/i8-mixed-product/grid.c
+-o
+/workspace/scratch/p2277/evidence/final/native-interval-grid-raw/i8-mixed-product/gcc-O0

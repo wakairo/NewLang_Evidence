@@ -1,0 +1,10 @@
+/usr/bin/gcc
+-std=c17
+-pedantic-errors
+-Wall
+-Wextra
+-Werror
+-O0
+/workspace/scratch/p2277/evidence/final/p1699-replay/unit-product/existing.c
+-o
+/workspace/scratch/p2277/evidence/final/p1699-replay/unit-product/gcc-O0-original

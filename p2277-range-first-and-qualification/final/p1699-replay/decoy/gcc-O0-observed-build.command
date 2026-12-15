@@ -1,0 +1,10 @@
+/usr/bin/gcc
+-std=c17
+-pedantic-errors
+-Wall
+-Wextra
+-Werror
+-O0
+/workspace/scratch/p2277/evidence/final/p1699-replay/decoy/observed.c
+-o
+/workspace/scratch/p2277/evidence/final/p1699-replay/decoy/gcc-O0-observed

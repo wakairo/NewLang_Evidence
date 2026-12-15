@@ -1,0 +1,10 @@
+/usr/bin/gcc
+-std=c17
+-pedantic-errors
+-Wall
+-Wextra
+-Werror
+-O2
+/workspace/scratch/p2277/evidence/final/native-interval-grid-raw/i16-difference/grid.c
+-o
+/workspace/scratch/p2277/evidence/final/native-interval-grid-raw/i16-difference/gcc-O2
