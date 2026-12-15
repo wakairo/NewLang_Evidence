@@ -1,0 +1,11 @@
+/usr/bin/gcc
+-std=c17
+-pedantic-errors
+-Wall
+-Wextra
+-Werror
+-I/workspace/scratch/p2287/source/include
+-I/workspace/scratch/p2287/source/src
+/workspace/scratch/p2287/evidence/fixed-native/conversion-math.c
+-o
+/workspace/scratch/p2287/evidence/fixed-native/conversion-math

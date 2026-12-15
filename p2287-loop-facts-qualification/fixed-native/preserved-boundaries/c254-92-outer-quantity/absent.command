@@ -1,0 +1,1 @@
+["/workspace/scratch/p2287/repair-frontend/newlangc", "--emit-c17-to", "/workspace/scratch/p2287/evidence/fixed-native/preserved-boundaries/c254-92-outer-quantity/absent.c", "/workspace/scratch/p2287/evidence/fixed-native/preserved-boundaries/c254-92-outer-quantity/source.nl"]
