@@ -1,0 +1,1 @@
+["/usr/bin/gcc", "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "/workspace/scratch/p2287/repair-evidence/first/one-carry-two-edges/initial/named.c", "-o", "/workspace/scratch/p2287/repair-evidence/first/one-carry-two-edges/initial/native"]

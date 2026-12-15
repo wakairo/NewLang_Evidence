@@ -1,0 +1,1 @@
+["/workspace/scratch/p2287/pins/newlangc", "--emit-c17-to", "/workspace/scratch/p2287/repair-evidence/first/multi-other-divisor/initial/absent.c", "/workspace/scratch/p2287/repair-evidence/first/multi-other-divisor/source.pank"]

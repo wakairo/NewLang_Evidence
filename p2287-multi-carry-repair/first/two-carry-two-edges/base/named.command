@@ -1,0 +1,1 @@
+["/workspace/scratch/p2282/build-frontend/newlangc", "--emit-c17-to", "/workspace/scratch/p2287/repair-evidence/first/two-carry-two-edges/base/named.c", "/workspace/scratch/p2287/repair-evidence/first/two-carry-two-edges/source.pank"]

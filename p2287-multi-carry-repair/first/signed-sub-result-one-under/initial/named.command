@@ -1,0 +1,1 @@
+["/workspace/scratch/p2287/pins/newlangc", "--emit-c17-to", "/workspace/scratch/p2287/repair-evidence/first/signed-sub-result-one-under/initial/named.c", "/workspace/scratch/p2287/repair-evidence/first/signed-sub-result-one-under/source.pank"]
