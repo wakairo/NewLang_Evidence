@@ -1,0 +1,17 @@
+/usr/bin/gcc
+-std=c17
+-O0
+-Isrc
+-Iinclude
+tests/p1217/observe.c
+/workspace/scratch/p2282/build-frontend/libnewlang_checked_c_node.a
+/workspace/scratch/p2282/build-frontend/libnewlang_semantic.a
+/workspace/scratch/p2282/build-frontend/libnewlang_diagnostic.a
+/workspace/scratch/p2282/build-frontend/libnewlang_checked.a
+/workspace/scratch/p2282/build-frontend/libnewlang_parser.a
+/workspace/scratch/p2282/build-frontend/libnewlang_diagnostic.a
+/workspace/scratch/p2282/build-frontend/libnewlang_syntax.a
+/workspace/scratch/p2282/build-frontend/libnewlang_lexer.a
+/workspace/scratch/p2282/build-frontend/libnewlang_source.a
+-o
+/workspace/scratch/p2287/evidence/first/raw/loop-add-control/base-observer
