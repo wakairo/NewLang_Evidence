@@ -1,0 +1,1 @@
+../../repair-pins/newlangc --check known-out-of-range.pank 

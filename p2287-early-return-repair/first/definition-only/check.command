@@ -1,0 +1,1 @@
+../../repair-pins/newlangc --check definition-only.pank 

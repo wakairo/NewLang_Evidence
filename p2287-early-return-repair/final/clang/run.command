@@ -1,0 +1,1 @@
+python3 -B tests/p2287/run.py /workspace/scratch/p2287/return-build/newlangc /workspace/scratch/p2287/return-build/p2227_observe /workspace/scratch/p2287/return-build/p1217_observe /workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang none /workspace/scratch/p2287/return-evidence/final/clang/raw 

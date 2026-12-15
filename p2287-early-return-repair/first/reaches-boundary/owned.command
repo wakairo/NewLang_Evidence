@@ -1,0 +1,1 @@
+../../repair-pins/p2227_observe --names-only reaches-boundary.pank 

@@ -1,0 +1,1 @@
+cmake -S . -B ../return-asan -DNEWLANG_FRONTEND_ONLY=ON -DNEWLANG_SANITIZER=address -DCMAKE_C_COMPILER=/workspace/p1544-6afecbd5/repo/.deps/toolchains/debian-13-x86_64-7c9921be7919a10d/newlang-llvm-23.1.3-linux-x64/bin/clang -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS=-Wno-error=gcc-install-dir-libstdcxx 

@@ -1,0 +1,1 @@
+ctest --test-dir ../return-asan -R \^p2287_ --parallel 2 --output-on-failure 

@@ -1,0 +1,1 @@
+../../repair-pins/newlangc --check branch-local-conversion.pank 

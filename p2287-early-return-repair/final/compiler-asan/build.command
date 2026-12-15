@@ -1,0 +1,1 @@
+cmake --build ../return-asan --parallel 2 --target newlangc p2227_observe p1217_observe p2119_owned p694_fault_test 

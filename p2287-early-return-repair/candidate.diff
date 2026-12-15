@@ -1,0 +1,156 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index bca24a150e1dbd059487c036728b68160d25e596..b8c2e674aefacbc78aa4fb5ffc0ad85c7b4473fd 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1053,24 +1053,24 @@ static bool expression_range(const NLCheckedFragment *f,
+         return true;
+     if (!refine(path, node, range))
+         return false;
+-    *range = nl_integer_value_range(type, value, *range);
+-    if (value.scalar_known || depth >= NL_SEMANTIC_MAX_DEPTH ||
+-        nl_integer_range_empty(*range))
+-        return true;
+-
+     const NLIntegerOp op = range_operation(f, node, type);
+     NLCheckedUsizeOperands operands;
+-    if (op == NL_INTEGER_INVALID ||
+-        !nl_checked_usize_operands(f, id, node, type_id, &operands))
+-        return true;
+-    NLIntegerRange lhs = nl_integer_type_range(type), rhs = lhs, calculated;
+-    if (!expression_range(f, world, node->first_argument, type_id, type, refine,
+-                          path, depth + 1, &lhs) ||
+-        !expression_range(f, world, operands.left->next_argument, type_id, type,
+-                          refine, path, depth + 1, &rhs))
+-        return false;
+-    if (nl_integer_range_result(type, op, lhs, rhs, &calculated))
+-        *range = nl_integer_range_intersect(*range, calculated);
++    if (op != NL_INTEGER_INVALID && depth < NL_SEMANTIC_MAX_DEPTH &&
++        !nl_integer_range_empty(*range) &&
++        nl_checked_usize_operands(f, id, node, type_id, &operands)) {
++        NLIntegerRange lhs = nl_integer_type_range(type), rhs = lhs, calculated;
++        if (!expression_range(f, world, node->first_argument, type_id, type,
++                              refine, path, depth + 1, &lhs) ||
++            !expression_range(f, world, operands.left->next_argument, type_id,
++                              type, refine, path, depth + 1, &rhs))
++            return false;
++        if (nl_integer_range_result(type, op, lhs, rhs, &calculated))
++            *range = nl_integer_range_intersect(*range, calculated);
++    }
++    /* An actual can make the arithmetic exact during call replay even when
++     * that actual takes a Return before the conversion. Derive the normal
++     * operand bounds first, then use the exact result if it lies in them. */
++    *range = nl_integer_value_range(type, value, *range);
+     return true;
+ }
+ 
+diff --git a/tests/p2287/early-return-conversion.pank b/tests/p2287/early-return-conversion.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..65236b1802d3534abb3cca354bb79b180b1ba038
+--- /dev/null
++++ b/tests/p2287/early-return-conversion.pank
+@@ -0,0 +1,14 @@
++fn checked_count(n: usize) -> u16 {
++    if (n > usize(65534)) {
++        return u16(187);
++    } else {
++        unit
++    };
++    u16(n + usize(1))
++}
++
++fn main() -> unit {
++    let observed = checked_count(usize(65535));
++    observed;
++    unit
++}
+diff --git a/tests/p2287/return_conversion.py b/tests/p2287/return_conversion.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..6e88da280b76fa6d45a364ef0962baec6ae537ea
+--- /dev/null
++++ b/tests/p2287/return_conversion.py
+@@ -0,0 +1,49 @@
++"""Check conversion proofs on the normal continuation of an early Return."""
++from pathlib import Path
++
++
++def cases():
++    original = Path(__file__).with_name("early-return-conversion.pank").read_text()
++    yield "conversion-early-return", original, 187
++    yield "conversion-normal-return", original.replace(
++        "checked_count(usize(65535))", "checked_count(usize(65534))"
++    ), 65535
++    yield "conversion-weak-early-guard", original.replace(
++        "n > usize(65534)", "n > usize(65535)"
++    ), "NUMERIC-CONVERSION-PRECISION"
++    yield "conversion-two-normal-arms", original.replace(
++        "return u16(187);", "u16(187)"
++    ).replace("        unit\n", "        u16(0)\n"), "USIZE-ADDITION-PRECISION"
++    yield "conversion-normal-arm", original.replace(
++        "        unit\n    };\n    u16(n + usize(1))",
++        "        u16(n + usize(1))\n    }",
++    ), 187
++
++    yield "conversion-reversed-guard", original.replace(
++        "n > usize(65534)", "usize(65534) < n"
++    ), 187
++    yield "conversion-return-in-else", original.replace(
++        "n > usize(65534)) {\n        return u16(187);\n    } else {\n        unit",
++        "usize(65534) >= n) {\n        unit\n    } else {\n        return u16(187);",
++    ), 187
++    yield "conversion-u32-early-return", original.replace("usize", "u32"), 187
++
++    product = original.replace("65534", "21845").replace(
++        "checked_count(usize(65535))", "checked_count(usize(21846))"
++    ).replace("n + usize(1)", "n * usize(3)")
++    yield "conversion-product-early-return", product, 187
++    yield "conversion-product-normal-return", product.replace(
++        "checked_count(usize(21846))", "checked_count(usize(21845))"
++    ), 65535
++
++    subtract = original.replace("n: usize", "n: i16").replace("-> u16", "-> i8").replace(
++        "n > usize(65534)", "n < i16(-127)"
++    ).replace("u16(187)", "i8(-42)").replace(
++        "u16(n + usize(1))", "i8(n - i16(1))"
++    ).replace("checked_count(usize(65535))", "checked_count(i16(-128))")
++    yield "conversion-subtract-one-sided-guard", subtract, "NUMERIC-CONVERSION-PRECISION"
++    subtract = subtract.replace("n < i16(-127)", "n < i16(-127) || i16(128) < n")
++    yield "conversion-subtract-early-return", subtract, -42
++    yield "conversion-subtract-normal-return", subtract.replace(
++        "checked_count(i16(-128))", "checked_count(i16(-127))"
++    ), -128
+diff --git a/tests/p2287/run.py b/tests/p2287/run.py
+index 7c9befa2935449d023c0c187a915c4cdb9802f37..e5a96aeffdbec5b099b8721088366336bed74775 100644
+--- a/tests/p2287/run.py
++++ b/tests/p2287/run.py
+@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
+ 
+ from cases import cases
+ from repair import cases as repair_sources
++from return_conversion import cases as return_conversions
+ from supplement import cases as supplemental_sources
+ 
+ HERE = Path(__file__).resolve().parent
+@@ -64,10 +65,22 @@ def main(compiler, observer, legacy_observer, host, sanitizer, output=None):
+         run_cases(
+             (*(case for case in all_cases if case[0] != "loop-add-control"),
+              *((name, supplement[name], expected) for name, expected in SUPPLEMENT.items()),
+-             *repair),
++             *repair, *return_conversions()),
+             {}, compiler, observer, host, sanitizer, base,
+         )
+ 
++        for name, trace in (("conversion-early-return", b""),
++                            ("conversion-normal-return", b"normal 65535\n")):
++            raw = base / name
++            code = instrument(
++                (raw / "emit.stdout").read_text(),
++                r"^(?P<indent> +)const size_t (?P<result>nl_binary_\d+) = [^;\n]+ \+ [^;\n]+;\n",
++                lambda m: f'printf("normal %zu\\n", {m["result"]});',
++            )
++            SUPPORT["native"](raw, raw / "source.pank", host, sanitizer,
++                              "normal-edge-trace", ("#include <stdio.h>\n" + code).encode(),
++                              trace)
++
+         raw = base / "loop-add-control"
+         raw.mkdir()
+         source = raw / "source.pank"

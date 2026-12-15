@@ -1,0 +1,1 @@
+python3 -B tests/p2287/run.py /workspace/scratch/p2287/return-build/newlangc /workspace/scratch/p2287/return-build/p2227_observe /workspace/scratch/p2287/return-build/p1217_observe /usr/bin/gcc none /workspace/scratch/p2287/return-evidence/final/gcc/raw 

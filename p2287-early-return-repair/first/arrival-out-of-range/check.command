@@ -1,0 +1,1 @@
+../../repair-pins/newlangc --check arrival-out-of-range.pank 

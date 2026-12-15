@@ -1,0 +1,1 @@
+../../repair-pins/newlangc --check uint32-early-return.pank 

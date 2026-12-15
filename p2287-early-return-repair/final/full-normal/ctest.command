@@ -1,0 +1,1 @@
+ctest --test-dir ../return-build --parallel 4 --output-on-failure 
