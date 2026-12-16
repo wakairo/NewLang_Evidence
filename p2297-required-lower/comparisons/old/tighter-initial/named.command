@@ -1,0 +1,4 @@
+/workspace/scratch/p2290/build/newlangc
+--emit-c17-to
+/workspace/scratch/p2297-required-lower/comparisons/old/tighter-initial/named.c
+/workspace/scratch/p2297-required-lower/cases/tighter-initial.pank
