@@ -1,0 +1,7 @@
+# C baseline for fixed row 5
+
+Compiler c6ff814902310d1c22f786c1105f7122059e8738, tree 0566e1e824cad698e0bf92550073d7852a51235c. The baseline is part of C's scope clarification on [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7764564440) for [P #2297](https://github.com/wakairo/NewLang_Compiler/issues/2297). These are C's baseline sources, separate from independently authored R inputs. No candidate was built.
+
+`induction.pank` instantiates the bounded [B baseline](https://github.com/wakairo/NewLang_Compiler/issues/2291#issuecomment-7755975137) as ordinary main. The subtraction before the local comparison rejects in CHECK with USIZE-SUBTRACTION-PRECISION (CLI 3). C17 returns 3, stdout empty. `local-assertion.pank` adds a proof in each iteration at the point of subtraction. This control passes CHECK and C17. Both GCC 14.2 strict C17 O0 and O2 builds run with native status 0 and assert that the final observed value is 2.
+
+The HTTPS checkout and GCC Release frontend-only build ran in C's own scratch area. The pinned [T2231 launcher](https://github.com/wakairo/NewLang_Evidence/tree/41d8ffa89ad18ae608dcb00950badcfdc02e9c71/t2231) made a fresh build root. `run.sh` takes the directory with both inputs, the Compiler commit, and its tree as arguments. The raw launcher log and result, per-mode original output, generated C and read-only receipt are retained.
