@@ -1,0 +1,1 @@
+/usr/bin/gcc -std=c17 -pedantic-errors -Wall -Wextra -Werror -O2 -Iinclude tests/p2297/fragment.c ../build/libnewlang_semantic.a ../build/libnewlang_parser.a ../build/libnewlang_lexer.a ../build/libnewlang_checked.a ../build/libnewlang_syntax.a ../build/libnewlang_source.a ../build/libnewlang_diagnostic.a -o /workspace/scratch/p2297/first-candidate-fragment 
