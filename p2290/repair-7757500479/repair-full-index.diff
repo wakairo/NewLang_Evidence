@@ -1,0 +1,435 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index cedee2739386eec6afc3b97d6bca2e0d871735db..409135a839d446261af2c6e324cee33e7c359230 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -253,6 +253,7 @@ typedef struct {
+     const NLCheckedNodeView *operand;
+     GuardQuestion question;
+     size_t bound;
++    bool assertion_only;
+     PredicateMemo *memo;
+ } GuardQuery;
+ 
+@@ -572,7 +573,8 @@ static GuardAnswer comparison_answers(const NLCheckedFragment *owner,
+ {
+     const NLCheckedNodeView *choice = nl_checked_node_view(owner, site);
+     const bool assertion = choice->kind == NL_CHECKED_ASSERT;
+-    if (arm > 1 || choice->initializer >= site)
++    if (arm > 1 || choice->initializer >= site ||
++        (query->assertion_only && !assertion))
+         return no_fact;
+     if (!assertion) {
+         const size_t stop =
+@@ -777,7 +779,7 @@ static bool finish_range_query(PredicateMemo *memo, GuardAnswer answer,
+ bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+                             const NLSemanticContext *c,
+                             const NLCheckedNodeView *operand,
+-                            NLIntegerRange *current)
++                            bool assertion_only, NLIntegerRange *current)
+ {
+     if (!operand)
+         return true;
+@@ -786,6 +788,7 @@ bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+                               .world = c,
+                               .operand = operand,
+                               .question = INTEGER_RANGE,
++                              .assertion_only = assertion_only,
+                               .memo = &memo};
+     const GuardAnswer answer =
+         guard_answers(g->owner, c, g->site, g->arm, &query, 0);
+@@ -1038,13 +1041,13 @@ typedef struct {
+ } ExpressionRangeWalk;
+ 
+ static bool expression_range(ExpressionRangeWalk *, const NLCheckedFragment *,
+-                             NLCheckedNodeId, size_t, NLIntegerRange *);
++                             NLCheckedNodeId, size_t, bool, NLIntegerRange *);
+ 
+ static bool intersect_copy_producer(ExpressionRangeWalk *walk,
+                                     const NLCheckedFragment *f,
+                                     NLCheckedNodeId id,
+                                     const NLCheckedNodeView *node, size_t depth,
+-                                    NLIntegerRange *range)
++                                    bool specialize, NLIntegerRange *range)
+ {
+     const NLCheckedNodeId producer =
+         arithmetic_copy_origin(&f, walk->world, id, node, walk->type);
+@@ -1052,8 +1055,11 @@ static bool intersect_copy_producer(ExpressionRangeWalk *walk,
+         return true;
+     /* Several Copies can refer to the same evaluated operation. One query
+      * uses a single receiving world and path. Depth also affects the bound. */
+-    const PredicateKey key = {
+-        .owner = f, .world = walk->world, .node = producer, .depth = depth};
++    const PredicateKey key = {.owner = f,
++                              .world = walk->world,
++                              .node = producer,
++                              .arm = specialize,
++                              .depth = depth};
+     PredicateMemo *memo = &walk->producers;
+     if (memo->capacity) {
+         const PredicateEntry *known =
+@@ -1065,7 +1071,7 @@ static bool intersect_copy_producer(ExpressionRangeWalk *walk,
+         }
+     }
+     NLIntegerRange derived = nl_integer_type_range(walk->type);
+-    if (!expression_range(walk, f, producer, depth, &derived) ||
++    if (!expression_range(walk, f, producer, depth, specialize, &derived) ||
+         !remember_predicate(memo,
+                             (PredicateEntry){key, {.answer = {true, derived}}}))
+         return false;
+@@ -1075,7 +1081,8 @@ static bool intersect_copy_producer(ExpressionRangeWalk *walk,
+ 
+ static bool expression_range(ExpressionRangeWalk *walk,
+                              const NLCheckedFragment *f, NLCheckedNodeId id,
+-                             size_t depth, NLIntegerRange *range)
++                             size_t depth, bool specialize,
++                             NLIntegerRange *range)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     NLSemanticValueView value;
+@@ -1087,8 +1094,17 @@ static bool expression_range(ExpressionRangeWalk *walk,
+         return true;
+     if (!walk->refine(walk->path, f, node, range))
+         return false;
++    /* A particular call can take an earlier Return. If its exact result
++     * contradicts a nonempty continuing range for this same value, derive
++     * any missing bounds from the continuing facts and source literals.
++     * Its specialized operands do not describe this edge. */
++    const uint64_t ordered = value.scalar_value ^ nl_integer_sign(walk->type);
++    if (value.scalar_known && !nl_integer_range_empty(*range) &&
++        (ordered < range->lower || ordered > range->upper))
++        specialize = false;
+     if (depth < NL_SEMANTIC_MAX_DEPTH && !nl_integer_range_empty(*range) &&
+-        !intersect_copy_producer(walk, f, id, node, depth + 1, range))
++        !intersect_copy_producer(walk, f, id, node, depth + 1, specialize,
++                                 range))
+         return false;
+     const NLIntegerOp op = range_operation(f, node, walk->type);
+     NLCheckedUsizeOperands operands;
+@@ -1097,15 +1113,17 @@ static bool expression_range(ExpressionRangeWalk *walk,
+         nl_checked_usize_operands(f, id, node, walk->type_id, &operands)) {
+         NLIntegerRange lhs = nl_integer_type_range(walk->type), rhs = lhs,
+                        derived;
+-        if (!expression_range(walk, f, node->first_argument, depth + 1, &lhs) ||
++        if (!expression_range(walk, f, node->first_argument, depth + 1,
++                              specialize, &lhs) ||
+             !expression_range(walk, f, operands.left->next_argument, depth + 1,
+-                              &rhs))
++                              specialize, &rhs))
+             return false;
+         if (nl_integer_range_result(walk->type, op, lhs, rhs, &derived))
+             *range = nl_integer_range_intersect(*range, derived);
+     }
+-    /* Use the exact result when it lies on the continuing edge. */
+-    *range = nl_integer_value_range(walk->type, value, *range);
++    if (specialize || node->kind == NL_CHECKED_INTEGER_LITERAL ||
++        node->kind == NL_CHECKED_USIZE_LITERAL)
++        *range = nl_integer_value_range(walk->type, value, *range);
+     return true;
+ }
+ 
+@@ -1123,7 +1141,7 @@ bool nl_integer_expression_range(const NLCheckedFragment *f,
+                                 .type = type,
+                                 .refine = refine,
+                                 .path = path};
+-    const bool success = expression_range(&walk, f, id, 0, range);
++    const bool success = expression_range(&walk, f, id, 0, true, range);
+     free(walk.producers.entries);
+     return success;
+ }
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 6a6b053cdbec644e35f75659652e2eacfd2658b8..1144068582f4a386307f414478d869f9614c5b55 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -63,7 +63,8 @@ bool nl_integer_guard_excludes(const NLIntegerGuard *,
+ /* Update the interval on a completed inquiry. False signals workspace OOM. */
+ bool nl_integer_guard_range(const NLIntegerGuard *, const NLCheckedFragment *,
+                             const NLSemanticContext *,
+-                            const NLCheckedNodeView *, NLIntegerRange *);
++                            const NLCheckedNodeView *, bool assertion_only,
++                            NLIntegerRange *);
+ bool nl_integer_guard_unentered(const NLIntegerGuard *,
+                                 const NLSemanticContext *);
+ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *,
+diff --git a/src/main.c b/src/main.c
+index ca7c1617c1fa6b8ce0385578a576dc2610df037e..f49d41fa72cbc11109a1082a04bd9dc05d97ed13 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6503,48 +6503,6 @@ static bool retained_scalar_comparison(const NLCheckedFragment *f,
+     return false;
+ }
+ 
+-/* A scoped scalar selection can also reach the unit consumer without a
+- * widening producer. Qualify the same actual and its later Copy before the
+- * common emitter can serialize that caller. */
+-static bool retained_unit_selection_valid(const NLCheckedFragment *f,
+-                                          const V0Program *p)
+-{
+-    const NLSemanticContext *c = nl_checked_context(f);
+-    const NLTypeId boolean = nl_semantic_core_type(c, NL_TYPE_BOOL);
+-    const NLTypeId usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
+-    NLCheckedNodeId choice = 0;
+-    size_t choices = 0;
+-    for (NLCheckedNodeId id = 1; id <= f->count; ++id) {
+-        const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-        if (node->kind != NL_CHECKED_IF || node->type != p->u8 ||
+-            node->normal_arms != 2 || !bool_root_value(f, id))
+-            continue;
+-        const NLCheckedNodeView *condition = nl_checked_node_view(
+-            f, v1_named_copy_source(f, node->initializer, boolean));
+-        if (scalar_quantity_comparison(f, condition, usize)) {
+-            choice = id;
+-            ++choices;
+-        }
+-    }
+-    if (!choice)
+-        return true;
+-    bool consumed = false;
+-    for (size_t i = 0; i < f->body_count; ++i) {
+-        const NLCheckedNodeId id = f->body_calls[i];
+-        const NLCheckedNodeView *call = nl_checked_node_view(f, id);
+-        if (!call || !call->function || call->function > c->function_count ||
+-            !nl_pure_u8_unit_function(c, &c->functions[call->function - 1]))
+-            continue;
+-        bool body_values[NL_SEMANTIC_MAX_ENTRIES] = {false};
+-        if (consumed || choices != 1 ||
+-            c->value_count >= NL_SEMANTIC_MAX_ENTRIES ||
+-            !widening_if_unit_use(f, choice, id, p, body_values))
+-            return false;
+-        consumed = true;
+-    }
+-    return true;
+-}
+-
+ #include "c17_guarded_usize_internal.h"
+ 
+ static int compile_v0_to(const char *path, bool check_only,
+@@ -6818,10 +6776,6 @@ static int compile_v0_to(const char *path, bool check_only,
+             }
+             goto copy_call;
+         }
+-        if (!profile.dedicated && !profile.product_value &&
+-            !profile.result_value &&
+-            !retained_unit_selection_valid(body, &program))
+-            goto copy_call;
+         const bool ordinary_control = nl_control_profile_needs_world(profile);
+         const bool ordinary_values =
+             !profile.dedicated && !profile.selection &&
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 4f18bc9df808f96b55ab01abfa0516f538fd0726..2ad24114dcbf08d7e23eeec9291ac6443f99283f 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2635,7 +2635,7 @@ static bool integer_range_on_path(Check *check,
+ {
+     for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
+         if (!nl_integer_guard_range(&p->guard, operand_owner, check->context,
+-                                    operand, range))
++                                    operand, false, range))
+             return host(check, NL_CHECK_OUT_OF_MEMORY, operand->span);
+     return true;
+ }
+@@ -2664,6 +2664,22 @@ static void integer_conversion_failure(Check *check, NLSourceSpan span,
+         check->conversion_failure = (ConversionFailure){fn->body, span};
+ }
+ 
++/* A sequenced assertion can qualify the same scalar operand even when
++ * the unit also declares an ordinary product. Dedicated descriptor and
++ * loan paths still need their own admission evidence. */
++static bool assertion_proves_u8_range(Check *check, NLCheckedNodeId arg,
++                                      const NLIntegerType *source,
++                                      const NLIntegerType *target)
++{
++    const NLCheckedNodeView *operand = view(check, arg);
++    NLIntegerRange range = nl_integer_type_range(source);
++    for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
++        if (!nl_integer_guard_range(&p->guard, check->artifact, check->context,
++                                    operand, true, &range))
++            return host(check, NL_CHECK_OUT_OF_MEMORY, operand->span);
++    return nl_integer_conversion_fits(source, target, range);
++}
++
+ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+                                                    const NLSyntaxView *call,
+                                                    const NLIntegerType *target)
+@@ -2712,7 +2728,12 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+                           (check->loop && check->loop->ordinary_scalar);
+     const bool descriptor =
+         !ordinary && narrow_quantity && descriptor_selector_invocation(check);
+-    if (octet_quantity && !ordinary && !descriptor &&
++    const bool asserted = narrow_quantity && !ordinary && !descriptor &&
++                          !check->loop && local_body_function(check) &&
++                          assertion_proves_u8_range(check, arg, source, target);
++    if (check->status != NL_CHECK_OK)
++        return 0;
++    if (octet_quantity && !ordinary && !descriptor && !asserted &&
+         !nl_guarded_byte_result_widening_source(c, check->body_function,
+                                                 check->source, call)) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, name, "P3-UNKNOWN-CALLEE",
+diff --git a/tests/p1933/cases.py b/tests/p1933/cases.py
+index ee2b21d973d74a16f13326d49f8ff4933f403cdf..82f04f55d8b19ad569b90a856ec93f837d81387d 100644
+--- a/tests/p1933/cases.py
++++ b/tests/p1933/cases.py
+@@ -93,6 +93,27 @@ def without_widening():
+         source = source.replace("usize(octet)", f'usize({oracle["input_octet"]})')
+         yield name + "-without-widening", source, {**oracle, "producer": "plain"}
+ 
++def ordinary_unrelated():
++    _, source, oracle = program("local", "copied", "<", True, True)
++    source = source.replace("usize(octet)", f'usize({oracle["input_octet"]})')
++    for value, name, preceding in ((61, "equal", False),
++                                   (17, "distinct", True)):
++        text = source.replace(
++            "    retain_selected(argument);",
++            f"    let unrelated = u8({value});\n    retain_selected(unrelated);",
++        )
++        calls = [("unrelated", value)]
++        if preceding:
++            text = text.replace(
++                "    let selected = if",
++                "    retain_selected(octet);\n    let selected = if",
++            )
++            calls.insert(0, ("octet", oracle["input_octet"]))
++        yield f"plain-{name}-unrelated-actual", text, {
++            **oracle, "producer": "plain", "calls": calls,
++        }
++
++
+ def refusals():
+     for producer in ("registered", "local"):
+         _, source, _ = program(producer, "copied", "<", True, True)
+@@ -112,8 +133,7 @@ def refusals():
+     _, source, _ = program("registered", "named", "==", True, False)
+     yield "wrong-unit-actual-type", source.replace("retain_selected(selected);", "retain_selected(quantity);"), (3, 3)
+     _, widened, oracle = program("local", "copied", "<", True, True)
+-    for name, source in (("widened", widened), ("plain", widened.replace("usize(octet)", "usize(203)"))):
+-        choice = f'    let same_bits = u8({oracle["value"]});\n'
+-        yield name + "-equal-unrelated-actual", source.replace(
+-            "    retain_selected(argument);", choice + "    retain_selected(same_bits);"
+-        ), (0, 4)
++    choice = f'    let same_bits = u8({oracle["value"]});\n'
++    yield "widened-equal-unrelated-actual", widened.replace(
++        "    retain_selected(argument);", choice + "    retain_selected(same_bits);"
++    ), (0, 4)
+diff --git a/tests/p1933/run.py b/tests/p1933/run.py
+index d19da5e98dd548c97202a8e3286d411da2a5fe66..2fe89990e416fabfa25ca59a9ae760e33bfb6735 100644
+--- a/tests/p1933/run.py
++++ b/tests/p1933/run.py
+@@ -6,7 +6,7 @@ import re
+ import runpy
+ from tempfile import TemporaryDirectory
+ 
+-from cases import cases, refusals, without_widening
++from cases import cases, ordinary_unrelated, refusals, without_widening
+ 
+ 
+ SUPPORT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "p1923" / "run.py"))
+@@ -35,15 +35,22 @@ def observe(data, source, oracle):
+     writes = [(body.start(1) + before_return(body[1]),
+                trace(b"caller", [selected, actual, later, original]))]
+     if oracle["case"] != "if-only":
+-        (site,) = sites
+-        staged = NATIVE["call_operand"](body[1][:site.start()].decode(), site[2].decode())
+-        assert staged.encode() == actual
++        calls = oracle.get("calls", [(oracle["passed"], oracle["value"])])
+ 
+         def declaration(local):
+             return body[1].index(b"const uint8_t " + local + b" = ")
+ 
+-        assert declaration(selected) <= declaration(actual) < site.start()
+-        assert site.end() < declaration(later) < declaration(original)
++        for site, (name, _) in zip(sites, calls, strict=True):
++            staged = NATIVE["call_operand"](body[1][:site.start()].decode(), site[2].decode())
++            operand = names[name.encode()]
++            assert staged.encode() == operand
++            assert declaration(operand) < site.start()
++            assert site[1] == sites[0][1]
++        assert declaration(selected) < sites[-1].start()
++        assert sites[-1].end() < declaration(later) < declaration(original)
++        if "calls" not in oracle:
++            assert declaration(selected) <= declaration(actual)
++        site = sites[-1]
+         callee = re.search(
+             rb"^static void " + site[1] + rb"\((?:const )?uint8_t (nl_local_\d+)\)\n\{\n(.*?)^\}",
+             data, re.M | re.S,
+@@ -67,7 +74,10 @@ def native(directory, raw, source, oracle, cc, sanitizer):
+     value = str(oracle["value"]).encode()
+     row = b"caller," + b",".join([value] * 4) + b"\n"
+     if oracle["case"] != "if-only":
+-        row = b"callee," + value + b"," + value + b"\n" + row
++        calls = oracle.get("calls", [(oracle["passed"], oracle["value"])])
++        row = b"".join(
++            f"callee,{actual},{actual}\n".encode() for _, actual in calls
++        ) + row
+     observed = directory / "observed.c"
+     observed.write_bytes(observe(raw.read_bytes(), source, oracle))
+     flags = [cc, "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
+@@ -117,7 +127,8 @@ def negative(directory, source, expected, compiler):
+ 
+ def suite(args, output):
+     cases_run = 0
+-    positives = cases() if args.gate is not None else (*cases(), *without_widening())
++    positives = (cases() if args.gate is not None
++                 else (*cases(), *without_widening(), *ordinary_unrelated()))
+     for name, text, oracle in positives:
+         if args.gate is not None:
+             if not (args.gate / name / "emit.status").read_bytes() == b"0\n":
+diff --git a/tests/p2290/run.py b/tests/p2290/run.py
+index 50f5b7b03b26a0c6f1fbbc8d36a8ba831f0b817a..9e9b65309fcdcabb0c0b2baffa632d472b879522 100644
+--- a/tests/p2290/run.py
++++ b/tests/p2290/run.py
+@@ -105,6 +105,56 @@ cases["distinct-sibling-arms"] = (
+     "NUMERIC-CONVERSION-PRECISION",
+ )
+ 
++def joined_range(sample, first_arm, second_guard="offset <= i32(249)"):
++    return convert("sample: i32, first_arm: bool", "u8", f"""
++    if (sample < i32(-2)) {{ return u8(11); }} else {{ unit }};
++    if (sample > i32(256)) {{ return u8(12); }} else {{ unit }};
++    let offset = sample + i32(2);
++    if (first_arm) {{
++        if (offset > i32(255)) {{ return u8(13); }} else {{ unit }};
++    }} else {{
++        if ({second_guard}) {{ unit }} else {{ return u8(14); }};
++    }};
++    let saved = offset;
++    u8(saved)
++""", f"i32({sample}), {str(first_arm).lower()}")
++
++
++for name, sample, first_arm, expected in (
++    ("first-limit", 253, True, 255),
++    ("second-limit", 247, False, 249),
++    ("first-return", 256, True, 13),
++    ("second-return", 248, False, 14),
++):
++    cases[f"join-{name}"] = (joined_range(sample, first_arm), expected)
++for name, guard in (
++    ("loose-bound", "offset <= i32(256)"),
++    ("different-value", "sample <= i32(254)"),
++):
++    cases[f"join-{name}"] = (
++        joined_range(254, False, guard), "NUMERIC-CONVERSION-RANGE",
++    )
++
++assertion = "assert(n <= usize(255));"
++product_unit = "struct Marker { value: u8 }\n"
++cases["assertion-with-product"] = (
++    product_unit + convert("n: usize", "u8", assertion + " u8(n)", "usize(255)"),
++    255,
++)
++cases["sequenced-assertion-with-product"] = (
++    product_unit + convert("n: usize", "u8",
++                           "{ " + assertion + " unit }; let saved = n; u8(saved)",
++                           "usize(255)"),
++    255,
++)
++cases["assertion-on-other-value-with-product"] = (
++    product_unit + convert("n: usize, other: usize", "u8",
++                           assertion.replace("(n ", "(other ") + " u8(n)",
++                           "usize(256), usize(255)"),
++    "P3-UNKNOWN-CALLEE",
++)
++
++
+ # Repeated uses share an evaluated producer. They must not expand as a tree.
+ bindings = ["assert(n <= u32(1));", "let v0 = n + n;"]
+ for index in range(1, 14):
