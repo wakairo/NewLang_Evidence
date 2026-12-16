@@ -1,0 +1,9 @@
+# P2290 固定フィールドの貸出内で行う整数変換
+
+C CHANGES REQUIRED 7759214217 に対する、P 所有の source・比較・資格化の記録です。開始時と初回比較は Issue に投稿して個別 GET しました。[C の指示](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7759214217) · [ACTUAL](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7759477886) · [初回比較](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7759558063)
+
+- `cases/fixed-field-f.pank` は F が公開した固定 source です。`starting-sha256.txt` はその SHA-256 と比較 binary の SHA-256 を記録しています。基点 binary のビルドに使った `da90ed7be5000f1350dc95a4a2a21529a8af2df1` は保護 main `f96baf5c2dbcf46b3e9054b17964c3a0e2c7b0c6` と同じ tree です。F の原本は独立記録に残ります。[F の公開 source](https://github.com/wakairo/NewLang_Compiler/issues/2293#issuecomment-7759218762)
+- `comparisons/base-first` と `prior-first` は F 原本の最初の観測です。`base-matrix`／`prior-matrix`／`trial` は自作を含む31入力の基点／公開旧版／修復版です。`*-native` の7入力は書込みの数と出所・旧値・現在値・隣接値、短絡の評価、借用終了の対照です。`*-extra*` は `||` の真偽、比較の順序を転置した assertion、変換を含む普通のブロック、field read の対照です。初回 `inside-short-or-wrong-edge` の断面は正常で、実際には偽辺が上限を証明します。`extra-edges` でそれを明示し、偽辺が下限しか証明しない拒否例を追加しました。
+- `baseline-parity.tsv` と `check-comparisons.py` は source SHA-256 で重複を除いた CHECK／C17 status と、成功した C のバイト比較を集計します。各 `comparisons/<pin>/<case>` に実コマンド、終了 status、stdout／stderr、名前付き出力の原 bytes があります。`compare.py` は失敗時に標準出力ゼロ、既存出力の hash・inode・mtime、未作成パスの不在を照合します。`*-previous.tsv` は前回14入力の再検証です。
+- `generated-f-native` は前後の C17 に観測を追加した strict C17 の実測です。GCC と Clang ASan／UBSan の O0/O2 で、元の octet に一回の replace が起き、旧値1、現在値42、隣接値0でした。`rollback` は F 原本、loan 内の Copy、到達しない短絡右辺、更新前に保存した snapshot で、CHECK の割り当て失敗と名前付き出力の保全・再試行を検証したログです。
+- `qualification` は修復 tree の build・formatter・P2290 と全登録 CTest の記録です。`qualified-git-pins.txt` の各行は commit・tree・parents の順です。差分は `repair.full-index.diff` が旧公開 HEAD→修復、`combined.full-index.diff` が保護 main→修復です。マトリクスの `trial` と固定修復コミットは同じ compiler ソースです。

@@ -1,0 +1,4 @@
+/workspace/scratch/p2290/loan-repair/pins/base
+--emit-c17-to
+/workspace/scratch/p2290/loan-repair/comparisons/base/fixed-u16/missing.c
+/workspace/scratch/p2290/loan-repair/cases/fixed-u16.pank

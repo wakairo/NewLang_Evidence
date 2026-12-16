@@ -1,0 +1,2601 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bfcb447a1640b7d28ad8cd6de9e249c882495107..4eadfab19af1f3663a1cbbb318264517ab5d4937 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2558,6 +2558,15 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2287_multi_loop}")
+     add_test(NAME p2287_multi_carry_named_output.unit COMMAND p694_fault_test
+         "${p2287_multi_loop}" "${CMAKE_CURRENT_BINARY_DIR}/p2287-multi-carry-output.c")
++    add_test(NAME p2290_integer_conversions.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2290/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    set(p2290_bound "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2290/bound.pank")
++    add_test(NAME p2290_integer_conversion_rollback.unit COMMAND p2119_owned rollback
++        "${p2290_bound}")
++    add_test(NAME p2290_integer_conversion_named_output.unit COMMAND p694_fault_test
++        "${p2290_bound}" "${CMAKE_CURRENT_BINARY_DIR}/p2290-conversion-output.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 6bdcd3c9970600d38d51f0cfea530ab00d2138e4..be61e6fa03d382aaa5af858f30538fc82ca3cd17 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1493,13 +1493,11 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         return fprintf(stream, "nl_result_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_AGGREGATE)
+         return fprintf(stream, "nl_product_%zu", id) >= 0;
+-    if (nl_ordinary_integer_conversion(f, f->context, node) &&
+-        !nl_proven_u8_narrowing(f, f->context, node)) {
++    if (nl_ordinary_integer_conversion(f, f->context, node)) {
+         const NLIntegerType *target =
+             copy_call_integer_type(f->context, node->type);
+-        return fprintf(stream, "((%s)(", target->c_type) >= 0 &&
+-               copy_call_emit_value(stream, f, node->first_argument, depth) &&
+-               fputs("))", stream) >= 0;
++        return fprintf(stream, "(%s)", target->c_type) >= 0 &&
++               copy_call_emit_value(stream, f, node->first_argument, depth);
+     }
+     if (node->kind == NL_CHECKED_NUMERIC_CONVERSION)
+         return emit_numeric_conversion(stream, f, node, "uint8_t");
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index b8c2e674aefacbc78aa4fb5ffc0ad85c7b4473fd..465e43f515fa34ab4a95a13f6f811d158cddf253 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -243,7 +243,6 @@ typedef enum {
+     FIND_COMPARISON,
+     EXCLUDE_VALUE,
+     INTEGER_RANGE,
+-    U8_NARROWING,
+     UNENTERED
+ } GuardQuestion;
+ typedef struct PredicateMemo PredicateMemo;
+@@ -254,6 +253,7 @@ typedef struct {
+     const NLCheckedNodeView *operand;
+     GuardQuestion question;
+     size_t bound;
++    bool narrowing_entry;
+     PredicateMemo *memo;
+ } GuardQuery;
+ 
+@@ -414,22 +414,6 @@ static NLIntegerRange comparison_range(NLScalarComparison relation,
+     }
+ }
+ 
+-static bool conversion_upper_bound(NLScalarComparison relation, uint64_t value,
+-                                   uint64_t limit, uint64_t mask)
+-{
+-    switch (relation) {
+-    case NL_COMPARE_LESS:
+-        return !value || value - 1 <= limit;
+-    case NL_COMPARE_LESS_EQUAL:
+-    case NL_COMPARE_EQUAL:
+-        return value <= limit;
+-    case NL_COMPARE_UNEQUAL:
+-        return value == mask && mask - 1 <= limit;
+-    default:
+-        return limit == mask;
+-    }
+-}
+-
+ static GuardAnswer predicate_answers(const NLCheckedFragment *owner,
+                                      const NLSemanticContext *world,
+                                      NLCheckedNodeId condition, size_t arm,
+@@ -492,9 +476,7 @@ static GuardAnswer checked_predicate_answers(const NLCheckedNodeView *test,
+     const NLIntegerType *integer = nl_integer_kind(t.kind);
+     if (!nl_integer_representation(integer) ||
+         (integer->family == NL_INTEGER_MODULAR && op != NL_COMPARE_EQUAL &&
+-         op != NL_COMPARE_UNEQUAL) ||
+-        (query->question == U8_NARROWING &&
+-         (integer->family != NL_INTEGER_UNSIGNED || integer->bits <= 8)))
++         op != NL_COMPARE_UNEQUAL))
+         return no_fact;
+     const NLCheckedNodeView *nodes[] = {operands.left, operands.right};
+     NLSemanticValueView values[2], result;
+@@ -536,13 +518,9 @@ static GuardAnswer checked_predicate_answers(const NLCheckedNodeView *test,
+             continue;
+         }
+         const uint64_t limit = query->bound ^ sign;
+-        if (query->question == EXCLUDE_VALUE) {
+-            if (!nl_comparison_truth(relation, limit, bound.scalar_value))
+-                return proved;
+-        } else if (conversion_upper_bound(relation, bound.scalar_value, limit,
+-                                          mask)) {
++        if (query->question == EXCLUDE_VALUE &&
++            !nl_comparison_truth(relation, limit, bound.scalar_value))
+             return proved;
+-        }
+     }
+     return answer;
+ }
+@@ -600,7 +578,9 @@ static GuardAnswer comparison_answers(const NLCheckedFragment *owner,
+     if (!assertion) {
+         const size_t stop =
+             nl_logical_decisive_arm(owner->source, choice->name);
+-        if (query->question == U8_NARROWING && (stop >= 2 || arm != 1 - stop))
++        const bool enters_right = stop < 2 && arm != stop;
++        if (query->narrowing_entry &&
++            (!enters_right || !nl_integer_guard_lexical_copy(query->operand)))
+             return no_fact;
+         const NLTypeId boolean = nl_semantic_core_type(world, NL_TYPE_BOOL);
+         const NLCheckedNodeView *left =
+@@ -608,7 +588,7 @@ static GuardAnswer comparison_answers(const NLCheckedFragment *owner,
+         NLSemanticValueView v;
+         /* The RHS of a short circuit can have no execution on this edge.
+          * Its static type and scope checks still run. */
+-        if (stop < 2 && arm == 1 - stop && left && left->type == boolean &&
++        if (enters_right && left && left->type == boolean &&
+             left->result_count == 1 &&
+             nl_guard_scalar_value(world, left->results[0].value, boolean, &v) &&
+             v.scalar_known && v.scalar_value == (stop == 0))
+@@ -799,10 +779,11 @@ static bool finish_range_query(PredicateMemo *memo, GuardAnswer answer,
+     return true;
+ }
+ 
+-bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+-                            const NLSemanticContext *c,
+-                            const NLCheckedNodeView *operand,
+-                            NLIntegerRange *current)
++static bool integer_guard_range(const NLIntegerGuard *g,
++                                const NLCheckedFragment *f,
++                                const NLSemanticContext *c,
++                                const NLCheckedNodeView *operand,
++                                bool narrowing_entry, NLIntegerRange *current)
+ {
+     if (!operand)
+         return true;
+@@ -811,32 +792,28 @@ bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+                               .world = c,
+                               .operand = operand,
+                               .question = INTEGER_RANGE,
++                              .narrowing_entry = narrowing_entry,
+                               .memo = &memo};
+     const GuardAnswer answer =
+         guard_answers(g->owner, c, g->site, g->arm, &query, 0);
+     return finish_range_query(&memo, answer, current);
+ }
+ 
+-bool nl_integer_guard_u8_narrowing(const NLIntegerGuard *g,
+-                                   const NLCheckedFragment *f,
+-                                   const NLSemanticContext *c,
+-                                   const NLCheckedNodeView *operand)
++bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
++                            const NLSemanticContext *c,
++                            const NLCheckedNodeView *operand,
++                            NLIntegerRange *current)
+ {
+-    const GuardQuery query = {.fragment = f,
+-                              .world = c,
+-                              .operand = operand,
+-                              .question = U8_NARROWING,
+-                              .bound = UINT8_MAX};
+-    return guard_answers(g->owner, c, g->site, g->arm, &query, 0).proved;
++    return integer_guard_range(g, f, c, operand, false, current);
+ }
+ 
+-bool nl_integer_guard_logical_rhs(const NLIntegerGuard *g)
++bool nl_integer_guard_narrowing_range(const NLIntegerGuard *g,
++                                      const NLCheckedFragment *f,
++                                      const NLSemanticContext *c,
++                                      const NLCheckedNodeView *operand,
++                                      NLIntegerRange *current)
+ {
+-    const NLCheckedNodeView *n = nl_checked_node_view(g->owner, g->site);
+-    if (!n || n->kind != NL_CHECKED_IF || g->continuation_block)
+-        return false;
+-    const size_t stop = nl_logical_decisive_arm(g->owner->source, n->name);
+-    return stop < 2 && g->arm == 1 - stop;
++    return integer_guard_range(g, f, c, operand, true, current);
+ }
+ 
+ bool nl_integer_guard_unentered(const NLIntegerGuard *g,
+@@ -995,15 +972,16 @@ bool nl_integer_replay_excludes(const NLCheckedFragment *f, NLCheckedNodeId id,
+     return operand && prior_guard(f, id, body, &query).proved;
+ }
+ 
+-bool nl_integer_replay_range(const NLCheckedFragment *f, NLCheckedNodeId id,
+-                             const NLCheckedFragment *body,
+-                             const NLCheckedNodeView *operand,
+-                             NLIntegerRange *current)
++static bool replay_range(const NLCheckedFragment *f, NLCheckedNodeId id,
++                         const NLCheckedFragment *body,
++                         const NLCheckedFragment *operand_owner,
++                         const NLCheckedNodeView *operand,
++                         NLIntegerRange *current)
+ {
+     if (!operand)
+         return true;
+     PredicateMemo memo = {0};
+-    const GuardQuery query = {.fragment = f,
++    const GuardQuery query = {.fragment = operand_owner,
+                               .world = f->context,
+                               .operand = operand,
+                               .question = INTEGER_RANGE,
+@@ -1012,6 +990,14 @@ bool nl_integer_replay_range(const NLCheckedFragment *f, NLCheckedNodeId id,
+     return finish_range_query(&memo, answer, current);
+ }
+ 
++bool nl_integer_replay_range(const NLCheckedFragment *f, NLCheckedNodeId id,
++                             const NLCheckedFragment *body,
++                             const NLCheckedNodeView *operand,
++                             NLIntegerRange *current)
++{
++    return replay_range(f, id, body, f, operand, current);
++}
++
+ bool nl_integer_replay_unentered(const NLCheckedFragment *f, NLCheckedNodeId id,
+                                  const NLCheckedFragment *body)
+ {
+@@ -1037,40 +1023,149 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+     return NL_INTEGER_INVALID;
+ }
+ 
+-static bool expression_range(const NLCheckedFragment *f,
+-                             const NLSemanticContext *world, NLCheckedNodeId id,
+-                             NLTypeId type_id, const NLIntegerType *type,
+-                             NLIntegerRangeRefine refine, void *path,
+-                             size_t depth, NLIntegerRange *range)
++static bool range_literal(const NLCheckedNodeView *node,
++                          const NLIntegerType *type)
++{
++    switch (node->kind) {
++    case NL_CHECKED_U8_LITERAL:
++        return type->kind == NL_TYPE_U8;
++    case NL_CHECKED_U16_LITERAL:
++        return type->kind == NL_TYPE_U16;
++    case NL_CHECKED_USIZE_LITERAL:
++        return type->kind == NL_TYPE_USIZE;
++    case NL_CHECKED_INTEGER_LITERAL:
++        return true;
++    default:
++        return false;
++    }
++}
++
++/* Follow the exact evaluated package to a lexical producer that can supply
++ * bounds without treating a specialized parameter or a field as constant. */
++static NLCheckedNodeId range_copy_origin(const NLCheckedFragment **owner,
++                                         const NLSemanticContext *world,
++                                         NLCheckedNodeId use,
++                                         const NLCheckedNodeView *copy,
++                                         const NLIntegerType *type)
++{
++    if (copy->kind != NL_CHECKED_IDENTIFIER ||
++        copy->value_use != NL_VALUE_COPIED)
++        return 0;
++    const NLCheckedFragment *origin = *owner;
++    const NLValueId value =
++        copy_origin(&origin, world, copy->results[0].value, copy->type);
++    if (!value)
++        return 0;
++    const size_t limit = origin == *owner ? use - 1 : origin->count;
++    for (NLCheckedNodeId id = 1; id <= limit; ++id) {
++        const NLCheckedNodeView *n = nl_checked_node_view(origin, id);
++        if (n->type == copy->type && n->result_count == 1 &&
++            n->results[0].type == copy->type && n->results[0].value == value &&
++            (range_literal(n, type) ||
++             range_operation(origin, n, type) != NL_INTEGER_INVALID)) {
++            *owner = origin;
++            return id;
++        }
++    }
++    return 0;
++}
++
++typedef struct {
++    const NLSemanticContext *world;
++    NLTypeId type_id;
++    const NLIntegerType *type;
++    NLIntegerRangeRefine refine;
++    void *path;
++    PredicateMemo producers;
++} ExpressionRangeWalk;
++
++static bool expression_range(ExpressionRangeWalk *, const NLCheckedFragment *,
++                             NLCheckedNodeId, size_t, bool, NLIntegerRange *);
++
++static bool intersect_copy_producer(ExpressionRangeWalk *walk,
++                                    const NLCheckedFragment *f,
++                                    NLCheckedNodeId id,
++                                    const NLCheckedNodeView *node, size_t depth,
++                                    bool specialize, NLIntegerRange *range)
++{
++    const NLCheckedNodeId producer =
++        range_copy_origin(&f, walk->world, id, node, walk->type);
++    if (!producer)
++        return true;
++    /* Several Copies can refer to the same evaluated producer. One query
++     * uses a single receiving world and path. Depth also affects the bound. */
++    const PredicateKey key = {.owner = f,
++                              .world = walk->world,
++                              .node = producer,
++                              .arm = specialize,
++                              .depth = depth};
++    PredicateMemo *memo = &walk->producers;
++    if (memo->capacity) {
++        const PredicateEntry *known =
++            predicate_slot(memo->entries, memo->capacity, key);
++        if (known->key.owner) {
++            *range =
++                nl_integer_range_intersect(*range, known->value.answer.range);
++            return true;
++        }
++    }
++    NLIntegerRange derived = nl_integer_type_range(walk->type);
++    if (!expression_range(walk, f, producer, depth, specialize, &derived) ||
++        !remember_predicate(memo,
++                            (PredicateEntry){key, {.answer = {true, derived}}}))
++        return false;
++    *range = nl_integer_range_intersect(*range, derived);
++    return true;
++}
++
++static bool expression_range(ExpressionRangeWalk *walk,
++                             const NLCheckedFragment *f, NLCheckedNodeId id,
++                             size_t depth, bool specialize,
++                             NLIntegerRange *range)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     NLSemanticValueView value;
+-    if (!node || node->type != type_id || node->result_count != 1 ||
+-        node->results[0].type != type_id ||
+-        !nl_guard_scalar_value(world, node->results[0].value, type_id,
+-                               &value) ||
+-        !nl_integer_operand_bits_fit(type, value))
++    if (!node || node->type != walk->type_id || node->result_count != 1 ||
++        node->results[0].type != walk->type_id ||
++        !nl_guard_scalar_value(walk->world, node->results[0].value,
++                               walk->type_id, &value) ||
++        !nl_integer_operand_bits_fit(walk->type, value))
+         return true;
+-    if (!refine(path, node, range))
++    if (!walk->refine(walk->path, f, node, range))
+         return false;
+-    const NLIntegerOp op = range_operation(f, node, type);
++    /* A particular call can take an earlier Return. If its exact result
++     * contradicts a nonempty continuing range for this same value, derive
++     * any missing bounds from the continuing facts and source literals.
++     * Its specialized operands do not describe this edge. */
++    const uint64_t ordered = value.scalar_value ^ nl_integer_sign(walk->type);
++    if (value.scalar_known && !nl_integer_range_empty(*range) &&
++        (ordered < range->lower || ordered > range->upper))
++        specialize = false;
++    if (depth < NL_SEMANTIC_MAX_DEPTH && !nl_integer_range_empty(*range) &&
++        !intersect_copy_producer(walk, f, id, node, depth + 1, specialize,
++                                 range))
++        return false;
++    const NLIntegerOp op = range_operation(f, node, walk->type);
+     NLCheckedUsizeOperands operands;
+     if (op != NL_INTEGER_INVALID && depth < NL_SEMANTIC_MAX_DEPTH &&
+         !nl_integer_range_empty(*range) &&
+-        nl_checked_usize_operands(f, id, node, type_id, &operands)) {
+-        NLIntegerRange lhs = nl_integer_type_range(type), rhs = lhs, calculated;
+-        if (!expression_range(f, world, node->first_argument, type_id, type,
+-                              refine, path, depth + 1, &lhs) ||
+-            !expression_range(f, world, operands.left->next_argument, type_id,
+-                              type, refine, path, depth + 1, &rhs))
++        nl_checked_usize_operands(f, id, node, walk->type_id, &operands)) {
++        NLIntegerRange lhs = nl_integer_type_range(walk->type), rhs = lhs,
++                       derived;
++        if (!expression_range(walk, f, node->first_argument, depth + 1,
++                              specialize, &lhs) ||
++            !expression_range(walk, f, operands.left->next_argument, depth + 1,
++                              specialize, &rhs))
+             return false;
+-        if (nl_integer_range_result(type, op, lhs, rhs, &calculated))
+-            *range = nl_integer_range_intersect(*range, calculated);
++        if (nl_integer_range_result(walk->type, op, lhs, rhs, &derived))
++            *range = nl_integer_range_intersect(*range, derived);
+     }
+-    /* An actual can make the arithmetic exact during call replay even when
+-     * that actual takes a Return before the conversion. Derive the normal
+-     * operand bounds first, then use the exact result if it lies in them. */
+-    *range = nl_integer_value_range(type, value, *range);
++    if (specialize ||
++        (range_literal(node, walk->type) && value.scalar_known &&
++         node->has_scalar_result && node->scalar_result.type == node->type &&
++         node->scalar_result.known &&
++         node->scalar_result.value == value.scalar_value))
++        *range = nl_integer_value_range(walk->type, value, *range);
+     return true;
+ }
+ 
+@@ -1081,8 +1176,16 @@ bool nl_integer_expression_range(const NLCheckedFragment *f,
+                                  NLIntegerRange *range)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-    return !node || expression_range(f, world, id, node->type, type, refine,
+-                                     path, 0, range);
++    if (!node)
++        return true;
++    ExpressionRangeWalk walk = {.world = world,
++                                .type_id = node->type,
++                                .type = type,
++                                .refine = refine,
++                                .path = path};
++    const bool success = expression_range(&walk, f, id, 0, true, range);
++    free(walk.producers.entries);
++    return success;
+ }
+ 
+ static const NLIntegerType *conversion_type(const NLSemanticContext *c,
+@@ -1103,7 +1206,8 @@ bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
+     const NLCheckedNodeView *arg =
+         nl_checked_node_view(f, node->first_argument);
+     const NLIntegerType *target = conversion_type(c, node->type);
+-    return arg && conversion_type(c, arg->type) && target &&
++    return arg && arg->type != node->type && conversion_type(c, arg->type) &&
++           target &&
+            (node->name.start_byte == node->name.end_byte ||
+             nl_integer_type_name(f->source, node->name) == target);
+ }
+@@ -1114,12 +1218,13 @@ typedef struct {
+ } ConversionReplay;
+ 
+ static bool conversion_replay_range(void *context,
++                                    const NLCheckedFragment *operand_owner,
+                                     const NLCheckedNodeView *operand,
+                                     NLIntegerRange *range)
+ {
+     const ConversionReplay *path = context;
+-    return nl_integer_replay_range(path->fragment, path->site, path->body,
+-                                   operand, range);
++    return replay_range(path->fragment, path->site, path->body, operand_owner,
++                        operand, range);
+ }
+ 
+ NLCheckStatus nl_integer_conversion_validate(const NLCheckedFragment *f,
+@@ -1171,31 +1276,3 @@ NLCheckStatus nl_integer_conversion_validate(const NLCheckedFragment *f,
+                ? NL_CHECK_OK
+                : invalid;
+ }
+-
+-bool nl_wider_unsigned_type(const NLSemanticContext *c, NLTypeId type)
+-{
+-    NLSemanticTypeView view;
+-    const NLIntegerType *integer = nl_semantic_type_view(c, type, &view)
+-                                       ? nl_integer_kind(view.kind)
+-                                       : NULL;
+-    return nl_integer_representation(integer) &&
+-           integer->family == NL_INTEGER_UNSIGNED && integer->bits > 8;
+-}
+-
+-bool nl_proven_u8_narrowing(const NLCheckedFragment *f,
+-                            const NLSemanticContext *c,
+-                            const NLCheckedNodeView *node)
+-{
+-    NLSourceView name;
+-    if (node->kind != NL_CHECKED_NUMERIC_CONVERSION ||
+-        node->type != nl_semantic_core_type(c, NL_TYPE_U8) ||
+-        !nl_source_view(f->source, node->name, &name) || name.length != 2 ||
+-        memcmp(name.bytes, "u8", 2))
+-        return false;
+-    const NLCheckedNodeView *arg =
+-        nl_checked_node_view(f, node->first_argument);
+-    return node->argument_count == 1 && arg &&
+-           arg->kind == NL_CHECKED_IDENTIFIER && !arg->next_argument &&
+-           arg->value_use == NL_VALUE_COPIED &&
+-           nl_wider_unsigned_type(c, arg->type);
+-}
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 3ea443444436e5d21d79e645fda6a94804600b47..4431e41b406dbe4fa38038f0a7b65936c23b1ac1 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -64,13 +64,20 @@ bool nl_integer_guard_excludes(const NLIntegerGuard *,
+ bool nl_integer_guard_range(const NLIntegerGuard *, const NLCheckedFragment *,
+                             const NLSemanticContext *,
+                             const NLCheckedNodeView *, NLIntegerRange *);
+-/* The conversion route is selected by an assertion or an evaluated logical
+- * RHS. A null operand tests dispatch eligibility only. */
+-bool nl_integer_guard_u8_narrowing(const NLIntegerGuard *,
+-                                   const NLCheckedFragment *,
+-                                   const NLSemanticContext *,
+-                                   const NLCheckedNodeView *);
+-bool nl_integer_guard_logical_rhs(const NLIntegerGuard *);
++/* The retained short-circuit entry uses a checked lexical Copy. */
++static inline bool
++nl_integer_guard_lexical_copy(const NLCheckedNodeView *operand)
++{
++    return operand->kind == NL_CHECKED_IDENTIFIER &&
++           operand->value_use == NL_VALUE_COPIED;
++}
++
++/* Use assertions or a short-circuit edge with the qualified operand. */
++bool nl_integer_guard_narrowing_range(const NLIntegerGuard *,
++                                      const NLCheckedFragment *,
++                                      const NLSemanticContext *,
++                                      const NLCheckedNodeView *,
++                                      NLIntegerRange *);
+ bool nl_integer_guard_unentered(const NLIntegerGuard *,
+                                 const NLSemanticContext *);
+ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *,
+@@ -86,7 +93,8 @@ bool nl_integer_replay_range(const NLCheckedFragment *, NLCheckedNodeId,
+                              const NLCheckedNodeView *, NLIntegerRange *);
+ bool nl_integer_replay_unentered(const NLCheckedFragment *, NLCheckedNodeId,
+                                  const NLCheckedFragment *body);
+-typedef bool (*NLIntegerRangeRefine)(void *, const NLCheckedNodeView *,
++typedef bool (*NLIntegerRangeRefine)(void *, const NLCheckedFragment *,
++                                     const NLCheckedNodeView *,
+                                      NLIntegerRange *);
+ /* Bounds for a checked value, using facts on the actual normal path and
+  * representable Add/Sub/Mul results. False signals workspace OOM. */
+@@ -100,9 +108,4 @@ bool nl_ordinary_integer_conversion(const NLCheckedFragment *,
+ NLCheckStatus nl_integer_conversion_validate(const NLCheckedFragment *,
+                                              NLCheckedNodeId,
+                                              const NLCheckedFragment *body);
+-bool nl_wider_unsigned_type(const NLSemanticContext *, NLTypeId);
+-bool nl_proven_u8_narrowing(const NLCheckedFragment *,
+-                            const NLSemanticContext *,
+-                            const NLCheckedNodeView *);
+-
+ #endif
+diff --git a/src/main.c b/src/main.c
+index a49d981b40754936e379dd2f634775a689a448c5..f49d41fa72cbc11109a1082a04bd9dc05d97ed13 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -1679,6 +1679,17 @@ static bool gate_numeric_conversion_in(const NLCheckedFragment *f,
+                (!byte_formal && !record &&
+                 !nl_numeric_runtime_widening(source.kind, target.kind))))
+         return false;
++    if (nl_ordinary_integer_conversion(f, c, v)) {
++        /* The selected consumer admits a materialized input. The cast
++         * itself must also satisfy the common conversion verifier. */
++        const NLCheckStatus status = nl_integer_conversion_validate(f, id, f);
++        if (status != NL_CHECK_OK) {
++            if (status == NL_CHECK_OUT_OF_MEMORY ||
++                status == NL_CHECK_RESOURCE_LIMIT)
++                p->copy_body_status = status;
++            return false;
++        }
++    }
+     p->uses_usize |=
+         source.kind == NL_TYPE_USIZE || target.kind == NL_TYPE_USIZE;
+     p->uses_uintptr |=
+@@ -2780,6 +2791,18 @@ static bool widening_call(const NLCheckedFragment *f, NLCheckedNodeId id,
+     if (!widening_copy_initializer(f, call->first_argument, p->u8) ||
+         !nl_pure_widening_body_at(body, formal, c))
+         return false;
++    for (NLCheckedNodeId i = 1; i <= body->count; ++i) {
++        if (body->nodes[i - 1].kind != NL_CHECKED_NUMERIC_CONVERSION)
++            continue;
++        const NLCheckStatus status =
++            nl_integer_conversion_validate(body, i, body);
++        if (status != NL_CHECK_OK) {
++            if (status == NL_CHECK_OUT_OF_MEMORY ||
++                status == NL_CHECK_RESOURCE_LIMIT)
++                p->copy_body_status = status;
++            return false;
++        }
++    }
+     V0Function *prior = v0_find_function(p, call->function);
+     if (prior)
+         return prior->result == quantity && !prior->quantity_parameter;
+@@ -2842,9 +2865,15 @@ static bool v1_scalar_unit_statement(const NLCheckedFragment *f,
+ static bool widening_if_copy_of(const NLCheckedFragment *f, NLCheckedNodeId id,
+                                 NLCheckedNodeId choice, NLTypeId u8)
+ {
+-    while ((id = widening_copy_initializer(f, id, u8)) != 0)
++    while (id) {
++        const NLCheckedNodeView *use = nl_checked_node_view(f, id);
++        id = widening_copy_initializer(f, id, u8);
++        const NLCheckedNodeView *origin = nl_checked_node_view(f, id);
++        if (!origin || use->copied_from != origin->results[0].value)
++            return false;
+         if (id == choice)
+             return true;
++    }
+     return false;
+ }
+ 
+@@ -6390,6 +6419,90 @@ static size_t v0_export_function(const NLSemanticContext *c, const char *name)
+ 
+ #include "c17_copy_call_internal.h"
+ 
++/* The comparison consumer owns the selected scalar prefix and any suffix.
++ * Find the inputs from the checked graph before choosing that consumer. A
++ * failed consumer plan must never fall through to an ordinary Copy plan. */
++static bool scalar_comparison_input(const NLCheckedFragment *f,
++                                    NLCheckedNodeId id, NLTypeId usize,
++                                    NLTypeId u8, bool selected)
++{
++    const NLCheckedNodeId origin = v1_named_copy_source(f, id, usize);
++    const NLCheckedNodeView *node = nl_checked_node_view(f, origin);
++    if (!node || node->type != usize)
++        return false;
++    if (node->kind == NL_CHECKED_REGISTERED_CALL) {
++        const NLCheckedFragment *body = nl_checked_call_body(f, origin);
++        const NLCheckedNodeView *input = nl_checked_node_view(
++            f, v1_named_copy_source(f, node->first_argument, u8));
++        if (!body || node->argument_count != 1 || !input || input->type != u8 ||
++            (input->kind != NL_CHECKED_REGISTERED_CALL &&
++             input->kind != NL_CHECKED_U8_LITERAL))
++            return false;
++        for (size_t i = 0; i < body->count; ++i)
++            if (body->nodes[i].kind == NL_CHECKED_NUMERIC_CONVERSION &&
++                body->nodes[i].type == usize)
++                return true;
++    }
++    if (node->kind != NL_CHECKED_NUMERIC_CONVERSION)
++        return false;
++    const NLCheckedNodeView *arg =
++        nl_checked_node_view(f, node->first_argument);
++    const NLCheckedNodeView *input = nl_checked_node_view(
++        f, v1_named_copy_source(f, node->first_argument, u8));
++    return arg && arg->type == u8 && input &&
++           (input->kind == NL_CHECKED_REGISTERED_CALL ||
++            (selected && input->kind == NL_CHECKED_U8_LITERAL));
++}
++
++static bool scalar_quantity_comparison(const NLCheckedFragment *f,
++                                       const NLCheckedNodeView *test,
++                                       NLTypeId usize)
++{
++    if (!test)
++        return false;
++    if (nl_checked_usize_comparison_kind(test->kind))
++        return true;
++    if (test->kind != NL_CHECKED_INTEGER_BINARY ||
++        !nl_integer_comparison(nl_integer_read_op(f->source, test->name)))
++        return false;
++    const NLCheckedNodeView *left =
++        nl_checked_node_view(f, test->first_argument);
++    const NLCheckedNodeView *right =
++        left ? nl_checked_node_view(f, left->next_argument) : NULL;
++    return right && left->type == usize && right->type == usize;
++}
++
++static bool retained_scalar_comparison(const NLCheckedFragment *f,
++                                       const V0Program *p)
++{
++    const NLSemanticContext *c = nl_checked_context(f);
++    const NLTypeId usize = nl_semantic_core_type(c, NL_TYPE_USIZE);
++    const NLTypeId boolean = nl_semantic_core_type(c, NL_TYPE_BOOL);
++    if (!usize || !p->u8 || !ordinary_scalar_entry(f, p))
++        return false;
++    for (NLCheckedNodeId id = 1; id <= f->count; ++id) {
++        const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++        const bool selected = node->kind == NL_CHECKED_IF &&
++                              (node->type == p->u8 || node->type == usize);
++        const NLCheckedNodeView *test =
++            selected
++                ? nl_checked_node_view(
++                      f, v1_named_copy_source(f, node->initializer, boolean))
++                : node;
++        if (!scalar_quantity_comparison(f, test, usize) ||
++            !bool_root_value(f, id))
++            continue;
++        const NLCheckedNodeView *left =
++            nl_checked_node_view(f, test->first_argument);
++        if (left && (scalar_comparison_input(f, test->first_argument, usize,
++                                             p->u8, selected) ||
++                     scalar_comparison_input(f, left->next_argument, usize,
++                                             p->u8, selected)))
++            return true;
++    }
++    return false;
++}
++
+ #include "c17_guarded_usize_internal.h"
+ 
+ static int compile_v0_to(const char *path, bool check_only,
+@@ -6649,6 +6762,20 @@ static int compile_v0_to(const char *path, bool check_only,
+         }
+         if (profile_status != NL_CHECK_OK)
+             goto invalid_evidence;
++        if (!profile.dedicated && !profile.product_value &&
++            !profile.result_value && !needs_copy_emitter &&
++            retained_scalar_comparison(body, &program)) {
++            if (v0_validate_call(entry, root, &program))
++                goto emit;
++            if (program.copy_body_status == NL_CHECK_OUT_OF_MEMORY ||
++                program.copy_body_status == NL_CHECK_RESOURCE_LIMIT) {
++                result =
++                    report_error("COPY-BODY-C-RESOURCE",
++                                 "scalar consumer validation failed", path, 1);
++                goto cleanup;
++            }
++            goto copy_call;
++        }
+         const bool ordinary_control = nl_control_profile_needs_world(profile);
+         const bool ordinary_values =
+             !profile.dedicated && !profile.selection &&
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index ee3691d6af3b2135279ff8a3f91c4ae739281397..6d6b8b81f8079dc4b21509db7c70e12705ac8f23 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -12,8 +12,8 @@
+ 
+ typedef struct {
+     bool selection, predicate_call, scalar_operation, integer_expression,
+-        product_value, result_value, scoped_write, assertion, dedicated;
+-    bool legacy_integer_conversion, ordinary_numeric_use;
++        product_value, result_value, scoped_write, scalar_write, assertion,
++        dedicated;
+ } NLOrdinaryControlProfile;
+ 
+ /* Inspect the whole owned input before selecting a specialized emitter. The
+@@ -87,18 +87,13 @@ static inline NLCheckStatus nl_control_profile_tree(
+                                   nl_ordinary_result_type(world, matched->type);
+         const bool integer_conversion =
+             nl_ordinary_integer_conversion(f, world, node);
+-        const bool legacy_conversion =
+-            integer_conversion && node->name.start_byte == node->name.end_byte;
+-        const bool ordinary_numeric =
+-            scalar_loop || (integer_conversion && !legacy_conversion);
+-        profile->legacy_integer_conversion |= legacy_conversion;
+-        profile->ordinary_numeric_use |= ordinary_numeric;
+         profile->selection |= node->kind == NL_CHECKED_IF;
+         profile->assertion |= node->kind == NL_CHECKED_ASSERT;
+         profile->scalar_operation |= nl_if_field_scalar_operation(node->kind);
+         profile->integer_expression |=
++            scalar_loop || integer_conversion ||
+             node->kind == NL_CHECKED_INTEGER_LITERAL ||
+-            node->kind == NL_CHECKED_INTEGER_BINARY || ordinary_numeric;
++            node->kind == NL_CHECKED_INTEGER_BINARY;
+         profile->product_value |=
+             nl_ordinary_copy_product_type(world, node->type);
+         profile->result_value |=
+@@ -110,6 +105,9 @@ static inline NLCheckStatus nl_control_profile_tree(
+             node->loan.access == NL_ACCESS_WRITE && node->loan.implicit_local &&
+             node->field.present &&
+             nl_ordinary_copy_product_type(world, node->field.nominal);
++        profile->scalar_write |= node->kind == NL_CHECKED_LOAN_HEADER &&
++                                 node->loan.access == NL_ACCESS_WRITE &&
++                                 !node->field.present;
+         profile->dedicated |=
+             (node->kind == NL_CHECKED_LOOP && !scalar_loop) ||
+             (node->kind == NL_CHECKED_MATCH && !result_match) ||
+@@ -162,10 +160,9 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+         return NL_CHECK_OK;
+     const NLCheckStatus status =
+         nl_control_profile_tree(f, f->context, c, profile, false, 0);
+-    /* Existing dedicated entries keep their consumer. An ordinary numeric
+-     * program can validate an earlier widening from the same typed package. */
+-    profile->dedicated |=
+-        profile->legacy_integer_conversion && !profile->ordinary_numeric_use;
++    /* A stand-alone scalar loan retains its dedicated Change emitter. The
++     * ordinary scoped-field layout already handles its scalar companion. */
++    profile->dedicated |= profile->scalar_write && !profile->scoped_write;
+     return status;
+ }
+ 
+diff --git a/src/pure_u8_internal.h b/src/pure_u8_internal.h
+index 2ecdd60688a4f42b086f3cbcf47095bb1bfc2035..28b874fe82c6d2f9125e193504f3feec3f2729a8 100644
+--- a/src/pure_u8_internal.h
++++ b/src/pure_u8_internal.h
+@@ -3,6 +3,7 @@
+ 
+ #include "guarded_usize_internal.h"
+ #include "h_origin_internal.h"
++#include "integer_guard_internal.h"
+ #include "newlang/parser.h"
+ #include "numeric_conversion_internal.h"
+ #include "scalar_view_internal.h"
+@@ -210,7 +211,8 @@ static bool predicate_narrow_value(const PredicateWalk *w, NLCheckedNodeId id,
+     return body && !body->item_count && !body->first_item && body->tail == id &&
+            cast->argument_count == 1 && cast->first_argument < value &&
+            cast->has_scalar_result && predicate_value_at(c, cast, &result) &&
+-           !result.scalar_known && !result.scalar_value && operand &&
++           operand &&
++           nl_integer_conversion_validate(arm, value, w->body) == NL_CHECK_OK &&
+            nl_guarded_u8_operand(arm, c, w->formal, cast->first_argument) &&
+            copy_if_gap(arm->source, cast->span.start_byte,
+                        operand->span.start_byte, "u8(") &&
+@@ -225,7 +227,7 @@ static bool predicate_narrow_copy(PredicateWalk *w, NLCheckedNodeId id,
+                                   NLSymbolId from)
+ {
+     const NLCheckedNodeView *copy = predicate_take(w, id);
+-    NLSemanticValueView result;
++    NLSemanticValueView result, original;
+     return copy && copy->kind == NL_CHECKED_IDENTIFIER && from &&
+            copy->symbol == from && copy->type == w->u8 &&
+            copy->value_use == NL_VALUE_COPIED && !copy->argument_count &&
+@@ -235,7 +237,10 @@ static bool predicate_narrow_copy(PredicateWalk *w, NLCheckedNodeId id,
+            predicate_name(w->body, copy->name,
+                           w->context->bindings[from - 1].name) &&
+            predicate_value_at(w->context, copy, &result) &&
+-           !result.scalar_known && !result.scalar_value;
++           nl_semantic_value_view(w->context, copy->copied_from, &original) &&
++           copy_if_plain(original, w->u8) &&
++           result.scalar_known == original.scalar_known &&
++           result.scalar_value == original.scalar_value;
+ }
+ 
+ /* The already authenticated arm owns these values and bindings. Account for
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d2c63845706bac717e1145388d1b4dc92c9dfec2..5ea4bd5f86afb81aa7faae8970df42a5af7a8353 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -52,7 +52,7 @@ typedef struct LoopControl {
+ typedef struct {
+     const NLFunctionBody *body; /* borrowed from the active registration */
+     NLSourceSpan span;          /* relative to the retained body source */
+-} GuardedNarrowingFailure;
++} ConversionFailure;
+ 
+ typedef struct {
+     NLArray4ReadSource syntax;
+@@ -141,7 +141,7 @@ typedef struct Check {
+     NLValueId custody_recovered, custody_saved;
+     NLCheckStatus status;
+     NLCheckDiagnostic diagnostic;
+-    GuardedNarrowingFailure narrowing_failure;
++    ConversionFailure conversion_failure;
+ } Check;
+ 
+ static void fail(Check *check, NLCheckStatus status, NLSourceSpan span,
+@@ -164,7 +164,7 @@ static void fail(Check *check, NLCheckStatus status, NLSourceSpan span,
+     check->status = status;
+     check->diagnostic = (NLCheckDiagnostic){
+         {NL_DIAG_ERROR, category, code, message, NULL, NULL, 0}, span};
+-    check->narrowing_failure = (GuardedNarrowingFailure){0};
++    check->conversion_failure = (ConversionFailure){0};
+ }
+ 
+ static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
+@@ -2056,16 +2056,22 @@ static bool custody_preflight(Check *check, const NLSyntaxView *syntax,
+     return true;
+ }
+ 
+-static const NLFunctionEntry *local_body_function(const Check *check)
++static const NLFunctionEntry *enclosing_body_function(const Check *check)
+ {
+     const NLSemanticContext *c = check->context;
+-    if (!check->in_function_body || check->in_source_loan ||
+-        check->allocated_slice || check->body_function == 0 ||
++    if (!check->in_function_body || check->body_function == 0 ||
+         check->body_function > c->function_count)
+         return NULL;
+     return &c->functions[check->body_function - 1];
+ }
+ 
++static const NLFunctionEntry *local_body_function(const Check *check)
++{
++    return check->in_source_loan || check->allocated_slice
++               ? NULL
++               : enclosing_body_function(check);
++}
++
+ /* Recursive and aggregate units retain their current scalar source rules. */
+ static const NLFunctionEntry *local_scalar_function(const Check *check)
+ {
+@@ -2501,95 +2507,30 @@ static bool local_octet_discard_unit(const NLSemanticContext *c)
+     return entry && local_octet_unit(c, entry, &discards) && discards;
+ }
+ 
+-static bool guarded_u8_context(const Check *check)
++/* A computed-byte writer is a selected calling contract for one descriptor
++ * and one original field. Qualify the invocation without selecting a different
++ * scalar conversion rule. */
++static bool descriptor_selector_invocation(const Check *check)
+ {
+-    const NLFunctionEntry *f = local_body_function(check);
+-    const NLSemanticContext *c = check->context;
+-    if (!f || !f->body || !f->body->syntax || check->loop ||
+-        f->kind != NL_CHECKED_REGISTERED_CALL || f->caller_effects ||
+-        f->hidden_dependencies || f->count != 1 || !f->parameters ||
+-        f->parameters[0] != nl_semantic_core_type(c, NL_TYPE_USIZE) ||
+-        f->result != nl_semantic_core_type(c, NL_TYPE_U8))
+-        return false;
+-    if (local_scalar_function(check))
+-        return true;
+-
+     size_t entry;
+     NLSourceSpan site;
+-    if (!nl_guarded_byte_descriptor_source(c, check->body_function, &entry,
+-                                           &site))
++    if (!local_body_function(check) ||
++        !nl_guarded_byte_descriptor_source(check->context, check->body_function,
++                                           &entry, &site))
+         return false;
+-    /* Symbolic checking borrows the retained source. Replay must be at that
+-     * exact call in the active original main body. */
+     const Check *caller = check->caller;
+     if (!caller)
+         return check->definition;
+     const NLCheckedNodeView *call =
+         nl_checked_node_view(caller->artifact, check->body_call);
+     return caller->body_function == entry && !caller->in_source_loan &&
+-           caller->source == c->functions[entry - 1].body->source && call &&
+-           call->function == check->body_function &&
++           caller->source ==
++               check->context->functions[entry - 1].body->source &&
++           call && call->function == check->body_function &&
+            call->span.start_byte == site.start_byte &&
+            call->span.end_byte == site.end_byte;
+ }
+ 
+-static bool guarded_u8_copy_name(const Check *check, const NLSyntaxView *use,
+-                                 NLSourceSpan binding)
+-{
+-    NLSourceView name, declaration;
+-    return use && use->kind == NL_SYNTAX_EXPR_NAME &&
+-           nl_source_view(check->source, use->data.name, &name) &&
+-           nl_source_view(check->source, binding, &declaration) &&
+-           name.length == declaration.length &&
+-           !memcmp(name.bytes, declaration.bytes, name.length);
+-}
+-
+-static bool guarded_u8_site(const Check *check, const NLSyntaxView *conversion)
+-{
+-    const NLFunctionEntry *f =
+-        &check->context->functions[check->body_function - 1];
+-    const NLSyntaxView *body =
+-        nl_syntax_node_view(nl_syntax_tree_root(f->body->syntax));
+-    const NLSyntaxView *choice =
+-        body && body->kind == NL_SYNTAX_BLOCK && !body->data.block.items
+-            ? nl_syntax_node_view(body->data.block.tail)
+-            : NULL;
+-    if (!choice || choice->kind != NL_SYNTAX_IF)
+-        return false;
+-    const NLSyntaxView *yes =
+-        nl_syntax_node_view(choice->data.conditional.then_block);
+-    const NLSyntaxView *no =
+-        nl_syntax_node_view(choice->data.conditional.else_block);
+-    const NLSyntaxView *fallback =
+-        no && no->kind == NL_SYNTAX_BLOCK && !no->data.block.items
+-            ? nl_syntax_node_view(no->data.block.tail)
+-            : NULL;
+-    if (!yes || yes->kind != NL_SYNTAX_BLOCK || !fallback ||
+-        fallback->kind != NL_SYNTAX_U8_LITERAL)
+-        return false;
+-    const NLSyntaxView *tail = nl_syntax_node_view(yes->data.block.tail);
+-    const NLSyntaxNode *item = yes->data.block.items;
+-    if (!item)
+-        return tail == conversion;
+-    const NLSyntaxView *binding = nl_syntax_node_view(item);
+-    if (binding->kind != NL_SYNTAX_BINDING ||
+-        nl_syntax_node_view(binding->data.binding.initializer) != conversion)
+-        return false;
+-    /* The proved conversion may initialize a local read by a straight Copy
+-     * chain ending in this same arm's result. CHECK resolves each binding. */
+-    for (item = nl_syntax_next_argument(item); item;
+-         item = nl_syntax_next_argument(item)) {
+-        const NLSyntaxView *next = nl_syntax_node_view(item);
+-        if (next->kind != NL_SYNTAX_BINDING ||
+-            !guarded_u8_copy_name(
+-                check, nl_syntax_node_view(next->data.binding.initializer),
+-                binding->data.binding.name))
+-            return false;
+-        binding = next;
+-    }
+-    return guarded_u8_copy_name(check, tail, binding->data.binding.name);
+-}
+-
+ static NLTypeId local_coordinate_type(Check *check, NLSourceSpan span)
+ {
+     NLSemanticContext *c = check->context;
+@@ -2690,33 +2631,60 @@ static NLCheckedNodeId local_conversion_result(Check *check, NLSourceSpan span,
+                                                      input.scalar_value});
+ }
+ 
+-typedef enum {
+-    LOCAL_CONVERSION_NAMED,
+-    LOCAL_CONVERSION_RECORD_OCTET,
+-    LOCAL_CONVERSION_GUARDED_U8,
+-    LOCAL_CONVERSION_ASSERTED_U8,
+-    LOCAL_CONVERSION_WIDEN_FORMAL
+-} LocalConversionMode;
+-
+ static bool unshadowed_call_name(Check *, NLSourceSpan);
+ static bool logical_right_not_evaluated(const Check *);
+ 
+ static bool integer_range_on_path(Check *check,
++                                  const NLCheckedFragment *operand_owner,
+                                   const NLCheckedNodeView *operand,
+                                   NLIntegerRange *range)
+ {
+     for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
+-        if (!nl_integer_guard_range(&p->guard, check->artifact, check->context,
++        if (!nl_integer_guard_range(&p->guard, operand_owner, check->context,
+                                     operand, range))
+             return host(check, NL_CHECK_OUT_OF_MEMORY, operand->span);
+     return true;
+ }
+ 
+ static bool conversion_range_on_path(void *context,
++                                     const NLCheckedFragment *operand_owner,
+                                      const NLCheckedNodeView *operand,
+                                      NLIntegerRange *range)
+ {
+-    return integer_range_on_path(context, operand, range);
++    return integer_range_on_path(context, operand_owner, operand, range);
++}
++
++static void integer_conversion_failure(Check *check, NLSourceSpan span,
++                                       bool out_of_range, const char *message)
++{
++    fail(check,
++         out_of_range ? NL_CHECK_SEMANTIC_ERROR
++                      : NL_CHECK_ANALYSIS_PRECISION_LIMIT,
++         span,
++         out_of_range ? "NUMERIC-CONVERSION-RANGE"
++                      : "NUMERIC-CONVERSION-PRECISION",
++         message);
++    const NLFunctionEntry *fn = local_body_function(check);
++    if (check->definition && fn && fn->body &&
++        fn->body->source == check->source)
++        check->conversion_failure = (ConversionFailure){fn->body, span};
++}
++
++/* Assertions and short-circuit edges qualify the evaluated scalar package.
++ * A checked lexical Copy can carry its range into an ordinary local loan. */
++static bool path_qualifies_quantity_narrowing(Check *check, NLCheckedNodeId arg,
++                                              const NLIntegerType *source,
++                                              const NLIntegerType *target)
++{
++    const NLCheckedNodeView *operand = view(check, arg);
++    NLIntegerRange range = nl_integer_type_range(source);
++    for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
++        if (!nl_integer_guard_narrowing_range(&p->guard, check->artifact,
++                                              check->context, operand, &range))
++            return host(check, NL_CHECK_OUT_OF_MEMORY, operand->span);
++    return nl_integer_conversion_fits(source, target, range) ||
++           (nl_integer_guard_lexical_copy(operand) &&
++            logical_right_not_evaluated(check));
+ }
+ 
+ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+@@ -2737,21 +2705,47 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+     if (!value)
+         return 0;
+     const NLSemanticValueView input = c->values[value - 1];
+-    const NLIntegerType *source =
+-        nl_integer_kind(c->types[input.type - 1].view.kind);
+-    const bool previous_pair =
+-        source &&
+-        ((source->kind == NL_TYPE_USIZE && target->kind == NL_TYPE_U8) ||
+-         (source->kind == NL_TYPE_U8 && target->kind == NL_TYPE_USIZE));
+-    /* The dedicated octet/quantity consumers have their own source gates.
+-     * A plain conversion must not turn a refusal of those consumers into
+-     * admission. Ordinary scalar functions and scalar iterations share
+-     * the value proof independently of the dedicated read/write profiles. */
+-    if ((previous_pair && !local_scalar_function(check) &&
+-         !(check->loop && check->loop->ordinary_scalar)) ||
+-        (!source &&
+-         (target->kind == NL_TYPE_U8 || target->kind == NL_TYPE_USIZE) &&
+-         !local_address_context(check))) {
++    const NLSemanticTypeKind source_kind = c->types[input.type - 1].view.kind;
++    const NLIntegerType *source = nl_integer_kind(source_kind);
++    /* The separate octet and address profiles retain their source contracts.
++     * Their operands have already been evaluated in this world. */
++    const NLSyntaxView *operand =
++        nl_syntax_node_view(call->data.call.arguments);
++    if (!source && operand->kind == NL_SYNTAX_EXPR_NAME &&
++        nl_scalar_conversion_pair(source_kind, target->kind)) {
++        const bool octet =
++            source_kind == NL_TYPE_BYTE && local_octet_context(check);
++        if (octet || local_address_context(check))
++            return local_conversion_result(check, call->span, arg, target->kind,
++                                           octet);
++    }
++    if (!source &&
++        (target->kind == NL_TYPE_U8 || target->kind == NL_TYPE_USIZE) &&
++        !local_address_context(check) && !local_octet_context(check)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, name, "P3-UNKNOWN-CALLEE",
++             "unknown semantic callee");
++        return 0;
++    }
++    const bool narrow_quantity =
++        source_kind == NL_TYPE_USIZE && target->kind == NL_TYPE_U8;
++    const bool octet_quantity =
++        narrow_quantity ||
++        (source_kind == NL_TYPE_U8 && target->kind == NL_TYPE_USIZE);
++    const bool ordinary = local_scalar_function(check) ||
++                          (check->loop && check->loop->ordinary_scalar);
++    const bool descriptor =
++        !ordinary && narrow_quantity && descriptor_selector_invocation(check);
++    const bool guarded =
++        narrow_quantity && !ordinary && !descriptor && !check->loop &&
++        !check->allocated_slice && enclosing_body_function(check) &&
++        (!check->in_source_loan ||
++         nl_integer_guard_lexical_copy(view(check, arg))) &&
++        path_qualifies_quantity_narrowing(check, arg, source, target);
++    if (check->status != NL_CHECK_OK)
++        return 0;
++    if (octet_quantity && !ordinary && !descriptor && !guarded &&
++        !nl_guarded_byte_result_widening_source(c, check->body_function,
++                                                check->source, call)) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, name, "P3-UNKNOWN-CALLEE",
+              "unknown semantic callee");
+         return 0;
+@@ -2776,103 +2770,68 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+              "expected an independent integer value");
+         return 0;
+     }
++    const char *const descriptor_precision =
++        "narrowing needs the same current formal on its proven true edge";
++    if (descriptor &&
++        (!nl_guarded_u8_operand(check->artifact, c,
++                                check->function_binding_floor + 1, arg) ||
++         !nl_guarded_usize_same_current(check->guard_entry, c,
++                                        check->function_binding_floor + 1))) {
++        integer_conversion_failure(check, call->span, false,
++                                   descriptor_precision);
++        return 0;
++    }
+     NLIntegerRange range = nl_integer_type_range(source);
+     const bool known =
+         input.scalar_known &&
+         nl_integer_conversion_fits(
+             source, target, nl_integer_value_range(source, input, range));
+-    if (!known && !nl_integer_conversion_fits(source, target, range)) {
++    const bool total = nl_integer_conversion_fits(source, target, range);
++    if (!known && !total) {
+         if (!nl_integer_expression_range(check->artifact, c, arg, source,
+                                          conversion_range_on_path, check,
+-                                         &range))
++                                         &range)) {
++            (void)host(check, NL_CHECK_OUT_OF_MEMORY, call->span);
+             return 0;
++        }
+         if (!nl_integer_conversion_fits(source, target, range) &&
+             !logical_right_not_evaluated(check)) {
+-            fail(check,
+-                 input.scalar_known ? NL_CHECK_SEMANTIC_ERROR
+-                                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT,
+-                 call->span,
+-                 input.scalar_known ? "NUMERIC-CONVERSION-RANGE"
+-                                    : "NUMERIC-CONVERSION-PRECISION",
+-                 "evaluated integer is not proved to fit the destination type");
++            integer_conversion_failure(check, call->span, input.scalar_known,
++                                       descriptor
++                                           ? descriptor_precision
++                                           : "evaluated integer is not proved "
++                                             "to fit the destination type");
+             return 0;
+         }
+     }
+     const NLTypeId result = integer_type(check, target, name);
++    const bool result_known = known && !descriptor;
+     const size_t bits =
+-        known ? nl_integer_conversion_bits(source, target, input.scalar_value)
+-              : 0;
++        result_known
++            ? nl_integer_conversion_bits(source, target, input.scalar_value)
++            : 0;
+     const NLCheckedNodeId id =
+-        result ? local_scalar_result(check, call->span, arg, 0,
+-                                     NL_CHECKED_NUMERIC_CONVERSION,
+-                                     (NLScalarValue){result, known, bits})
+-               : 0;
++        result
++            ? local_scalar_result(check, call->span, arg, 0,
++                                  NL_CHECKED_NUMERIC_CONVERSION,
++                                  (NLScalarValue){result, result_known, bits})
++            : 0;
+     if (id)
+         view(check, id)->name = name;
+     return id;
+ }
+ 
+-static bool path_proves_u8_narrowing(const Check *check,
+-                                     const NLCheckedNodeView *operand)
+-{
+-    for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
+-        if (nl_integer_guard_u8_narrowing(&p->guard, check->artifact,
+-                                          check->context, operand))
+-            return true;
+-    return false;
+-}
+-
+-static NLCheckedNodeId asserted_u8_conversion(Check *check,
+-                                              const NLSyntaxView *syntax,
+-                                              NLCheckedNodeId arg)
+-{
+-    if (check->loop || check->allocated_slice ||
+-        !nl_wider_unsigned_type(check->context, view(check, arg)->type) ||
+-        !path_proves_u8_narrowing(check, view(check, arg)) ||
+-        !unshadowed_call_name(check, syntax->data.call.callee))
+-        return 0;
+-    const NLTypeId u8 = nl_semantic_core_type(check->context, NL_TYPE_U8);
+-    const NLCheckedNodeId id = local_scalar_result(
+-        check, syntax->span, arg, 0, NL_CHECKED_NUMERIC_CONVERSION,
+-        (NLScalarValue){u8, false, 0});
+-    if (id)
+-        view(check, id)->name = syntax->data.call.callee;
+-    return id;
+-}
+-
+-static bool logical_u8_narrowing_operand(Check *check, const NLSyntaxView *call)
+-{
+-    const NLSyntaxView *operand =
+-        nl_syntax_node_view(call->data.call.arguments);
+-    if (!check->integer_guard_path || call->data.call.argument_count != 1 ||
+-        !operand || operand->kind != NL_SYNTAX_EXPR_NAME)
+-        return false;
+-    const NLSymbolId symbol = lexical_binding(check, operand->data.name);
+-    if (!symbol ||
+-        !nl_wider_unsigned_type(check->context,
+-                                check->context->bindings[symbol - 1].view.type))
+-        return false;
+-    for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
+-        if (nl_integer_guard_logical_rhs(&p->guard))
+-            return true;
+-    return false;
+-}
+-
+-static NLCheckedNodeId local_conversion(Check *check,
+-                                        const NLSyntaxView *syntax,
+-                                        NLSemanticTypeKind target,
+-                                        LocalConversionMode mode)
++static NLCheckedNodeId
++local_byte_conversion(Check *check, const NLSyntaxView *syntax, bool octet)
+ {
+     const NLSyntaxView *operand =
+         nl_syntax_node_view(syntax->data.call.arguments);
+-    const NLFunctionEntry *octet_entry = mode == LOCAL_CONVERSION_RECORD_OCTET
+-                                             ? local_body_function(check)
+-                                             : NULL;
++    const NLFunctionEntry *octet_entry =
++        octet ? local_body_function(check) : NULL;
+     const bool direct_octet =
+         octet_entry && octet_entry->count == 0 &&
+         octet_entry->result == nl_semantic_unit_type(check->context) &&
+-        strcmp(octet_entry->name, "main") == 0 && target == NL_TYPE_BYTE &&
+-        operand &&
++        strcmp(octet_entry->name, "main") == 0 && operand &&
+         (operand->kind == NL_SYNTAX_FIELD_DESIGNATOR ||
+          local_octet_reader_operand(check->source, syntax));
+     if (syntax->data.call.argument_count != 1 || operand == NULL ||
+@@ -2885,54 +2844,8 @@ static NLCheckedNodeId local_conversion(Check *check,
+     const NLCheckedNodeId arg =
+         direct_octet ? expression(check, syntax->data.call.arguments)
+                      : identifier(check, operand);
+-    if (!arg)
+-        return 0;
+-    if (target == NL_TYPE_U8 && mode != LOCAL_CONVERSION_RECORD_OCTET) {
+-        const NLCheckedNodeId asserted =
+-            asserted_u8_conversion(check, syntax, arg);
+-        if (asserted || check->status != NL_CHECK_OK)
+-            return asserted;
+-    }
+-    if (mode == LOCAL_CONVERSION_ASSERTED_U8) {
+-        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+-             "NUMERIC-CONVERSION-PRECISION",
+-             "narrowing needs a range proof for this evaluated integer value");
+-        return 0;
+-    }
+-    const NLSymbolId formal = check->function_binding_floor + 1;
+-    if (mode == LOCAL_CONVERSION_WIDEN_FORMAL &&
+-        (view(check, arg)->symbol != formal ||
+-         view(check, arg)->value_use != NL_VALUE_COPIED)) {
+-        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+-             "NUMERIC-CONVERSION-PRECISION",
+-             "helper widening requires a Copy of its own u8 formal");
+-        return 0;
+-    }
+-    if (mode != LOCAL_CONVERSION_GUARDED_U8)
+-        return local_conversion_result(check, syntax->span, arg, target,
+-                                       mode == LOCAL_CONVERSION_RECORD_OCTET);
+-    if (!nl_guarded_u8_operand(check->artifact, check->context, formal, arg) ||
+-        !nl_guarded_usize_same_current(check->guard_entry, check->context,
+-                                       formal) ||
+-        !guarded_u8_site(check, syntax)) {
+-        const NLFunctionEntry *fn =
+-            check->definition && check->status == NL_CHECK_OK
+-                ? local_body_function(check)
+-                : NULL;
+-        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+-             "NUMERIC-CONVERSION-PRECISION",
+-             "narrowing needs the same current formal on its proven true edge");
+-        if (fn && fn->body && fn->body->source == check->source)
+-            check->narrowing_failure =
+-                (GuardedNarrowingFailure){fn->body, syntax->span};
+-        return 0;
+-    }
+-    /* Both arms are checked even for a concrete replay of a call. The guard
+-     * proves representability on execution, without producing a Known value. */
+-    return local_scalar_result(
+-        check, syntax->span, arg, 0, NL_CHECKED_NUMERIC_CONVERSION,
+-        (NLScalarValue){nl_semantic_core_type(check->context, NL_TYPE_U8),
+-                        false, 0});
++    return local_conversion_result(check, syntax->span, arg, NL_TYPE_BYTE,
++                                   octet);
+ }
+ 
+ static NLCheckedNodeId local_address(Check *check, const NLSyntaxView *syntax,
+@@ -3113,125 +3026,13 @@ static NLCheckedNodeId core_assertion(Check *check, const NLSyntaxView *syntax)
+                           .initializer = id});
+ }
+ 
+-static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+-                            NLTypeId expected_parameter)
++/* A resolved call needs its argument and effect bookkeeping independently
++ * of the temporary checked views used by contextual builtins. */
++static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
++                                     NLTypeId expected_parameter,
++                                     size_t function_id)
+ {
+-    const bool assertion =
+-        equal_name(check, syntax->data.call.callee, "assert");
+-    if ((check->lexical_octet_calls || assertion) &&
+-        !unshadowed_call_name(check, syntax->data.call.callee))
+-        return 0;
+-    if (qualified_active(check) &&
+-        !equal_name(check, syntax->data.call.callee, "read")) {
+-        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+-             "UNCHECKED-LOAN-CONFLICT",
+-             "unknown active referent cannot certify a mutating/call effect");
+-        return 0;
+-    }
+     NLSemanticContext *const c = check->context;
+-    if (equal_name(check, syntax->data.call.callee, "deallocate"))
+-        return allocated_raw(check, syntax, NL_RAW_DEALLOCATE);
+-    if (check->allocated_slice &&
+-        equal_name(check, syntax->data.call.callee, "read"))
+-        return link_read(check, syntax);
+-    if (equal_name(check, syntax->data.call.callee, "lifetime_domain")) {
+-        if (!check->allocated_slice || syntax->data.call.argument_count != 0) {
+-            fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+-                 "ALLOCATED-SOURCE-PROFILE",
+-                 "domain creation requires the allocated H source world");
+-            return 0;
+-        }
+-        NLCheckedNodeId id =
+-            add(check, (NLCheckedNodeView){.kind = NL_CHECKED_DOMAIN_CREATE,
+-                                           .span = syntax->span});
+-        return id != 0 && primitive(check, id, NULL) ? id : 0;
+-    }
+-    size_t function_id = 0;
+-    for (size_t i = 0; i < c->function_count; ++i) {
+-        if (equal_name(check, syntax->data.call.callee, c->functions[i].name)) {
+-            function_id = i + 1;
+-            break;
+-        }
+-    }
+-    /* A retained explicit producer is selected by the unit before CHECK.
+-     * Ordinary function lookup still takes precedence. */
+-    const NLFunctionEntry *producer = local_body_function(check);
+-    if (!function_id && c->nominal_family &&
+-        c->nominal_family->producer == syntax && producer && producer->body &&
+-        producer->body->source == check->source && !producer->count &&
+-        producer->result == nl_semantic_unit_type(c) &&
+-        strcmp(producer->name, "main") == 0) {
+-        if (!unshadowed_call_name(check, syntax->data.call.callee))
+-            return 0;
+-        return local_conversion(check, syntax, NL_TYPE_BYTE,
+-                                LOCAL_CONVERSION_RECORD_OCTET);
+-    }
+-    if (function_id == 0) {
+-        if (assertion)
+-            return core_assertion(check, syntax);
+-        const bool to_u8 = equal_name(check, syntax->data.call.callee, "u8");
+-        const bool to_byte =
+-            equal_name(check, syntax->data.call.callee, "byte");
+-        const bool to_usize =
+-            equal_name(check, syntax->data.call.callee, "usize");
+-        const bool to_address =
+-            equal_name(check, syntax->data.call.callee, "addr");
+-        const bool to_coordinate =
+-            equal_name(check, syntax->data.call.callee, "uintptr");
+-        const NLIntegerType *integer =
+-            nl_integer_type_name(check->source, syntax->data.call.callee);
+-        if ((integer || to_byte || to_address || to_coordinate) &&
+-            !unshadowed_call_name(check, syntax->data.call.callee))
+-            return 0;
+-        const NLSyntaxView *operand =
+-            nl_syntax_node_view(syntax->data.call.arguments);
+-        const NLSymbolId named =
+-            operand && operand->kind == NL_SYNTAX_EXPR_NAME
+-                ? lexical_binding(check, operand->data.name)
+-                : 0;
+-        const NLSemanticTypeKind source =
+-            named ? c->types[c->bindings[named - 1].view.type - 1].view.kind
+-                  : NL_TYPE_NOMINAL;
+-        const bool legacy_named =
+-            (to_u8 || to_usize) && named &&
+-            nl_scalar_conversion_pair(source,
+-                                      to_u8 ? NL_TYPE_U8 : NL_TYPE_USIZE) &&
+-            (source == NL_TYPE_UINTPTR || source == NL_TYPE_BYTE ||
+-             !check->loop || !check->loop->ordinary_scalar);
+-        if ((to_byte || legacy_named) && local_address_context(check))
+-            return local_conversion(check, syntax,
+-                                    to_byte ? NL_TYPE_BYTE
+-                                    : to_u8 ? NL_TYPE_U8
+-                                            : NL_TYPE_USIZE,
+-                                    LOCAL_CONVERSION_NAMED);
+-        if (to_u8 && guarded_u8_context(check))
+-            return local_conversion(check, syntax, NL_TYPE_U8,
+-                                    LOCAL_CONVERSION_GUARDED_U8);
+-        if ((to_u8 || to_byte) && local_octet_context(check))
+-            return local_conversion(check, syntax,
+-                                    to_byte ? NL_TYPE_BYTE : NL_TYPE_U8,
+-                                    LOCAL_CONVERSION_RECORD_OCTET);
+-        if (to_u8 && (path_proves_u8_narrowing(check, NULL) ||
+-                      logical_u8_narrowing_operand(check, syntax)))
+-            return local_conversion(check, syntax, NL_TYPE_U8,
+-                                    LOCAL_CONVERSION_ASSERTED_U8);
+-        if (to_usize && !check->loop &&
+-            nl_pure_widening_function(c, local_scalar_function(check)))
+-            return local_conversion(check, syntax, NL_TYPE_USIZE,
+-                                    LOCAL_CONVERSION_WIDEN_FORMAL);
+-        if (to_usize && !check->loop && local_body_function(check) &&
+-            nl_guarded_byte_result_widening_source(c, check->body_function,
+-                                                   check->source, syntax))
+-            return local_conversion(check, syntax, NL_TYPE_USIZE,
+-                                    LOCAL_CONVERSION_NAMED);
+-        if ((to_address || to_coordinate) && local_address_context(check))
+-            return local_address(check, syntax, to_address);
+-        if (nl_integer_conversion_type(integer))
+-            return ordinary_integer_conversion(check, syntax, integer);
+-        fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->data.call.callee,
+-             "P3-UNKNOWN-CALLEE", "unknown semantic callee");
+-        return 0;
+-    }
+     const NLFunctionEntry function = c->functions[function_id - 1];
+     /* Contextual operations above keep their own selection rules. An
+      * ordinary registered function is hidden by a visible local binding. */
+@@ -3516,6 +3317,86 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+     }
+     return id;
+ }
++static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
++                            NLTypeId expected_parameter)
++{
++    const bool assertion =
++        equal_name(check, syntax->data.call.callee, "assert");
++    if ((check->lexical_octet_calls || assertion) &&
++        !unshadowed_call_name(check, syntax->data.call.callee))
++        return 0;
++    if (qualified_active(check) &&
++        !equal_name(check, syntax->data.call.callee, "read")) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
++             "UNCHECKED-LOAN-CONFLICT",
++             "unknown active referent cannot certify a mutating/call effect");
++        return 0;
++    }
++    NLSemanticContext *const c = check->context;
++    if (equal_name(check, syntax->data.call.callee, "deallocate"))
++        return allocated_raw(check, syntax, NL_RAW_DEALLOCATE);
++    if (check->allocated_slice &&
++        equal_name(check, syntax->data.call.callee, "read"))
++        return link_read(check, syntax);
++    if (equal_name(check, syntax->data.call.callee, "lifetime_domain")) {
++        if (!check->allocated_slice || syntax->data.call.argument_count != 0) {
++            fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
++                 "ALLOCATED-SOURCE-PROFILE",
++                 "domain creation requires the allocated H source world");
++            return 0;
++        }
++        NLCheckedNodeId id =
++            add(check, (NLCheckedNodeView){.kind = NL_CHECKED_DOMAIN_CREATE,
++                                           .span = syntax->span});
++        return id != 0 && primitive(check, id, NULL) ? id : 0;
++    }
++    size_t function_id = 0;
++    for (size_t i = 0; i < c->function_count; ++i) {
++        if (equal_name(check, syntax->data.call.callee, c->functions[i].name)) {
++            function_id = i + 1;
++            break;
++        }
++    }
++    /* A retained explicit producer is selected by the unit before CHECK.
++     * Ordinary function lookup still takes precedence. */
++    const NLFunctionEntry *producer = local_body_function(check);
++    if (!function_id && c->nominal_family &&
++        c->nominal_family->producer == syntax && producer && producer->body &&
++        producer->body->source == check->source && !producer->count &&
++        producer->result == nl_semantic_unit_type(c) &&
++        strcmp(producer->name, "main") == 0) {
++        if (!unshadowed_call_name(check, syntax->data.call.callee))
++            return 0;
++        return local_byte_conversion(check, syntax, true);
++    }
++    if (function_id == 0) {
++        if (assertion)
++            return core_assertion(check, syntax);
++        const bool to_byte =
++            equal_name(check, syntax->data.call.callee, "byte");
++        const bool to_address =
++            equal_name(check, syntax->data.call.callee, "addr");
++        const bool to_coordinate =
++            equal_name(check, syntax->data.call.callee, "uintptr");
++        const NLIntegerType *integer =
++            nl_integer_type_name(check->source, syntax->data.call.callee);
++        if ((integer || to_byte || to_address || to_coordinate) &&
++            !unshadowed_call_name(check, syntax->data.call.callee))
++            return 0;
++        if (to_byte && local_address_context(check))
++            return local_byte_conversion(check, syntax, false);
++        if (to_byte && local_octet_context(check))
++            return local_byte_conversion(check, syntax, true);
++        if ((to_address || to_coordinate) && local_address_context(check))
++            return local_address(check, syntax, to_address);
++        if (nl_integer_conversion_type(integer))
++            return ordinary_integer_conversion(check, syntax, integer);
++        fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->data.call.callee,
++             "P3-UNKNOWN-CALLEE", "unknown semantic callee");
++        return 0;
++    }
++    return call_resolved(check, syntax, expected_parameter, function_id);
++}
+ 
+ static NLCheckedNodeId source_binding(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId source_statement(Check *, const NLSyntaxView *);
+@@ -4093,8 +3974,8 @@ integer_precondition_on_path(Check *check, const NLIntegerType *type,
+         (type->kind != NL_TYPE_USIZE || !check->loop ||
+          check->loop->ordinary_scalar)) {
+         NLIntegerRange lhs = nl_integer_type_range(type), rhs = lhs;
+-        if (!integer_range_on_path(check, left, &lhs) ||
+-            !integer_range_on_path(check, right, &rhs))
++        if (!integer_range_on_path(check, check->artifact, left, &lhs) ||
++            !integer_range_on_path(check, check->artifact, right, &rhs))
+             return false;
+         return nl_integer_range_fits(type, op,
+                                      nl_integer_value_range(type, a, lhs),
+@@ -7031,7 +6912,7 @@ failure:
+     if (caller->status == NL_CHECK_OK) {
+         fail(caller, body.status, call_span, body.diagnostic.diagnostic.code,
+              body.diagnostic.diagnostic.message);
+-        caller->narrowing_failure = body.narrowing_failure;
++        caller->conversion_failure = body.conversion_failure;
+     }
+     nl_checked_destroy(body.artifact);
+     return false;
+@@ -8237,7 +8118,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         if (branch.status != NL_CHECK_OK) {
+             check->status = branch.status;
+             check->diagnostic = branch.diagnostic;
+-            check->narrowing_failure = branch.narrowing_failure;
++            check->conversion_failure = branch.conversion_failure;
+         }
+         if (branch.artifact != NULL)
+             nl_checked_destroy(branch.artifact);
+@@ -15731,7 +15612,7 @@ failure:
+     nl_semantic_destroy(owner_before);
+     registration->status = definition.status;
+     registration->diagnostic = definition.diagnostic;
+-    registration->narrowing_failure = definition.narrowing_failure;
++    registration->conversion_failure = definition.conversion_failure;
+     nl_checked_destroy(definition.artifact);
+     nl_semantic_destroy(definition.context);
+     return false;
+@@ -15837,11 +15718,11 @@ typedef struct {
+     NLFunctionParameter parameters[NL_SEMANTIC_MAX_PARAMETERS];
+ } FunctionDeclaration;
+ 
+-static bool guarded_narrowing_unit_span(Check *check,
+-                                        const FunctionDeclaration *declarations,
+-                                        size_t total, size_t input)
++static bool conversion_unit_span(Check *check,
++                                 const FunctionDeclaration *declarations,
++                                 size_t total, size_t input)
+ {
+-    const GuardedNarrowingFailure failure = check->narrowing_failure;
++    const ConversionFailure failure = check->conversion_failure;
+     if (!failure.body || failure.span.start_byte == failure.span.end_byte)
+         return false;
+     for (size_t i = 0; i < total; ++i) {
+@@ -16875,8 +16756,7 @@ register_function_unit(NLSemanticContext *context,
+                 continue;
+             input = d->input;
+             if (!check_definition(&check, d->function)) {
+-                if (!guarded_narrowing_unit_span(&check, declarations, total,
+-                                                 input)) {
++                if (!conversion_unit_span(&check, declarations, total, input)) {
+                     const size_t start =
+                         nl_syntax_node_view(d->syntax->data.function.body)
+                             ->span.start_byte;
+diff --git a/tests/p1882/run.py b/tests/p1882/run.py
+index 038096bc8ccf59ba8c72eb635c8cefe7248f65a6..d4bdbd93dce6aed352c2a1c91da5b46e688b3ede 100644
+--- a/tests/p1882/run.py
++++ b/tests/p1882/run.py
+@@ -32,6 +32,8 @@ def positive(root, compiler, cc, source, targets, values, extra=None):
+     observed.extend(re.findall(rb"^    const _Bool (nl_local_\d+) = .*;$", raw, re.M))
+     assert len(observed) == len(values)
+     point = raw.rindex(b"\n}\n\nint main")
++    if raw[:point].endswith(b"\n    return;"):
++        point -= len(b"\n    return;")
+     specifiers = b",".join([b"%ju"] * len(observed))
+     args = b", ".join(b"(uintmax_t)" + name for name in observed)
+     watched = root / "observed.c"
+diff --git a/tests/p1890/run.py b/tests/p1890/run.py
+index cbbe5bb4ab9d809608139351076813c0895e34e5..f96a0e28ac53a85ef9b6a82963375e3f57dcd8d5 100644
+--- a/tests/p1890/run.py
++++ b/tests/p1890/run.py
+@@ -32,7 +32,7 @@ def observe(raw, original, narrow, widen):
+             rb"    \(void\)\2;\n    const _Bool (nl_binary_\d+) = "
+             rb"\2 < \(\(size_t\)UINTMAX_C\((\d+)\)\);\n"
+             rb"    uint8_t (nl_if_value_\d+_\d+);\n    if \(\3\) \{\n"
+-            rb"        \5 = (\d+);\n    \} else \{\n        \5 = (\d+);\n"
++            rb"        \5 = ([^;\n]+);\n    \} else \{\n        \5 = (\d+);\n"
+             rb"    \}\n    return \5;\n\}$", raw, re.M)
+         assert match
+         callee, formal = match[1], match[2]
+@@ -132,10 +132,10 @@ def main():
+             verify_case(case, compiler, cc, name, original, narrow, widen)
+         for name, code in (
+             ("unguarded", "NUMERIC-CONVERSION-PRECISION"),
+-            ("insufficient-bound", "NUMERIC-CONVERSION-PRECISION"),
+-            ("false-arm", "NUMERIC-CONVERSION-PRECISION"),
+-            ("different-current", "NUMERIC-CONVERSION-PRECISION"),
+-            ("shadowed-current", "NUMERIC-CONVERSION-PRECISION"),
++            ("insufficient-bound", "NUMERIC-CONVERSION-RANGE"),
++            ("false-arm", "NUMERIC-CONVERSION-RANGE"),
++            ("different-current", "NUMERIC-CONVERSION-RANGE"),
++            ("shadowed-current", "NUMERIC-CONVERSION-RANGE"),
+             ("nominal-conversion-reject", "NUMERIC-CONVERSION-TYPE"),
+         ):
+             case = root / name
+diff --git a/tests/p1897/run.py b/tests/p1897/run.py
+index 8ddce2b847c131852920000efe9ee3ae6307a689..437aa39b1ccedce34d5a87383b58125dc746b3a8 100644
+--- a/tests/p1897/run.py
++++ b/tests/p1897/run.py
+@@ -10,7 +10,8 @@ from tempfile import TemporaryDirectory
+ 
+ here = Path(__file__).resolve().parent
+ support = runpy.run_path(str(here.parent / "p1882" / "run.py"))
+-run, refusal, state = (support[name] for name in ("run", "refusal", "state"))
++run, refusal = (support[name] for name in ("run", "refusal"))
++call_operand = runpy.run_path(str(here.parent / "support/c17_native_observation.py"))["call_operand"]
+ 
+ HEADER = b"""#include <errno.h>
+ #include <inttypes.h>
+@@ -52,48 +53,61 @@ def entry_block(raw):
+                  rb"\(void\)\n\{\n((?:[^\n]*\n)*?)^\}", raw)
+ 
+ 
+-def widening_path(raw, entry, seed, priority, named_tail):
+-    helper = match(rb"^static size_t (nl_fn_\d+)\(uint8_t (nl_local_\d+)\)\n\{\n"
++def widening_path(raw, entry, seed, priority, named_tail, different_formal):
++    helper = match(rb"^static size_t (nl_fn_\d+)\((?:const )?uint8_t (nl_local_\d+)\)\n\{\n"
+                    rb"((?:[^\n]*\n)*?)^\}", raw)
+     body = helper[3]
++    widened_source = helper[2]
++    if different_formal == "unused":
++        match(rb"^    const size_t nl_local_\d+ = \(size_t\)" + helper[2] + rb";$", body)
++        match(rb"^    return \(\(size_t\)UINTMAX_C\(0\)\);$", body)
++    elif different_formal:
++        other = match(rb"^    const uint8_t (nl_local_\d+) = 1;$", body)
++        widened_source = other[1]
+     if named_tail:
+-        saved = match(rb"^    const size_t (nl_local_\d+) = \(size_t\)" + helper[2] + rb";$", body)
++        saved = match(rb"^    const size_t (nl_local_\d+) = \(size_t\)" + widened_source + rb";$", body)
+         result = match(rb"^    return " + saved[1] + rb";$", body)
+         assert saved.end() < result.start()
+-    else:
+-        match(rb"^    return \(size_t\)" + helper[2] + rb";$", body)
++    elif different_formal != "unused":
++        match(rb"^    return \(size_t\)" + widened_source + rb";$", body)
+ 
+     call = match(rb"^    const size_t (nl_call_\d+) = " + helper[1] +
+-                 rb"\((nl_local_\d+)\);$", entry)
+-    actual = match(rb"^    const uint8_t " + call[2] + rb" = (nl_call_\d+|255);$", entry)
++                 rb"\((nl_(?:actual_\d+_|local_)\d+)\);$", entry)
++    actual_symbol = call_operand(entry[:call.start()].decode(), call[2].decode()).encode()
++    actual = match(rb"^    const uint8_t " + actual_symbol + rb" = (nl_call_\d+|255);$", entry)
+     bound = match(rb"^    const size_t (nl_local_\d+) = " + call[1] + rb";$", entry)
+     assert actual.end() < call.start() < bound.start()
+     if seed is None:
+         assert actual[1] == b"255"
+     else:
+         producer = match(rb"^    const uint8_t " + actual[1] +
+-                         rb" = nl_fn_\d+\((nl_local_\d+)\);$", entry)
+-        seed_binding = match(rb"^    const size_t " + producer[1] +
++                         rb" = nl_fn_\d+\((nl_(?:actual_\d+_|local_)\d+)\);$", entry)
++        supplied = call_operand(entry[:producer.start()].decode(), producer[1].decode()).encode()
++        seed_binding = match(rb"^    const size_t " + supplied +
+                              rb" = \(\(size_t\)UINTMAX_C\((\d+)\)\);$", entry)
+         assert int(seed_binding[1]) == seed and seed_binding.end() < producer.start() < actual.start()
+     if priority:
+-        consumer = match(rb"^    const uint8_t (nl_call_\d+) = nl_fn_\d+\(" +
+-                         bound[1] + rb"\);$", entry)
++        consumers = re.finditer(rb"^    const uint8_t (nl_call_\d+) = nl_fn_\d+\((nl_(?:actual_\d+_|local_)\d+)\);$", entry, re.M)
++        [consumer] = [use for use in consumers if call_operand(
++                        entry[:use.start()].decode(), use[2].decode()).encode() == bound[1]]
+         saved = match(rb"^    const uint8_t (nl_local_\d+) = " + consumer[1] + rb";$", entry)
+         observed = match(rb"^    const uint8_t (nl_local_\d+) = " + saved[1] + rb";$", entry)
+         assert bound.end() < consumer.start() < saved.start() < observed.start()
+     else:
+         observed = match(rb"^    const size_t (nl_local_\d+) = " + bound[1] + rb";$", entry)
+         assert bound.end() < observed.start()
+-    return helper[1], (call[2], bound[1], observed[1])
++    return helper[1], (actual_symbol, bound[1], observed[1])
+ 
+ 
+-def observe(raw, seed, widening, priority, named_tail):
++def observe(raw, seed, widening, priority, named_tail, different_formal):
+     block = entry_block(raw)
+     entry = block[1]
+     if widening:
+-        helper, observed = widening_path(raw, entry, seed, priority, named_tail)
++        helper, observed = widening_path(raw, entry, seed, priority, named_tail, different_formal)
+         exhaustive = ALL_OCTETS.replace(b"WIDENING_FUNCTION", helper)
++        if different_formal:
++            answer = b"0" if different_formal == "unused" else b"1"
++            exhaustive = exhaustive.replace(b" != i)", b" != " + answer + b")")
+     else:
+         bindings = re.findall(rb"^    (?:const )?size_t (nl_local_\d+) = .+;$", entry, re.M)
+         assert bindings
+@@ -118,7 +132,8 @@ def observe(raw, seed, widening, priority, named_tail):
+     return text + driver + exhaustive + (DYNAMIC_INPUT if seed is not None else b"") + b"    return compiled_main();\n}\n"
+ 
+ 
+-def positive(root, compiler, cc, name, seed, widening=False, priority=False, named_tail=False):
++def positive(root, compiler, cc, name, seed, widening=False, priority=False, named_tail=False,
++             different_formal=False):
+     source = here / "source" / f"{name}.nl"
+     result = run(root, "check", [compiler, "--check", source], 0)
+     assert not result.stdout and not result.stderr
+@@ -131,7 +146,7 @@ def positive(root, compiler, cc, name, seed, widening=False, priority=False, nam
+     if widening:
+         assert b"_Static_assert(UINT8_MAX == 255" in data
+     watched = root / "observed.c"
+-    watched.write_bytes(observe(data, seed, widening, priority, named_tail))
++    watched.write_bytes(observe(data, seed, widening, priority, named_tail, different_formal))
+     values = (0, 1, 63, 64, 65, 127, 128, 255, maximum) if seed is not None else (None,)
+     for opt in ("-O0", "-O2"):
+         flags = [cc, "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", opt]
+@@ -147,7 +162,8 @@ def positive(root, compiler, cc, name, seed, widening=False, priority=False, nam
+             octet = 255 if value is None or value >= 64 else 0
+             if widening:
+                 observed = (7 if octet < 128 else 9) if priority else octet
+-                expected = (octet, octet, observed)
++                actual = 0 if different_formal == "unused" else 1
++                expected = (octet, actual, actual) if different_formal else (octet, octet, observed)
+             else:
+                 expected = (64 if seed is None else octet,)
+             result = run(root, f"{driver.name}.{value}.run",
+@@ -156,24 +172,6 @@ def positive(root, compiler, cc, name, seed, widening=False, priority=False, nam
+     print(name, len(values), "caller inputs at O0/O2", "and all 256 helper octets" if widening else "")
+ 
+ 
+-def unsupported(root, compiler, source):
+-    result = run(root, "check", [compiler, "--check", source], 0)
+-    assert not result.stdout and not result.stderr
+-    output = root / "out.c"
+-    sentinel = b"/* original C17 output */\n"
+-    output.write_bytes(sentinel)
+-    before = state(output)
+-    command = [compiler, "--emit-c17-to", output, source]
+-    result = run(root, "existing", command, 4)
+-    assert b"[V1-BACKEND-UNSUPPORTED]" in result.stderr and not result.stdout
+-    assert output.read_bytes() == sentinel and state(output) == before
+-    output.unlink()
+-    result = run(root, "absent", command, 4)
+-    assert b"[V1-BACKEND-UNSUPPORTED]" in result.stderr and not result.stdout
+-    assert not output.exists()
+-    print(source.stem, "existing CHECK success, C17 refusal and preserved output")
+-
+-
+ def main():
+     compiler, cc = sys.argv[1:3]
+     if len(sys.argv) == 4:
+@@ -192,6 +190,7 @@ def main():
+             ("runtime-named-tail", (0, True, False, True)),
+             ("priority-low", (0, True, True)),
+             ("priority-high", (64, True, True)),
++            ("different-formal", (None, True, False, False, True)),
+         ):
+             case = root / name
+             case.mkdir()
+@@ -200,14 +199,14 @@ def main():
+             ("wrong-actual", "P3-TYPE-MISMATCH"),
+             ("nominal-reject", "NUMERIC-CONVERSION-TYPE"),
+             ("unguarded-narrow", "NUMERIC-CONVERSION-PRECISION"),
+-            ("different-formal", "NUMERIC-CONVERSION-PRECISION"),
+         ):
+             case = root / name
+             case.mkdir()
+             refusal(case, compiler, here / "source" / f"{name}.nl", diagnostic)
+         case = root / "unused-conversion"
+         case.mkdir()
+-        unsupported(case, compiler, here / "source/unused-conversion.nl")
++        positive(case, compiler, cc, "unused-conversion", None, True,
++                 different_formal="unused")
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/p1907/run.py b/tests/p1907/run.py
+index 45c91d65ac2f49a64a118d1be7ca3336447f1b7f..ac196c734e0b3d10559cdd64922a944467cafeab 100644
+--- a/tests/p1907/run.py
++++ b/tests/p1907/run.py
+@@ -23,7 +23,7 @@ def caller_locals(data, source):
+                      rb"\(void\)\n\{\n((?:[^\n]*\n)*?)^\}", data, re.M)
+     assert body
+     declarations = dict(re.findall(
+-        rb"^    const (?:size_t|uint8_t|_Bool) (nl_\w+_\d+) = ([^;]+);$",
++        rb"^    const (?:size_t|uint8_t|_Bool) (nl_\w+_\d+(?:_\d+)?) = ([^;]+);$",
+         body[1], re.M,
+     ))
+     locals_in_order = [name for name in declarations if name.startswith(b"nl_local_")]
+@@ -35,7 +35,10 @@ def caller_locals(data, source):
+ 
+     def operand(text):
+         literal = re.fullmatch(rb"usize\((\d+)\)", text)
+-        return b"((size_t)UINTMAX_C(" + literal[1] + b"))" if literal else names[text]
++        if literal:
++            return b"((size_t)UINTMAX_C(" + literal[1] + b"))"
++        cast = re.fullmatch(rb"usize\((\w+|u8\(\d+\))\)", text)
++        return b"(size_t)" + names[cast[1]] if cast else names[text]
+ 
+     for (name, initializer), local in zip(lets, locals_in_order):
+         emitted = declarations[local]
+@@ -47,21 +50,24 @@ def caller_locals(data, source):
+         widening = re.fullmatch(rb"usize\((\w+)\)", initializer)
+         if comparison:
+             left, op, right = comparison.groups()
+-            if op == b"==":
+-                assert emitted == b"(" + operand(left) + b" == " + operand(right) + b")"
+-            else:
++            emitted = declarations[emitted] if emitted.startswith(b"nl_binary_") else emitted
++            direct = operand(left) + b" " + op + b" " + operand(right)
++            if emitted not in (direct, b"(" + direct + b")"):
+                 ordered = re.fullmatch(rb"\((nl_less_left_(\d+)) < (nl_less_right_\2)\)", emitted)
+                 assert ordered
+                 assert (declarations[ordered[1]], declarations[ordered[3]]) == (
+                     operand(left), operand(right))
+         elif call:
+             assert emitted.startswith(b"nl_call_")
+-            invoked = re.fullmatch(rb"(nl_fn_\d+)\(" + names[call[2]] + rb"\)",
+-                                   declarations[emitted])
++            invoked = re.fullmatch(rb"(nl_fn_\d+)\(([^;]+)\)", declarations[emitted])
++            assert invoked
++            argument = declarations[invoked[2]] if invoked[2].startswith(b"nl_actual_") else invoked[2]
++            literal = re.fullmatch(rb"u8\((\d+)\)", call[2])
++            assert argument == (literal[1] if literal else names[call[2]])
+             assert invoked
+             if call[1] in (b"window_count", b"widen_slots"):
+                 assert re.search(rb"^static size_t " + invoked[1] +
+-                                 rb"\(uint8_t nl_local_\d+\)$", data, re.M)
++                                 rb"\((?:const )?uint8_t nl_local_\d+\)$", data, re.M)
+             calls.append(emitted)
+         elif widening and widening[1] in names:
+             assert emitted == b"(size_t)" + names[widening[1]]
+@@ -166,10 +172,8 @@ def suite(root, compiler, cc):
+         exercise(root / name, compiler, cc, name)
+     for name in ("wrong-nominal", "local-wrong-nominal"):
+         refusal(root / name, compiler, name, 3, 3, b"[USIZE-EQUALITY-TYPE]")
+-    refusal(root / "inline-operand", compiler, "inline-operand", 0, 4,
+-            b"[V1-BACKEND-UNSUPPORTED]")
+-    refusal(root / "inline-actual", compiler, "inline-actual", 0, 4,
+-            b"[V1-BACKEND-UNSUPPORTED]")
++    for name in ("inline-operand", "inline-actual"):
++        refusal(root / name, compiler, name, 0, 4, b"[V1-BACKEND-UNSUPPORTED]")
+     # The frozen caller-if source now reaches strict native in P1931.
+     caller = root / "caller-if"
+     caller.mkdir()
+diff --git a/tests/p1914/observations.json b/tests/p1914/observations.json
+index 01ac89c601dd1fb51cf0668a0e63a72b9656fe85..239a5ce4e757175b09a08f7bf35efbf3b46d63ed 100644
+--- a/tests/p1914/observations.json
++++ b/tests/p1914/observations.json
+@@ -33,16 +33,28 @@
+     },
+     "codec": {
+       "codec": 61
++    },
++    "different-current": {
++      "bound": 256,
++      "fallback": 217,
++      "seed": 255,
++      "copies": 1,
++      "snapshot": true
++    },
++    "unrelated-tail": {
++      "bound": 256,
++      "fallback": 217,
++      "seed": 255,
++      "copies": 1,
++      "true_result": 34
+     }
+   },
+   "negative": {
+-    "insufficient-bound": "NUMERIC-CONVERSION-PRECISION",
++    "insufficient-bound": "NUMERIC-CONVERSION-RANGE",
+     "missing-guard": "NUMERIC-CONVERSION-PRECISION",
+-    "wrong-edge": "NUMERIC-CONVERSION-PRECISION",
+-    "different-current": "NUMERIC-CONVERSION-PRECISION",
+-    "shadowed-current": "NUMERIC-CONVERSION-PRECISION",
+-    "wrong-nominal": "P3-TYPE-MISMATCH",
+-    "unrelated-tail": "NUMERIC-CONVERSION-PRECISION"
++    "wrong-edge": "NUMERIC-CONVERSION-RANGE",
++    "shadowed-current": "NUMERIC-CONVERSION-RANGE",
++    "wrong-nominal": "P3-TYPE-MISMATCH"
+   },
+   "inputs": [
+     "0",
+diff --git a/tests/p1914/run.py b/tests/p1914/run.py
+index a3e76cc68fd3003ee67cd87fee949078711fd589..e5164b32f713737d3df75b79cb11359657eefcdc 100644
+--- a/tests/p1914/run.py
++++ b/tests/p1914/run.py
+@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
+ here = Path(__file__).resolve().parent
+ support = runpy.run_path(str(here.parent / "p1882" / "run.py"))
+ run, refusal = support["run"], support["refusal"]
++native_support = runpy.run_path(str(here.parent / "support" / "c17_native_observation.py"))
+ obs = json.loads((here / "observations.json").read_text(encoding="utf-8"))
+ 
+ 
+@@ -22,9 +23,32 @@ def expect(pattern, data):
+ 
+ 
+ def guard_dataflow(raw, case):
+-    helper = expect(rb"^static uint8_t (nl_fn_\d+)\(size_t (nl_local_\d+)\)\n"
++    helper = expect(rb"^static uint8_t (nl_fn_\d+)\((?:const )?size_t (nl_local_\d+)\)\n"
+                     rb"\{\n((?:[^\n]*\n)*?)^\}", raw)
+     callee, formal, body = helper.groups()
++    if b"nl_if_value_" in body:
++        guard = expect(rb"^    const _Bool (nl_binary_\d+) = " + formal +
++                       rb" < \(\(size_t\)UINTMAX_C\((\d+)\)\);$", body)
++        arms = expect(rb"^    if \(" + guard[1] +
++                      rb"\) \{\n((?:[^\n]*\n)*?)^    \} else \{\n"
++                      rb"        (nl_if_value_\d+_\d+) = (\d+);\n"
++                      rb"    \}\n    return \2;$", body)
++        assert int(guard[2]) == case["bound"] and int(arms[3]) == case["fallback"]
++        source = formal
++        if case.get("snapshot"):
++            snapshot = expect(rb"^        const size_t (nl_local_\d+) = " + formal +
++                              rb";$", arms[1])
++            source = snapshot[1]
++        expected = b"(uint8_t)" + source
++        values = re.findall(rb"^        const uint8_t (nl_local_\d+) = ([^;]+);$", arms[1], re.M)
++        assert len(values) == (0 if case.get("direct") else case["copies"] + 1)
++        for name, value in values:
++            assert value == expected
++            expected = name
++        if "true_result" in case:
++            expected = str(case["true_result"]).encode()
++        assert arms[1].endswith(b"        " + arms[2] + b" = " + expected + b";\n")
++        return callee
+     guard = expect(rb"^    const size_t (nl_less_left_(\d+)) = " + formal +
+                    rb";\n    const size_t (nl_less_right_\2) = "
+                    rb"\(\(size_t\)UINTMAX_C\((\d+)\)\);$", body)
+@@ -72,14 +96,16 @@ def observe(raw, case):
+     if "bound" in case:
+         callee = guard_dataflow(raw, case)
+         call = expect(rb"^    const uint8_t (nl_call_\d+) = " + callee +
+-                      rb"\((nl_local_\d+)\);$", caller)
+-        seed = expect(rb"^    const size_t " + call[2] +
++                      rb"\((nl_(?:local_|actual_\d+_)\d+)\);$", caller)
++        actual = native_support["call_operand"](caller[:call.start()].decode(),
++                                               call[2].decode()).encode()
++        seed = expect(rb"^    const size_t " + actual +
+                       rb" = \(\(size_t\)UINTMAX_C\((\d+)\)\);$", caller)
+         stored = expect(rb"^    const uint8_t (nl_local_\d+) = " + call[1] + rb";$", caller)
+         copied = expect(rb"^    const uint8_t (nl_local_\d+) = " + stored[1] + rb";$", caller)
+         assert int(seed[1]) == case["seed"]
+         assert seed.end() < call.start() < stored.start() < copied.start()
+-        caller = (caller[:seed.start()] + b"    const size_t " + call[2] +
++        caller = (caller[:seed.start()] + b"    const size_t " + actual +
+                   b" = test_input;" + caller[seed.end():])
+         symbols.append(copied[1])
+     if "codec" in case:
+@@ -135,7 +161,8 @@ def positive(root, compiler, cc, source, case):
+             expected = []
+             if value is not None:
+                 arguments.append(value)
+-                expected.append(value if value < case["bound"] else case["fallback"])
++                expected.append(case.get("true_result", value) if value < case["bound"]
++                                else case["fallback"])
+             if "codec" in case:
+                 expected.append(case["codec"])
+             status = run(root, f"{instrumented.name}.{value}.run", arguments, 0)
+diff --git a/tests/p1933/cases.py b/tests/p1933/cases.py
+index 2fdfe3c4f8f1061128e076b3b922595bde012423..82f04f55d8b19ad569b90a856ec93f837d81387d 100644
+--- a/tests/p1933/cases.py
++++ b/tests/p1933/cases.py
+@@ -87,6 +87,33 @@ def cases():
+     yield selector_alternative(False)
+     yield selector_alternative(True)
+ 
++def without_widening():
++    for high, copied in product((False, True), repeat=2):
++        name, source, oracle = program("local", "copied", "<", high, copied)
++        source = source.replace("usize(octet)", f'usize({oracle["input_octet"]})')
++        yield name + "-without-widening", source, {**oracle, "producer": "plain"}
++
++def ordinary_unrelated():
++    _, source, oracle = program("local", "copied", "<", True, True)
++    source = source.replace("usize(octet)", f'usize({oracle["input_octet"]})')
++    for value, name, preceding in ((61, "equal", False),
++                                   (17, "distinct", True)):
++        text = source.replace(
++            "    retain_selected(argument);",
++            f"    let unrelated = u8({value});\n    retain_selected(unrelated);",
++        )
++        calls = [("unrelated", value)]
++        if preceding:
++            text = text.replace(
++                "    let selected = if",
++                "    retain_selected(octet);\n    let selected = if",
++            )
++            calls.insert(0, ("octet", oracle["input_octet"]))
++        yield f"plain-{name}-unrelated-actual", text, {
++            **oracle, "producer": "plain", "calls": calls,
++        }
++
++
+ def refusals():
+     for producer in ("registered", "local"):
+         _, source, _ = program(producer, "copied", "<", True, True)
+@@ -105,3 +132,8 @@ def refusals():
+             yield producer + "-" + name, text, (0, 4)
+     _, source, _ = program("registered", "named", "==", True, False)
+     yield "wrong-unit-actual-type", source.replace("retain_selected(selected);", "retain_selected(quantity);"), (3, 3)
++    _, widened, oracle = program("local", "copied", "<", True, True)
++    choice = f'    let same_bits = u8({oracle["value"]});\n'
++    yield "widened-equal-unrelated-actual", widened.replace(
++        "    retain_selected(argument);", choice + "    retain_selected(same_bits);"
++    ), (0, 4)
+diff --git a/tests/p1933/run.py b/tests/p1933/run.py
+index 01d2732ac83986e69b49896973ac31c0f16025a1..2fe89990e416fabfa25ca59a9ae760e33bfb6735 100644
+--- a/tests/p1933/run.py
++++ b/tests/p1933/run.py
+@@ -6,7 +6,7 @@ import re
+ import runpy
+ from tempfile import TemporaryDirectory
+ 
+-from cases import cases, refusals
++from cases import cases, ordinary_unrelated, refusals, without_widening
+ 
+ 
+ SUPPORT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "p1923" / "run.py"))
+@@ -35,15 +35,22 @@ def observe(data, source, oracle):
+     writes = [(body.start(1) + before_return(body[1]),
+                trace(b"caller", [selected, actual, later, original]))]
+     if oracle["case"] != "if-only":
+-        (site,) = sites
+-        staged = NATIVE["call_operand"](body[1][:site.start()].decode(), site[2].decode())
+-        assert staged.encode() == actual
++        calls = oracle.get("calls", [(oracle["passed"], oracle["value"])])
+ 
+         def declaration(local):
+             return body[1].index(b"const uint8_t " + local + b" = ")
+ 
+-        assert declaration(selected) <= declaration(actual) < site.start()
+-        assert site.end() < declaration(later) < declaration(original)
++        for site, (name, _) in zip(sites, calls, strict=True):
++            staged = NATIVE["call_operand"](body[1][:site.start()].decode(), site[2].decode())
++            operand = names[name.encode()]
++            assert staged.encode() == operand
++            assert declaration(operand) < site.start()
++            assert site[1] == sites[0][1]
++        assert declaration(selected) < sites[-1].start()
++        assert sites[-1].end() < declaration(later) < declaration(original)
++        if "calls" not in oracle:
++            assert declaration(selected) <= declaration(actual)
++        site = sites[-1]
+         callee = re.search(
+             rb"^static void " + site[1] + rb"\((?:const )?uint8_t (nl_local_\d+)\)\n\{\n(.*?)^\}",
+             data, re.M | re.S,
+@@ -67,7 +74,10 @@ def native(directory, raw, source, oracle, cc, sanitizer):
+     value = str(oracle["value"]).encode()
+     row = b"caller," + b",".join([value] * 4) + b"\n"
+     if oracle["case"] != "if-only":
+-        row = b"callee," + value + b"," + value + b"\n" + row
++        calls = oracle.get("calls", [(oracle["passed"], oracle["value"])])
++        row = b"".join(
++            f"callee,{actual},{actual}\n".encode() for _, actual in calls
++        ) + row
+     observed = directory / "observed.c"
+     observed.write_bytes(observe(raw.read_bytes(), source, oracle))
+     flags = [cc, "-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror"]
+@@ -117,7 +127,9 @@ def negative(directory, source, expected, compiler):
+ 
+ def suite(args, output):
+     cases_run = 0
+-    for name, text, oracle in cases():
++    positives = (cases() if args.gate is not None
++                 else (*cases(), *without_widening(), *ordinary_unrelated()))
++    for name, text, oracle in positives:
+         if args.gate is not None:
+             if not (args.gate / name / "emit.status").read_bytes() == b"0\n":
+                 continue
+diff --git a/tests/p1968/run.py b/tests/p1968/run.py
+index ac91bc18d57a0d25a133abc66c2409e04b2af6f9..156cdac70ce58b63dc8c66693187f462306c1189 100644
+--- a/tests/p1968/run.py
++++ b/tests/p1968/run.py
+@@ -64,7 +64,7 @@ def main(compiler):
+     precision = (
+         b"u8(impressions)",
+         "error(precision)[NUMERIC-CONVERSION-PRECISION]: "
+-        "narrowing needs the same current formal on its proven true edge",
++        "evaluated integer is not proved to fit the destination type",
+         False,
+     )
+     cases = (
+diff --git a/tests/p2234/run.py b/tests/p2234/run.py
+index b899662155d87654e546e03bedfbd931d4abd0a9..809c354cdabd55c6f04ac8d5169af0087a99890a 100644
+--- a/tests/p2234/run.py
++++ b/tests/p2234/run.py
+@@ -37,18 +37,23 @@ def success(raw, label, *command):
+     return p.stdout
+ 
+ 
+-def check_refusal(raw, compiler, source, diagnostic):
++def check_refusal(raw, compiler, source, diagnostic, *, check_status=3):
+     existing = raw / "existing.c"
+     absent = raw / "absent.c"
+     sentinel = b"complete prior C output\x00\xff\n"
++    emit_status = 4 if check_status == 0 else check_status
+     existing.write_bytes(sentinel)
+     start = existing.stat()
+     for label, args in (("check", ("--check",)), ("emit", ()),
+                         ("named", ("--emit-c17-to", existing)),
+                         ("absent", ("--emit-c17-to", absent))):
+         p = run(raw, label, compiler, *args, source)
+-        assert p.returncode == 3 and not p.stdout, p
+-        assert b"[" + diagnostic + b"]" in p.stderr, p
++        status = check_status if label == "check" else emit_status
++        assert p.returncode == status and not p.stdout, p
++        if status:
++            assert b"[" + diagnostic + b"]" in p.stderr, p
++        else:
++            assert not p.stderr, p
+     end = existing.stat()
+     assert (start.st_ino, start.st_mtime_ns, start.st_ctime_ns) == (
+         end.st_ino, end.st_mtime_ns, end.st_ctime_ns)
+diff --git a/tests/p2271/perturbations.py b/tests/p2271/perturbations.py
+index e82716513c882f26912c9aa0098e0ce08e9ed6e4..aa073d2dcfb505a44c45730cc65f2ee64d0bd044 100644
+--- a/tests/p2271/perturbations.py
++++ b/tests/p2271/perturbations.py
+@@ -244,7 +244,7 @@ fn main() -> unit {{
+     yield "or-conversion-42", convert(">", "||", 42), 1
+     yield "or-conversion-skip", convert(">", "||", 256), 1
+     yield ("or-conversion-wrong-edge", convert("<=", "||", 256),
+-           "NUMERIC-CONVERSION-PRECISION")
++           "NUMERIC-CONVERSION-RANGE")
+ 
+     yield ("or-known-unentered",
+            helper("assert(usize(1) == usize(1) || { usize(3) / usize(0) } == usize(0));\n"
+diff --git a/tests/p2290/bound.pank b/tests/p2290/bound.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..874e17dc541252f56e5d1d71cd3215f78076e73d
+--- /dev/null
++++ b/tests/p2290/bound.pank
+@@ -0,0 +1,10 @@
++fn calculate(n: usize) -> u16 {
++    assert(n <= usize(65534));
++    let staged = n + usize(1); let saved = staged; u16(saved)
++}
++
++fn main() -> unit {
++    let observed = calculate(usize(65534));
++    observed;
++    unit
++}
+diff --git a/tests/p2290/run.py b/tests/p2290/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..9c4dd1dc5c05eac2498587a824ec46b915f56b7c
+--- /dev/null
++++ b/tests/p2290/run.py
+@@ -0,0 +1,437 @@
++"""Check conversions of the same evaluated integer through direct and Copy uses."""
++
++from pathlib import Path
++import re
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++HERE = Path(__file__).resolve().parent
++generators = runpy.run_path(str(HERE.parent / "p2287" / "cases.py"))
++convert, loop = generators["convert"], generators["loop"]
++support = runpy.run_path(str(HERE.parent / "p2271" / "perturbations.py"))
++
++def pair(rows, name, render, expression, target, expected):
++    rows[name + "-direct"] = (render(f"{target}({expression})"), expected)
++    rows[name + "-bound"] = (render(f"let staged = {expression}; let saved = staged; {target}(saved)"), expected)
++
++cases = {}
++for name, width, arg, limit, out, early in (
++    ("usize-u8", "usize", 254, 254, "u8", False),
++    ("usize-u16", "usize", 65534, 65534, "u16", False),
++    ("u32-u16", "u32", 65534, 65534, "u16", False),
++    ("early-taken", "usize", 65535, 65534, "u16", True),
++    ("early-normal", "usize", 65534, 65534, "u16", True),
++    ("weak-upper", "usize", 65535, 65535, "u16", True),
++):
++    guard = (f"if (n > {width}({limit})) {{ return {out}(187); }} else {{ unit }};"
++             if early else f"assert(n <= {width}({limit}));")
++    expect = "NUMERIC-CONVERSION-PRECISION" if name == "weak-upper" else (187 if early and arg > limit else arg + 1)
++    pair(cases, name, lambda f: convert(f"n: {width}", out, guard + "\n" + f,
++                                       f"{width}({arg})"), f"n + {width}(1)", out, expect)
++
++pair(cases, "signed-sub",
++     lambda f: convert("n: i16", "i8", "assert(i16(-127) <= n && n <= i16(128));\n" + f,
++                       "i16(-127)"),
++     "n - i16(1)", "i8", -128)
++pair(cases, "signed-to-unsigned",
++     lambda f: convert("n: i16", "u8", "assert(i16(0) <= n && n <= i16(254));\n" + f,
++                       "i16(254)"),
++     "n + i16(1)", "u8", 255)
++pair(cases, "other-value",
++     lambda f: convert("n: usize, other: usize", "u16",
++                       "assert(n <= usize(65534)); assert(other <= usize(65535));\n" + f,
++                       "usize(4), usize(65535)"),
++     "other + usize(1)", "u16", "NUMERIC-CONVERSION-PRECISION")
++pair(cases, "loop",
++     lambda f: loop("if (phase <= usize(254)) { let octet = { " + f +
++                    " }; break usize(octet); } else { continue(usize(254), other); }",
++                    "phase = usize(255), other = usize(9)"),
++     "phase + usize(1)", "u8", 255)
++cases["stale-field"] = ("""struct Limits { width: usize, sibling: usize }
++fn convert_width(place: Limits, incoming: usize) -> u16 {
++    assert(place@width <= usize(65535));
++    loan_write(place@width) { |target| replace(target, incoming); unit };
++    let snapshot = place@width;
++    u16(snapshot)
++}
++fn main() -> unit {
++    let original = Limits { width: usize(4), sibling: usize(13) };
++    let observed = convert_width(original, usize(65536));
++    observed; unit
++}
++""", "NUMERIC-CONVERSION-PRECISION")
++cases["saved-field"] = (cases["stale-field"][0].replace(
++    "    assert(place@width", "    let saved = place@width;\n    assert(saved"
++).replace("let snapshot = place@width;", "let snapshot = saved;"), 4)
++cases["short-circuit-skip"] = ("""fn narrow(x: u16) -> u8 {
++    if (x <= u16(255) && u8(x) == u8(42)) { u8(1) } else { u8(0) }
++}
++fn main() -> unit {
++    let observed = narrow(u16(256));
++    observed; unit
++}
++""", 0)
++cases["short-circuit-evaluate"] = (cases["short-circuit-skip"][0].replace("narrow(u16(256))", "narrow(u16(42))"), 1)
++cases["short-circuit-wrong-edge"] = (cases["short-circuit-skip"][0].replace("&&", "||"), "NUMERIC-CONVERSION-RANGE")
++cases["known-outside"] = ("fn main() -> unit { let n = usize(256); u8(n); unit }\n", "NUMERIC-CONVERSION-RANGE")
++
++
++# Force the conversion to use the producer in the enclosing world.
++pair(cases, "enclosing-producer",
++     lambda tail: convert("n: usize", "u8",
++                         "if (n <= usize(254)) { " + tail +
++                         " } else { u8(0) }", "usize(254)"),
++     "n + usize(1)", "u8", 255)
++staged, expected = cases["enclosing-producer-bound"]
++cases["copy-from-outer-block"] = (
++    staged.replace("if (n <= usize(254)) { let staged = n + usize(1); ",
++                   "assert(n <= usize(254)); let staged = n + usize(1); "
++                   "if (n <= usize(254)) { "),
++    expected,
++)
++cases["distinct-sibling-arms"] = (
++    convert("n: usize, choose: bool", "u16", """
++    if (choose) {
++        assert(n <= usize(65534));
++        let staged = n + usize(1);
++        u16(staged)
++    } else {
++        assert(n <= usize(65535));
++        let staged = n + usize(1);
++        u16(staged)
++    }
++""", "usize(65535), false"),
++    "NUMERIC-CONVERSION-PRECISION",
++)
++
++def joined_range(sample, first_arm, second_guard="offset <= i32(249)"):
++    return convert("sample: i32, first_arm: bool", "u8", f"""
++    if (sample < i32(-2)) {{ return u8(11); }} else {{ unit }};
++    if (sample > i32(256)) {{ return u8(12); }} else {{ unit }};
++    let offset = sample + i32(2);
++    if (first_arm) {{
++        if (offset > i32(255)) {{ return u8(13); }} else {{ unit }};
++    }} else {{
++        if ({second_guard}) {{ unit }} else {{ return u8(14); }};
++    }};
++    let saved = offset;
++    u8(saved)
++""", f"i32({sample}), i32(1) == i32({1 if first_arm else 0})")
++
++
++for name, sample, first_arm, expected in (
++    ("first-limit", 253, True, 255),
++    ("second-limit", 247, False, 249),
++    ("first-return", 256, True, 13),
++    ("second-return", 248, False, 14),
++):
++    cases[f"join-{name}"] = (joined_range(sample, first_arm), expected)
++for name, guard in (
++    ("loose-bound", "offset <= i32(256)"),
++    ("different-value", "sample <= i32(254)"),
++):
++    cases[f"join-{name}"] = (
++        joined_range(254, False, guard), "NUMERIC-CONVERSION-PRECISION",
++    )
++
++assertion = "assert(n <= usize(255));"
++product_unit = "struct Marker { value: u8 }\n"
++cases["assertion-with-product"] = (
++    product_unit + convert("n: usize", "u8", assertion + " u8(n)", "usize(255)"),
++    255,
++)
++cases["sequenced-assertion-with-product"] = (
++    product_unit + convert("n: usize", "u8",
++                           "{ " + assertion + " unit }; let saved = n; u8(saved)",
++                           "usize(255)"),
++    255,
++)
++cases["assertion-on-other-value-with-product"] = (
++    product_unit + convert("n: usize, other: usize", "u8",
++                           assertion.replace("(n ", "(other ") + " u8(n)",
++                           "usize(256), usize(255)"),
++    "P3-UNKNOWN-CALLEE",
++)
++
++field_loan = """struct Bins { count: usize, octet: u8 }
++fn main() -> unit {
++    let bins = Bins { count: usize(7), octet: u8(1) };
++    let amount = usize(42);
++    assert(amount <= usize(255));
++    let old = loan_write(bins@octet) { |target|
++        let saved = amount;
++        let narrowed = u8(saved);
++        replace(target, narrowed)
++    };
++    let observed = bins@octet;
++    let sibling = bins@count;
++    old; observed; sibling;
++    unit
++}
++"""
++loan_inline = field_loan.replace(
++    "        let narrowed = u8(saved);\n        replace(target, narrowed)",
++    "        replace(target, u8(saved))",
++)
++loan_saved = field_loan.replace(
++    "count: usize(7)", "count: usize(42)",
++).replace(
++    "    let amount = usize(42);\n    assert(amount <= usize(255));",
++    """    let amount = bins@count;
++    assert(amount <= usize(255));
++    loan_write(bins@count) { |writer| replace(writer, usize(256)); unit };""",
++)
++loan_short = field_loan.replace("    assert(amount <= usize(255));\n", "").replace(
++    "let narrowed = u8(saved);",
++    "let narrowed = if (amount <= usize(255) && u8(saved) == u8(42)) { u8(42) } else { u8(3) };",
++)
++loan_writes = {}
++for name, source, sibling, writes in (
++    ("loan-bound-copy", field_loan, 7, [(1, 1, 42)]),
++    ("loan-inline-actual", loan_inline, 7, [(1, 1, 42)]),
++    ("loan-saved-snapshot", loan_saved, 256, [(0, 42, 256), (1, 1, 42)]),
++):
++    cases[name] = (source, 42)
++    loan_writes[name] = sibling, writes
++cases["loan-short-right"] = (loan_short, 42)
++cases["loan-short-skipped"] = (loan_short.replace("amount = usize(42)", "amount = usize(256)"), 3)
++cases["loan-stale-snapshot"] = (
++    loan_saved.replace("let saved = amount;", "let saved = bins@count;"),
++    "P3-UNKNOWN-CALLEE",
++)
++cases["loan-unrelated-equal-value"] = (
++    field_loan.replace("let saved = amount;", "let saved = usize(42);"),
++    "P3-UNKNOWN-CALLEE",
++)
++cases["loan-unselected-block-operand"] = (
++    field_loan.replace("u8(saved)", "u8({ saved })"), "P3-UNKNOWN-CALLEE",
++)
++cases["loan-scope-escape"] = (
++    field_loan.replace("        replace(target, narrowed)\n",
++                       "        replace(target, narrowed);\n        target\n"),
++    "P8-EXIT-DEPENDENCY",
++)
++
++scalar_loan = """fn main() -> unit {
++    let octet = u8(1);
++    let amount = usize(42);
++    assert(amount <= usize(255));
++    loan_write(octet) { |target|
++        let narrowed = u8(amount);
++        replace(target, narrowed);
++        unit
++    };
++    unit
++}
++"""
++cases["loan-read-to-write"] = (
++    scalar_loan.replace("loan_write(octet)", "loan_read(octet)"), "P3-TYPE-MISMATCH",
++)
++
++
++def product_narrowing(condition, width):
++    return f"""struct Limits {{ width: usize, sibling: usize }}
++fn narrow_width(place: Limits) -> u8 {{
++    let n = place@width;
++    let sibling = place@sibling;
++    if ({condition}) {{ u8(1) }} else {{ u8(0) }}
++}}
++fn main() -> unit {{
++    let original = Limits {{ width: usize({width}), sibling: usize(42) }};
++    let observed = narrow_width(original);
++    observed;
++    unit
++}}
++"""
++
++
++product_traces = {}
++for name, condition, width, expected, trace in (
++    ("and-taken", "n <= usize(255) && u8(n) == u8(42)", 42, 1, b"lc"),
++    ("and-skipped", "n <= usize(255) && u8(n) == u8(42)", 256, 0, b"l"),
++    ("or-taken", "n > usize(255) || u8(n) == u8(42)", 43, 0, b"lc"),
++    ("or-skipped", "n > usize(255) || u8(n) == u8(42)", 256, 1, b"l"),
++    ("known-skipped", "usize(256) <= usize(255) && u8(n) == u8(42)", 256, 0, b"l"),
++):
++    name = f"product-{name}"
++    cases[name] = (product_narrowing(condition, width), expected)
++    product_traces[name] = trace
++product_traces["loan-short-right"] = b"lc"
++product_traces["loan-short-skipped"] = b"l"
++
++for name, condition, width in (
++    ("loose-bound", "n <= usize(256) && u8(n) == u8(42)", 256),
++    ("other-snapshot", "n <= usize(255) && u8(sibling) == u8(42)", 42),
++    ("opposite-edge", "n <= usize(255) || u8(n) == u8(42)", 256),
++    ("entered-block-copy", "n <= usize(255) && u8({ n }) == u8(42)", 42),
++    ("skipped-new-read", "usize(256) <= usize(255) && u8(place@width) == u8(42)", 256),
++    ("skipped-computed", "usize(256) <= usize(255) && u8(n + usize(1)) == u8(42)", 256),
++):
++    cases[f"product-{name}"] = (
++        product_narrowing(condition, width), "P3-UNKNOWN-CALLEE",
++    )
++
++
++def replay_literal(form, argument, limit=254):
++    binding, operand = {
++        "direct": ("", "u16(1)"),
++        "bound": ("let one = u16(1);\n", "one"),
++        "copy": ("let one = u16(1);\nlet saved = one;\n", "saved"),
++    }[form]
++    return convert("value: u16", "u8", binding + f"""
++    if (value > u16({limit})) {{ return u8(187); }} else {{ unit }};
++    let evaluated = value + {operand};
++    if (evaluated > u16(350)) {{ return u8(188); }} else {{ unit }};
++    u8(evaluated)
++""", f"u16({argument})")
++
++
++replay_traces = {}
++for form in ("direct", "bound", "copy"):
++    for edge, argument, value, trace in (
++        ("return", 400, 187, b""),
++        ("normal", 254, 255, b"ac"),
++    ):
++        name = f"replay-{form}-{edge}"
++        cases[name] = (replay_literal(form, argument), value)
++        replay_traces[name] = trace
++cases["replay-reachable-outside"] = (
++    replay_literal("copy", 255, limit=255), "NUMERIC-CONVERSION-PRECISION",
++)
++cases["replay-derived-constant"] = (
++    replay_literal("bound", 400).replace("let one = u16(1);",
++                                        "let one = u16(3) - u16(2);"),
++    187,
++)
++cases["replay-parameter-copy"] = (
++    replay_literal("bound", 400)
++    .replace("value: u16)", "value: u16, increment: u16)")
++    .replace("let one = u16(1);",
++             "assert(increment <= u16(200));\nlet one = increment;")
++    .replace("calculate(u16(400))", "calculate(u16(400), u16(1))"),
++    "NUMERIC-CONVERSION-PRECISION",
++)
++
++
++# Repeated uses share an evaluated producer. They must not expand as a tree.
++bindings = ["assert(n <= u32(1));", "let v0 = n + n;"]
++for index in range(1, 14):
++    previous = f"v{index - 1}"
++    bindings.extend((f"assert({previous} <= u32({1 << index}));",
++                     f"let v{index} = {previous} + {previous};"))
++cases["shared-producers"] = (
++    convert("n: u32", "u16", "\n".join((*bindings, "u16(v13)")), "u32(1)"),
++    16384,
++)
++
++composed_comparison = """fn widen(value: u8) -> usize {
++    usize(value)
++}
++fn main() -> unit {
++    let input = usize(40);
++    let output = widen(u8(input + usize(1)));
++    let same = output == usize(41);
++    let observed = if (same) { output } else { usize(0) };
++    observed;
++    unit
++}
++"""
++cases["arithmetic-comparison-direct"] = (composed_comparison, 41)
++cases["arithmetic-comparison-bound"] = (
++    composed_comparison.replace(
++        "    let output = widen(u8(input + usize(1)));",
++        "    let incremented = input + usize(1);\n"
++        "    let saved = incremented;\n"
++        "    let output = widen(u8(saved));",
++    ),
++    41,
++)
++
++
++def trace_evaluation(raw, host, sanitizer, probes, expected):
++    code = (raw / "emit.stdout").read_text()
++    for pattern, label in probes:
++        code, replaced = re.subn(
++            pattern,
++            lambda match: f"{match[1]}putchar('{label}');\n" + match[0],
++            code,
++            flags=re.M,
++        )
++        assert replaced == 1, (raw.name, pattern, replaced)
++    support["SUPPORT"]["native"](
++        raw, raw / "source.pank", host, sanitizer, "conversion-trace",
++        ("#include <stdio.h>\n" + code).encode(), expected,
++    )
++
++
++def main(compiler, observer, host, sanitizer):
++    assert (HERE / "bound.pank").read_text() == cases["usize-u16-bound"][0]
++    with TemporaryDirectory(prefix="p2290-conversions-") as directory:
++        root = Path(directory)
++        support["run_cases"](
++            ((name, source, expected) for name, (source, expected) in cases.items()),
++            {}, compiler, observer, host, sanitizer, root,
++        )
++        runner = support["SUPPORT"]
++        for name, (sibling, writes) in loan_writes.items():
++            raw = root / name
++            source = raw / "source.pank"
++            owned = runner["success"](raw, "field-ownership", observer, source)
++            changes = re.findall(rb"^write bins (\d+) (\d+) (\d+) ", owned, flags=re.M)
++            assert [tuple(map(int, change)) for change in changes] == writes, owned
++            observed = runner["observe_scalar_results"](
++                (raw / "emit.stdout").read_text(), (raw / "owned.stdout").read_bytes(),
++                {"old": 1, "observed": 42, "sibling": sibling},
++            )
++            runner["native"](raw, source, host, sanitizer, "loan-fields",
++                             observed.encode(), b"")
++        for name, source_text in (
++            ("scalar-write-loan", scalar_loan),
++            ("scalar-read-loan", """fn main() -> unit {
++    let octet = u8(1);
++    let amount = usize(42);
++    assert(amount <= usize(255));
++    let observed = loan_read(octet) { |scope| u8(amount) };
++    observed;
++    unit
++}
++"""),
++        ):
++            raw = root / name
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(source_text)
++            runner["check_refusal"](raw, compiler, source, b"V1-BACKEND-UNSUPPORTED",
++                                    check_status=0)
++            print(name, "PASS through CHECK, C17 refusal preserved", flush=True)
++        for edge, expected in (("normal", b"65535\n"), ("taken", b"")):
++            for form in ("direct", "bound"):
++                name = f"early-{edge}-{form}"
++                raw = root / name
++                code = (raw / "emit.stdout").read_text()
++                code, replaced = re.subn(
++                    r"^([ ]+)const size_t (nl_binary_\d+) = [^;\n]+ \+ [^;\n]+;$",
++                    lambda match: match[0] + f'\n{match[1]}printf("%zu\\n", {match[2]});',
++                    code,
++                    flags=re.M,
++                )
++                assert replaced == 1, name
++                support["SUPPORT"]["native"](
++                    raw, raw / "source.pank", host, sanitizer, "arithmetic-trace",
++                    ("#include <stdio.h>\n" + code).encode(), expected,
++                )
++        for name, expected in product_traces.items():
++            trace_evaluation(root / name, host, sanitizer, (
++                (r"^([ ]+)const _Bool nl_binary_\d+ = [^;\n]+ [<>]=? [^;\n]+;$", "l"),
++                (r"^([ ]+)const uint8_t nl_int_\d+_0 = \(uint8_t\)nl_local_\d+;$", "c"),
++            ), expected)
++        for name, expected in replay_traces.items():
++            trace_evaluation(root / name, host, sanitizer, (
++                (r"^([ ]+)const uint16_t nl_binary_\d+ = [^;\n]+ \+ [^;\n]+;$", "a"),
++                (r"^([ ]+)return \(uint8_t\)nl_local_\d+;$", "c"),
++            ), expected)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
