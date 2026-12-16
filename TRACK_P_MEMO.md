@@ -1,6 +1,34 @@
 # Track P メモ
 
-## 次の実装1サイクルで確かめること
+## 次の実装1サイクルで確かめること（#2297 採用後）
+
+現行仕様と C の固定条件から、初版で満たすべき規則を短く書く。既存の入口・consumer の照合、失敗時の出力・状態保全、独立 R の FIRST を引き続き使う。[Compass](https://github.com/wakairo/NewLang_Compiler/blob/2f55d52a77a15412ea9254783a0d17c20560482f/docs/NewLang_Project_Compass.md)
+
+- **FIRST で証明対象と既存の入口を分けて記録する。** 追跡する値の数・位置、同じ値の不変 Copy、周囲の独立な値、既存 CHECK の受理・拒否、consumer の発行資格をそれぞれ確認する。関係する軸を一つずつ変えた正負を小さな再実行用の試験にする。ループなら、同じ下限のまま補助 slot を足す／追跡位置を移す正例と、別 slot に事実を使う負例、既存の混在 slot の CHECK と C17 の対照を置く。
+- **証拠から候補を選ぶ場合は、候補が変わる過程も初版前に試す。** 消費側が必要とする値域、値の発行元、候補の根拠、候補ごとの到達辺と再検証を確認する。下限なら、初期値より弱くて成立する例、途中の候補でだけ閉じる例、到達辺が増えて破れる例を同じ仕組みで測る。候補段数と数値の大きさは別々に変え、打切りの根拠と計算量を確認する。適用できる場合は小さい独立オラクルで結果と最初の拒否層を照合する。
+- **事前読みでは、入口と証拠の両方を示す。** 既存入口に影響する私有候補で、適格性を判定する箇所、事実を選ぶ箇所、owned/C17 が再確認する根拠を F の事前読みの観点として C に渡す。経路の確定状況を記録する。初回公開前と各修復後は、先行の正負と既存境界を同じ固定版で再測定する。試験の時間切れは初回の負荷・上限・ログを保存し、同一条件にそろえた再測定を記録する。
+
+次の振り返りでは、初版前に拾えた所見、公開後に初めて出た所見の分類、公開版数・修復巡数、production 差分を記録する。公開から採用までの時間は、修復・独立審査・必須 CI の待ちを追える時刻と一緒に残す。独立な入口条件が値の照会を妨げる所見や、固定試行数が有効な証拠を落とす所見が続いた場合は、該当する責務の境界と根拠を C に示す。
+
+## #2297／#2298 の振り返り（2026-12-16 採用）
+
+選択済み ordinary loop の実初期値と全到達 Continue が保つ一つの `usize` 下限を、同じ carry と不変 Copy の減算に接続した。`LoopControl.ordinary_scalar` を退役し、既存の順序・header 発行・再検証はその責務ごとに保持した。行5が「済」、固定9行は済7／残2。第4版 `9a0afd3` の tree は採用 main `2f55d52` と一致した。[C 採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7771378784) · [到達表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7771381322)
+
+FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達不能辺、公開 fragment と既存の拒否を測った。初回公開前の全件試験で既存ループ6スイートの診断回帰を検出し、9件を基点の診断に戻した。F の事前読みは私有2版を固定して打診し、承認済みの受け渡し経路が公開時点で未確定だったため、通常の公開後レビューで実施した。[FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7764691646) · [初回 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7766106701)
+
+| 固定版 | 公開後に分かったことと分類 |
+| --- | --- |
+| 第1版 `691d3ae` | **契約の解釈**。一つの値を追跡する要件を、header 全体が一つの slot である条件にしていた。独立した `usize` の追加だけで、CHECK が下限を使えなかった。[C 修正指示](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7766344915) |
+| 第1版 `691d3ae` | **独立機能間の干渉**。旧フラグを退役した値域照会の条件が、混在 slot の既存 CHECK の資格まで変えた。実測した `unit` 混在の対象形は基点 3／3、初版 0／4、修復 3／3。F の `u16` 静的対照は基点・初版とも実測 3／3。測定層と契約を分けて確定した。[C 訂正](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7766427763) · [第2版の比較](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7767746121) |
+| 第2版 `2a4562a` | **必要条件の実装漏れ**。実初期値の下限を全後退辺に要求した。初期値 8、実 Continue 3、減算の必要下限 2 で閉包を証明できる例が CHECK 3 になった。[C 比較](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7767937427) |
+| 第3版 `ee596c6` | **必要条件の実装漏れ**。試した候補が 8、5、2 で、有効な中間の 3 を落とした。この例では弱めると新しい辺が到達する。第4版は各 Continue の値域から有限個の候補を集めてその都度検証し、下限 3 で閉じた。[C 比較](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7769642593) · [第4版 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7770361130) |
+
+初版前の試験は既存契約の回帰に効いた。公開後の不足は、契約を保つ別の入力と、証拠が候補を変える入力の両方で現れた。次は入口の試験に加え、証明の選択と再検証も同じ対照で観測する。Bool Break の CHECK 0／発行 4 は C が既存 backend の境界として裁定し、無出力と名前付き出力保全を確認した。[Bool Break の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7768606348)
+
+- **公開4版・修復3巡。** `691d3ae → 2a4562a → ee596c6 → 9a0afd3`。初回公開 09:37:05 から採用 12:55:42 まで **3時間18分37秒**。最終 HANDOFF から必須8件の成功まで 35分41秒、R FINAL の後は 24分47秒の CI 待ち。前回 #2294 は5版・4巡、3時間16分21秒。採用時の `src/` 差分は +515／−43（純増472）、初版は +364／−39。[初版](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7766106701) · [採用差分](https://github.com/wakairo/NewLang_Compiler/compare/c6ff814902310d1c22f786c1105f7122059e8738...2f55d52a77a15412ea9254783a0d17c20560482f) · [C の時刻記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7770474504)
+- **最終検証と観測条件。** ローカル 1,546/1,546、関連の ASan/LSan・UBSan 各17/17、定数 Continue の小さい独立オラクル108件（受理72・拒否と出力保全36）。R の固定正例2件・負例2件と必須 CI 8/8 を C が確認した。並走時に ASan の P2290 が90秒で時間切れになり、同じ上限の単独比較で旧版31.838秒、修正版33.08秒、出力一致。GitHub でも同試験は39.93秒で通過。原記録を別々に保ち、P の最終 Evidence 6,383件を復元照合して一時物を整理した。[P HANDOFF と証拠](https://github.com/wakairo/NewLang_Compiler/issues/2297#issuecomment-7770361130) · [C PASS](https://github.com/wakairo/NewLang_Compiler/pull/2298#issuecomment-7771344640)
+
+## #2289 採用後の方針と #2290／#2294 の記録（履歴）
 
 #2289 採用後に P が担当する次の production 変更1件で、選択済みの一般則を初版でどこまで扱えたかを振り返る。判断の基準は現行仕様と凍結済みの合格条件。
 
@@ -28,7 +56,7 @@
 | `cb87f1d` | 普通の固定フィールド書き込み貸出に入るだけで、貸出先と独立な Copy の assertion が範囲照会前に遮られた。貸出と Change の資格を保ち、値の証明を別に照会した。[C の判定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7759241516) |
 | `2f8d7b4` | 貸出を回復した修復にも登録済み関数を前提とする判定が残り、関数登録を行わない公開 source-fragment CHECK が後退した。基点／候補を同じ公開 API で測り、同じ字句 Copy の値域証明を復元した。[C の判定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7760049689) · [最終実測](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7760494836) |
 
-## 次の1サイクルで試すこと
+## #2294 採用後に記した対策（履歴）
 
 #2294 では、積型を含む短絡右辺、固定フィールド書き込み貸出内、関数登録をしない公開 fragment CHECK で、有効な値域の根拠が範囲照会より前に遮られた。P の対照は退役経路と既存入口を先に対応づけ、同じ値の証明が文脈をまたいで使えるかを試す。初版前の FIRST と全件回帰を活用する。[指摘と提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7764229625) · [C の完了記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7761097208)
 
