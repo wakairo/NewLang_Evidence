@@ -1,0 +1,10 @@
+/usr/bin/gcc
+-O2
+-std=c17
+-pedantic-errors
+-Werror
+-Wall
+-Wextra
+/workspace/scratch/p2290/edge-repair/previous-draft/assert-marker.c
+-o
+/workspace/scratch/p2290/edge-repair/previous-draft/assert-marker-O2

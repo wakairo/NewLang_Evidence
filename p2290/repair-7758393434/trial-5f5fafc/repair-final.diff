@@ -1,0 +1,337 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 2125a3a9dff616f942bf4c323a978f9410747790..f2a79e76c6edfcacd0858b5bd3907fb648d12890 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -253,7 +253,7 @@ typedef struct {
+     const NLCheckedNodeView *operand;
+     GuardQuestion question;
+     size_t bound;
+-    bool assertion_only;
++    bool narrowing_entry;
+     PredicateMemo *memo;
+ } GuardQuery;
+ 
+@@ -573,19 +573,21 @@ static GuardAnswer comparison_answers(const NLCheckedFragment *owner,
+ {
+     const NLCheckedNodeView *choice = nl_checked_node_view(owner, site);
+     const bool assertion = choice->kind == NL_CHECKED_ASSERT;
+-    if (arm > 1 || choice->initializer >= site ||
+-        (query->assertion_only && !assertion))
++    if (arm > 1 || choice->initializer >= site)
+         return no_fact;
+     if (!assertion) {
+         const size_t stop =
+             nl_logical_decisive_arm(owner->source, choice->name);
++        const bool enters_right = stop < 2 && arm != stop;
++        if (query->narrowing_entry && !enters_right)
++            return no_fact;
+         const NLTypeId boolean = nl_semantic_core_type(world, NL_TYPE_BOOL);
+         const NLCheckedNodeView *left =
+             nl_checked_node_view(owner, choice->initializer);
+         NLSemanticValueView v;
+         /* The RHS of a short circuit can have no execution on this edge.
+          * Its static type and scope checks still run. */
+-        if (stop < 2 && arm == 1 - stop && left && left->type == boolean &&
++        if (enters_right && left && left->type == boolean &&
+             left->result_count == 1 &&
+             nl_guard_scalar_value(world, left->results[0].value, boolean, &v) &&
+             v.scalar_known && v.scalar_value == (stop == 0))
+@@ -780,7 +782,7 @@ static bool integer_guard_range(const NLIntegerGuard *g,
+                                 const NLCheckedFragment *f,
+                                 const NLSemanticContext *c,
+                                 const NLCheckedNodeView *operand,
+-                                bool assertion_only, NLIntegerRange *current)
++                                bool narrowing_entry, NLIntegerRange *current)
+ {
+     if (!operand)
+         return true;
+@@ -789,7 +791,7 @@ static bool integer_guard_range(const NLIntegerGuard *g,
+                               .world = c,
+                               .operand = operand,
+                               .question = INTEGER_RANGE,
+-                              .assertion_only = assertion_only,
++                              .narrowing_entry = narrowing_entry,
+                               .memo = &memo};
+     const GuardAnswer answer =
+         guard_answers(g->owner, c, g->site, g->arm, &query, 0);
+@@ -804,7 +806,7 @@ bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+     return integer_guard_range(g, f, c, operand, false, current);
+ }
+ 
+-bool nl_integer_guard_assertion_range(const NLIntegerGuard *g,
++bool nl_integer_guard_narrowing_range(const NLIntegerGuard *g,
+                                       const NLCheckedFragment *f,
+                                       const NLSemanticContext *c,
+                                       const NLCheckedNodeView *operand,
+@@ -1020,13 +1022,30 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+     return NL_INTEGER_INVALID;
+ }
+ 
+-/* A bound Copy carries the already evaluated value. Recover only the
+- * arithmetic that produced its exact package in the lexical origin. */
+-static NLCheckedNodeId arithmetic_copy_origin(const NLCheckedFragment **owner,
+-                                              const NLSemanticContext *world,
+-                                              NLCheckedNodeId use,
+-                                              const NLCheckedNodeView *copy,
+-                                              const NLIntegerType *type)
++static bool range_literal(const NLCheckedNodeView *node,
++                          const NLIntegerType *type)
++{
++    switch (node->kind) {
++    case NL_CHECKED_U8_LITERAL:
++        return type->kind == NL_TYPE_U8;
++    case NL_CHECKED_U16_LITERAL:
++        return type->kind == NL_TYPE_U16;
++    case NL_CHECKED_USIZE_LITERAL:
++        return type->kind == NL_TYPE_USIZE;
++    case NL_CHECKED_INTEGER_LITERAL:
++        return true;
++    default:
++        return false;
++    }
++}
++
++/* Follow the exact evaluated package to a lexical producer that can supply
++ * bounds without treating a specialized parameter or a field as constant. */
++static NLCheckedNodeId range_copy_origin(const NLCheckedFragment **owner,
++                                         const NLSemanticContext *world,
++                                         NLCheckedNodeId use,
++                                         const NLCheckedNodeView *copy,
++                                         const NLIntegerType *type)
+ {
+     if (copy->kind != NL_CHECKED_IDENTIFIER ||
+         copy->value_use != NL_VALUE_COPIED)
+@@ -1041,7 +1060,8 @@ static NLCheckedNodeId arithmetic_copy_origin(const NLCheckedFragment **owner,
+         const NLCheckedNodeView *n = nl_checked_node_view(origin, id);
+         if (n->type == copy->type && n->result_count == 1 &&
+             n->results[0].type == copy->type && n->results[0].value == value &&
+-            range_operation(origin, n, type) != NL_INTEGER_INVALID) {
++            (range_literal(n, type) ||
++             range_operation(origin, n, type) != NL_INTEGER_INVALID)) {
+             *owner = origin;
+             return id;
+         }
+@@ -1068,10 +1088,10 @@ static bool intersect_copy_producer(ExpressionRangeWalk *walk,
+                                     bool specialize, NLIntegerRange *range)
+ {
+     const NLCheckedNodeId producer =
+-        arithmetic_copy_origin(&f, walk->world, id, node, walk->type);
++        range_copy_origin(&f, walk->world, id, node, walk->type);
+     if (!producer)
+         return true;
+-    /* Several Copies can refer to the same evaluated operation. One query
++    /* Several Copies can refer to the same evaluated producer. One query
+      * uses a single receiving world and path. Depth also affects the bound. */
+     const PredicateKey key = {.owner = f,
+                               .world = walk->world,
+@@ -1139,8 +1159,11 @@ static bool expression_range(ExpressionRangeWalk *walk,
+         if (nl_integer_range_result(walk->type, op, lhs, rhs, &derived))
+             *range = nl_integer_range_intersect(*range, derived);
+     }
+-    if (specialize || node->kind == NL_CHECKED_INTEGER_LITERAL ||
+-        node->kind == NL_CHECKED_USIZE_LITERAL)
++    if (specialize ||
++        (range_literal(node, walk->type) && value.scalar_known &&
++         node->has_scalar_result && node->scalar_result.type == node->type &&
++         node->scalar_result.known &&
++         node->scalar_result.value == value.scalar_value))
+         *range = nl_integer_value_range(walk->type, value, *range);
+     return true;
+ }
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 2162caaaf40f642a8fd2905672872b6eb0a8b1e5..5c9971f8ef0792b95e7e75d7cdb966b805fb3587 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -64,7 +64,9 @@ bool nl_integer_guard_excludes(const NLIntegerGuard *,
+ bool nl_integer_guard_range(const NLIntegerGuard *, const NLCheckedFragment *,
+                             const NLSemanticContext *,
+                             const NLCheckedNodeView *, NLIntegerRange *);
+-bool nl_integer_guard_assertion_range(const NLIntegerGuard *,
++/* The retained quantity narrowing entry can use assertions and evaluated
++ * short-circuit edges. The ordinary range query also uses other IF edges. */
++bool nl_integer_guard_narrowing_range(const NLIntegerGuard *,
+                                       const NLCheckedFragment *,
+                                       const NLSemanticContext *,
+                                       const NLCheckedNodeView *,
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index a326dcf8c39770ab3b9ecbbb3eab10bcca86923a..602da755b2ff385501839b8729d068633fa42019 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2664,20 +2664,21 @@ static void integer_conversion_failure(Check *check, NLSourceSpan span,
+         check->conversion_failure = (ConversionFailure){fn->body, span};
+ }
+ 
+-/* A sequenced assertion can qualify the same scalar operand even when
+- * the unit also declares an ordinary product. Dedicated descriptor and
+- * loan paths still need their own admission evidence. */
+-static bool assertion_proves_u8_range(Check *check, NLCheckedNodeId arg,
+-                                      const NLIntegerType *source,
+-                                      const NLIntegerType *target)
++/* Assertions and short-circuit edges can qualify the same scalar operand
++ * in a product unit. Dedicated descriptor and loan paths require their own
++ * admission evidence. */
++static bool path_qualifies_quantity_narrowing(Check *check, NLCheckedNodeId arg,
++                                              const NLIntegerType *source,
++                                              const NLIntegerType *target)
+ {
+     const NLCheckedNodeView *operand = view(check, arg);
+     NLIntegerRange range = nl_integer_type_range(source);
+     for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer)
+-        if (!nl_integer_guard_assertion_range(&p->guard, check->artifact,
++        if (!nl_integer_guard_narrowing_range(&p->guard, check->artifact,
+                                               check->context, operand, &range))
+             return host(check, NL_CHECK_OUT_OF_MEMORY, operand->span);
+-    return nl_integer_conversion_fits(source, target, range);
++    return nl_integer_conversion_fits(source, target, range) ||
++           logical_right_not_evaluated(check);
+ }
+ 
+ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+@@ -2728,12 +2729,13 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+                           (check->loop && check->loop->ordinary_scalar);
+     const bool descriptor =
+         !ordinary && narrow_quantity && descriptor_selector_invocation(check);
+-    const bool asserted = narrow_quantity && !ordinary && !descriptor &&
+-                          !check->loop && local_body_function(check) &&
+-                          assertion_proves_u8_range(check, arg, source, target);
++    const bool guarded =
++        narrow_quantity && !ordinary && !descriptor && !check->loop &&
++        local_body_function(check) &&
++        path_qualifies_quantity_narrowing(check, arg, source, target);
+     if (check->status != NL_CHECK_OK)
+         return 0;
+-    if (octet_quantity && !ordinary && !descriptor && !asserted &&
++    if (octet_quantity && !ordinary && !descriptor && !guarded &&
+         !nl_guarded_byte_result_widening_source(c, check->body_function,
+                                                 check->source, call)) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, name, "P3-UNKNOWN-CALLEE",
+diff --git a/tests/p2290/run.py b/tests/p2290/run.py
+index 93082fb2a4c27d5c113b7e8878c9a64d3e4ec3e6..e6c65c1282eabe2bf5a384b692f07424b246aede 100644
+--- a/tests/p2290/run.py
++++ b/tests/p2290/run.py
+@@ -155,6 +155,85 @@ cases["assertion-on-other-value-with-product"] = (
+ )
+ 
+ 
++def product_narrowing(condition, width):
++    return f"""struct Limits {{ width: usize, sibling: usize }}
++fn narrow_width(place: Limits) -> u8 {{
++    let n = place@width;
++    let sibling = place@sibling;
++    if ({condition}) {{ u8(1) }} else {{ u8(0) }}
++}}
++fn main() -> unit {{
++    let original = Limits {{ width: usize({width}), sibling: usize(42) }};
++    let observed = narrow_width(original);
++    observed;
++    unit
++}}
++"""
++
++
++product_traces = {}
++for name, condition, width, expected, trace in (
++    ("and-taken", "n <= usize(255) && u8(n) == u8(42)", 42, 1, b"lc"),
++    ("and-skipped", "n <= usize(255) && u8(n) == u8(42)", 256, 0, b"l"),
++    ("or-taken", "n > usize(255) || u8(n) == u8(42)", 43, 0, b"lc"),
++    ("or-skipped", "n > usize(255) || u8(n) == u8(42)", 256, 1, b"l"),
++    ("known-skipped", "usize(256) <= usize(255) && u8(n) == u8(42)", 256, 0, b"l"),
++):
++    name = f"product-{name}"
++    cases[name] = (product_narrowing(condition, width), expected)
++    product_traces[name] = trace
++
++for name, condition, width in (
++    ("loose-bound", "n <= usize(256) && u8(n) == u8(42)", 256),
++    ("other-snapshot", "n <= usize(255) && u8(sibling) == u8(42)", 42),
++    ("opposite-edge", "n <= usize(255) || u8(n) == u8(42)", 256),
++):
++    cases[f"product-{name}"] = (
++        product_narrowing(condition, width), "P3-UNKNOWN-CALLEE",
++    )
++
++
++def replay_literal(form, argument, limit=254):
++    binding, operand = {
++        "direct": ("", "u16(1)"),
++        "bound": ("let one = u16(1);\n", "one"),
++        "copy": ("let one = u16(1);\nlet saved = one;\n", "saved"),
++    }[form]
++    return convert("value: u16", "u8", binding + f"""
++    if (value > u16({limit})) {{ return u8(187); }} else {{ unit }};
++    let evaluated = value + {operand};
++    if (evaluated > u16(350)) {{ return u8(188); }} else {{ unit }};
++    u8(evaluated)
++""", f"u16({argument})")
++
++
++replay_traces = {}
++for form in ("direct", "bound", "copy"):
++    for edge, argument, value, trace in (
++        ("return", 400, 187, b""),
++        ("normal", 254, 255, b"ac"),
++    ):
++        name = f"replay-{form}-{edge}"
++        cases[name] = (replay_literal(form, argument), value)
++        replay_traces[name] = trace
++cases["replay-reachable-outside"] = (
++    replay_literal("copy", 255, limit=255), "NUMERIC-CONVERSION-PRECISION",
++)
++cases["replay-derived-constant"] = (
++    replay_literal("bound", 400).replace("let one = u16(1);",
++                                        "let one = u16(3) - u16(2);"),
++    187,
++)
++cases["replay-parameter-copy"] = (
++    replay_literal("bound", 400)
++    .replace("value: u16)", "value: u16, increment: u16)")
++    .replace("let one = u16(1);",
++             "assert(increment <= u16(200));\nlet one = increment;")
++    .replace("calculate(u16(400))", "calculate(u16(400), u16(1))"),
++    "NUMERIC-CONVERSION-PRECISION",
++)
++
++
+ # Repeated uses share an evaluated producer. They must not expand as a tree.
+ bindings = ["assert(n <= u32(1));", "let v0 = n + n;"]
+ for index in range(1, 14):
+@@ -190,6 +269,22 @@ cases["arithmetic-comparison-bound"] = (
+ )
+ 
+ 
++def trace_evaluation(raw, host, sanitizer, probes, expected):
++    code = (raw / "emit.stdout").read_text()
++    for pattern, label in probes:
++        code, replaced = re.subn(
++            pattern,
++            lambda match: f"{match[1]}putchar('{label}');\n" + match[0],
++            code,
++            flags=re.M,
++        )
++        assert replaced == 1, (raw.name, pattern, replaced)
++    support["SUPPORT"]["native"](
++        raw, raw / "source.pank", host, sanitizer, "conversion-trace",
++        ("#include <stdio.h>\n" + code).encode(), expected,
++    )
++
++
+ def main(compiler, observer, host, sanitizer):
+     assert (HERE / "bound.pank").read_text() == cases["usize-u16-bound"][0]
+     with TemporaryDirectory(prefix="p2290-conversions-") as directory:
+@@ -214,6 +309,16 @@ def main(compiler, observer, host, sanitizer):
+                     raw, raw / "source.pank", host, sanitizer, "arithmetic-trace",
+                     ("#include <stdio.h>\n" + code).encode(), expected,
+                 )
++        for name, expected in product_traces.items():
++            trace_evaluation(root / name, host, sanitizer, (
++                (r"^([ ]+)const _Bool nl_binary_\d+ = [^;\n]+ [<>]=? [^;\n]+;$", "l"),
++                (r"^([ ]+)const uint8_t nl_int_\d+_0 = \(uint8_t\)nl_local_\d+;$", "c"),
++            ), expected)
++        for name, expected in replay_traces.items():
++            trace_evaluation(root / name, host, sanitizer, (
++                (r"^([ ]+)const uint16_t nl_binary_\d+ = [^;\n]+ \+ [^;\n]+;$", "a"),
++                (r"^([ ]+)return \(uint8_t\)nl_local_\d+;$", "c"),
++            ), expected)
+ 
+ 
+ if __name__ == "__main__":
