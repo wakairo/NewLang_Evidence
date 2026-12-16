@@ -1,0 +1,597 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4f8741a8c80298305c7b5d85870e08224ad833a8..9876c56c0c0bdb99582aebb0f0960e3572b0b1ca 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2578,6 +2578,11 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2297_header}")
+     add_test(NAME p2297_loop_header_named_output.unit COMMAND p694_fault_test
+         "${p2297_header}" "${CMAKE_CURRENT_BINARY_DIR}/p2297-loop-header-output.c")
++    set(p2297_second "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2297/entry-second.pank")
++    add_test(NAME p2297_loop_second_slot_rollback.unit COMMAND p2119_owned rollback
++        "${p2297_second}")
++    add_test(NAME p2297_loop_second_slot_named_output.unit COMMAND p694_fault_test
++        "${p2297_second}" "${CMAKE_CURRENT_BINARY_DIR}/p2297-second-slot-output.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 687ceb610ecf4d1fb53fb26094ecde58547fa6ec..3ab3b53552e076a278c12ca03af55d31f3de5e60 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1104,8 +1104,6 @@ static bool copy_call_integer_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+                 if (op == NL_INTEGER_SUB && frame->loop) {
+                     const NLLoopLowerBound *lower = &frame->loop->lower;
+                     nl_integer_loop_range(lower, f, f->context, left, &lhs);
+-                    nl_integer_loop_range(lower, f, f->context, operands.right,
+-                                          &rhs);
+                 }
+                 if (!nl_integer_range_fits(
+                         integer, op, nl_integer_value_range(integer, a, lhs),
+diff --git a/src/control.c b/src/control.c
+index 2573df3bddc8f2db4e229b522e97de7e6f03a194..02425309bc987f1006b552e779ec62f5f3ae5e3f 100644
+--- a/src/control.c
++++ b/src/control.c
+@@ -1321,6 +1321,17 @@ bool nl_control_scalar_loop_exit(const NLScalarLoopView *loop,
+            scalar_loop_exit(&f->exits->edges[ordinal], loop, f, id, kind);
+ }
+ 
++/* The initializer and Continue inputs both use source slot order. */
++static NLCheckedNodeId scalar_loop_argument(const NLCheckedFragment *f,
++                                            NLCheckedNodeId first, size_t slot)
++{
++    for (size_t i = 0; first && i < slot; ++i) {
++        const NLCheckedNodeView *arg = nl_checked_node_view(f, first);
++        first = arg ? arg->next_argument : 0;
++    }
++    return first;
++}
++
+ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+                                        const NLLoopLowerBound *lower)
+ {
+@@ -1328,23 +1339,37 @@ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+     const NLCheckedFragment *owner = body->scalar_loop_owner;
+     const NLTypeId type = nl_semantic_core_type(body->context, NL_TYPE_USIZE);
+     const NLSemanticContext *entry = header->entry->context;
++    const size_t slot = lower->slot;
++    const NLCheckedNodeView *initial =
++        nl_checked_node_view(owner, lower->initializer);
+     NLSemanticBindingView binding;
+     NLSemanticValueView value;
+-    if (header->count != 1 ||
+-        entry->values[header->slots[0] - 1].type != type || !owner ||
++    if (slot >= header->count ||
++        entry->values[header->slots[slot] - 1].type != type || !owner ||
+         body->h_origin != owner->h_origin ||
+         body->branch_value_prefix != entry->value_count ||
+         body->scalar_loop_parameter != entry->binding_count + 1 ||
+-        !nl_semantic_binding_view(body->context, body->scalar_loop_parameter,
+-                                  &binding) ||
++        !nl_semantic_binding_view(
++            body->context, body->scalar_loop_parameter + slot, &binding) ||
+         binding.type != type || binding.value != lower->carry ||
+-        binding.value != entry->value_count + 1 ||
++        binding.value != entry->value_count + slot + 1 ||
+         !nl_guard_scalar_value(body->context, binding.value, type, &value) ||
+-        value.scalar_known)
++        value.scalar_known || !initial || initial->type != type ||
++        initial->result_count != 1 || initial->results[0].type != type ||
++        initial->results[0].value != header->slots[slot])
+         return NL_CHECK_INTERNAL_ERROR;
+ 
+-    const NLScalarLoopView loop = {
+-        .owner = owner, .body = body, .target = header->target, .count = 1};
++    size_t minimum;
++    if (!nl_integer_loop_initializer_minimum(owner, entry, lower->initializer,
++                                             &minimum))
++        return NL_CHECK_OUT_OF_MEMORY;
++    if (minimum < lower->minimum)
++        return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++
++    const NLScalarLoopView loop = {.owner = owner,
++                                   .body = body,
++                                   .target = header->target,
++                                   .count = header->count};
+     const NLControlExits *exits = body->exits;
+     for (size_t i = 0; i < nl_control_exits_count(exits); ++i) {
+         const Exit *edge = &exits->edges[i];
+@@ -1354,8 +1379,12 @@ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+         if (!source->owner || !scalar_loop_exit(edge, &loop, source->owner,
+                                                 source->node, NL_EXIT_CONTINUE))
+             return NL_CHECK_INTERNAL_ERROR;
+-        const NLCheckStatus status =
+-            nl_integer_loop_continue(lower, source->owner, source->node);
++        const NLCheckedNodeView *node =
++            nl_checked_node_view(source->owner, source->node);
++        const NLCheckedNodeId actual =
++            scalar_loop_argument(source->owner, node->initializer, slot);
++        const NLCheckStatus status = nl_integer_loop_continue(
++            lower, source->owner, source->node, actual);
+         if (status != NL_CHECK_OK)
+             return status;
+     }
+@@ -1376,15 +1405,11 @@ NLCheckStatus nl_control_scalar_loop_lower(NLScalarLoopView *loop)
+     const NLLoopHeader *header = loop->body->scalar_loop_header;
+     if (!header->lower.minimum)
+         return NL_CHECK_OK;
+-    if (header->lower.body != loop->body)
+-        return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     const NLCheckedNodeView *node =
+         nl_checked_node_view(loop->owner, loop->site);
+-    size_t minimum;
+-    if (!nl_integer_loop_initializer_minimum(loop->owner, loop->owner->context,
+-                                             node->first_argument, &minimum))
+-        return NL_CHECK_OUT_OF_MEMORY;
+-    if (minimum < header->lower.minimum)
++    if (header->lower.body != loop->body || header->lower.slot >= loop->count ||
++        scalar_loop_argument(loop->owner, node->first_argument,
++                             header->lower.slot) != header->lower.initializer)
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     const NLCheckStatus status = scalar_loop_lower(header, &header->lower);
+     if (status == NL_CHECK_OK)
+diff --git a/src/control.h b/src/control.h
+index 65f33a3924e50c7b3dfe43a787de32287fba6d2f..3a8e3dced6c65a20b741e75029ae6af0f7cd4e87 100644
+--- a/src/control.h
++++ b/src/control.h
+@@ -152,7 +152,8 @@ NLCheckStatus nl_loop_header_closure(const NLLoopHeader *,
+ typedef struct {
+     const NLCheckedFragment *body;
+     NLValueId carry;
+-    size_t minimum;
++    NLCheckedNodeId initializer;
++    size_t slot, minimum;
+ } NLLoopLowerBound;
+ 
+ NLCheckStatus nl_control_loop_close_lower(NLLoopHeader *,
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 9e8400af5c2da645ddc001523474f8db0ae13745..38b520db96aaf947681b43f02ed6e61c69a3f474 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -136,18 +136,27 @@ static NLValueId copy_origin(const NLCheckedFragment **owner,
+     return 0;
+ }
+ 
++NLValueId nl_integer_loop_origin(const NLCheckedFragment *body,
++                                 const NLCheckedFragment *owner,
++                                 const NLSemanticContext *world,
++                                 const NLCheckedNodeView *operand)
++{
++    const NLTypeId usize = nl_semantic_core_type(world, NL_TYPE_USIZE);
++    if (operand->type != usize || operand->result_count != 1 ||
++        operand->results[0].type != usize)
++        return 0;
++    const NLValueId carry =
++        copy_origin(&owner, world, operand->results[0].value, usize);
++    return owner == body ? carry : 0;
++}
++
+ static bool loop_observation(const NLLoopLowerBound *lower,
+                              const NLCheckedFragment *owner,
+                              const NLSemanticContext *world,
+                              const NLCheckedNodeView *operand)
+ {
+-    const NLTypeId usize = nl_semantic_core_type(world, NL_TYPE_USIZE);
+-    if (!lower->minimum || operand->type != usize ||
+-        operand->result_count != 1 || operand->results[0].type != usize)
+-        return false;
+-    const NLValueId carry =
+-        copy_origin(&owner, world, operand->results[0].value, usize);
+-    return carry && carry == lower->carry && owner == lower->body;
++    return lower->minimum && nl_integer_loop_origin(lower->body, owner, world,
++                                                    operand) == lower->carry;
+ }
+ 
+ void nl_integer_loop_range(const NLLoopLowerBound *lower,
+@@ -1311,7 +1320,8 @@ static bool loop_continue_range(void *data, const NLCheckedFragment *owner,
+ 
+ NLCheckStatus nl_integer_loop_continue(const NLLoopLowerBound *lower,
+                                        const NLCheckedFragment *f,
+-                                       NLCheckedNodeId site)
++                                       NLCheckedNodeId site,
++                                       NLCheckedNodeId argument)
+ {
+     const NLCheckedFragment *ancestor = f;
+     for (size_t depth = 0; ancestor != lower->body; ++depth) {
+@@ -1334,7 +1344,6 @@ NLCheckStatus nl_integer_loop_continue(const NLLoopLowerBound *lower,
+         return NL_CHECK_OUT_OF_MEMORY;
+     if (nl_integer_range_empty(range))
+         return NL_CHECK_OK; /* no execution under the hypothesized header */
+-    const NLCheckedNodeView *edge = nl_checked_node_view(f, site);
+     LoopRangePath path = {.lower = lower, .edge = f, .site = site};
+     ExpressionRangeWalk walk = {
+         .world = f->context,
+@@ -1343,8 +1352,7 @@ NLCheckStatus nl_integer_loop_continue(const NLLoopLowerBound *lower,
+         .refine = loop_continue_range,
+         .path = &path};
+     range = nl_integer_type_range(type);
+-    const bool success =
+-        expression_range(&walk, f, edge->initializer, 0, false, &range);
++    const bool success = expression_range(&walk, f, argument, 0, false, &range);
+     free(walk.producers.entries);
+     if (!success)
+         return NL_CHECK_OUT_OF_MEMORY;
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 85e6ee9177d3c23faaa22e198f91a79a1a6afb9e..3349e3a255bd51e4d63e5e4ba79c21d3cc223d0b 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -91,6 +91,10 @@ bool nl_integer_replay_excludes(const NLCheckedFragment *, NLCheckedNodeId,
+ bool nl_integer_replay_range(const NLCheckedFragment *, NLCheckedNodeId,
+                              const NLCheckedFragment *body,
+                              const NLCheckedNodeView *, NLIntegerRange *);
++NLValueId nl_integer_loop_origin(const NLCheckedFragment *body,
++                                 const NLCheckedFragment *owner,
++                                 const NLSemanticContext *,
++                                 const NLCheckedNodeView *);
+ void nl_integer_loop_range(const NLLoopLowerBound *, const NLCheckedFragment *,
+                            const NLSemanticContext *, const NLCheckedNodeView *,
+                            NLIntegerRange *);
+@@ -99,7 +103,8 @@ bool nl_integer_loop_initializer_minimum(const NLCheckedFragment *,
+                                          NLCheckedNodeId, size_t *);
+ NLCheckStatus nl_integer_loop_continue(const NLLoopLowerBound *,
+                                        const NLCheckedFragment *,
+-                                       NLCheckedNodeId);
++                                       NLCheckedNodeId site,
++                                       NLCheckedNodeId argument);
+ bool nl_integer_replay_unentered(const NLCheckedFragment *, NLCheckedNodeId,
+                                  const NLCheckedFragment *body);
+ typedef bool (*NLIntegerRangeRefine)(void *, const NLCheckedFragment *,
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index b639b29ede309ddc95be7710e71d73bc8f12b21b..8204a1e44a5a86b784ad803b794dc8b4c55ed22f 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -34,12 +34,14 @@ NLCheckStatus nl_allocated_prepare_layout(NLSemanticContext *, NLTypeId);
+ typedef struct LoopControl {
+     struct LoopControl *parent;             /* borrowed lexical target stack */
+     const NLCheckedFragment *source_parent; /* actual owning CHECK graph */
++    const struct Check *source_entry; /* lexical entry of a generic loop */
++    const NLCheckedNodeId *initials;  /* actual initializer order */
+     NLControlTarget *target;
+     NLControlState *entry;
+     NLLoopHeader *header;
+-    const NLCheckedFragment *replay_body; /* ordered scalar control operands */
+-    NLLoopLowerBound lower; /* provisional within this private CHECK walk */
+-    bool lower_used;        /* a subtraction depended on the hypothesis */
++    const NLCheckedFragment
++        *replay_body;       /* ordered control and generic C17 nodes */
++    NLLoopLowerBound lower; /* single necessary hypothesis in this CHECK walk */
+     bool stuttering; /* private whole-source relation, not generic closure */
+     struct NLStutterProof *stutter; /* borrowed during this whole-source walk */
+     struct NLCurrentLoopProof *current; /* distinct changing-current relation */
+@@ -2682,6 +2684,14 @@ static bool path_qualifies_quantity_narrowing(Check *check, NLCheckedNodeId arg,
+             logical_right_not_evaluated(check));
+ }
+ 
++static bool ordinary_loop_entry(const LoopControl *loop)
++{
++    const Check *entry = loop ? loop->source_entry : NULL;
++    return entry && !loop->parent && !entry->in_source_loan &&
++           !entry->allocated_slice &&
++           nl_control_ordinary_loop_header(loop->header);
++}
++
+ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+                                                    const NLSyntaxView *call,
+                                                    const NLIntegerType *target)
+@@ -2726,8 +2736,11 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+     const bool octet_quantity =
+         narrow_quantity ||
+         (source_kind == NL_TYPE_U8 && target->kind == NL_TYPE_USIZE);
++    /* An octet conversion in a selected scalar iteration is an ordinary
++     * value operation. Its range still has to be proved below. Descriptor
++     * selectors retain their separate current-formal contract. */
+     const bool ordinary = local_scalar_function(check) ||
+-                          (check->loop && check->loop->replay_body);
++                          (octet_quantity && ordinary_loop_entry(check->loop));
+     const bool descriptor =
+         !ordinary && narrow_quantity && descriptor_selector_invocation(check);
+     /* A lexical Copy uses the same checked range in a fragment, a body,
+@@ -3955,9 +3968,52 @@ static bool logical_right_not_evaluated(const Check *check)
+ static bool usize_range_path(const Check *check)
+ {
+     const LoopControl *loop = check->loop;
+-    /* Iteration-local usize ranges require a representable entry frame.
+-     * The dedicated current/stutter relations retain their own receipts. */
+-    return !loop || (loop->header && !loop->parent && !check->allocated_slice);
++    /* Header closure alone permits more slot types than the existing
++     * ordinary usize consumers. Query their selected entry before using facts.
++     */
++    return !loop || (ordinary_loop_entry(loop) && !check->allocated_slice);
++}
++
++static bool loop_subtraction_fits(Check *check, const NLIntegerType *type,
++                                  const NLCheckedNodeView *left,
++                                  NLIntegerRange lhs, NLIntegerRange rhs)
++{
++    LoopControl *loop = check->loop;
++    const NLCheckedFragment *body = loop->replay_body;
++    const NLValueId carry =
++        nl_integer_loop_origin(body, check->artifact, check->context, left);
++    const size_t prefix = body->branch_value_prefix;
++    if (carry <= prefix || carry - prefix > loop->count)
++        return false;
++
++    NLLoopLowerBound lower = loop->lower;
++    if (lower.minimum) {
++        if (lower.carry != carry)
++            return false;
++    } else {
++        /* Only this subtraction's actual Copy origin proposes a bound. Other
++         * parameters keep their independently checked type-wide entry. */
++        const size_t slot = carry - prefix - 1;
++        const NLCheckedNodeId initial = loop->initials[slot];
++        size_t minimum;
++        if (!nl_integer_loop_initializer_minimum(
++                loop->source_parent, nl_control_state_context(loop->entry),
++                initial, &minimum))
++            return host(check, NL_CHECK_OUT_OF_MEMORY, left->span);
++        if (!minimum)
++            return false;
++        lower = (NLLoopLowerBound){.body = body,
++                                   .carry = carry,
++                                   .initializer = initial,
++                                   .slot = slot,
++                                   .minimum = minimum};
++    }
++    if (lhs.lower < lower.minimum)
++        lhs.lower = lower.minimum;
++    if (!nl_integer_range_fits(type, NL_INTEGER_SUB, lhs, rhs))
++        return false;
++    loop->lower = lower;
++    return true;
+ }
+ 
+ static bool
+@@ -3984,16 +4040,9 @@ integer_precondition_on_path(Check *check, const NLIntegerType *type,
+         rhs = nl_integer_value_range(type, b, rhs);
+         if (nl_integer_range_fits(type, op, lhs, rhs))
+             return true;
+-        if (op != NL_INTEGER_SUB || !check->loop || !check->loop->lower.minimum)
+-            return false;
+-        const NLLoopLowerBound *lower = &check->loop->lower;
+-        nl_integer_loop_range(lower, check->artifact, check->context, left,
+-                              &lhs);
+-        nl_integer_loop_range(lower, check->artifact, check->context, right,
+-                              &rhs);
+-        const bool fits = nl_integer_range_fits(type, op, lhs, rhs);
+-        check->loop->lower_used |= fits;
+-        return fits;
++        return type->kind == NL_TYPE_USIZE && op == NL_INTEGER_SUB &&
++               check->loop &&
++               loop_subtraction_fits(check, type, left, lhs, rhs);
+     }
+     return nl_integer_divrem_can_use_guard(type, op, status, a, b) &&
+            ((b.scalar_known && b.scalar_value) ||
+@@ -10309,12 +10358,14 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+         (void)host(check, NL_CHECK_RESOURCE_LIMIT, syntax->span);
+         return 0;
+     }
++    NLCheckedNodeId initials[NL_CONTROL_MAX_SLOTS] = {0};
+     LoopControl loop = {.parent = check->loop,
+                         .source_parent = check->artifact,
++                        .source_entry = check,
++                        .initials = initials,
+                         .count = count};
+     char *names[NL_CONTROL_MAX_SLOTS] = {NULL};
+     NLValueId slots[NL_CONTROL_MAX_SLOTS] = {0};
+-    NLCheckedNodeId initials[NL_CONTROL_MAX_SLOTS] = {0};
+     NLCheckedFragment *body_artifact = NULL;
+     NLSemanticContext *body_context = NULL;
+     NLCheckedNodeId id = 0;
+@@ -10370,17 +10421,7 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+     if (status != NL_CHECK_ANALYSIS_PRECISION_LIMIT &&
+         !host(check, status, syntax->span))
+         goto cleanup;
+-    const bool retain_scalar_control =
+-        !loop.parent && !check->in_source_loan && !check->allocated_slice &&
+-        nl_control_ordinary_loop_header(loop.header);
+-    size_t minimum = 0;
+-    if (retain_scalar_control && count == 1 &&
+-        loop.types[0] == nl_semantic_core_type(c, NL_TYPE_USIZE) &&
+-        !nl_integer_loop_initializer_minimum(check->artifact, c, initials[0],
+-                                             &minimum)) {
+-        (void)host(check, NL_CHECK_OUT_OF_MEMORY, syntax->span);
+-        goto cleanup;
+-    }
++    const bool retain_scalar_control = ordinary_loop_entry(&loop);
+     if (!host(check, nl_sem_clone(c, &body_context), syntax->span))
+         goto cleanup;
+     body_artifact = malloc(sizeof(*body_artifact));
+@@ -10421,11 +10462,8 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+                                        loop.bindings, &symbol),
+                   syntax->span))
+             goto body_failure;
+-        if (retain_scalar_control && i == 0) {
++        if (retain_scalar_control && i == 0)
+             body_artifact->scalar_loop_parameter = symbol;
+-            if (minimum)
+-                loop.lower = (NLLoopLowerBound){body_artifact, value, minimum};
+-        }
+     }
+     body.artifact->root = expression(&body, syntax->data.loop.body);
+     if (body.artifact->root == 0)
+@@ -10459,7 +10497,7 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+     /* A type-wide proof needs no induction. Once a subtraction consumes
+      * the hypothesis, the complete same-target transfer must close before
+      * any caller-visible exit or checked header is published. */
+-    if (loop.lower_used) {
++    if (loop.lower.minimum) {
+         status = nl_control_loop_close_lower(loop.header, &loop.lower);
+         if (status != NL_CHECK_OK) {
+             if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT) {
+diff --git a/tests/p2297/entry-second.pank b/tests/p2297/entry-second.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..d0fd1b82cbacc1f69e515e8c6e1fbb10866cb3ae
+--- /dev/null
++++ b/tests/p2297/entry-second.pank
+@@ -0,0 +1,18 @@
++fn calculate() -> usize {
++    loop (phase = usize(21), needle = usize(2)) {
++        let read = needle;
++        let delta = read - usize(2);
++        if (needle < usize(4)) {
++            if (phase < usize(24)) { continue(phase + usize(7), needle + usize(1)); }
++            else { continue(usize(57), needle + usize(1)); }
++        } else {
++            if (phase == usize(57)) { break delta; }
++            else { break usize(91); }
++        }
++    }
++}
++fn main() -> unit {
++    let observed = calculate();
++    observed;
++    unit
++}
+diff --git a/tests/p2297/fragment.c b/tests/p2297/fragment.c
+index cdb16a1b705fdffb3baa8572f156ca62b9d27fb0..bac475906c8d0069f14baa17717f78063ec6bb9c 100644
+--- a/tests/p2297/fragment.c
++++ b/tests/p2297/fragment.c
+@@ -3,7 +3,7 @@
+ 
+ #include <stdio.h>
+ 
+-static bool check_fragment(const char *path, bool succeeds)
++static bool check_fragment(const char *path, bool succeeds, bool second)
+ {
+     NLSource *source = NULL;
+     NLParser *parser = NULL;
+@@ -33,13 +33,17 @@ static bool check_fragment(const char *path, bool succeeds)
+         const NLCheckedNodeId root = nl_checked_root(artifact);
+         const NLCheckedNodeView *node = nl_checked_node_view(artifact, root);
+         CHECK(node && node->kind == NL_CHECKED_LOOP && node->type == usize &&
+-              node->header_inductive && node->continue_edges == 1 &&
+-              node->break_edges == 1 && !node->return_edges);
++              node->header_inductive &&
++              node->continue_edges == (second ? 2 : 1) &&
++              node->break_edges == (second ? 2 : 1) && !node->return_edges);
+         NLScalarLoopView loop;
+         CHECK(nl_control_scalar_loop(artifact, root, &loop) &&
+               nl_control_scalar_loop_lower(&loop) == NL_CHECK_OK &&
+-              loop.lower.minimum == 1);
+-        puts("fragment CHECK and owned header lower bound 1");
++              loop.count == (second ? 2 : 1) &&
++              loop.lower.slot == (second ? 1 : 0) &&
++              loop.lower.minimum == (second ? 2 : 1));
++        printf("fragment CHECK, owned slot %zu, lower %zu\n", loop.lower.slot,
++               loop.lower.minimum);
+     } else {
+         CHECK(status == NL_CHECK_ANALYSIS_PRECISION_LIMIT && !artifact &&
+               diagnostic.diagnostic.code &&
+@@ -58,7 +62,11 @@ static bool check_fragment(const char *path, bool succeeds)
+ 
+ int main(int argc, char **argv)
+ {
+-    if (argc != 3 || (strcmp(argv[1], "accept") && strcmp(argv[1], "reject")))
++    if (argc != 3)
+         return 2;
+-    return check_fragment(argv[2], !strcmp(argv[1], "accept")) ? 0 : 1;
++    const bool second = !strcmp(argv[1], "accept-second");
++    const bool succeeds = second || !strcmp(argv[1], "accept");
++    if (!succeeds && strcmp(argv[1], "reject"))
++        return 2;
++    return check_fragment(argv[2], succeeds, second) ? 0 : 1;
+ }
+diff --git a/tests/p2297/run.py b/tests/p2297/run.py
+index 556ebb0ed62c7616ac08d2e3a3c1179f6f364658..fa0d195fa243308c0d962365367415e2ee0d54d8 100644
+--- a/tests/p2297/run.py
++++ b/tests/p2297/run.py
+@@ -59,6 +59,55 @@ def cases():
+     yield "return-normal", early.replace("= calculate();", "= calculate(usize(0)==usize(1));"), 2, 3
+ 
+ 
++
++def slot_cases():
++    second = (HERE / "entry-second.pank").read_text()
++    first = second.replace("phase = usize(21), needle = usize(2)",
++                           "needle = usize(2), phase = usize(21)").replace(
++        "phase + usize(7), needle + usize(1)", "needle + usize(1), phase + usize(7)"
++    ).replace("usize(57), needle + usize(1)", "needle + usize(1), usize(57)")
++    middle = first.replace("loop (needle", "loop (spare = usize(67), needle").replace(
++        "continue(needle", "continue(spare, needle"
++    ).replace("phase == usize(57)", "phase == usize(57) && spare == usize(67)")
++    boolean = middle.replace("spare = usize(67)", "spare = usize(7) == usize(7)").replace(
++        "spare == usize(67)", "spare")
++    yield "tracked-first", first, 2, 3
++    yield "tracked-second", second, 2, 3
++    yield "tracked-middle", middle, 2, 3
++    yield "bool-auxiliary", boolean, 2, 3
++    yield "locally-guarded", second.replace("let read",
++        "assert(needle >= usize(2));\n        let read"), 2, 3
++    yield "broken-second-slot", second.replace("usize(57), needle + usize(1)",
++        "usize(57), usize(1)"), "P14-CONTINUE-RANGE", None
++    yield "wrong-slot", second.replace(
++        "read - usize(2);", "read - usize(2);\n        let independent = phase - usize(1);"
++        "\n        independent;"), "USIZE-SUBTRACTION-PRECISION", None
++
++
++def entry_controls():
++    source = (HERE / "entry-second.pank").read_text()
++    original = source.partition("\n    ")[2].partition("\n}\nfn main()")[0]
++    local = """loop (needle = usize(1), observer = PAD) {
++        if (needle >= usize(1)) {
++            let snapped = needle;
++            let delta = snapped - usize(1);
++            if (needle < usize(3)) { continue(needle + usize(1), ACTUAL); }
++            else { break delta; }
++        } else { break usize(0); }
++    }"""
++    for name, initializer, actual, diagnostic, status in (
++        ("unit-mixed", "unit", "unit", "USIZE-SUBTRACTION-PRECISION", 3),
++        ("u16-mixed", "u16(0)", "observer", "USIZE-SUBTRACTION-PRECISION", 3),
++        ("usize-local-guard", "usize(0)", "observer", "V1-BACKEND-UNSUPPORTED", 0),
++    ):
++        rendered = local.replace("PAD", initializer).replace("ACTUAL", actual)
++        yield name, source.replace(original, rendered), diagnostic, status
++    check_only = """loop (needle = usize(1), observer = unit) {
++        if (needle == usize(1)) { continue(usize(3), unit); }
++        else { break needle; }
++    }"""
++    yield "unit-check-only", source.replace(original, check_only), "V1-BACKEND-UNSUPPORTED", 0
++
+ def accept(raw, source, compiler, observer, cc, sanitizer, expected, count):
+     assert not success(raw, "check", compiler, "--check", source)
+     generated = success(raw, "emit", compiler, source)
+@@ -95,7 +144,7 @@ def main(compiler, observer, fragment, host, sanitizer, output=None):
+     with scope as directory:
+         base = Path(directory).resolve()
+         base.mkdir(parents=True, exist_ok=True)
+-        for name, text, expected, count in cases():
++        for name, text, expected, count in (*cases(), *slot_cases()):
+             raw = base / name
+             raw.mkdir()
+             source = raw / "source.pank"
+@@ -107,13 +156,29 @@ def main(compiler, observer, fragment, host, sanitizer, output=None):
+             print(f"{name}: {expected} ({count} evaluations)" if count is not None
+                   else f"{name}: {expected}, output preserved", flush=True)
+ 
+-        body = (HERE / "entry-one.pank").read_text().split("\n    ", 1)[1].split(
+-            "\n}\nfn main()", 1)[0] + "\n"
+-        for expected, entry in (("accept", 1), ("reject", 0)):
+-            raw = base / f"fragment-{expected}"
++        for name, text, diagnostic, check_status in entry_controls():
++            raw = base / name
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(text)
++            SUPPORT["check_refusal"](raw, compiler, source, diagnostic.encode(), check_status=check_status)
++            print(f"{name}: CHECK {check_status}, {diagnostic}, output preserved", flush=True)
++
++        first = (HERE / "entry-one.pank").read_text()
++        second = (HERE / "entry-second.pank").read_text()
++        mixed = next(entry_controls())[1]
++        fragments = (
++            ("one", "accept", first),
++            ("second", "accept-second", second),
++            ("zero", "reject", first.replace("cursor = usize(1)", "cursor = usize(0)")),
++            ("unit", "reject", mixed),
++        )
++        for name, expected, text in fragments:
++            raw = base / f"fragment-{name}"
+             raw.mkdir()
+             source = raw / "source.pank"
+-            source.write_text(body.replace("cursor = usize(1)", f"cursor = usize({entry})"))
++            body = text.partition("\n    ")[2].partition("\n}\nfn main()")[0] + "\n"
++            source.write_text(body)
+             output = success(raw, "fragment", fragment, expected, source)
+             print(output.decode().rstrip(), flush=True)
+ 
