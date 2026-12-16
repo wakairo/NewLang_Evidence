@@ -1,0 +1,4 @@
+/workspace/scratch/p2290/build/newlangc
+--emit-c17-to
+/workspace/scratch/p2297-candidate-chain/constant-matrix/cases/8-3-4-6-4-4/old.c
+/workspace/scratch/p2297-candidate-chain/constant-matrix/cases/8-3-4-6-4-4/source.pank

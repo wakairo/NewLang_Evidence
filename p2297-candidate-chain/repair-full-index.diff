@@ -1,0 +1,255 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index a0d065511eaa3cf747e9076a6563e897e0d3dd7e..ae65809f8cbe126fc213a72f37a9c30867539804 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2588,6 +2588,11 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2297_required}")
+     add_test(NAME p2297_loop_weakened_lower_named_output.unit COMMAND p694_fault_test
+         "${p2297_required}" "${CMAKE_CURRENT_BINARY_DIR}/p2297-weakened-lower-output.c")
++    set(p2297_candidates "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2297/exit-candidates.pank")
++    add_test(NAME p2297_loop_candidate_chain_rollback.unit COMMAND p2119_owned rollback
++        "${p2297_candidates}")
++    add_test(NAME p2297_loop_candidate_chain_named_output.unit COMMAND p694_fault_test
++        "${p2297_candidates}" "${CMAKE_CURRENT_BINARY_DIR}/p2297-candidate-chain-output.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/control.c b/src/control.c
+index d48409f9da27eb84749b920d5a4bf95dd95e2cb3..ae00524c6159d6f8a07e12d78f9a514dd7f6857c 100644
+--- a/src/control.c
++++ b/src/control.c
+@@ -1334,7 +1334,8 @@ static NLCheckedNodeId scalar_loop_argument(const NLCheckedFragment *f,
+ 
+ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+                                        const NLLoopLowerBound *lower,
+-                                       size_t *continue_minimum)
++                                       size_t *continue_minimum,
++                                       size_t *edge_minima)
+ {
+     const NLCheckedFragment *body = lower->body;
+     const NLCheckedFragment *owner = body->scalar_loop_owner;
+@@ -1373,6 +1374,7 @@ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+                                    .count = header->count};
+     const NLControlExits *exits = body->exits;
+     size_t preserved = lower->minimum;
++    bool complete = true;
+     for (size_t i = 0; i < nl_control_exits_count(exits); ++i) {
+         const Exit *edge = &exits->edges[i];
+         if (edge->view.kind != NL_EXIT_CONTINUE)
+@@ -1385,15 +1387,26 @@ static NLCheckStatus scalar_loop_lower(const NLLoopHeader *header,
+             nl_checked_node_view(source->owner, source->node);
+         const NLCheckedNodeId actual =
+             scalar_loop_argument(source->owner, node->initializer, slot);
++        /* An unentered edge leaves the minimum at the type's ceiling. */
++        size_t minimum_on_edge = SIZE_MAX;
+         const NLCheckStatus status = nl_integer_loop_continue(
+-            lower, source->owner, source->node, actual, &preserved);
++            lower, source->owner, source->node, actual, &minimum_on_edge);
++        if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT && edge_minima) {
++            complete = false;
++            continue;
++        }
+         if (status != NL_CHECK_OK)
+             return status;
++        if (minimum_on_edge < preserved)
++            preserved = minimum_on_edge;
++        if (edge_minima)
++            edge_minima[i] = minimum_on_edge;
+     }
+     if (continue_minimum)
+         *continue_minimum = preserved;
+-    return preserved == lower->minimum ? NL_CHECK_OK
+-                                       : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++    return complete && preserved == lower->minimum
++               ? NL_CHECK_OK
++               : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+ }
+ 
+ NLCheckStatus nl_control_loop_close_lower(NLLoopHeader *header,
+@@ -1402,22 +1415,42 @@ NLCheckStatus nl_control_loop_close_lower(NLLoopHeader *header,
+ {
+     if (initial_minimum < required->minimum)
+         return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+-    /* Keep the entry bound when it is inductive. Try the minimum it implies
+-     * across actual back edges, then the body's demand. Each candidate must
+-     * close under its own reachability before it can be used. */
++    /* Preserve a bound justified by the entry or its first weakening. */
+     NLLoopLowerBound lower = *required;
+     lower.minimum = initial_minimum;
+-    size_t continue_minimum = 0;
+-    NLCheckStatus status = scalar_loop_lower(header, &lower, &continue_minimum);
++    size_t first_minimum = 0;
++    NLCheckStatus status =
++        scalar_loop_lower(header, &lower, &first_minimum, NULL);
+     if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT &&
+-        continue_minimum > required->minimum) {
+-        lower.minimum = continue_minimum;
+-        status = scalar_loop_lower(header, &lower, NULL);
++        first_minimum > required->minimum) {
++        lower.minimum = first_minimum;
++        status = scalar_loop_lower(header, &lower, NULL, NULL);
+     }
+     if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT &&
+         lower.minimum > required->minimum) {
++        /* At the body's demand, retain each reachable edge's actual minimum.
++         * An edge that breaks the demand must not hide the floors witnessed
++         * on other edges. Retest distinct floors under their own reachability
++         * instead of stepping through the numeric interval of the carry. */
++        size_t edge_minima[NL_CONTROL_MAX_EXITS] = {0};
+         lower = *required;
+-        status = scalar_loop_lower(header, &lower, NULL);
++        status = scalar_loop_lower(header, &lower, NULL, edge_minima);
++        const size_t count = nl_control_exits_count(required->body->exits);
++        size_t ceiling = initial_minimum;
++        while (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT) {
++            size_t candidate = required->minimum;
++            for (size_t i = 0; i < count; ++i) {
++                const size_t floor = edge_minima[i];
++                if (candidate < floor && floor < ceiling &&
++                    floor != first_minimum)
++                    candidate = floor;
++            }
++            if (candidate == required->minimum)
++                break;
++            lower.minimum = candidate;
++            ceiling = candidate;
++            status = scalar_loop_lower(header, &lower, NULL, NULL);
++        }
+     }
+     if (status == NL_CHECK_OK)
+         header->lower = lower;
+@@ -1436,7 +1469,7 @@ NLCheckStatus nl_control_scalar_loop_lower(NLScalarLoopView *loop)
+                              header->lower.slot) != header->lower.initializer)
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     const NLCheckStatus status =
+-        scalar_loop_lower(header, &header->lower, NULL);
++        scalar_loop_lower(header, &header->lower, NULL, NULL);
+     if (status == NL_CHECK_OK)
+         loop->lower = header->lower;
+     return status;
+diff --git a/tests/p2297/exit-candidates.pank b/tests/p2297/exit-candidates.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..c1a86f26f6620fcedce9a8cc662aa61a61e50876
+--- /dev/null
++++ b/tests/p2297/exit-candidates.pank
+@@ -0,0 +1,20 @@
++fn main() -> unit {
++    let observed = loop (cursor = usize(8)) {
++        let distance = cursor - usize(2);
++        if (cursor < usize(3)) {
++            continue(usize(1));
++        } else {
++            if (cursor > usize(5)) {
++                continue(usize(5));
++            } else {
++                if (cursor > usize(3)) {
++                    continue(usize(3));
++                } else {
++                    break distance;
++                }
++            }
++        }
++    };
++    assert(observed == usize(1));
++    unit
++}
+diff --git a/tests/p2297/run.py b/tests/p2297/run.py
+index 5ab5beba6d378d2cd1ab38e5ea5f62b7f95d3e5e..84c5392fb94e694cafe5a04f5d77fa53b7dbb94a 100644
+--- a/tests/p2297/run.py
++++ b/tests/p2297/run.py
+@@ -7,6 +7,7 @@ import re
+ import runpy
+ import sys
+ from tempfile import TemporaryDirectory
++from textwrap import indent
+ 
+ HERE = Path(__file__).resolve().parent
+ SUPPORT = runpy.run_path(str(HERE.parent / "p2234" / "run.py"))
+@@ -144,6 +145,64 @@ else { if (step == usize(1) && cursor < usize(8)) { continue(usize(3), usize(2))
+         "P14-CONTINUE-RANGE"), None, 1
+ 
+ 
++def candidate_lowers():
++    source = (HERE / "exit-candidates.pank").read_text()
++    yield "single-carry-candidates", source, 1, 3, 1
++    yield "first-stronger-demand", source.replace(
++        "cursor - usize(2)", "cursor - usize(3)").replace(
++        "observed == usize(1)", "observed == usize(0)"), 0, 3, 1
++    yield "first-local-assertion", source.replace(
++        "let distance", "assert(cursor >= usize(2));\n        let distance"), 1, 3, 1
++    yield "candidate-copy-origin", source.replace(
++        "let distance = cursor", "let saved = cursor;\n        let distance = saved"), 1, 3, 1
++    yield "candidate-block-actual", source.replace(
++        "continue(usize(3));", "let next = usize(3);\n                    continue({ next });"), 1, 3, 1
++    yield "candidate-reachable-low", source.replace("continue(usize(3));", "continue(usize(1));"), (
++        "P14-CONTINUE-RANGE"), None, 1
++    yield "candidate-boundary-now-reachable", source.replace("cursor < usize(3)", "cursor < usize(4)"), (
++        "P14-CONTINUE-RANGE"), None, 1
++
++    floors = (26, 22, 19, 15, 11, 8, 5, 3)
++    decision = "break distance;"
++    for floor in reversed(floors):
++        decision = f"""if (cursor > usize({floor})) {{
++    continue(usize({floor}));
++}} else {{
++{indent(decision, "    ")}
++}}"""
++    longer = f"""fn main() -> unit {{
++    let observed = loop (cursor = usize(30)) {{
++        let distance = cursor - usize(2);
++        if (cursor < usize(3)) {{ continue(usize(1)); }}
++        else {{
++{indent(decision, "            ")}
++        }}
++    }};
++    assert(observed == usize(1));
++    unit
++}}
++"""
++    yield "longer-constant-chain", longer, 1, len(floors) + 1, 1
++    yield "longer-chain-reachable-low", longer.replace("continue(usize(3));", "continue(usize(1));"), (
++        "P14-CONTINUE-RANGE"), None, 1
++
++    decrement = """fn main() -> unit {
++    let observed = loop (cursor = usize(11)) {
++        let distance = cursor - usize(2);
++        if (cursor > usize(3)) {
++            continue(cursor - usize(1));
++        } else {
++            if (cursor < usize(3)) { continue(usize(1)); }
++            else { break distance; }
++        }
++    };
++    assert(observed == usize(1));
++    unit
++}
++"""
++    yield "decrement-to-lexical-floor", decrement, 1, 17, 2
++
++
+ def entry_controls():
+     source = (HERE / "entry-second.pank").read_text()
+     original = source.partition("\n    ")[2].partition("\n}\nfn main()")[0]
+@@ -175,6 +234,12 @@ def entry_controls():
+         "let distance", "assert(cursor >= usize(2));\n        let distance"), "V1-BACKEND-UNSUPPORTED", 0
+     yield "invalid-bool-break", boolean.replace(
+         "continue(usize(3),", "continue(usize(1),"), "P14-CONTINUE-RANGE", 3
++    chain_bool = (HERE / "exit-candidates.pank").read_text().replace(
++        "break distance;", "break distance == usize(1);").replace(
++        "assert(observed == usize(1));", "assert(observed);")
++    yield "candidate-bool-break", chain_bool, "V1-BACKEND-UNSUPPORTED", 0
++    yield "candidate-bool-reachable-low", chain_bool.replace(
++        "continue(usize(3));", "continue(usize(1));"), "P14-CONTINUE-RANGE", 3
+ 
+ 
+ def accept(raw, source, compiler, observer, cc, sanitizer, expected, count, site_count):
+@@ -214,7 +279,8 @@ def main(compiler, observer, fragment, host, sanitizer, output=None):
+         base = Path(directory).resolve()
+         base.mkdir(parents=True, exist_ok=True)
+         single_site = ((*case, 1) for case in chain(cases(), slot_cases()))
+-        for name, text, expected, count, site_count in chain(single_site, required_lowers()):
++        for name, text, expected, count, site_count in chain(
++                single_site, required_lowers(), candidate_lowers()):
+             raw = base / name
+             raw.mkdir()
+             source = raw / "source.pank"
