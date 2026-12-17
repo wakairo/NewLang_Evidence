@@ -1,0 +1,4 @@
+/workspace/scratch/p2290/build/newlangc
+--emit-c17-to
+/workspace/scratch/p2300/comparisons/prototype/division-local-guard/named.c
+/workspace/scratch/p2300/first/division-local-guard.pank
