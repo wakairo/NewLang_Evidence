@@ -1,0 +1,3 @@
+## C 証拠保全 — #2303 原本と補助対照
+
+R の元 FIRST、初回実測、未到達、補助対照の区別を維持し、公開可能な原 source／oracle／予測、コマンド、raw、生成 C、観測用派生物を [NewLang_Evidence](https://github.com/wakairo/NewLang_Evidence/blob/main/README.md) の専用 archive ref に保存してください。既存の public Issue 証拠を置き換えません。GitHub HTTPS の新規領域で復元・全 member 照合し、ref／commit／tree、サイズ・SHA-256・復元結果をこの Issue に POST・個別 GET。資格情報、署名付き URL、非公開設定・不要な内部情報は保存範囲から外してください。公開していない記録を開示する判断が必要なら対象を限定して STOP C。復元確認後に所有する不要な build・clone を整理してください。追加のコンパイラ実測は不要です。
