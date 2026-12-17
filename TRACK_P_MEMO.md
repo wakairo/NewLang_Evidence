@@ -26,6 +26,21 @@
 
 #2304 は選定済みの assert を扱う。FIRST では、どの source と評価済み値／memory version が事実を発行できるかと、どの既存 emission plan が実行時の検査を省けるかを別にレビューする。版を固定したら、除算と加減算を二つの既存消費者として確認する。入口や権限の裁定が必要な場合は最初の拒否層を提示する。[#2304 FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7796247842)
 
+## #2304／#2305 の振り返り（2026-12-17 採用）
+
+Minus 0.8 §8.4 の明示 `--contracts=assume` を通常 CLI の CHECK、標準出力、名前付き C17 へ接続した。既定と明示 check の生成 C は一致し、両モードは同じ source 資格と値の証拠を使う。真の入力では除算・加減算の実値を確認し、偽の契約は既定 check で診断付き trap を観測した。初版 `ab1a187` から修復 `9d48de4` への公開2版・修復1巡。最終 `src/` 3パスは +188／−110、全12パスは +435／−134。初回公開 05:41:03 UTC から採用 07:03:47 UTC まで1時間22分44秒。修復版の最後の必須 CI は07:02:13 UTC に成功し、Required 8/8。採用 main `affe22b` で行8が済となり、固定到達表は8/9。埋込 `argc=0` で引数エラーが help に変わった点は、C が非ブロックの互換性留保として記録した。[C FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7798102231) · [C PASS](https://github.com/wakairo/NewLang_Compiler/pull/2305#issuecomment-7798052122) · [採用差分](https://github.com/wakairo/NewLang_Compiler/compare/9af43bdada4a383ad5fa2fbf8f844f91614a3e20...9d48de463a7220e63347696bc581576e067d7063)
+
+### 公開前の検証を変える点
+
+- **変更した共有入口から既存の呼出元をたどる。** 初版の通常82件、ASan/LSan・UBSan 各11件には、終端スロットのない引数配列を渡す既存 OOM 対照が漏れた。Early ASan の P1123 が `argv[argc]` への書込みを検出し、P は旧版の P1208 でも同じ ASan 所見を再現した。修復は呼出元の配列を読み取り専用とし、固定候補の該当 OOM、名前付き出力保全、再試行を各 sanitizer で再測定した。次に CLI や同様の共有入口を変更したら、外部 CLI と内部呼出しを FIRST に列挙し、配列の長さ・変更の可否・境界の引数数を記す。公開前の最終候補で ASan/LSan と UBSan の既存 CTest 全件を各1回実行することを既定案とする。環境や時間に制約がある場合も影響する既存 OOM 群、出力保全と再試行を先に実行し、未実行の範囲・理由・残る判断を HANDOFF に明記する。[初回 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7796499344) · [修復 HANDOFF と原ログ](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7797254016)
+- **案Aは FIRST の条文と実際の受理条件を一対一で照合する。** 初版の案Aは、算術を含む P を正例と解釈し、check／assume の生成差を確認した。独立 F が調べた既存 CHECK の `assertion_operand_syntax` は、凍結 §8.4 の列挙を越えて加減乗除・剰余を許していた。再利用する判定も読み、条文の許可項目・除外項目を CHECK の入口と再帰条件、必要なら発行側の資格に対応づける。許可される比較・論理・局所 Copy／固定 Copy field と、演算前提を満たしていても P に置けない算術を対にする。入れ子と到達しない短絡右辺を含め、既定・明示 check・明示 assume で CHECK の判定をそろえ、発行拒否は無出力・名前付き出力保全まで見る。条件外の通常算術は別の正例で確認する。[凍結 §8.4](https://github.com/wakairo/NewLang_Compiler/blob/e634cdad8b9e307252f7b80fc28ae222804b8112/docs/reference/NewLang_v0_spec.md#L1323-L1344) · [独立 F 所見](https://github.com/wakairo/NewLang_Compiler/issues/2306#issuecomment-7796603168)
+
+### 独立プログラムの到達を次の判断に使う
+
+独立 R の元 FIRST で目的の層まで届いたのは4件中1件。01 非ゼロ除算と03 別値の負例は字句貸出の CHECK で `LOCAL-LOAN-PROFILE`。03 は目的の拒否理由も未確認だった。02 加減算は CHECK 0、C17 4。採用 main での追加比較は、観測側の IF にある終了しない loop を外すと C17 が通ることを示した。04 は既定 check の診断 trap まで到達した。C の旧 main 比較でも01〜03は同じ層で停止した。R がその後に別途固定した補助対照は、真の入力の実値、既定と明示 check の生成 C 一致、別値の静的拒否を確認した。元 FIRST の到達件数は1/4のまま記録する。行9の元 source の未到達と Array→Span→element の Array4 構文での停止も、別の観測として残す。[元 FIRST の FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2303#issuecomment-7797502347) · [C の基点比較](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7797490936) · [補助 FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2303#issuecomment-7797654233) · [採用後の切り分けと提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7798795901)
+
+次の振り返りでは、独立原本ごとに固定 source／oracle、目的の層、旧 main と候補で最初に止まった層・診断、目的の正例または拒否まで届いたかを記録する。同じ分母で到達数と停止理由を比較し、補助対照は別欄に置く。C に題目を提案する際は、何本の原本を止めているかと、その層の一般則を閉じるとどの通常プログラムに効くかを示す。字句貸出、CHECK と C17 の制御の差、Array/Span は候補とし、優先順位と仕様の裁定は C に返す。行数の進捗とは別に、元の通常プログラムが意図した地点まで届いた件数を次のサイクルでも比較する。[提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7798795901) · [到達表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7798092722)
+
 ## #2297 採用後に記した対策（履歴）
 
 現行仕様と C の固定条件から、初版で満たすべき規則を短く書く。既存の入口・consumer の照合、失敗時の出力・状態保全、独立 R の FIRST を引き続き使う。[Compass](https://github.com/wakairo/NewLang_Compiler/blob/2f55d52a77a15412ea9254783a0d17c20560482f/docs/NewLang_Project_Compass.md)
