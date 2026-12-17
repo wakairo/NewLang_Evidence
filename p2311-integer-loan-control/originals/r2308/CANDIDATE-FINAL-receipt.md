@@ -1,0 +1,19 @@
+## R FINAL — #2310 exact HEAD, frozen five-source CHECK
+
+Independent original FIRST author/executor, with the archived originals restored and rehashed. `FIRST.md` remains 2,744 bytes, SHA-256 `2ecb2d598e0570ddf081ce96fa5f6144c9e3e71d3267ef240b1dcb22ea931c1f`; the five source, oracle, original main RED, and its raw remain unchanged. Candidate HEAD `20678278ba8b0bb6fe764cdfc111d341d5b2d845`, tree `e21c291f6c88ea4b63d8c1e91036c4c2e47c50eb`. LLVM-disabled Release 1 build (`NEWLANG_FRONTEND_ONLY=ON`, `CMAKE_BUILD_TYPE=Release`, sanitizer `none`), GCC 14.2.0, CMake 3.31.10. Built `newlangc`: 1,862,328 bytes; SHA-256 `31cc56b03911c38d2bde4252024c1ccbf03f1ea5ec3a370ed66f6b54a716bed0`.
+
+Each original received exactly one ordinary `newlangc --check SOURCE` in r01–r05 order, 2026-12-17 08:18:24 UTC. All five exited 3, produced **0 stdout bytes** (SHA-256 `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855`), and stopped with `error(unsupported)[LOCAL-LOAN-PROFILE]: requires a supported current lexical root or fixed field`. The complete raw streams and command/time/exit record are preserved separately; each stream was rehashed after capture.
+
+| source | frozen prediction | candidate first stop | stderr bytes | stderr SHA-256 |
+| --- | --- | --- | ---: | --- |
+| r01_read_forward.nl | ACCEPT; 7 | line 3:30–3:31, first read loan | 187 | `b6aa345419a6ba8214e0cfb266b78a5156e993652f9d5751ae15d82ad6fdfe9e` |
+| r02_store_then_read.nl | ACCEPT; 9 | line 6:30–6:31, later read loan | 190 | `ba79a38798f31a7c0a02def8da5ef7b5c5efd64eb1867b6e88cc4de2784200df` |
+| r03_replace_old_new.nl | ACCEPT; old 4/new 9 | line 6:29–6:30, later read loan | 190 | `42e4ce13427cd17a41b638aaf672f20be4f41a49a93d2c0114db4c8744b7de4e` |
+| r04_read_mode_reject.nl | REJECT at write mode | line 3:15–3:16, first read loan | 191 | `b1a34d51a30a244cfe66122e9499fca20e87486da9230a63614828aa19193e3d` |
+| r05_ref_escape_reject.nl | REJECT at scope exit | line 3:29–3:30, first read loan | 192 | `d4f9191208e6e239b5793a1636ad9d488dca21005cf50f0de4057b56d10c8075` |
+
+**Comparison with protected-main RED:** r01 remains NONPASS at the same first read-loan profile gate. r02/r03 reached the second loan at line 6, while protected main stopped at their first write loan on line 3. That establishes a later static stopping point only; store/replace values and result forwarding were not observed. r04/r05 still stop before the intended mode/scope checks, so their oracle-specific refusal is unproven. Absolute path prefixes make candidate stderr byte counts and hashes differ from the main run; the diagnostic category and source positions above are the comparable features.
+
+Candidate raw `results.json`: 4,453 bytes; SHA-256 `65b0036e1cdc57d693e81bb71d8faef0553cd9ba0b43bd9e8e06a3ec89337be6`. Build log: 3,423 bytes; SHA-256 `6adb0ca9b14b55ce3ca83526b678fb24097209ca29716b8019417a289079bfdb`. Configure log: 857 bytes; SHA-256 `6c560e1bdbc81664411aee6715fe97c23c34952925ac11aa10e8875c79b9de9e`. Started isolated restoration 08:15:08 UTC; final rehash 08:21:05 UTC, about 6 minutes. Free disk after measurement was 6,045,016,064 bytes, with the extra usage below the 3 GB limit.
+
+Unexecuted: normal C17 emission, strict C17 O0/O2, native checks, negative emission/output-preservation checks, any source repair, and candidate Evidence publication. No accepted positive source reached emission, and the first meaningful NONPASS was reported in comment `7799783269`. Candidate raw remains in the isolated work area pending a separate custody instruction. PR explanation and P/F/C analysis/tests were not read; this FINAL is the R-only result at the fixed HEAD.
