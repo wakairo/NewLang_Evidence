@@ -20,6 +20,12 @@
 
 **次に残す運用。** 共通照会の移行時は、コード先行レビューで旧条件の適用先を読んだ上で、同じ根拠を別の適格な入口へ通す。第2の消費者は第1の消費者による証明の起動を外して測る。固定後は操作か入口を一つずつ替えて、正例・隣接拒否・最初に止まる層を記録する。組合せの試験は、条件同士が干渉し得る箇所に絞る。P1227 は前の実行の生成先との衝突で通常全件の初回セットアップが停止した。原ログを保存し、出力を隔離して同じ tree で通常1,549件、ASan/LSan・UBSan は関連の各20件を確認した。次の全件再実行では、出力先を再利用するテストの生成先を起動前に確認し、既存の証拠を退避してから試験を始める。[初回ログと最終計測](https://github.com/wakairo/NewLang_Evidence/tree/6abf16ab0b57fd19f38852a1470f1c06446f765a/p2300-loop-range-facts)
 
+## #2304 に引き継ぐ設計上の境界
+
+#2301 が統合したのは CHECK と C17 の消費側の区間述語。ループの下限は `NLLoopLowerBound` として外から適用され、由来の照合は `usize`、方向は下限に固定されている。別の整数型、上限、添字へ再利用できるかは未検証。通常 loop の入口にも、入れ子、source loan、`allocated_slice`、ordinary header に関する条件が残る。入口条件と事実の表現は、次に新しい消費者が必要になった際に分けて測る。剰余への置換は同じ演算族での再利用を確認した実測として扱う。[#2301 後の指摘](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7795976421)
+
+#2304 は選定済みの assert を扱う。FIRST では、どの source と評価済み値／memory version が事実を発行できるかと、どの既存 emission plan が実行時の検査を省けるかを別にレビューする。版を固定したら、除算と加減算を二つの既存消費者として確認する。入口や権限の裁定が必要な場合は最初の拒否層を提示する。[#2304 FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7796247842)
+
 ## #2297 採用後に記した対策（履歴）
 
 現行仕様と C の固定条件から、初版で満たすべき規則を短く書く。既存の入口・consumer の照合、失敗時の出力・状態保全、独立 R の FIRST を引き続き使う。[Compass](https://github.com/wakairo/NewLang_Compiler/blob/2f55d52a77a15412ea9254783a0d17c20560482f/docs/NewLang_Project_Compass.md)
