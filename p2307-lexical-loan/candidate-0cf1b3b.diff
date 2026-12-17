@@ -1,0 +1,614 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0fdcaaef58aa24bfd51f9fa90a29bb7972b94a9f..8a09040ba0502aba8990538866b4c402cd1b73c7 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2608,6 +2608,17 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2304_assume_named_output.unit COMMAND p694_fault_test
+         "${p2271_quotient}" "${CMAKE_CURRENT_BINARY_DIR}/p2304-assume-output.c" assume)
++    set(p2307_ordered "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2307/ordered-usize.nl")
++    add_test(NAME p2307_lexical_loan.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2307/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2307_lexical_loan_rollback.unit COMMAND p2119_owned rollback
++        "${p2307_ordered}")
++    add_test(NAME p2307_lexical_loan_named_output.unit COMMAND p694_fault_test
++        "${p2307_ordered}" "${CMAKE_CURRENT_BINARY_DIR}/p2307-lexical-loan-output.c")
++    add_test(NAME p2307_lexical_loan_assume_named_output.unit COMMAND p694_fault_test
++        "${p2307_ordered}" "${CMAKE_CURRENT_BINARY_DIR}/p2307-lexical-loan-assume-output.c" assume)
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index ce8c1bbffca21fe58cfe83137f56904911ae35fe..a294ca2c7b38a43d3227bb3c60345852650ad0fb 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -20,7 +20,7 @@ typedef struct {
+     size_t count, entry_function;
+     NLTypeId unit, u8, u16, byte, usize, boolean;
+     bool uses_usize, uses_product, uses_result, uses_bool_layout, world_sealed;
+-    bool scoped_field_write, uses_assertion, uses_division_trap, range_oom;
++    bool uses_assertion, uses_division_trap, range_oom;
+     bool assume_contracts;
+ } CopyCallPlan;
+ 
+@@ -268,7 +268,7 @@ static bool copy_call_scalar_local(const NLSemanticContext *c,
+                                    NLSemanticPlaceView *root)
+ {
+     NLSemanticBindingView binding;
+-    return type && type == nl_semantic_core_type(c, NL_TYPE_U8) &&
++    return nl_ordinary_integer_loan_type(c, type) &&
+            nl_semantic_binding_view(c, symbol, &binding) &&
+            binding.type == type &&
+            nl_semantic_place_view(c, binding.place, root) &&
+@@ -313,7 +313,7 @@ static bool copy_call_copy(const CopyCallPlan *plan, const CopyCallFrame *frame,
+                                  &after) &&
+                copy_call_same_package(c, original, node->results[0].value, 0);
+     NLSemanticPlaceView root, declared_root;
+-    if (plan->scoped_field_write && plan->world_sealed &&
++    if (plan->world_sealed &&
+         copy_call_scalar_local(c, symbol, node->type, &root) &&
+         copy_call_scalar_local(owner->context, symbol, node->type,
+                                &declared_root) &&
+@@ -375,7 +375,7 @@ static bool copy_call_receive(CopyCallPlan *plan, const CopyCallFrame *frame,
+         binding->view.type != type ||
+         (binding->view.value != value &&
+          ((!nl_ordinary_copy_product_type(f->context, type) &&
+-           (!plan->scoped_field_write || !plan->world_sealed ||
++           (!plan->world_sealed ||
+             !copy_call_scalar_local(f->context, symbol, type, &root))) ||
+           !copy_call_written(f, symbol))) ||
+         copy_call_visible(plan, frame, symbol) ||
+@@ -1262,14 +1262,22 @@ static bool copy_call_replace(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!change->present) {
+         /* A root replacement uses the sealed operation and the actual
+          * active loan, with no synthetic fixed-field evidence. */
+-        NLSemanticValueView old, value;
+-        return frame->loan && !frame->loan->node->field.present &&
+-               frame->loan->node->loan.ref_symbol == ref->symbol &&
+-               node->type == plan->u8 &&
+-               copy_call_package(f->context, node->type, node->results[0].value,
+-                                 0, &old) &&
+-               copy_call_package(f->context, node->type,
+-                                 incoming->results[0].value, 0, &value);
++        const NLReferenceFacts *actual = &capability.reference;
++        for (const CopyCallLoan *active = frame->loan; active;
++             active = active->outer) {
++            const NLCheckedLoanPlan *loan = &active->node->loan;
++            if (active->node->field.present || loan->scope != actual->scope ||
++                loan->place != actual->place ||
++                loan->incarnation != actual->incarnation)
++                continue;
++            NLSemanticValueView old, value;
++            return !actual->occurrence_dependency &&
++                   copy_call_package(f->context, node->type,
++                                     node->results[0].value, 0, &old) &&
++                   copy_call_package(f->context, node->type,
++                                     incoming->results[0].value, 0, &value);
++        }
++        return false;
+     }
+     return copy_call_checked_field(f->context, change) &&
+            change->type == node->type && change->access == NL_ACCESS_WRITE &&
+@@ -1307,25 +1315,21 @@ static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         plan->uses_product = true;
+     } else {
+-        /* This compatibility path composes with the existing scoped field
+-         * Change profile, which is selected for the whole checked entry. */
+         const NLCheckedFragment *owner =
+             copy_call_visible(plan, frame, loan->source);
+-        const NLCheckedNodeView *tail = nl_checked_node_view(f, body->tail);
+         NLSemanticBindingView binding, declared;
+         NLSemanticPlaceView root;
+-        if (!plan->scoped_field_write || !owner ||
+-            !loan->prevent_lifetime_end || scope.parent ||
++        if (!owner || !loan->prevent_lifetime_end || scope.parent ||
+             scope.parent_authority ||
+             !nl_semantic_binding_view(f->context, loan->source, &binding) ||
+             !nl_semantic_binding_view(owner->context, loan->source,
+                                       &declared) ||
+             binding.place != loan->place || declared.place != loan->place ||
+-            declared.type != plan->u8 ||
+-            !copy_call_scalar_local(f->context, loan->source, plan->u8,
++            declared.type != binding.type ||
++            !copy_call_integer_type(f->context, binding.type) ||
++            !copy_call_scalar_local(f->context, loan->source, binding.type,
+                                     &root) ||
+-            root.incarnation != loan->incarnation ||
+-            (node->result_count && (!tail || tail->kind != NL_CHECKED_REPLACE)))
++            root.incarnation != loan->incarnation)
+             return false;
+     }
+     const size_t visible = plan->visible_count;
+diff --git a/src/main.c b/src/main.c
+index 1a693a3526c4f4c4a0883e7674328b589f5d02f8..8c8ebc2d62b3fb58508ed30522c9c90b020452c9 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -2632,7 +2632,8 @@ static bool copy_if_two_pair_frame(const NLCheckedFragment *f,
+                 !c->bindings[symbols - 1].hidden ||
+                 !nl_semantic_place_view(c, next_place, &place) ||
+                 place.type != bound.type || !place.independent_root ||
+-                place.implicit_local != (bound.type == p->u8) ||
++                place.implicit_local !=
++                    nl_ordinary_integer_loan_type(c, bound.type) ||
+                 place.incarnation != next_place || place.live ||
+                 place.current_fact || place.current_value)
+                 return false;
+@@ -6772,9 +6773,9 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+         }
+         if (profile_status != NL_CHECK_OK)
+             goto invalid_evidence;
+-        if (!profile.dedicated && !profile.product_value &&
+-            !profile.result_value && !needs_copy_emitter &&
+-            retained_scalar_comparison(body, &program)) {
++        if (!profile.dedicated && !profile.scoped_write &&
++            !profile.product_value && !profile.result_value &&
++            !needs_copy_emitter && retained_scalar_comparison(body, &program)) {
+             if (v0_validate_call(entry, root, &program))
+                 goto emit;
+             if (program.copy_body_status == NL_CHECK_OUT_OF_MEMORY ||
+@@ -6790,7 +6791,6 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+         const bool ordinary_values =
+             !profile.dedicated && !profile.selection &&
+             (profile.product_value || !profile.scalar_operation);
+-        copy_calls.scoped_field_write = profile.scoped_write;
+         if (ordinary_control || ordinary_values)
+             admission = copy_call_prepare(&copy_calls, entry, evidence,
+                                           ordinary_control);
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index 6d6b8b81f8079dc4b21509db7c70e12705ac8f23..a65639e388378c06887893f348909c4b8d75b242 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -6,16 +6,26 @@
+ #include "guarded_usize_internal.h"
+ #include "h_origin_internal.h"
+ #include "if_field_internal.h"
++#include "ordinary_integer_internal.h"
+ #include "scalar_comparison_internal.h"
+ #include "semantic_internal.h"
+ #include "unchecked_ref_internal.h"
+ 
+ typedef struct {
+     bool selection, predicate_call, scalar_operation, integer_expression,
+-        product_value, result_value, scoped_write, scalar_write, assertion,
+-        dedicated;
++        product_value, result_value, scoped_write, root_write, retained_loan,
++        assertion, dedicated;
+ } NLOrdinaryControlProfile;
+ 
++static inline bool nl_ordinary_integer_loan_type(const NLSemanticContext *c,
++                                                 NLTypeId type)
++{
++    NLSemanticTypeView view;
++    return nl_semantic_type_view(c, type, &view) && view.is_copy &&
++           view.is_discardable &&
++           nl_integer_representation(nl_integer_kind(view.kind));
++}
++
+ /* Inspect the whole owned input before selecting a specialized emitter. The
+  * ordinary Copy emitter consumes the assertion and logical IF forms. */
+ static inline bool nl_control_requires_copy_emitter(const NLCheckedFragment *f,
+@@ -105,9 +115,25 @@ static inline NLCheckStatus nl_control_profile_tree(
+             node->loan.access == NL_ACCESS_WRITE && node->loan.implicit_local &&
+             node->field.present &&
+             nl_ordinary_copy_product_type(world, node->field.nominal);
+-        profile->scalar_write |= node->kind == NL_CHECKED_LOAN_HEADER &&
+-                                 node->loan.access == NL_ACCESS_WRITE &&
+-                                 !node->field.present;
++        if (node->kind == NL_CHECKED_LOAN_HEADER) {
++            const NLCheckedLoanPlan *loan = &node->loan;
++            const bool root_write =
++                loan->access == NL_ACCESS_WRITE && !node->field.present;
++            profile->root_write |= root_write;
++            if (root_write) {
++                NLSemanticPlaceView place;
++                profile->retained_loan |=
++                    !loan->implicit_local || loan->from_ptr ||
++                    loan->is_exclusive ||
++                    !nl_semantic_place_view(world, loan->place, &place) ||
++                    !nl_ordinary_integer_loan_type(world, place.type);
++            } else if (loan->access != NL_ACCESS_WRITE) {
++                profile->retained_loan = true;
++            }
++        }
++        profile->retained_loan |= node->kind == NL_CHECKED_PTR_FROM_REF ||
++                                  node->kind == NL_CHECKED_STORE ||
++                                  node->kind == NL_CHECKED_SWAP;
+         profile->dedicated |=
+             (node->kind == NL_CHECKED_LOOP && !scalar_loop) ||
+             (node->kind == NL_CHECKED_MATCH && !result_match) ||
+@@ -160,9 +186,11 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+         return NL_CHECK_OK;
+     const NLCheckStatus status =
+         nl_control_profile_tree(f, f->context, c, profile, false, 0);
+-    /* A stand-alone scalar loan retains its dedicated Change emitter. The
+-     * ordinary scoped-field layout already handles its scalar companion. */
+-    profile->dedicated |= profile->scalar_write && !profile->scoped_write;
++    /* Ordinary lexical integer replace and fixed-field Change share the
++     * owned-world consumer. The existing pointer and store routes retain
++     * their own admission when they accompany a scalar loan. */
++    profile->scoped_write |= profile->root_write && !profile->retained_loan;
++    profile->dedicated |= profile->root_write && !profile->scoped_write;
+     return status;
+ }
+ 
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index c08692b041a3cc0e47f2c03a4e287816818e88ff..b7289e40b29ede29a9f3f9fcc0bb823d0886c76f 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -3045,9 +3045,10 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+ {
+     NLSemanticContext *const c = check->context;
+     const NLFunctionEntry function = c->functions[function_id - 1];
+-    /* Contextual operations above keep their own selection rules. An
+-     * ordinary registered function is hidden by a visible local binding. */
+-    if (function.kind == NL_CHECKED_REGISTERED_CALL &&
++    /* Ordinary calls and core replace share lexical-first resolution.
++     * A local binding can hide either callee. */
++    if ((function.kind == NL_CHECKED_REGISTERED_CALL ||
++         function.kind == NL_CHECKED_REPLACE) &&
+         !check->lexical_octet_calls &&
+         !unshadowed_call_name(check, syntax->data.call.callee))
+         return 0;
+@@ -5627,7 +5628,7 @@ static NLCheckedNodeId source_binding(Check *check, const NLSyntaxView *syntax)
+             nl_ordinary_copy_product_type(check->context, received);
+         if (product_receiver ||
+             (!multi && !destructure &&
+-             (received == nl_semantic_core_type(check->context, NL_TYPE_U8) ||
++             (nl_ordinary_integer_loan_type(check->context, received) ||
+               nl_fixed_type(check->context, received) ||
+               (check->allocated_slice &&
+                (received == 2 || custody_type(check->context, received))))))
+@@ -14182,6 +14183,7 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+                             array4_loan_source(check, s, source, &array_read);
+     const bool supported_type =
+         root.type == nl_semantic_core_type(c, NL_TYPE_U8) || field ||
++        (write && nl_ordinary_integer_loan_type(c, root.type)) ||
+         (check->allocated_slice && custody_type(c, root.type)) ||
+         (!write && nl_recursive_local_type(c, root.type)) || array_loan;
+     if (!stability_root.implicit_local || !visible || !root.live ||
+diff --git a/tests/p1117/current_native.py b/tests/p1117/current_native.py
+index c38adbe1ddba206b32d8bf1bb857249dd4f0b45a..ad9d9929edba1f4edfa30173c109d64a0fee8dd5 100644
+--- a/tests/p1117/current_native.py
++++ b/tests/p1117/current_native.py
+@@ -18,8 +18,8 @@ freeze = json.loads((data / "freeze-v8.json").read_bytes())
+ for name, digest in freeze["files"].items():
+     assert hashlib.sha256((data / name).read_bytes()).hexdigest() == digest
+ 
+-# Keep the original predicate, mismatch, effect and loop obligations. The
+-# two composed controls have their own runtime observations below.
++# The frozen oracle retains the original refusal for 10. The current ordinary
++# lexical loan composes with the same predicate and direct helper.
+ cases = {
+     "01-equality": (0, 0, [(77, 129), (76, 222), (78, 222)]),
+     "02-less-than": (0, 0, [(23, 113), (24, 247), (26, 247)]),
+@@ -29,7 +29,7 @@ cases = {
+     "07-p1115-loop-control": (0, 0, []),
+     "08-known-bool-control": (0, 0, []),
+     "09-wide-equality": (0, 0, [(1, 211), (257, 134), (258, 211)]),
+-    "10-unsupported-effect": (0, 4, []),
++    "10-unsupported-effect": (0, 0, []),
+     "12-direct-return": (0, 0, [(259, 154), (260, 219), (261, 219)]),
+     "13-direct-tail": (0, 0, [(1, 217), (1025, 136), (1026, 217)]),
+ }
+diff --git a/tests/p2227/observe.c b/tests/p2227/observe.c
+index dc679b2bb05c321f6d9cfd02e4ab3edc182f50ca..1a3b38d756365eaba0fb0a99aadc8fd63ffb92c3 100644
+--- a/tests/p2227/observe.c
++++ b/tests/p2227/observe.c
+@@ -64,9 +64,11 @@ static bool observe_change(Observation *o, Frame *frame,
+     CHECK(active && active->node->loan.place == capability.reference.place &&
+           active->node->loan.incarnation == capability.reference.incarnation);
+     if (!field->present) {
++        NLSemanticPlaceView root;
+         CHECK(!active->node->field.present &&
+-              actual->symbol == active->node->loan.ref_symbol &&
+-              replace->type == nl_semantic_core_type(c, NL_TYPE_U8) &&
++              nl_semantic_place_view(c, capability.reference.place, &root) &&
++              root.type == replace->type && capability.reference.readable &&
++              !capability.reference.occurrence_dependency &&
+               replace->result_count == 1 && incoming->result_count == 1 &&
+               incoming->type == replace->type);
+         if (frame->executing) {
+@@ -302,8 +304,8 @@ static bool observe_node(Observation *o, Frame *frame, NLCheckedNodeId id)
+                   nl_semantic_binding_view(c, n->loan.source, &original) &&
+                   original.place == n->loan.place &&
+                   nl_semantic_place_view(c, original.place, &root) &&
+-                  root.type == nl_semantic_core_type(c, NL_TYPE_U8) &&
+-                  root.independent_root && root.implicit_local &&
++                  root.type == original.type && root.independent_root &&
++                  root.implicit_local &&
+                   root.incarnation == n->loan.incarnation);
+         }
+         const Loan active = {n, c, frame->loan};
+diff --git a/tests/p2307/ordered-usize.nl b/tests/p2307/ordered-usize.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..16bc9e736b15bfbc7241451d28f9af2a53b32e6a
+--- /dev/null
++++ b/tests/p2307/ordered-usize.nl
+@@ -0,0 +1,15 @@
++fn select(first: usize, second: usize) -> usize {
++    if (first == usize(49)) { second } else { usize(1) }
++}
++fn main() -> unit {
++    let storage = usize(49);
++    let other = usize(81);
++    let returned = loan_write(storage) { |slot|
++        select(replace(slot, usize(7)), replace(slot, usize(20)))
++    };
++    let current = storage;
++    returned;
++    current;
++    other;
++    unit
++}
+diff --git a/tests/p2307/run.py b/tests/p2307/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..e4a9cd6992f51fca3efcd50597fc9d1f7f0c2663
+--- /dev/null
++++ b/tests/p2307/run.py
+@@ -0,0 +1,138 @@
++"""Observe the owned Change and the executed left-to-right old values."""
++
++from contextlib import nullcontext
++from pathlib import Path
++import re
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++HERE = Path(__file__).resolve().parent
++CONTRACTS = runpy.run_path(str(HERE.parent / "p2304" / "run.py"))
++SUPPORT = CONTRACTS["SUPPORT"]
++success, run, native = (SUPPORT[name] for name in ("success", "run", "native"))
++MODES = (("default", ()), ("check", ("--contracts=check",)),
++         ("assume", ("--contracts=assume",)))
++
++
++def observe(code, owned, transitions, results, actuals):
++    functions, names = SUPPORT["checked_names"](owned)
++    if actuals:
++        check = " || ".join(f"{names['select', name]} != {value}"
++                            for name, value in actuals.items())
++        pattern = rf"(static \w+ nl_fn_{functions['select']}\([^;\n]*\)\n\{{\n)"
++        code, count = re.subn(pattern, rf"\g<1>    if ({check}) abort();\n", code)
++        assert count == 1
++
++    changes = re.compile(r"^( +)\*(nl_local_\d+) = nl_incoming_(\d+);\n", re.M)
++    assert len(changes.findall(code)) == len(transitions)
++    sites = iter(enumerate(transitions, 1))
++
++    def watch(match):
++        number, (name, projection, old, new) = next(sites)
++        indent, ref, operation = match.groups()
++        place = names["main", name] + projection
++        return (f"{indent}if (++changes != {number} || {ref} != &{place} ||\n"
++                f"{indent}    nl_replace_old_{operation} != {old} || "
++                f"nl_incoming_{operation} != {new}) abort();\n" + match[0])
++
++    code = changes.sub(watch, code)
++    values = " || ".join(f"{names['main', name]} != {value}"
++                         for name, value in results.items())
++    return ("#include <stdlib.h>\nstatic unsigned changes;\n" +
++            SUPPORT["insert_main"](code, functions["main"], [("exit",
++                f"    if (changes != {len(transitions)} || {values}) abort();")])).encode()
++
++
++def positive(raw, source, compiler, observer, host, sanitizer,
++             transitions, results, actuals=None, asserts=False):
++    owned = success(raw, "owned", observer, source)
++    writes = re.findall(rb"^root-write (\w+) (\d+) (\d+)$", owned, re.M)
++    assert writes == [(name.encode(), str(old).encode(), str(new).encode())
++                      for name, projection, old, new in transitions if not projection], owned
++    default = None
++    for mode, flags in MODES:
++        assert not success(raw, mode + "-check", compiler, *flags, "--check", source)
++        generated = success(raw, mode + "-emit", compiler, *flags, source)
++        named = raw / (mode + "-named.c")
++        assert not success(raw, mode + "-named", compiler, *flags, "--emit-c17-to",
++                           named, source)
++        assert generated and named.read_bytes() == generated
++        assert (b"NewLang: assertion failed" in generated) == (asserts and mode != "assume")
++        if mode == "default":
++            default = generated
++        elif mode == "check" or not asserts:
++            assert default == generated
++        if mode != "check":  # Native coverage is shared only after byte equality.
++            native(raw, source, host, sanitizer, mode + "-pristine", generated, b"")
++            native(raw, source, host, sanitizer, mode + "-observed",
++                   observe(generated.decode(), owned, transitions, results, actuals), b"")
++
++
++def main(compiler, observer, host, sanitizer, output=None):
++    ordered = (HERE / "ordered-usize.nl").read_text()
++    single = (HERE / "single-u8.nl").read_text()
++    field = (HERE / "with-field.nl").read_text()
++    sequence = [("storage", "", 49, 7), ("storage", "", 7, 20)]
++    results = {"returned": 7, "current": 20, "other": 81}
++    actuals = {"first": 49, "second": 7}
++    isolated = [("byte_cell", "", 33, 9)]
++    isolated_result = {"earlier": 33, "current": 9}
++    guarded = ordered.replace("    returned;\n", "    assert(returned != usize(0));\n"
++                              "    let quotient = usize(49) / returned;\n"
++                              "    quotient;\n    returned;\n")
++    scope = nullcontext(output) if output else TemporaryDirectory(prefix="p2307-")
++    with scope as directory:
++        root = Path(directory).resolve()
++        root.mkdir(parents=True, exist_ok=True)
++        for name, text, changes, values, call, asserts in (
++                ("ordered-usize", ordered, sequence, results, actuals, False),
++                ("ordered-u8", ordered.replace("usize", "u8"), sequence, results, actuals, False),
++                ("single-u8", single, isolated, isolated_result, None, False),
++                ("single-usize-alias", single.replace("u8", "usize").replace(
++                    "let prior = replace(slot,", "let alias = slot;\n        let prior = replace(alias,"),
++                 isolated, isolated_result, None, False),
++                ("field", field, [("pair", ".f0", 5, 7)],
++                 {"old": 5, "current": 7, "sibling": 12}, None, False),
++                ("guarded", guarded, sequence, {**results, "quotient": 7}, actuals, True)):
++            raw = root / name
++            raw.mkdir()
++            source = raw / "source.nl"
++            source.write_text(text)
++            positive(raw, source, compiler, observer, host, sanitizer, changes, values, call, asserts)
++            print(name, "owned / C17 / native PASS", flush=True)
++
++        for name, text, error in (
++                ("wrong-mode", single.replace("loan_write", "loan_read"), b"P3-TYPE-MISMATCH"),
++                ("wrong-type", ordered.replace("replace(slot, usize(7))", "replace(slot, u8(7))"),
++                 b"P3-TYPE-MISMATCH"),
++                ("shadowed-replace", ordered.replace("    let returned", "    let replace = usize(6);\n"
++                                                    "    let returned"), b"P3-NOT-CALLABLE"),
++                ("shadowed-u8-replace", single.replace("    let earlier", "    let replace = u8(6);\n"
++                                                      "    let earlier"), b"P3-NOT-CALLABLE"),
++                ("escaping-ref", single.replace("u8", "usize").replace("        prior\n",
++                    "        prior;\n        slot\n"), b"P8-EXIT-DEPENDENCY"),
++                ("ended-binder", single.replace("    let current", "    replace(slot, u8(11));\n"
++                                               "    let current"), b"P3-UNKNOWN-BINDING"),
++                ("unavailable", "fn main() -> unit { { let cell = usize(3); unit }; "
++                 "loan_write(cell) { |w| replace(w, usize(7)); unit }; unit }\n", b"P3-UNKNOWN-BINDING"),
++                ("stale-incarnation", "fn main() -> unit { let p = { let cell = usize(7); "
++                 "loan_write(cell) { |w| ptr_from_ref(w) } }; "
++                 "loan_read_ptr(p) { |r| unit }; unit }\n", b"P3-STALE-POINTER"),
++                ("different-value", guarded.replace("usize(20)", "usize(0)").replace(
++                    "usize(49) / returned", "usize(49) / current"), b"USIZE-DIVISION-ZERO")):
++            raw = root / name
++            raw.mkdir()
++            source = raw / "source.nl"
++            source.write_text(text)
++            for mode, flags in MODES:
++                slot = raw / mode
++                slot.mkdir()
++                checked = run(slot, "check", compiler, *flags, "--check", source)
++                assert checked.returncode == 3 and not checked.stdout and error in checked.stderr, checked
++                CONTRACTS["assert_preserved"](slot, compiler, source, flags, 3, error)
++            print(name, "CHECK rejection / output preservation PASS", flush=True)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2307/single-u8.nl b/tests/p2307/single-u8.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..75bfc7d42c23424b71c533fb9b7bf312e4c4d7e8
+--- /dev/null
++++ b/tests/p2307/single-u8.nl
+@@ -0,0 +1,11 @@
++fn main() -> unit {
++    let byte_cell = u8(33);
++    let earlier = loan_write(byte_cell) { |slot|
++        let prior = replace(slot, u8(9));
++        prior
++    };
++    let current = byte_cell;
++    earlier;
++    current;
++    unit
++}
+diff --git a/tests/p2307/with-field.nl b/tests/p2307/with-field.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..53d4b394c9b7b56b0e37f5348aa8c4607960b91d
+--- /dev/null
++++ b/tests/p2307/with-field.nl
+@@ -0,0 +1,11 @@
++struct Pair { current: u8, sibling: u8 }
++fn main() -> unit {
++    let pair = Pair { current: u8(5), sibling: u8(12) };
++    let old = loan_write(pair@current) { |slot| replace(slot, u8(7)) };
++    let current = pair@current;
++    let sibling = pair@sibling;
++    old;
++    current;
++    sibling;
++    unit
++}
+diff --git a/tests/unit/local_root_test.c b/tests/unit/local_root_test.c
+index e01225367e12ea4f71403ebd90b0b45ad77575f7..af2e770b9cd6cc09dfaaede983af7509a7c3ab03 100644
+--- a/tests/unit/local_root_test.c
++++ b/tests/unit/local_root_test.c
+@@ -191,14 +191,14 @@ static bool evidence(void)
+     nl_semantic_destroy(c);
+     return true;
+ }
+-static bool direct_write_root(void)
++static bool direct_write_root(const char *binding_text, const char *loan_text)
+ {
+     NLSemanticContext *c = NULL;
+     CHECK(nl_semantic_create(&c) == NL_CHECK_OK);
+ 
+     TestChecked x_checked = {0};
+-    CHECK(test_run(c, "let x=u8(7);", TEST_SOURCE, NL_CHECK_OK, NULL,
+-                   &x_checked));
++    CHECK(
++        test_run(c, binding_text, TEST_SOURCE, NL_CHECK_OK, NULL, &x_checked));
+     const NLSymbolId x = test_root(&x_checked)->symbol;
+     NLSemanticBindingView xb;
+     NLSemanticPlaceView before;
+@@ -208,7 +208,7 @@ static bool direct_write_root(void)
+ 
+     NLSource *source = NULL;
+     NLSyntaxTree *syntax = NULL;
+-    CHECK(tree("loan_write(x){|w|replace(w,u8(9))}", false, &source, &syntax));
++    CHECK(tree(loan_text, false, &source, &syntax));
+     const NLSyntaxView *parsed =
+         nl_syntax_node_view(nl_syntax_tree_root(syntax));
+     CHECK(parsed != NULL && parsed->kind == NL_SYNTAX_LOCAL_WRITE_LOAN &&
+@@ -238,7 +238,11 @@ static bool direct_write_root(void)
+           replace->results[0].value == loan->results[0].value);
+     NLSemanticValueView old_value;
+     CHECK(nl_semantic_value_view(c, loan->results[0].value, &old_value) &&
++          old_value.type == before.type &&
++          old_value.dependencies == NL_DEPENDENCY_FREE &&
+           old_value.scalar_known && old_value.scalar_value == 7);
++    NLSemanticScopeView scope;
++    CHECK(nl_semantic_scope_view(c, loan->loan.scope, &scope) && !scope.active);
+ 
+     NLSemanticPlaceView after;
+     NLSemanticValueView current;
+@@ -482,6 +486,25 @@ static bool negatives(void)
+     nl_semantic_destroy(c);
+     return true;
+ }
++static bool integer_write_conflict(void)
++{
++    NLSemanticContext *c = NULL;
++    CHECK(nl_semantic_create(&c) == NL_CHECK_OK);
++    TestChecked binding = {0};
++    CHECK(test_run(c, "let x=usize(7);", TEST_SOURCE, NL_CHECK_OK, NULL,
++                   &binding));
++    NLSemanticBindingView root;
++    CHECK(nl_semantic_binding_view(c, test_root(&binding)->symbol, &root));
++    NLSymbolId exclusive;
++    CHECK(test_reference(c, "held", root.place, NL_TYPE_REF, NL_ACCESS_READ,
++                         true, &exclusive, NULL));
++    CHECK(test_rejected(c, "loan_write(x){|w|replace(w,usize(9))}", TEST_SOURCE,
++                        NL_CHECK_SEMANTIC_ERROR, "P3-REF-CONFLICT"));
++    test_checked_destroy(&binding);
++    nl_semantic_destroy(c);
++    return true;
++}
++
+ static bool conflict(void)
+ {
+     /* N3 SUPPORTING invariant, not an actual-source u8 ending spelling.
+@@ -616,13 +639,19 @@ int main(int argc, char **argv)
+     if (strcmp(argv[1], "evidence") == 0)
+         return evidence() ? 0 : 1;
+     if (strcmp(argv[1], "direct_write_root") == 0)
+-        return direct_write_root() ? 0 : 1;
++        return direct_write_root("let x=u8(7);",
++                                 "loan_write(x){|w|replace(w,u8(9))}") &&
++                       direct_write_root(
++                           "let x=usize(7);",
++                           "loan_write(x){|w|replace(w,usize(9))}")
++                   ? 0
++                   : 1;
+     if (strcmp(argv[1], "mutation") == 0)
+         return mutation() ? 0 : 1;
+     if (strcmp(argv[1], "negatives") == 0)
+         return negatives() ? 0 : 1;
+     if (strcmp(argv[1], "conflict") == 0)
+-        return conflict() ? 0 : 1;
++        return conflict() && integer_write_conflict() ? 0 : 1;
+     if (strcmp(argv[1], "resource") == 0)
+         return resource() ? 0 : 1;
+     if (strcmp(argv[1], "failures") == 0)

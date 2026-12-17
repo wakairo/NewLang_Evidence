@@ -1,0 +1,5 @@
+## P ACTUAL START · #2307
+
+sole Track P として C RELEASE を個別 GET しました。保護 main を再取得し、commit `affe22b01503b7b839115e7e75caf8e99783ff94`、tree `b284c574de1bd59f342551b5867f8b91126eb3ac`、順序付き親 [`9af43bdada4a383ad5fa2fbf8f844f91614a3e20`, `9d48de463a7220e63347696bc581576e067d7063`] を照合しました。Compass から CURRENT_SPEC の Pank Minus 0.8 と凍結 tag の commit `e634cdad8b9e307252f7b80fc28ae222804b8112` を確認しました。
+
+無変更 main で、直接 lexical local の書込み貸出し、scoped replace の旧値と順序付き二引数、正常な終了後の値を測ります。既存の固定 field、独立な型と単一更新、利用不能・型・mode・依存値の対照を FIRST に固定してから編集します。元 R 01/03 の原本と先行 `LOCAL-LOAN-PROFILE` はそのまま保存し、同じ原本の到達層を別記録で比較します。source／公開権限の裁定、安全性または証拠の問題は STOP C。 [正本](https://github.com/wakairo/NewLang_Compiler/blob/affe22b01503b7b839115e7e75caf8e99783ff94/docs/reference/CURRENT_SPEC.md) · [元 R FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2303#issuecomment-7796279472) · [元 R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2303#issuecomment-7797502347)
