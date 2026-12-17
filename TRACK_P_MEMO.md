@@ -10,6 +10,16 @@
 
 #2300 の対象は既存の減算と除算単独。同じ `usize` carry または不変 Copy の下限が、実初期値と全到達 Continue で閉じる場合に限る。[固定 FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2300#issuecomment-7793544569)
 
+## #2300／#2301 の振り返り（2026-12-17 採用）
+
+選定された単一 `usize` carry の下限を、既存の減算と除算単独が使う共通の値域照会に載せた。CHECK は実初期値と同じ loop の全到達 `Continue` で閉包を確認し、C17 は所有する証拠と値の由来を再照合する。減算専用の CHECK と C17 の下限処理は共通照会に置き換えた。検証した範囲は、既存照会で到達性を判定でき、実後退値が既知定数または同値 Copy の範囲。減算も局所 `assert` もない除算を通し、固定後の第2 slot・比較反転・Copy も production 差分ゼロで通した。C は同じ HEAD で剰余への置換を実測した。[固定 FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2300#issuecomment-7793544569) · [P HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2300#issuecomment-7794274190) · [C 比較](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7794625607)
+
+**公開前に拾えた所見。** 案Aのコード先行レビューで、関数本体への所属条件が、すでに適格な公開 source-fragment CHECK の値域照会まで遮っていることを確認した。基点と私有初版を比較し、減算は下限を取得し、除算が未証明で拒否される差を特定した。修復では所属条件を既存の除外照会に置き、共通照会は適格な fragment から使えるようにした。同じ入口で owned 下限とゼロ `Continue` の拒否を再確認した。#2294 で公開後に出た入口と値域の干渉を、今回は公開前に見つけられた。[案Aと再確認](https://github.com/wakairo/NewLang_Evidence/blob/6abf16ab0b57fd19f38852a1470f1c06446f765a/p2300-loop-range-facts/internal-review.md) · [#2294 の指摘](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7764229625)
+
+**公開後の確認と所要時間。** 私有初版に対する production 修復1巡、公開1版、公開後修正0巡。採用 HEAD `f644a30` の production 4パスは +198／−107、全8パスは +375／−110。公開後は独立 F のコード先行審査が PASS、独立 R は固定原本の正例4件と負例2件が予測どおり。既存2件は拒否と出力保全を維持し、診断箇所が演算の前提から後退辺の閉包に移った。ACTUAL（02:58:43 UTC）から採用（04:28:02 UTC）まで1時間29分19秒、公開（03:40:41 UTC）から採用まで47分21秒。R FINAL（04:03:25 UTC）から最後の必須 CI 成功（04:26:45 UTC）まで23分20秒。PR 必須8件、採用済み main `9af43bd` の FULL／PARTIAL も成功。前回 #2298 は公開4版・修復3巡・公開から採用まで3時間18分37秒。実装範囲と待ち時間の条件が異なるため、公開前レビュー単独の時間短縮効果は未測定。[差分](https://github.com/wakairo/NewLang_Compiler/compare/2f55d52a77a15412ea9254783a0d17c20560482f...f644a3091f61eb86aaf3b7a168ba25eb65d6d09d) · [F FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2302#issuecomment-7794632016) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2299#issuecomment-7794643570) · [採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2300#issuecomment-7795122861) · [main FULL](https://github.com/wakairo/NewLang_Compiler/actions/runs/49975892969) · [main PARTIAL](https://github.com/wakairo/NewLang_Compiler/actions/runs/49975892954)
+
+**次に残す運用。** 共通照会の移行時は、コード先行レビューで旧条件の適用先を読んだ上で、同じ根拠を別の適格な入口へ通す。第2の消費者は第1の消費者による証明の起動を外して測る。固定後は操作か入口を一つずつ替えて、正例・隣接拒否・最初に止まる層を記録する。組合せの試験は、条件同士が干渉し得る箇所に絞る。P1227 は前の実行の生成先との衝突で通常全件の初回セットアップが停止した。原ログを保存し、出力を隔離して同じ tree で通常1,549件、ASan/LSan・UBSan は関連の各20件を確認した。次の全件再実行では、出力先を再利用するテストの生成先を起動前に確認し、既存の証拠を退避してから試験を始める。[初回ログと最終計測](https://github.com/wakairo/NewLang_Evidence/tree/6abf16ab0b57fd19f38852a1470f1c06446f765a/p2300-loop-range-facts)
+
 ## #2297 採用後に記した対策（履歴）
 
 現行仕様と C の固定条件から、初版で満たすべき規則を短く書く。既存の入口・consumer の照合、失敗時の出力・状態保全、独立 R の FIRST を引き続き使う。[Compass](https://github.com/wakairo/NewLang_Compiler/blob/2f55d52a77a15412ea9254783a0d17c20560482f/docs/NewLang_Project_Compass.md)
