@@ -1,0 +1,314 @@
+diff --git a/src/main.c b/src/main.c
+index d004b201abcebecefa96675d32c1ece5a2450669..1a693a3526c4f4c4a0883e7674328b589f5d02f8 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -7109,11 +7109,16 @@ static int emit_c17_to(const char *output, const char *source)
+ int main(int argc, char **argv)
+ {
+     bool explicit_contracts = false, assume_contracts = false;
++    /* Embedded callers may supply exactly argc slots. Keep that vector intact.
++     */
++    const char *arguments[4] = {NULL};
+     int positional = 1;
+     for (int i = 1; i < argc; ++i) {
+         static const char option[] = "--contracts=";
+         if (strncmp(argv[i], option, sizeof(option) - 1) != 0) {
+-            argv[positional++] = argv[i];
++            if (positional < 4)
++                arguments[positional] = argv[i];
++            ++positional;
+             continue;
+         }
+         const char *mode = argv[i] + sizeof(option) - 1;
+@@ -7129,44 +7134,45 @@ int main(int argc, char **argv)
+         assume_contracts = assume;
+     }
+     argc = positional;
+-    argv[argc] = NULL;
+     if (explicit_contracts && argc == 1)
+         return report_error("P0-CLI-ARGUMENT", "contracts mode needs a source",
+                             "use --help", 2);
+-    if (argc == 1 || (argc == 2 && strcmp(argv[1], "--help") == 0)) {
++    if (argc == 1 || (argc == 2 && strcmp(arguments[1], "--help") == 0)) {
+         return fputs(help, stdout) >= 0 && fflush(stdout) == 0 ? 0 : 1;
+     }
+-    if (argc == 3 && strcmp(argv[1], "--check") == 0 && argv[2][0] != '-') {
+-        return compile_v0(argv[2], true, NULL);
++    if (argc == 3 && strcmp(arguments[1], "--check") == 0 &&
++        arguments[2][0] != '-') {
++        return compile_v0(arguments[2], true, NULL);
+     }
+-    if (argc == 4 && strcmp(argv[1], "--emit-c17-to") == 0 &&
+-        argv[2][0] != '-' && argv[3][0] != '-') {
+-        return assume_contracts
+-                   ? emit_c17_to_with_contracts(argv[2], argv[3], true)
+-                   : emit_c17_to(argv[2], argv[3]);
++    if (argc == 4 && strcmp(arguments[1], "--emit-c17-to") == 0 &&
++        arguments[2][0] != '-' && arguments[3][0] != '-') {
++        return assume_contracts ? emit_c17_to_with_contracts(arguments[2],
++                                                             arguments[3], true)
++                                : emit_c17_to(arguments[2], arguments[3]);
+     }
+-    if (argc == 4 && strcmp(argv[1], "--experimental-c17-u8-export") == 0 &&
+-        argv[3][0] != '-') {
++    if (argc == 4 &&
++        strcmp(arguments[1], "--experimental-c17-u8-export") == 0 &&
++        arguments[3][0] != '-') {
+         if (assume_contracts)
+             return report_error("P0-CLI-CONTRACTS",
+                                 "assume mode requires an ordinary entry",
+-                                argv[1], 2);
+-        return compile_v0(argv[3], false, argv[2]);
++                                arguments[1], 2);
++        return compile_v0(arguments[3], false, arguments[2]);
+     }
+     if (argc != 2) {
+         return report_error("P0-CLI-ARGUMENT", "expected exactly one argument",
+                             "use --help for usage", 2);
+     }
+-    if (strcmp(argv[1], "--version") == 0) {
++    if (strcmp(arguments[1], "--version") == 0) {
+         return fputs("newlangc 0.1.0 (P0 bootstrap)\n", stdout) >= 0 &&
+                        fflush(stdout) == 0
+                    ? 0
+                    : 1;
+     }
+-    if (argv[1][0] == '-') {
+-        return report_error("P0-CLI-OPTION", "unknown option", argv[1], 2);
++    if (arguments[1][0] == '-') {
++        return report_error("P0-CLI-OPTION", "unknown option", arguments[1], 2);
+     }
+     return assume_contracts
+-               ? compile_v0_with_contracts(argv[1], false, NULL, true)
+-               : compile_v0(argv[1], false, NULL);
++               ? compile_v0_with_contracts(arguments[1], false, NULL, true)
++               : compile_v0(arguments[1], false, NULL);
+ }
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index c351773a1917f2696f7746c332e9e7f8c80e17a3..c08692b041a3cc0e47f2c03a4e287816818e88ff 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4844,11 +4844,6 @@ static bool assertion_operand_syntax(const NLSyntaxView *node)
+     case NL_SYNTAX_ADDR_INEQUALITY:
+     case NL_SYNTAX_USIZE_LESS_THAN:
+     case NL_SYNTAX_USIZE_ORDERING:
+-    case NL_SYNTAX_USIZE_ADDITION:
+-    case NL_SYNTAX_USIZE_SUBTRACTION:
+-    case NL_SYNTAX_USIZE_MULTIPLICATION:
+-    case NL_SYNTAX_USIZE_DIVISION:
+-    case NL_SYNTAX_USIZE_REMAINDER:
+     case NL_SYNTAX_LOGICAL_IF:
+     case NL_SYNTAX_SHORT_CIRCUIT_BOOL:
+         return true;
+@@ -4876,8 +4871,8 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+     if (check->assertion_condition && !assertion_operand_syntax(node)) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, node->span,
+              "ASSERT-CONDITION-PROFILE",
+-             "assert condition requires selected operators and local Copy "
+-             "reads");
++             "assert condition requires selected comparisons, logical "
++             "operators, literals or local Copy reads");
+         --check->depth;
+         return 0;
+     }
+diff --git a/tests/p2271/bounds_followup.py b/tests/p2271/bounds_followup.py
+index 1680d3ed45047392d833fb82e4c290ac5650419f..16eacac8dea4e6a0d66c7cc3b04c1edcebe87fe2 100644
+--- a/tests/p2271/bounds_followup.py
++++ b/tests/p2271/bounds_followup.py
+@@ -89,7 +89,8 @@ fn main() -> unit {
+                   "    x + u8(1)", formals="x: u8, take: bool",
+                   actuals="u8(254), usize(1) == usize(1)"), 255)
+ 
+-    conjunction = "assert(x < u8(255) && { x + u8(1) } == u8(255));\n    x"
++    conjunction = ("let condition = x < u8(255) && { x + u8(1) } == u8(255);\n"
++                   "    assert(condition);\n    x")
+     yield "and-reached-bounded", scalar(conjunction), 254
+     yield "and-skips-overflow", scalar(conjunction, value=255), None
+     yield "and-reaches-false", scalar(conjunction, value=253), None
+@@ -102,19 +103,24 @@ fn main() -> unit {
+     yield ("or-possible-overflow", scalar(disjunction.replace("x >=", "x <"), value=255),
+            "INTEGER-ARITHMETIC-PRECISION")
+     yield ("or-static-overflow",
+-           scalar("assert(u8(1) == u8(1) || { i64(9223372036854775807) + i64(1) } == i64(0));\n"
+-                  "    x"), 254)
++           scalar("let condition = u8(1) == u8(1) || "
++                  "{ i64(9223372036854775807) + i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), 254)
+     yield ("and-static-multiply",
+-           scalar("assert(u8(1) == u8(0) && { i64(9223372036854775807) * i64(2) } == i64(0));\n"
+-                  "    x"), None)
++           scalar("let condition = u8(1) == u8(0) && "
++                  "{ i64(9223372036854775807) * i64(2) } == i64(0);\n"
++                  "    assert(condition);\n    x"), None)
+     yield ("or-static-subtract",
+-           scalar("assert(u8(1) == u8(1) || { i64(-9223372036854775808) - i64(1) } == i64(0));\n"
+-                  "    x"), 254)
++           scalar("let condition = u8(1) == u8(1) || "
++                  "{ i64(-9223372036854775808) - i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), 254)
+     yield ("or-possibly-reached-overflow",
+-           scalar("assert(x == u8(0) || { i64(9223372036854775807) + i64(1) } == i64(0));\n"
+-                  "    x"), "INTEGER-ARITHMETIC-RANGE")
++           scalar("let condition = x == u8(0) || "
++                  "{ i64(9223372036854775807) + i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), "INTEGER-ARITHMETIC-RANGE")
+     yield ("static-type-error",
+-           scalar("assert(u8(1) == u8(1) || { x + u16(1) } == u8(0));\n    x"),
++           scalar("let condition = u8(1) == u8(1) || { x + u16(1) } == u8(0);\n"
++                  "    assert(condition);\n    x"),
+            "INTEGER-OPERAND-TYPE")
+ 
+ 
+diff --git a/tests/p2271/perturbations.py b/tests/p2271/perturbations.py
+index aa073d2dcfb505a44c45730cc65f2ee64d0bd044..7611256c1cc9aeb277466017cef7a4f6ba8ba4fd 100644
+--- a/tests/p2271/perturbations.py
++++ b/tests/p2271/perturbations.py
+@@ -61,7 +61,7 @@ def cases():
+         yield (f"insufficient-{name}", helper(f"assert({test});\n    n / d"),
+                "USIZE-DIVISION-NONZERO")
+     yield ("predicate-precondition",
+-           helper("assert({ n / d } > usize(1));\n    n / d"), "USIZE-DIVISION-NONZERO")
++           helper("assert({ n / d } > usize(1));\n    n / d"), "ASSERT-CONDITION-PROFILE")
+     yield ("u8-assert",
+            helper("assert(d != u8(0));\n    let snapshot = d;\n    n / snapshot", typ="u8"), 4)
+     yield ("u8-assert-false",
+@@ -183,11 +183,13 @@ fn main() -> unit {
+ }
+ """, 255)
+     and_body = ("let enabled = n > usize(1);\n    "
+-                "assert(enabled && d != usize(0) && { n / d } == usize(4));\n    n / d")
++                "let condition = enabled && d != usize(0) && { n / d } == usize(4);\n"
++                "    assert(condition);\n    n / d")
+     yield "and-guarded-right", helper(and_body), 4
+     yield "and-short-circuit", helper(and_body, actual="29,0"), None
+ 
+-    or_body = "assert(d == usize(0) || { n / d } == usize(4));\n    usize(31)"
++    or_body = ("let condition = d == usize(0) || { n / d } == usize(4);\n"
++               "    assert(condition);\n    usize(31)")
+     yield "or-short-circuit", helper(or_body, actual="29,0"), 31
+     yield "or-evaluated-right", helper(or_body), 31
+     yield "or-false", helper(or_body, actual="29,8"), None
+@@ -247,13 +249,16 @@ fn main() -> unit {{
+            "NUMERIC-CONVERSION-RANGE")
+ 
+     yield ("or-known-unentered",
+-           helper("assert(usize(1) == usize(1) || { usize(3) / usize(0) } == usize(0));\n"
++           helper("let condition = usize(1) == usize(1) || "
++                  "{ usize(3) / usize(0) } == usize(0);\n    assert(condition);\n"
+                   "    d"), 6)
+     yield ("and-known-unentered",
+-           helper("assert(usize(0) > usize(1) && "
+-                  "{ i32(-2147483648) / i32(-1) } == i32(0));\n    d"), None)
++           helper("let condition = usize(0) > usize(1) && "
++                  "{ i32(-2147483648) / i32(-1) } == i32(0);\n"
++                  "    assert(condition);\n    d"), None)
+     yield ("or-possible-zero",
+-           helper("assert(n == usize(0) || { usize(3) / usize(0) } == usize(0));\n"
++           helper("let condition = n == usize(0) || "
++                  "{ usize(3) / usize(0) } == usize(0);\n    assert(condition);\n"
+                   "    d"), "USIZE-DIVISION-ZERO")
+ 
+ 
+diff --git a/tests/p2271/run.py b/tests/p2271/run.py
+index 188ad6f6966132ea860c5a810b8aa713399c4944..9922d19266824aa4c1a289e33692cb7baa56bee8 100644
+--- a/tests/p2271/run.py
++++ b/tests/p2271/run.py
+@@ -72,7 +72,7 @@ fn main() -> unit {
+         ("deferred-call", "fn positive(d: usize) -> bool { d > usize(0) }\n"
+          + quotient.replace(assertion, "assert(positive(divisor));"), b"ASSERT-CONDITION-PROFILE"),
+         ("condition-precondition", quotient.replace(assertion,
+-            "assert({ amount / divisor } > usize(0));"), b"USIZE-DIVISION-NONZERO"),
++            "assert({ amount / divisor } > usize(0));"), b"ASSERT-CONDITION-PROFILE"),
+         ("branch-join", quotient.replace(assertion,
+             "if (amount > usize(0)) { assert(divisor != usize(0)); unit } else { unit };"),
+          b"USIZE-DIVISION-NONZERO"),
+diff --git a/tests/p2277/ranges.py b/tests/p2277/ranges.py
+index 8bce49b4ef1e0e4bf221b80345f0a60be0a0b369..275e389802e3bde1541d89329bc475875e760662 100644
+--- a/tests/p2277/ranges.py
++++ b/tests/p2277/ranges.py
+@@ -110,10 +110,12 @@ def cases():
+                   "x - y", values=(10, 11), take=True), PRECISION)
+     yield ("u8-reached-rhs",
+            source("assert(x >= u8(10));\n"
+-                  "assert(y <= u8(10) && { x - y } == u8(5));\nx"), 14)
++                  "let condition = y <= u8(10) && { x - y } == u8(5);\n"
++                  "assert(condition);\nx"), 14)
+     yield ("u8-reached-rhs-too-weak",
+            source("assert(x >= u8(10));\n"
+-                  "assert(y <= u8(11) && { x - y } == u8(5));\nx", values=(10, 11)),
++                  "let condition = y <= u8(11) && { x - y } == u8(5);\n"
++                  "assert(condition);\nx", values=(10, 11)),
+            PRECISION)
+     yield ("u8-trapped-premise",
+            source("assert(x >= u8(10));\nassert(y <= u8(10));\nx - y",
+diff --git a/tests/p2304/run.py b/tests/p2304/run.py
+index 36c565467973661e04891a5e98dd2350f5afd618..80752ee71c23524756aaa3531a45d13780c9f1dc 100644
+--- a/tests/p2304/run.py
++++ b/tests/p2304/run.py
+@@ -97,7 +97,7 @@ fn main() -> unit {
+             ("different-value", quotient.replace("divisor != usize(0)", "amount != usize(0)"),
+              b"USIZE-DIVISION-NONZERO"),
+             ("predicate-precondition", quotient.replace("divisor != usize(0)",
+-             "{ amount / divisor } != usize(0)"), b"USIZE-DIVISION-NONZERO"),
++             "{ amount / divisor } != usize(0)"), b"ASSERT-CONDITION-PROFILE"),
+             ("hidden-core", quotient.replace("    assert", "    let assert = u8(1);\n    assert"),
+              b"P3-NOT-CALLABLE"),
+             ("predicate-call", "fn nonzero(value: usize) -> bool { value != usize(0) }\n"
+@@ -115,6 +115,34 @@ fn main() -> unit {
+                 assert p.returncode == 3 and not p.stdout and error in p.stderr, p
+             assert_preserved(raw, compiler, source, ("--contracts=assume",), 3, error)
+ 
++        # Arithmetic remains an ordinary expression, never a §8.4 predicate
++        # operand, including on a lazy edge that cannot execute at runtime.
++        for name, operator in (("add", "+"), ("subtract", "-"),
++                               ("multiply", "*"), ("divide", "/"),
++                               ("remainder", "%")):
++            raw = root / ("predicate-" + name)
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(quotient.replace("divisor != usize(0)",
++                f"{{ amount {operator} divisor }} != usize(0)"))
++            for mode, flags in (("default", ()), ("check", ("--contracts=check",)),
++                                ("assume", ("--contracts=assume",))):
++                slot = raw / mode
++                slot.mkdir()
++                assert_preserved(slot, compiler, source, flags, 3,
++                                 b"ASSERT-CONDITION-PROFILE")
++        raw = root / "predicate-lazy"
++        raw.mkdir()
++        source = raw / "source.pank"
++        source.write_text(quotient.replace("divisor != usize(0)",
++            "usize(1) == usize(1) || { amount / divisor } == usize(0)"))
++        for mode, flags in (("default", ()), ("check", ("--contracts=check",)),
++                            ("assume", ("--contracts=assume",))):
++            slot = raw / mode
++            slot.mkdir()
++            assert_preserved(slot, compiler, source, flags, 3,
++                             b"ASSERT-CONDITION-PROFILE")
++
+         raw = root / "false-check"
+         raw.mkdir()
+         source = raw / "source.pank"
+diff --git a/tests/p694/fault_test.c b/tests/p694/fault_test.c
+index 3a99a69f6a85c3a4f67acfc654d430f20347e200..681def95d7223ad1dc21427b23ac8af8d20949dc 100644
+--- a/tests/p694/fault_test.c
++++ b/tests/p694/fault_test.c
+@@ -89,9 +89,15 @@ static bool preserved(const char *output)
+ }
+ static int emit_assuming_contracts(const char *output, const char *source)
+ {
+-    char *argv[] = {"newlangc",     "--contracts=assume", "--emit-c17-to",
+-                    (char *)output, (char *)source,       NULL};
+-    return newlang_driver_main(5, argv);
++    char mode[] = "--contracts=assume";
++    char *argv[] = {"newlangc", "--emit-c17-to", (char *)output, mode,
++                    (char *)source};
++    const int status = newlang_driver_main(5, argv);
++    if (argv[3] != mode || argv[4] != source) {
++        fputs("CLI modified caller argument slots\n", stderr);
++        return 1;
++    }
++    return status;
+ }
+ 
+ static bool exercise(const char *source, const char *output,

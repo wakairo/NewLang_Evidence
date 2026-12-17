@@ -1,0 +1,1149 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 748cd92d4e50ec157b2938006c3a623f4cf10204..0fdcaaef58aa24bfd51f9fa90a29bb7972b94a9f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2602,6 +2602,12 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2300_division}")
+     add_test(NAME p2300_loop_range_facts_named_output.unit COMMAND p694_fault_test
+         "${p2300_division}" "${CMAKE_CURRENT_BINARY_DIR}/p2300-division-output.c")
++    add_test(NAME p2304_contracts.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2304/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2227_observe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2304_assume_named_output.unit COMMAND p694_fault_test
++        "${p2271_quotient}" "${CMAKE_CURRENT_BINARY_DIR}/p2304-assume-output.c" assume)
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 52b9168533f865aaf16cfd82ad065052d3aff964..ce8c1bbffca21fe58cfe83137f56904911ae35fe 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -21,6 +21,7 @@ typedef struct {
+     NLTypeId unit, u8, u16, byte, usize, boolean;
+     bool uses_usize, uses_product, uses_result, uses_bool_layout, world_sealed;
+     bool scoped_field_write, uses_assertion, uses_division_trap, range_oom;
++    bool assume_contracts;
+ } CopyCallPlan;
+ 
+ typedef struct CopyCallLoan {
+@@ -1540,7 +1541,8 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+ }
+ 
+ static bool copy_call_emit_expression(FILE *, const NLCheckedFragment *,
+-                                      NLCheckedNodeId, size_t, NLTypeId);
++                                      NLCheckedNodeId, size_t,
++                                      const CopyCallPlan *);
+ 
+ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+                                 NLTypeId type)
+@@ -1581,14 +1583,14 @@ static bool copy_call_emit_declaration(FILE *stream, const NLSemanticContext *c,
+  * actual and its nested calls as separate full expressions before the call. */
+ static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
+                                       NLCheckedNodeId id, size_t depth,
+-                                      NLTypeId unit)
++                                      const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *call = nl_checked_node_view(f, id);
+-    const bool result = call->result_count && call->type != unit;
++    const bool result = call->result_count && call->type != plan->unit;
+     NLCheckedNodeId arg = call->first_argument;
+     for (size_t i = 0; i < call->argument_count; ++i) {
+         const NLCheckedNodeView *actual = nl_checked_node_view(f, arg);
+-        if (!copy_call_emit_expression(stream, f, arg, depth, unit) ||
++        if (!copy_call_emit_expression(stream, f, arg, depth, plan) ||
+             !v0_indent(stream, depth) ||
+             !copy_call_emit_declaration(stream, f->context, actual->type,
+                                         false) ||
+@@ -1652,7 +1654,8 @@ static bool copy_call_emit_return(FILE *stream, const NLCheckedFragment *f,
+ }
+ 
+ static bool copy_call_emit_block(FILE *, const NLCheckedFragment *,
+-                                 const NLCheckedNodeView *, size_t, NLTypeId);
++                                 const NLCheckedNodeView *, size_t,
++                                 const CopyCallPlan *);
+ 
+ static bool copy_call_emit_carry(FILE *stream, NLCheckedNodeId site,
+                                  size_t slot)
+@@ -1663,14 +1666,14 @@ static bool copy_call_emit_carry(FILE *stream, NLCheckedNodeId site,
+ 
+ static bool copy_call_emit_scalar_loop(FILE *stream, const NLCheckedFragment *f,
+                                        NLCheckedNodeId id, size_t depth,
+-                                       NLTypeId unit)
++                                       const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *loop = nl_checked_node_view(f, id);
+     const NLCheckedFragment *iteration = nl_checked_loop_body(f, id);
+     const NLCheckedNodeView *root =
+         nl_checked_node_view(iteration, iteration->root);
+     const NLSymbolId parameter = iteration->scalar_loop_parameter;
+-    if (loop->type != unit &&
++    if (loop->type != plan->unit &&
+         (!v0_indent(stream, depth) ||
+          !copy_call_emit_type(stream, f->context, loop->type) ||
+          fprintf(stream, " nl_loop_value_%zu;\n", id) < 0))
+@@ -1678,7 +1681,7 @@ static bool copy_call_emit_scalar_loop(FILE *stream, const NLCheckedFragment *f,
+     NLCheckedNodeId arg = loop->first_argument;
+     for (size_t i = 0; i < loop->argument_count; ++i) {
+         const NLCheckedNodeView *input = nl_checked_node_view(f, arg);
+-        if (!copy_call_emit_expression(stream, f, arg, depth, unit) ||
++        if (!copy_call_emit_expression(stream, f, arg, depth, plan) ||
+             !v0_indent(stream, depth) ||
+             !copy_call_emit_type(stream, f->context, input->type) ||
+             fputc(' ', stream) == EOF || !copy_call_emit_carry(stream, id, i) ||
+@@ -1702,13 +1705,13 @@ static bool copy_call_emit_scalar_loop(FILE *stream, const NLCheckedFragment *f,
+             fprintf(stream, "(void)nl_local_%zu;\n", symbol) < 0)
+             return false;
+     }
+-    return copy_call_emit_block(stream, iteration, root, depth + 1, unit) &&
++    return copy_call_emit_block(stream, iteration, root, depth + 1, plan) &&
+            v0_indent(stream, depth) && fputs("}\n", stream) >= 0;
+ }
+ 
+ static bool copy_call_emit_loop_exit(FILE *stream, const NLCheckedFragment *f,
+                                      NLCheckedNodeId id, size_t depth,
+-                                     NLTypeId unit)
++                                     const CopyCallPlan *plan)
+ {
+     const NLCheckedFragment *iteration = copy_call_iteration(f);
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+@@ -1716,8 +1719,8 @@ static bool copy_call_emit_loop_exit(FILE *stream, const NLCheckedFragment *f,
+     NLCheckedNodeId arg = node->initializer;
+     if (node->kind == NL_CHECKED_BREAK) {
+         const NLCheckedNodeView *value = nl_checked_node_view(f, arg);
+-        return copy_call_emit_expression(stream, f, arg, depth, unit) &&
+-               (value->type == unit ||
++        return copy_call_emit_expression(stream, f, arg, depth, plan) &&
++               (value->type == plan->unit ||
+                 (v0_indent(stream, depth) &&
+                  fprintf(stream, "nl_loop_value_%zu = ", loop) >= 0 &&
+                  copy_call_emit_value(stream, f, arg, depth) &&
+@@ -1728,7 +1731,7 @@ static bool copy_call_emit_loop_exit(FILE *stream, const NLCheckedFragment *f,
+      * carry. All actuals see the current iteration's immutable parameters. */
+     for (size_t i = 0; i < node->argument_count; ++i) {
+         const NLCheckedNodeView *value = nl_checked_node_view(f, arg);
+-        if (!copy_call_emit_expression(stream, f, arg, depth, unit) ||
++        if (!copy_call_emit_expression(stream, f, arg, depth, plan) ||
+             !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
+             !copy_call_emit_type(stream, f->context, value->type) ||
+             fprintf(stream, " nl_loop_next_%zu_%zu = ", id, i) < 0 ||
+@@ -1748,16 +1751,16 @@ static bool copy_call_emit_loop_exit(FILE *stream, const NLCheckedFragment *f,
+ static bool copy_call_emit_nested_block(FILE *stream,
+                                         const NLCheckedFragment *f,
+                                         NLCheckedNodeId id, size_t depth,
+-                                        NLTypeId unit)
++                                        const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *block = nl_checked_node_view(f, id);
+-    const bool result = !block->terminates && block->type != unit;
++    const bool result = !block->terminates && block->type != plan->unit;
+     const size_t inside = depth + 1;
+     return (!result || (v0_indent(stream, depth) &&
+                         copy_call_emit_type(stream, f->context, block->type) &&
+                         fprintf(stream, " nl_block_result_%zu;\n", id) >= 0)) &&
+            v0_indent(stream, depth) && fputs("{\n", stream) >= 0 &&
+-           copy_call_emit_block(stream, f, block, inside, unit) &&
++           copy_call_emit_block(stream, f, block, inside, plan) &&
+            (!result || (v0_indent(stream, inside) &&
+                         fprintf(stream, "nl_block_result_%zu = ", id) >= 0 &&
+                         copy_call_emit_value(stream, f, block->tail, inside) &&
+@@ -1767,25 +1770,25 @@ static bool copy_call_emit_nested_block(FILE *stream,
+ 
+ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+                                  const NLCheckedNodeView *block, size_t depth,
+-                                 NLTypeId unit)
++                                 const CopyCallPlan *plan)
+ {
+     for (NLCheckedNodeId id = block->first_item; id;) {
+         const NLCheckedNodeView *item = nl_checked_node_view(f, id);
+         if ((item->kind == NL_CHECKED_IF || item->kind == NL_CHECKED_MATCH) &&
+             item->terminates)
+-            return copy_call_emit_expression(stream, f, id, depth, unit);
++            return copy_call_emit_expression(stream, f, id, depth, plan);
+         if (item->kind == NL_CHECKED_BREAK || item->kind == NL_CHECKED_CONTINUE)
+-            return copy_call_emit_loop_exit(stream, f, id, depth, unit);
++            return copy_call_emit_loop_exit(stream, f, id, depth, plan);
+         const NLCheckedNodeId init =
+             item->kind == NL_CHECKED_BLOCK ? id : item->initializer;
+         const NLCheckedNodeView *value = nl_checked_node_view(f, init);
+-        if (!copy_call_emit_expression(stream, f, init, depth, unit))
++        if (!copy_call_emit_expression(stream, f, init, depth, plan))
+             return false;
+         if (item->kind == NL_CHECKED_RETURN)
+-            return copy_call_emit_return(stream, f, init, depth, unit);
++            return copy_call_emit_return(stream, f, init, depth, plan->unit);
+         if (value->terminates)
+             return true;
+-        if (item->kind == NL_CHECKED_BINDING && value->type != unit) {
++        if (item->kind == NL_CHECKED_BINDING && value->type != plan->unit) {
+             if (!v0_indent(stream, depth) ||
+                 !copy_call_emit_declaration(
+                     stream, f->context, value->type,
+@@ -1798,7 +1801,7 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+         } else if (item->kind == NL_CHECKED_AGGREGATE_BINDING) {
+             if (!copy_call_emit_pattern(stream, f, id, item, depth))
+                 return false;
+-        } else if (value->type != unit &&
++        } else if (value->type != plan->unit &&
+                    (!v0_indent(stream, depth) || fputs("(void)", stream) < 0 ||
+                     !copy_call_emit_value(stream, f, init, depth) ||
+                     fputs(";\n", stream) < 0)) {
+@@ -1811,23 +1814,23 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+ 
+ static bool copy_call_emit_block(FILE *stream, const NLCheckedFragment *f,
+                                  const NLCheckedNodeView *block, size_t depth,
+-                                 NLTypeId unit)
++                                 const CopyCallPlan *plan)
+ {
+-    return copy_call_emit_items(stream, f, block, depth, unit) &&
++    return copy_call_emit_items(stream, f, block, depth, plan) &&
+            (!block->tail ||
+-            copy_call_emit_expression(stream, f, block->tail, depth, unit));
++            copy_call_emit_expression(stream, f, block->tail, depth, plan));
+ }
+ 
+ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+                                      NLCheckedNodeId id, size_t depth,
+-                                     NLTypeId unit)
++                                     const CopyCallPlan *plan)
+ {
+     NLCheckedIfParts parts;
+     if (!nl_checked_if_parts(f, id, &parts))
+         return false;
+     const NLCheckedNodeView *node = parts.choice;
+-    const bool result = node->result_count && node->type != unit;
+-    if (!copy_call_emit_expression(stream, f, node->initializer, depth, unit) ||
++    const bool result = node->result_count && node->type != plan->unit;
++    if (!copy_call_emit_expression(stream, f, node->initializer, depth, plan) ||
+         (result &&
+          (!v0_indent(stream, depth) ||
+           !copy_call_emit_type(stream, f->context, node->type) ||
+@@ -1840,7 +1843,7 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+     for (size_t i = 0; i < 2; ++i) {
+         const NLCheckedIfArmParts *arm = &parts.arms[i];
+         if (!copy_call_emit_block(stream, arm->fragment, arm->block, inside,
+-                                  unit))
++                                  plan))
+             return false;
+         if (result && !arm->root->terminates &&
+             (!v0_indent(stream, inside) ||
+@@ -1858,11 +1861,11 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+ 
+ static bool copy_call_emit_result(FILE *stream, const NLCheckedFragment *f,
+                                   NLCheckedNodeId id, size_t depth,
+-                                  NLTypeId unit)
++                                  const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     return copy_call_emit_expression(stream, f, node->initializer, depth,
+-                                     unit) &&
++                                     plan) &&
+            v0_indent(stream, depth) &&
+            copy_call_emit_type(stream, f->context, node->type) &&
+            fprintf(stream, " nl_result_%zu = {.tag = %zu, .%s = ", id,
+@@ -1873,13 +1876,13 @@ static bool copy_call_emit_result(FILE *stream, const NLCheckedFragment *f,
+ 
+ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+                                  NLCheckedNodeId id, size_t depth,
+-                                 NLTypeId unit)
++                                 const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *input = nl_checked_node_view(f, node->initializer);
+     const NLTypeEntry *type = &f->context->types[input->type - 1];
+-    const bool result = node->result_count && node->type != unit;
+-    if (!copy_call_emit_expression(stream, f, node->initializer, depth, unit) ||
++    const bool result = node->result_count && node->type != plan->unit;
++    if (!copy_call_emit_expression(stream, f, node->initializer, depth, plan) ||
+         !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
+         !copy_call_emit_type(stream, f->context, input->type) ||
+         fprintf(stream, " nl_matched_%zu_%zu = ", depth, id) < 0 ||
+@@ -1911,7 +1914,7 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+              !v0_indent(stream, inside) ||
+              fprintf(stream, "(void)nl_local_%zu;\n", root->symbol) < 0))
+             return false;
+-        if (!copy_call_emit_block(stream, arm, body, inside, unit))
++        if (!copy_call_emit_block(stream, arm, body, inside, plan))
+             return false;
+         if (result && !root->terminates &&
+             (!v0_indent(stream, inside) ||
+@@ -1953,7 +1956,7 @@ static bool copy_call_emit_signed_bits(FILE *stream, const NLIntegerType *type,
+ static bool copy_call_emit_integer_binary(FILE *stream,
+                                           const NLCheckedFragment *f,
+                                           NLCheckedNodeId id, size_t depth,
+-                                          NLTypeId unit)
++                                          const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedNodeId left = node->first_argument;
+@@ -1964,7 +1967,7 @@ static bool copy_call_emit_integer_binary(FILE *stream,
+     const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+     const NLCheckedNodeId actuals[] = {left, right};
+     for (size_t i = 0; i < 2; ++i)
+-        if (!copy_call_emit_expression(stream, f, actuals[i], depth, unit) ||
++        if (!copy_call_emit_expression(stream, f, actuals[i], depth, plan) ||
+             !v0_indent(stream, depth) ||
+             fprintf(stream, "const %s nl_int_%zu_%zu = ", integer->c_type, id,
+                     i) < 0 ||
+@@ -2027,7 +2030,7 @@ static bool copy_call_emit_integer_binary(FILE *stream,
+ 
+ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+                                   NLCheckedNodeId id, size_t depth,
+-                                  NLTypeId unit)
++                                  const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const char *op;
+@@ -2055,7 +2058,7 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeId lhs = node->first_argument;
+     const NLCheckedNodeView *left = nl_checked_node_view(f, lhs);
+     const NLCheckedNodeId rhs = left->next_argument;
+-    if (!op || !copy_call_emit_expression(stream, f, lhs, depth, unit))
++    if (!op || !copy_call_emit_expression(stream, f, lhs, depth, plan))
+         return false;
+     /* Stage the evaluated left value before the right operand can run work
+      * of its own. A right name or literal has no effects. */
+@@ -2069,7 +2072,7 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+          !copy_call_emit_value(stream, f, lhs, depth) ||
+          fputs(";\n", stream) < 0))
+         return false;
+-    return copy_call_emit_expression(stream, f, rhs, depth, unit) &&
++    return copy_call_emit_expression(stream, f, rhs, depth, plan) &&
+            v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
+            copy_call_emit_type(stream, f->context, node->type) &&
+            fprintf(stream, " nl_binary_%zu = ", id) >= 0 &&
+@@ -2084,13 +2087,13 @@ static bool copy_call_emit_binary(FILE *stream, const NLCheckedFragment *f,
+  * indices select the designated C members after evaluation. */
+ static bool copy_call_emit_product(FILE *stream, const NLCheckedFragment *f,
+                                    NLCheckedNodeId id, size_t depth,
+-                                   NLTypeId unit)
++                                   const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     for (NLCheckedNodeId a = node->first_argument; a;) {
+         const NLCheckedNodeView *field = nl_checked_node_view(f, a);
+         if (!copy_call_emit_expression(stream, f, field->initializer, depth,
+-                                       unit) ||
++                                       plan) ||
+             !v0_indent(stream, depth) || fputs("const ", stream) < 0 ||
+             !copy_call_emit_type(stream, f->context, field->type) ||
+             fprintf(stream, " nl_member_%zu = ", a) < 0 ||
+@@ -2115,13 +2118,13 @@ static bool copy_call_emit_product(FILE *stream, const NLCheckedFragment *f,
+ 
+ static bool copy_call_emit_replace(FILE *stream, const NLCheckedFragment *f,
+                                    NLCheckedNodeId id, size_t depth,
+-                                   NLTypeId unit)
++                                   const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *ref =
+         nl_checked_node_view(f, node->first_argument);
+     const NLCheckedNodeId incoming = ref->next_argument;
+-    return copy_call_emit_expression(stream, f, incoming, depth, unit) &&
++    return copy_call_emit_expression(stream, f, incoming, depth, plan) &&
+            v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
+            copy_call_emit_type(stream, f->context, node->type) &&
+            fprintf(stream, " nl_incoming_%zu = ", id) >= 0 &&
+@@ -2137,13 +2140,14 @@ static bool copy_call_emit_replace(FILE *stream, const NLCheckedFragment *f,
+ }
+ 
+ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+-                                NLCheckedNodeId id, size_t depth, NLTypeId unit)
++                                NLCheckedNodeId id, size_t depth,
++                                const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *body = nl_checked_node_view(f, node->initializer);
+     const NLCheckedLoanPlan *loan = &node->loan;
+     const NLTypeId target = f->context->places[loan->place - 1].type;
+-    const bool result = node->result_count && node->type != unit;
++    const bool result = node->result_count && node->type != plan->unit;
+     if (result && (!v0_indent(stream, depth) ||
+                    !copy_call_emit_type(stream, f->context, node->type) ||
+                    fprintf(stream, " nl_loan_result_%zu;\n", id) < 0))
+@@ -2157,7 +2161,7 @@ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+          fprintf(stream, ".f%zu", node->field.index) < 0) ||
+         fputs(";\n", stream) < 0 || !v0_indent(stream, depth + 1) ||
+         fprintf(stream, "(void)nl_local_%zu;\n", loan->ref_symbol) < 0 ||
+-        !copy_call_emit_block(stream, f, body, depth + 1, unit))
++        !copy_call_emit_block(stream, f, body, depth + 1, plan))
+         return false;
+     if (result && (!v0_indent(stream, depth + 1) ||
+                    fprintf(stream, "nl_loan_result_%zu = ", id) < 0 ||
+@@ -2169,56 +2173,57 @@ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+ 
+ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+                                       NLCheckedNodeId id, size_t depth,
+-                                      NLTypeId unit)
++                                      const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedKind kind = node->kind;
+     if (nl_ordinary_integer_conversion(f, f->context, node))
+         return copy_call_emit_expression(stream, f, node->first_argument, depth,
+-                                         unit);
++                                         plan);
+     if (kind == NL_CHECKED_ASSERT)
+-        return copy_call_emit_expression(stream, f, node->initializer, depth,
+-                                         unit) &&
+-               v0_indent(stream, depth) && fputs("if (!(", stream) >= 0 &&
+-               copy_call_emit_value(stream, f, node->initializer, depth) &&
+-               fputs(")) {\n", stream) >= 0 && v0_indent(stream, depth + 1) &&
+-               fputs("fputs(\"NewLang: assertion failed\\n\", stderr);\n",
+-                     stream) >= 0 &&
+-               v0_indent(stream, depth + 1) &&
+-               fputs("abort();\n", stream) >= 0 && v0_indent(stream, depth) &&
+-               fputs("}\n", stream) >= 0;
++        return plan->assume_contracts ||
++               (copy_call_emit_expression(stream, f, node->initializer, depth,
++                                          plan) &&
++                v0_indent(stream, depth) && fputs("if (!(", stream) >= 0 &&
++                copy_call_emit_value(stream, f, node->initializer, depth) &&
++                fputs(")) {\n", stream) >= 0 && v0_indent(stream, depth + 1) &&
++                fputs("fputs(\"NewLang: assertion failed\\n\", stderr);\n",
++                      stream) >= 0 &&
++                v0_indent(stream, depth + 1) &&
++                fputs("abort();\n", stream) >= 0 && v0_indent(stream, depth) &&
++                fputs("}\n", stream) >= 0);
+     if (kind == NL_CHECKED_BLOCK)
+-        return copy_call_emit_nested_block(stream, f, id, depth, unit);
++        return copy_call_emit_nested_block(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_LOOP)
+-        return copy_call_emit_scalar_loop(stream, f, id, depth, unit);
++        return copy_call_emit_scalar_loop(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_REGISTERED_CALL)
+-        return copy_call_emit_invocation(stream, f, id, depth, unit);
++        return copy_call_emit_invocation(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_AGGREGATE)
+-        return copy_call_emit_product(stream, f, id, depth, unit);
++        return copy_call_emit_product(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_LOAN_HEADER)
+-        return copy_call_emit_loan(stream, f, id, depth, unit);
++        return copy_call_emit_loan(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_REPLACE)
+-        return copy_call_emit_replace(stream, f, id, depth, unit);
++        return copy_call_emit_replace(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_IF)
+-        return copy_call_emit_selection(stream, f, id, depth, unit);
++        return copy_call_emit_selection(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_SUM_CONSTRUCTOR)
+-        return copy_call_emit_result(stream, f, id, depth, unit);
++        return copy_call_emit_result(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_MATCH)
+-        return copy_call_emit_match(stream, f, id, depth, unit);
++        return copy_call_emit_match(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_INTEGER_BINARY)
+-        return copy_call_emit_integer_binary(stream, f, id, depth, unit);
++        return copy_call_emit_integer_binary(stream, f, id, depth, plan);
+     if (nl_if_field_scalar_operation(kind))
+-        return copy_call_emit_binary(stream, f, id, depth, unit);
++        return copy_call_emit_binary(stream, f, id, depth, plan);
+     return true;
+ }
+ 
+ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+-                                    NLTypeId unit, bool definition)
++                                    const CopyCallPlan *plan, bool definition)
+ {
+     const NLCheckedFragment *f = fn->body;
+     const NLFunctionEntry *decl = fn->declaration;
+     if (fputs("static ", stream) < 0 ||
+-        (decl->result == unit
++        (decl->result == plan->unit
+              ? fputs("void", stream) < 0
+              : !copy_call_emit_type(stream, f->context, decl->result)) ||
+         fprintf(stream, " nl_fn_%zu(", fn->id) < 0 ||
+@@ -2240,10 +2245,10 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+             0)
+             return false;
+     const NLCheckedNodeView *root = nl_checked_node_view(f, f->root);
+-    if (!copy_call_emit_block(stream, f, root, 1, unit))
++    if (!copy_call_emit_block(stream, f, root, 1, plan))
+         return false;
+     if (!root->terminates &&
+-        !copy_call_emit_return(stream, f, root->tail, 1, unit))
++        !copy_call_emit_return(stream, f, root->tail, 1, plan->unit))
+         return false;
+     return fputs("}\n\n", stream) >= 0;
+ }
+@@ -2252,9 +2257,10 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+                            size_t entry_function)
+ {
+     const NLNominalUsizeTarget native = nl_native_usize_target();
++    const bool runtime_assert = plan->uses_assertion && !plan->assume_contracts;
+     if (fputs("#include <stdint.h>\n\n" NL_C17_U8_TARGET_GUARD, stream) < 0 ||
+-        (plan->uses_assertion && fputs("#include <stdio.h>\n", stream) < 0) ||
+-        ((plan->uses_assertion || plan->uses_division_trap) &&
++        (runtime_assert && fputs("#include <stdio.h>\n", stream) < 0) ||
++        ((runtime_assert || plan->uses_division_trap) &&
+          fputs("#include <stdlib.h>\n", stream) < 0) ||
+         (plan->uses_usize &&
+          !emit_usize_target(stream, &native, plan->uses_product)) ||
+@@ -2303,14 +2309,12 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+         }
+     }
+     for (size_t i = 0; i < plan->count; ++i)
+-        if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
+-                                     false))
++        if (!copy_call_emit_function(stream, &plan->functions[i], plan, false))
+             return false;
+     if (fputc('\n', stream) == EOF)
+         return false;
+     for (size_t i = 0; i < plan->count; ++i)
+-        if (!copy_call_emit_function(stream, &plan->functions[i], plan->unit,
+-                                     true))
++        if (!copy_call_emit_function(stream, &plan->functions[i], plan, true))
+             return false;
+     return fprintf(stream,
+                    "int main(void)\n{\n    nl_fn_%zu();\n    return 0;\n}\n",
+diff --git a/src/main.c b/src/main.c
+index f49d41fa72cbc11109a1082a04bd9dc05d97ed13..1a693a3526c4f4c4a0883e7674328b589f5d02f8 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -48,6 +48,9 @@ static const char help[] =
+     "  --help     Print this help.\n"
+     "  --check SOURCE  Validate source without backend emission.\n"
+     "  SOURCE          Emit supported checked-profile C17 to stdout.\n"
++    "  --contracts=check|assume\n"
++    "             Check assertions at runtime by default. Assume mode can\n"
++    "             omit them and requires the source assertions to be true.\n"
+     "  --emit-c17-to OUTPUT SOURCE\n"
+     "             Stage and replace a named C17 file (POSIX local host).\n"
+     "  --experimental-c17-u8-export FUNCTION SOURCE\n"
+@@ -6505,8 +6508,9 @@ static bool retained_scalar_comparison(const NLCheckedFragment *f,
+ 
+ #include "c17_guarded_usize_internal.h"
+ 
+-static int compile_v0_to(const char *path, bool check_only,
+-                         const char *export_name, FILE *output)
++static int compile_v0_to_with_contracts(const char *path, bool check_only,
++                                        const char *export_name, FILE *output,
++                                        bool assume_contracts)
+ {
+     static const char entry_text[] = "main()";
+     char *export_call = NULL;
+@@ -6640,6 +6644,8 @@ static int compile_v0_to(const char *path, bool check_only,
+     }
+ 
+     if (!nl_h_unchecked_machine_only(entry)) {
++        if (assume_contracts && needs_copy_emitter)
++            goto unsupported_contracts;
+         /* No ordinary V0 route may consume an author premise.  The node
+          * emitter contains the sole private whole-root-qualified consumer and
+          * fails closed for every other author-premise graph. */
+@@ -6682,6 +6688,8 @@ static int compile_v0_to(const char *path, bool check_only,
+         has_t = has_t || kind == NL_SYNTAX_AVS_STRUCT;
+     }
+     if (has_h && has_t) {
++        if (assume_contracts && needs_copy_emitter)
++            goto unsupported_contracts;
+         char *mixed_c = NULL;
+         size_t mixed_length = 0;
+         const NLNodeCStatus status =
+@@ -6706,6 +6714,8 @@ static int compile_v0_to(const char *path, bool check_only,
+         goto cleanup;
+     }
+     if (!export_name && nl_checked_transport_entry(entry)) {
++        if (assume_contracts && needs_copy_emitter)
++            goto unsupported_contracts;
+         char *transport_c = NULL;
+         size_t transport_length = 0;
+         const NLNodeCStatus status =
+@@ -6914,6 +6924,7 @@ emit:
+ 
+ copy_call:
+     if (admission == COPY_CALL_READY) {
++        copy_calls.assume_contracts = assume_contracts;
+         result =
+             copy_call_emit(output, &copy_calls, copy_calls.entry_function) &&
+                     fflush(output) == 0
+@@ -6928,6 +6939,13 @@ copy_call:
+     }
+     goto cleanup;
+ 
++unsupported_contracts:
++    result = report_error("V1-BACKEND-UNSUPPORTED",
++                          "contracts=assume needs qualified ordinary C17 "
++                          "assertion lowering",
++                          path, 4);
++    goto cleanup;
++
+ invalid_evidence:
+     result = report_error("V0-C-EVIDENCE", "invalid checked entry evidence",
+                           path, 1);
+@@ -6944,8 +6962,16 @@ cleanup:
+     return result;
+ }
+ 
+-static int compile_v0(const char *path, bool check_only,
+-                      const char *export_name)
++static int compile_v0_to(const char *path, bool check_only,
++                         const char *export_name, FILE *output)
++{
++    return compile_v0_to_with_contracts(path, check_only, export_name, output,
++                                        false);
++}
++
++static int compile_v0_with_contracts(const char *path, bool check_only,
++                                     const char *export_name,
++                                     bool assume_contracts)
+ {
+     if (check_only)
+         return compile_v0_to(path, true, export_name, stdout);
+@@ -6956,7 +6982,8 @@ static int compile_v0(const char *path, bool check_only,
+     FILE *stage = tmpfile();
+     if (!stage)
+         return report_error("V0-C-OUTPUT", "cannot stage Checked-C", path, 1);
+-    int result = compile_v0_to(path, false, export_name, stage);
++    int result = compile_v0_to_with_contracts(path, false, export_name, stage,
++                                              assume_contracts);
+     if (result == 0) {
+         char buffer[8192];
+         size_t count;
+@@ -6973,6 +7000,12 @@ static int compile_v0(const char *path, bool check_only,
+     return result;
+ }
+ 
++static int compile_v0(const char *path, bool check_only,
++                      const char *export_name)
++{
++    return compile_v0_with_contracts(path, check_only, export_name, false);
++}
++
+ /* Local POSIX files only. The compiler never changes cwd. Parent resolution
+  * is fixed before staging; hostile concurrent path mutation is not supported.
+  * Final symlinks/special files and every source inode alias are refused. */
+@@ -6988,7 +7021,8 @@ static bool output_target_safe(const char *target, const char *source)
+             input.st_ino != destination.st_ino);
+ }
+ 
+-static int emit_c17_to(const char *output, const char *source)
++static int emit_c17_to_with_contracts(const char *output, const char *source,
++                                      bool assume_contracts)
+ {
+     char *directory = NULL, *parent = NULL, *target = NULL, *temporary = NULL;
+     FILE *stream = NULL;
+@@ -7034,7 +7068,8 @@ static int emit_c17_to(const char *output, const char *source)
+     if (stream == NULL)
+         goto io_error;
+     fd = -1; /* stream owns the descriptor */
+-    result = compile_v0_to(source, false, NULL, stream);
++    result = compile_v0_to_with_contracts(source, false, NULL, stream,
++                                          assume_contracts);
+     const int closed = fclose(stream);
+     stream = NULL;
+     if (closed != 0 && result == 0)
+@@ -7066,34 +7101,78 @@ cleanup:
+     return result;
+ }
+ 
++static int emit_c17_to(const char *output, const char *source)
++{
++    return emit_c17_to_with_contracts(output, source, false);
++}
++
+ int main(int argc, char **argv)
+ {
+-    if (argc == 1 || (argc == 2 && strcmp(argv[1], "--help") == 0)) {
++    bool explicit_contracts = false, assume_contracts = false;
++    /* Embedded callers may supply exactly argc slots. Keep that vector intact.
++     */
++    const char *arguments[4] = {NULL};
++    int positional = 1;
++    for (int i = 1; i < argc; ++i) {
++        static const char option[] = "--contracts=";
++        if (strncmp(argv[i], option, sizeof(option) - 1) != 0) {
++            if (positional < 4)
++                arguments[positional] = argv[i];
++            ++positional;
++            continue;
++        }
++        const char *mode = argv[i] + sizeof(option) - 1;
++        const bool assume = strcmp(mode, "assume") == 0;
++        if (!assume && strcmp(mode, "check") != 0)
++            return report_error("P0-CLI-CONTRACTS",
++                                "expected contracts=check or contracts=assume",
++                                argv[i], 2);
++        if (explicit_contracts && assume != assume_contracts)
++            return report_error("P0-CLI-CONTRACTS",
++                                "conflicting contracts modes", argv[i], 2);
++        explicit_contracts = true;
++        assume_contracts = assume;
++    }
++    argc = positional;
++    if (explicit_contracts && argc == 1)
++        return report_error("P0-CLI-ARGUMENT", "contracts mode needs a source",
++                            "use --help", 2);
++    if (argc == 1 || (argc == 2 && strcmp(arguments[1], "--help") == 0)) {
+         return fputs(help, stdout) >= 0 && fflush(stdout) == 0 ? 0 : 1;
+     }
+-    if (argc == 3 && strcmp(argv[1], "--check") == 0 && argv[2][0] != '-') {
+-        return compile_v0(argv[2], true, NULL);
+-    }
+-    if (argc == 4 && strcmp(argv[1], "--emit-c17-to") == 0 &&
+-        argv[2][0] != '-' && argv[3][0] != '-') {
+-        return emit_c17_to(argv[2], argv[3]);
+-    }
+-    if (argc == 4 && strcmp(argv[1], "--experimental-c17-u8-export") == 0 &&
+-        argv[3][0] != '-') {
+-        return compile_v0(argv[3], false, argv[2]);
++    if (argc == 3 && strcmp(arguments[1], "--check") == 0 &&
++        arguments[2][0] != '-') {
++        return compile_v0(arguments[2], true, NULL);
++    }
++    if (argc == 4 && strcmp(arguments[1], "--emit-c17-to") == 0 &&
++        arguments[2][0] != '-' && arguments[3][0] != '-') {
++        return assume_contracts ? emit_c17_to_with_contracts(arguments[2],
++                                                             arguments[3], true)
++                                : emit_c17_to(arguments[2], arguments[3]);
++    }
++    if (argc == 4 &&
++        strcmp(arguments[1], "--experimental-c17-u8-export") == 0 &&
++        arguments[3][0] != '-') {
++        if (assume_contracts)
++            return report_error("P0-CLI-CONTRACTS",
++                                "assume mode requires an ordinary entry",
++                                arguments[1], 2);
++        return compile_v0(arguments[3], false, arguments[2]);
+     }
+     if (argc != 2) {
+         return report_error("P0-CLI-ARGUMENT", "expected exactly one argument",
+                             "use --help for usage", 2);
+     }
+-    if (strcmp(argv[1], "--version") == 0) {
++    if (strcmp(arguments[1], "--version") == 0) {
+         return fputs("newlangc 0.1.0 (P0 bootstrap)\n", stdout) >= 0 &&
+                        fflush(stdout) == 0
+                    ? 0
+                    : 1;
+     }
+-    if (argv[1][0] == '-') {
+-        return report_error("P0-CLI-OPTION", "unknown option", argv[1], 2);
++    if (arguments[1][0] == '-') {
++        return report_error("P0-CLI-OPTION", "unknown option", arguments[1], 2);
+     }
+-    return compile_v0(argv[1], false, NULL);
++    return assume_contracts
++               ? compile_v0_with_contracts(arguments[1], false, NULL, true)
++               : compile_v0(arguments[1], false, NULL);
+ }
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index c351773a1917f2696f7746c332e9e7f8c80e17a3..c08692b041a3cc0e47f2c03a4e287816818e88ff 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4844,11 +4844,6 @@ static bool assertion_operand_syntax(const NLSyntaxView *node)
+     case NL_SYNTAX_ADDR_INEQUALITY:
+     case NL_SYNTAX_USIZE_LESS_THAN:
+     case NL_SYNTAX_USIZE_ORDERING:
+-    case NL_SYNTAX_USIZE_ADDITION:
+-    case NL_SYNTAX_USIZE_SUBTRACTION:
+-    case NL_SYNTAX_USIZE_MULTIPLICATION:
+-    case NL_SYNTAX_USIZE_DIVISION:
+-    case NL_SYNTAX_USIZE_REMAINDER:
+     case NL_SYNTAX_LOGICAL_IF:
+     case NL_SYNTAX_SHORT_CIRCUIT_BOOL:
+         return true;
+@@ -4876,8 +4871,8 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+     if (check->assertion_condition && !assertion_operand_syntax(node)) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, node->span,
+              "ASSERT-CONDITION-PROFILE",
+-             "assert condition requires selected operators and local Copy "
+-             "reads");
++             "assert condition requires selected comparisons, logical "
++             "operators, literals or local Copy reads");
+         --check->depth;
+         return 0;
+     }
+diff --git a/tests/integration/cli_test.py b/tests/integration/cli_test.py
+index 4abbbd2f9cfed425e7bf17a39e1bf48fe223f6b8..02678c133749fde2b7609b3d874e0bb64c515290 100644
+--- a/tests/integration/cli_test.py
++++ b/tests/integration/cli_test.py
+@@ -12,6 +12,9 @@ HELP = (
+     "  --help     Print this help.\n"
+     "  --check SOURCE  Validate source without backend emission.\n"
+     "  SOURCE          Emit supported checked-profile C17 to stdout.\n"
++    "  --contracts=check|assume\n"
++    "             Check assertions at runtime by default. Assume mode can\n"
++    "             omit them and requires the source assertions to be true.\n"
+     "  --emit-c17-to OUTPUT SOURCE\n"
+     "             Stage and replace a named C17 file (POSIX local host).\n"
+     "  --experimental-c17-u8-export FUNCTION SOURCE\n"
+diff --git a/tests/p2271/bounds_followup.py b/tests/p2271/bounds_followup.py
+index 1680d3ed45047392d833fb82e4c290ac5650419f..16eacac8dea4e6a0d66c7cc3b04c1edcebe87fe2 100644
+--- a/tests/p2271/bounds_followup.py
++++ b/tests/p2271/bounds_followup.py
+@@ -89,7 +89,8 @@ fn main() -> unit {
+                   "    x + u8(1)", formals="x: u8, take: bool",
+                   actuals="u8(254), usize(1) == usize(1)"), 255)
+ 
+-    conjunction = "assert(x < u8(255) && { x + u8(1) } == u8(255));\n    x"
++    conjunction = ("let condition = x < u8(255) && { x + u8(1) } == u8(255);\n"
++                   "    assert(condition);\n    x")
+     yield "and-reached-bounded", scalar(conjunction), 254
+     yield "and-skips-overflow", scalar(conjunction, value=255), None
+     yield "and-reaches-false", scalar(conjunction, value=253), None
+@@ -102,19 +103,24 @@ fn main() -> unit {
+     yield ("or-possible-overflow", scalar(disjunction.replace("x >=", "x <"), value=255),
+            "INTEGER-ARITHMETIC-PRECISION")
+     yield ("or-static-overflow",
+-           scalar("assert(u8(1) == u8(1) || { i64(9223372036854775807) + i64(1) } == i64(0));\n"
+-                  "    x"), 254)
++           scalar("let condition = u8(1) == u8(1) || "
++                  "{ i64(9223372036854775807) + i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), 254)
+     yield ("and-static-multiply",
+-           scalar("assert(u8(1) == u8(0) && { i64(9223372036854775807) * i64(2) } == i64(0));\n"
+-                  "    x"), None)
++           scalar("let condition = u8(1) == u8(0) && "
++                  "{ i64(9223372036854775807) * i64(2) } == i64(0);\n"
++                  "    assert(condition);\n    x"), None)
+     yield ("or-static-subtract",
+-           scalar("assert(u8(1) == u8(1) || { i64(-9223372036854775808) - i64(1) } == i64(0));\n"
+-                  "    x"), 254)
++           scalar("let condition = u8(1) == u8(1) || "
++                  "{ i64(-9223372036854775808) - i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), 254)
+     yield ("or-possibly-reached-overflow",
+-           scalar("assert(x == u8(0) || { i64(9223372036854775807) + i64(1) } == i64(0));\n"
+-                  "    x"), "INTEGER-ARITHMETIC-RANGE")
++           scalar("let condition = x == u8(0) || "
++                  "{ i64(9223372036854775807) + i64(1) } == i64(0);\n"
++                  "    assert(condition);\n    x"), "INTEGER-ARITHMETIC-RANGE")
+     yield ("static-type-error",
+-           scalar("assert(u8(1) == u8(1) || { x + u16(1) } == u8(0));\n    x"),
++           scalar("let condition = u8(1) == u8(1) || { x + u16(1) } == u8(0);\n"
++                  "    assert(condition);\n    x"),
+            "INTEGER-OPERAND-TYPE")
+ 
+ 
+diff --git a/tests/p2271/perturbations.py b/tests/p2271/perturbations.py
+index aa073d2dcfb505a44c45730cc65f2ee64d0bd044..7611256c1cc9aeb277466017cef7a4f6ba8ba4fd 100644
+--- a/tests/p2271/perturbations.py
++++ b/tests/p2271/perturbations.py
+@@ -61,7 +61,7 @@ def cases():
+         yield (f"insufficient-{name}", helper(f"assert({test});\n    n / d"),
+                "USIZE-DIVISION-NONZERO")
+     yield ("predicate-precondition",
+-           helper("assert({ n / d } > usize(1));\n    n / d"), "USIZE-DIVISION-NONZERO")
++           helper("assert({ n / d } > usize(1));\n    n / d"), "ASSERT-CONDITION-PROFILE")
+     yield ("u8-assert",
+            helper("assert(d != u8(0));\n    let snapshot = d;\n    n / snapshot", typ="u8"), 4)
+     yield ("u8-assert-false",
+@@ -183,11 +183,13 @@ fn main() -> unit {
+ }
+ """, 255)
+     and_body = ("let enabled = n > usize(1);\n    "
+-                "assert(enabled && d != usize(0) && { n / d } == usize(4));\n    n / d")
++                "let condition = enabled && d != usize(0) && { n / d } == usize(4);\n"
++                "    assert(condition);\n    n / d")
+     yield "and-guarded-right", helper(and_body), 4
+     yield "and-short-circuit", helper(and_body, actual="29,0"), None
+ 
+-    or_body = "assert(d == usize(0) || { n / d } == usize(4));\n    usize(31)"
++    or_body = ("let condition = d == usize(0) || { n / d } == usize(4);\n"
++               "    assert(condition);\n    usize(31)")
+     yield "or-short-circuit", helper(or_body, actual="29,0"), 31
+     yield "or-evaluated-right", helper(or_body), 31
+     yield "or-false", helper(or_body, actual="29,8"), None
+@@ -247,13 +249,16 @@ fn main() -> unit {{
+            "NUMERIC-CONVERSION-RANGE")
+ 
+     yield ("or-known-unentered",
+-           helper("assert(usize(1) == usize(1) || { usize(3) / usize(0) } == usize(0));\n"
++           helper("let condition = usize(1) == usize(1) || "
++                  "{ usize(3) / usize(0) } == usize(0);\n    assert(condition);\n"
+                   "    d"), 6)
+     yield ("and-known-unentered",
+-           helper("assert(usize(0) > usize(1) && "
+-                  "{ i32(-2147483648) / i32(-1) } == i32(0));\n    d"), None)
++           helper("let condition = usize(0) > usize(1) && "
++                  "{ i32(-2147483648) / i32(-1) } == i32(0);\n"
++                  "    assert(condition);\n    d"), None)
+     yield ("or-possible-zero",
+-           helper("assert(n == usize(0) || { usize(3) / usize(0) } == usize(0));\n"
++           helper("let condition = n == usize(0) || "
++                  "{ usize(3) / usize(0) } == usize(0);\n    assert(condition);\n"
+                   "    d"), "USIZE-DIVISION-ZERO")
+ 
+ 
+diff --git a/tests/p2271/run.py b/tests/p2271/run.py
+index 188ad6f6966132ea860c5a810b8aa713399c4944..9922d19266824aa4c1a289e33692cb7baa56bee8 100644
+--- a/tests/p2271/run.py
++++ b/tests/p2271/run.py
+@@ -72,7 +72,7 @@ fn main() -> unit {
+         ("deferred-call", "fn positive(d: usize) -> bool { d > usize(0) }\n"
+          + quotient.replace(assertion, "assert(positive(divisor));"), b"ASSERT-CONDITION-PROFILE"),
+         ("condition-precondition", quotient.replace(assertion,
+-            "assert({ amount / divisor } > usize(0));"), b"USIZE-DIVISION-NONZERO"),
++            "assert({ amount / divisor } > usize(0));"), b"ASSERT-CONDITION-PROFILE"),
+         ("branch-join", quotient.replace(assertion,
+             "if (amount > usize(0)) { assert(divisor != usize(0)); unit } else { unit };"),
+          b"USIZE-DIVISION-NONZERO"),
+diff --git a/tests/p2277/ranges.py b/tests/p2277/ranges.py
+index 8bce49b4ef1e0e4bf221b80345f0a60be0a0b369..275e389802e3bde1541d89329bc475875e760662 100644
+--- a/tests/p2277/ranges.py
++++ b/tests/p2277/ranges.py
+@@ -110,10 +110,12 @@ def cases():
+                   "x - y", values=(10, 11), take=True), PRECISION)
+     yield ("u8-reached-rhs",
+            source("assert(x >= u8(10));\n"
+-                  "assert(y <= u8(10) && { x - y } == u8(5));\nx"), 14)
++                  "let condition = y <= u8(10) && { x - y } == u8(5);\n"
++                  "assert(condition);\nx"), 14)
+     yield ("u8-reached-rhs-too-weak",
+            source("assert(x >= u8(10));\n"
+-                  "assert(y <= u8(11) && { x - y } == u8(5));\nx", values=(10, 11)),
++                  "let condition = y <= u8(11) && { x - y } == u8(5);\n"
++                  "assert(condition);\nx", values=(10, 11)),
+            PRECISION)
+     yield ("u8-trapped-premise",
+            source("assert(x >= u8(10));\nassert(y <= u8(10));\nx - y",
+diff --git a/tests/p2304/addition.pank b/tests/p2304/addition.pank
+new file mode 100644
+index 0000000000000000000000000000000000000000..681d61fe81e1f70a287d267e087c52d9db4fb1e0
+--- /dev/null
++++ b/tests/p2304/addition.pank
+@@ -0,0 +1,9 @@
++fn add_next(value: u8) -> u8 {
++    assert(value <= u8(254));
++    value + u8(1)
++}
++fn main() -> unit {
++    let observed = add_next(u8(254));
++    observed;
++    unit
++}
+diff --git a/tests/p2304/run.py b/tests/p2304/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..80752ee71c23524756aaa3531a45d13780c9f1dc
+--- /dev/null
++++ b/tests/p2304/run.py
+@@ -0,0 +1,173 @@
++"""Exercise the ordinary contracts option and the shared CHECK evidence."""
++
++from contextlib import nullcontext
++from pathlib import Path
++import resource
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++HERE = Path(__file__).resolve().parent
++SUPPORT = runpy.run_path(str(HERE.parent / "p2234" / "run.py"))
++success, run, native = (SUPPORT[name] for name in ("success", "run", "native"))
++
++
++def assert_preserved(raw, compiler, source, command, status, diagnostic):
++    output = raw / "retained.c"
++    marker = b"existing output\0\xff\n"
++    output.write_bytes(marker)
++    before = output.stat()
++    absent = raw / "absent.c"
++    for name, opts in (("stdout", ()), ("existing", ("--emit-c17-to", output)),
++                       ("absent", ("--emit-c17-to", absent))):
++        result = run(raw, name, compiler, *command, *opts, source)
++        assert result.returncode == status and not result.stdout, result
++        assert diagnostic in result.stderr, result
++    after = output.stat()
++    assert (before.st_ino, before.st_mtime_ns, before.st_ctime_ns) == (
++        after.st_ino, after.st_mtime_ns, after.st_ctime_ns)
++    assert output.read_bytes() == marker and not absent.exists()
++    assert not list(raw.glob("*.tmp.*"))
++
++
++def positive(raw, source, compiler, observer, host, sanitizer, name, value):
++    assert not success(raw, "default-check", compiler, "--check", source)
++    owned = success(raw, "owned", observer, "--names-only", source)
++    default = success(raw, "default-c17", compiler, source)
++    assert b"NewLang: assertion failed" in default
++    for mode in ("check", "assume"):
++        flag = "--contracts=" + mode
++        assert not success(raw, mode + "-check", compiler, "--check", flag, source)
++        named = raw / (mode + ".c")
++        generated = success(raw, mode + "-stdout", compiler, flag, source)
++        assert not success(raw, mode + "-named", compiler, "--emit-c17-to",
++                           named, flag, source)
++        assert named.read_bytes() == generated
++        if mode == "check":
++            assert default == generated
++        else:
++            assert b"NewLang: assertion failed" not in generated
++            assert b"#include <stdio.h>" not in generated
++        checked = SUPPORT["observe_scalar_results"](
++            generated.decode(), owned, {name: value}).encode()
++        native(raw, source, host, sanitizer, mode + "-plain", generated, b"")
++        native(raw, source, host, sanitizer, mode + "-observed", checked, b"")
++
++
++def main(compiler, observer, host, sanitizer, output=None):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    opts = nullcontext(output) if output else TemporaryDirectory(prefix="p2304-")
++    quotient = (HERE.parent / "p2271" / "quotient.pank").read_text()
++    plus = (HERE / "addition.pank").read_text()
++    field_version = """struct Limits { width: usize, sibling: usize }
++fn quotient(amount: usize, limits: Limits, replacement: usize) -> usize {
++    assert(limits@width != usize(0));
++    loan_write(limits@width) { |slot| replace(slot, replacement); unit };
++    amount / limits@width
++}
++fn main() -> unit {
++    let limits = Limits { width: usize(6), sibling: usize(13) };
++    let observed = quotient(usize(29), limits, usize(6));
++    observed;
++    unit
++}
++"""
++    with opts as directory:
++        root = Path(directory).resolve()
++        root.mkdir(parents=True, exist_ok=True)
++        for name, text, result in (
++            ("division", quotient, ("quotient_value", 4)),
++            ("addition", plus, ("observed", 255)),
++            ("subtraction", plus.replace("value <= u8(254)", "value >= u8(1)")
++             .replace("value + u8(1)", "value - u8(1)"), ("observed", 253)),
++            ("copy-branch", quotient.replace("divisor != usize(0)", "usize(0) < divisor")
++             .replace("amount / divisor", "let copy = divisor;\n    "
++                      "if (usize(1) < amount) { amount / copy } else { usize(0) }"),
++             ("quotient_value", 4)),
++        ):
++            raw = root / name
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(text)
++            positive(raw, source, compiler, observer, host, sanitizer, *result)
++
++        for name, text, error in (
++            ("non-bool", quotient.replace("divisor != usize(0)", "divisor"),
++             b"ASSERT-CONDITION"),
++            ("different-value", quotient.replace("divisor != usize(0)", "amount != usize(0)"),
++             b"USIZE-DIVISION-NONZERO"),
++            ("predicate-precondition", quotient.replace("divisor != usize(0)",
++             "{ amount / divisor } != usize(0)"), b"ASSERT-CONDITION-PROFILE"),
++            ("hidden-core", quotient.replace("    assert", "    let assert = u8(1);\n    assert"),
++             b"P3-NOT-CALLABLE"),
++            ("predicate-call", "fn nonzero(value: usize) -> bool { value != usize(0) }\n"
++             + quotient.replace("divisor != usize(0)", "nonzero(divisor)"),
++             b"ASSERT-CONDITION-PROFILE"),
++            ("field-new-version", field_version, b"USIZE-DIVISION-NONZERO"),
++        ):
++            raw = root / name
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(text)
++            for mode in ("check", "assume"):
++                flag = "--contracts=" + mode
++                p = run(raw, mode + "-check", compiler, flag, "--check", source)
++                assert p.returncode == 3 and not p.stdout and error in p.stderr, p
++            assert_preserved(raw, compiler, source, ("--contracts=assume",), 3, error)
++
++        # Arithmetic remains an ordinary expression, never a §8.4 predicate
++        # operand, including on a lazy edge that cannot execute at runtime.
++        for name, operator in (("add", "+"), ("subtract", "-"),
++                               ("multiply", "*"), ("divide", "/"),
++                               ("remainder", "%")):
++            raw = root / ("predicate-" + name)
++            raw.mkdir()
++            source = raw / "source.pank"
++            source.write_text(quotient.replace("divisor != usize(0)",
++                f"{{ amount {operator} divisor }} != usize(0)"))
++            for mode, flags in (("default", ()), ("check", ("--contracts=check",)),
++                                ("assume", ("--contracts=assume",))):
++                slot = raw / mode
++                slot.mkdir()
++                assert_preserved(slot, compiler, source, flags, 3,
++                                 b"ASSERT-CONDITION-PROFILE")
++        raw = root / "predicate-lazy"
++        raw.mkdir()
++        source = raw / "source.pank"
++        source.write_text(quotient.replace("divisor != usize(0)",
++            "usize(1) == usize(1) || { amount / divisor } == usize(0)"))
++        for mode, flags in (("default", ()), ("check", ("--contracts=check",)),
++                            ("assume", ("--contracts=assume",))):
++            slot = raw / mode
++            slot.mkdir()
++            assert_preserved(slot, compiler, source, flags, 3,
++                             b"ASSERT-CONDITION-PROFILE")
++
++        raw = root / "false-check"
++        raw.mkdir()
++        source = raw / "source.pank"
++        source.write_text(quotient.replace("usize(6)", "usize(0)"))
++        default = success(raw, "default", compiler, source)
++        assert success(raw, "explicit", compiler, "--contracts=check", source) == default
++        generated = raw / "trap.c"
++        generated.write_bytes(default)
++        for opt in ("-O0", "-O2"):
++            exe = raw / ("trap" + opt)
++            assert not success(raw, "compile" + opt, host, "-std=c17", "-Wall",
++                               "-Wextra", "-Werror", "-pedantic-errors",
++                               opt, generated, "-o", exe)
++            trap = run(raw, "trap" + opt, exe)
++            assert trap.returncode != 0 and not trap.stdout
++            assert b"NewLang: assertion failed" in trap.stderr
++            exe.unlink()
++
++        for name, flags in (("unknown", ("--contracts=skip",)),
++                            ("conflict", ("--contracts=check", "--contracts=assume"))):
++            raw = root / name
++            raw.mkdir()
++            assert_preserved(raw, compiler, HERE / "addition.pank", flags, 2,
++                             b"P0-CLI-CONTRACTS")
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p694/fault_test.c b/tests/p694/fault_test.c
+index 8f8a959b1d6e7f480db03fb3efd2697ca1716318..681def95d7223ad1dc21427b23ac8af8d20949dc 100644
+--- a/tests/p694/fault_test.c
++++ b/tests/p694/fault_test.c
+@@ -87,13 +87,27 @@ static bool preserved(const char *output)
+           (!*last_temp || (access(last_temp, F_OK) != 0 && errno == ENOENT)));
+     return true;
+ }
+-static bool exercise(const char *source, const char *output)
++static int emit_assuming_contracts(const char *output, const char *source)
++{
++    char mode[] = "--contracts=assume";
++    char *argv[] = {"newlangc", "--emit-c17-to", (char *)output, mode,
++                    (char *)source};
++    const int status = newlang_driver_main(5, argv);
++    if (argv[3] != mode || argv[4] != source) {
++        fputs("CLI modified caller argument slots\n", stderr);
++        return 1;
++    }
++    return status;
++}
++
++static bool exercise(const char *source, const char *output,
++                     int (*emit)(const char *, const char *))
+ {
+     FILE *f = fopen(output, "wb");
+     CHECK(f && fputs(original, f) >= 0 && fclose(f) == 0);
+     for (fault = FLUSH; fault <= COMMIT; ++fault) {
+         *last_temp = '\0';
+-        CHECK(emit_c17_to(output, source) == 1 && preserved(output));
++        CHECK(emit(output, source) == 1 && preserved(output));
+         printf("fault=%d old artifact preserved; temporary removed\n", fault);
+     }
+     fault = NONE;
+@@ -101,7 +115,7 @@ static bool exercise(const char *source, const char *output)
+         *last_temp = '\0';
+         calls = 0;
+         injecting = true;
+-        int status = emit_c17_to(output, source);
++        int status = emit(output, source);
+         injecting = false;
+         if (status == 0)
+             break;
+@@ -115,5 +129,10 @@ static bool exercise(const char *source, const char *output)
+ }
+ int main(int argc, char **argv)
+ {
+-    return argc == 3 && exercise(argv[1], argv[2]) ? 0 : 1;
++    if (argc == 3)
++        return exercise(argv[1], argv[2], emit_c17_to) ? 0 : 1;
++    return argc == 4 && strcmp(argv[3], "assume") == 0 &&
++                   exercise(argv[1], argv[2], emit_assuming_contracts)
++               ? 0
++               : 1;
+ }
