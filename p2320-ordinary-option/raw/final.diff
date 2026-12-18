@@ -1,0 +1,1938 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4d2daff4185c40d5cef1d2e868b30b0ec0572287..eb4a18fe3779b3b07258cad7c97753c27eee3940 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2644,6 +2644,17 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2316_pointer_read_named_output.unit COMMAND p694_fault_test
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2316/pointer-helper-u8.nl"
+         "${CMAKE_CURRENT_BINARY_DIR}/p2316-pointer-read.c")
++    add_executable(p2320_option_probe tests/p2320/probe.c)
++    target_link_libraries(p2320_option_probe PRIVATE newlang_semantic newlang_parser)
++    add_test(NAME p2320_option_values.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2320/run.py"
++        $<TARGET_FILE:newlangc> $<TARGET_FILE:p2320_option_probe>
++        "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2320_option_registration_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2320/fixtures/spec-construct.nl")
++    add_test(NAME p2320_option_named_output.unit COMMAND p694_fault_test
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2320/fixtures/spec-construct.nl"
++        "${CMAKE_CURRENT_BINARY_DIR}/p2320-option.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/array4.c b/src/array4.c
+index d42b960e1e7d2528c48bf8879d06ce56c802bf2d..383634eca2260a90ce94076ea5912a7e3ebce5d9 100644
+--- a/src/array4.c
++++ b/src/array4.c
+@@ -19,48 +19,34 @@ static char *owned(const char *s)
+         memcpy(p, s, strlen(s) + 1);
+     return p;
+ }
+-NLCheckStatus nl_array4_registry(NLSemanticContext *c, bool array,
+-                                 NLTypeId *out)
++NLCheckStatus nl_array4_registry(NLSemanticContext *c, NLTypeId *out)
+ {
+     const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
+-    NLTypeId target = u8;
+-    if (array) {
+-        NLCheckStatus s = nl_array4_registry(c, false, &target);
+-        if (s != NL_CHECK_OK)
+-            return s;
+-    }
++    NLTypeId target = 0;
++    const NLCheckStatus status = nl_scalar_option_registry(c, u8, &target);
++    if (status != NL_CHECK_OK)
++        return status;
+     for (size_t i = 0; i < c->type_count; ++i)
+-        if (array ? (c->types[i].view.kind == NL_TYPE_ARRAY &&
+-                     c->types[i].view.target == target &&
+-                     c->types[i].view.element_count == 4)
+-                  : c->types[i].option_target == u8) {
++        if (c->types[i].view.kind == NL_TYPE_ARRAY &&
++            c->types[i].view.target == target &&
++            c->types[i].view.element_count == 4) {
+             *out = i + 1;
+             return NL_CHECK_OK;
+         }
+     if (c->type_count >= NL_SEMANTIC_MAX_ENTRIES)
+         return NL_CHECK_RESOURCE_LIMIT;
+     NLTypeEntry t = {
+-        .option_target = array ? 0 : u8,
+-        .view = {.kind = array ? NL_TYPE_ARRAY : NL_TYPE_SUM,
++        .view = {.kind = NL_TYPE_ARRAY,
+                  .is_copy = c->types[target - 1].view.is_copy,
+                  .is_discardable = c->types[target - 1].view.is_discardable,
+-                 .target = array ? target : 0,
+-                 .variant_count = array ? 0 : 2,
+-                 .field_count = array ? 4 : 0,
+-                 .element_count = array ? 4 : 0}};
+-    if (array) {
+-        const char *indices[] = {"0", "1", "2", "3"};
+-        for (size_t i = 0; i < 4; ++i) {
+-            t.field_names[i] = owned(indices[i]);
+-            t.field_types[i] = target;
+-            if (!t.field_names[i])
+-                goto oom;
+-        }
+-    } else {
+-        t.variant_names[0] = owned("None");
+-        t.variant_names[1] = owned("Some");
+-        t.variant_types[1] = u8;
+-        if (!t.variant_names[0] || !t.variant_names[1])
++                 .target = target,
++                 .field_count = 4,
++                 .element_count = 4}};
++    const char *indices[] = {"0", "1", "2", "3"};
++    for (size_t i = 0; i < 4; ++i) {
++        t.field_names[i] = owned(indices[i]);
++        t.field_types[i] = target;
++        if (!t.field_names[i])
+             goto oom;
+     }
+     NLTypeEntry *table =
+@@ -74,8 +60,6 @@ NLCheckStatus nl_array4_registry(NLSemanticContext *c, bool array,
+ oom:
+     for (size_t i = 0; i < 4; ++i)
+         free(t.field_names[i]);
+-    free(t.variant_names[0]);
+-    free(t.variant_names[1]);
+     return NL_CHECK_OUT_OF_MEMORY;
+ }
+ bool nl_array4_type(const NLSemanticContext *c, NLTypeId id)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 747700d1f1166be2550241f8c6358a1921bd5acc..b62778e8a8024caeb8f76ce106d1382efae6ac83 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -3,6 +3,7 @@
+ 
+ #include "fixed_field_internal.h"
+ #include "unchecked_ref_internal.h"
++#include <ctype.h>
+ 
+ /* The ordinary Copy lowering walks the actual CHECK-owned BODY and ARM at
+  * each site. Its temporary plan does not issue semantic evidence. */
+@@ -19,7 +20,7 @@ typedef struct {
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+     size_t count, entry_function;
+     NLTypeId unit, u8, u16, byte, usize, boolean;
+-    bool uses_usize, uses_product, uses_result, uses_bool_layout, world_sealed;
++    bool uses_usize, uses_product, uses_sum, uses_bool_layout, world_sealed;
+     bool uses_assertion, uses_division_trap, range_oom;
+     bool assume_contracts;
+ } CopyCallPlan;
+@@ -91,7 +92,8 @@ static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
+                               NLValueId id, size_t depth,
+                               NLSemanticValueView *value)
+ {
+-    if (depth >= NL_SEMANTIC_MAX_DEPTH || !nl_semantic_value_view(c, id, value))
++    if (depth >= NL_SEMANTIC_MAX_DEPTH ||
++        !nl_semantic_value_view(c, id, value) || value->type != type)
+         return false;
+     const bool product = nl_ordinary_copy_product_type(c, type);
+     if (value->field_count !=
+@@ -100,24 +102,31 @@ static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
+     NLSemanticValueView plain = *value;
+     plain.aggregate_owner = 0;
+     plain.field_count = 0;
+-    if (nl_ordinary_result_type(c, type)) {
++    if (nl_ordinary_scalar_sum_type(c, type)) {
+         if (!value->variant)
+-            return nl_sum_unknown_result(c, *value);
++            return nl_scalar_sum_unknown(c, *value);
++        const NLTypeEntry *entry = &c->types[type - 1];
++        if (value->variant > entry->view.variant_count ||
++            value->aggregate_owner || value->scalar_known ||
++            value->scalar_value)
++            return false;
+         plain.variant = 0;
+         plain.sum_payload = 0;
++        if (!copy_if_plain(plain, type))
++            return false;
++        const NLTypeId payload_type = entry->variant_types[value->variant - 1];
++        if (!payload_type)
++            return value->sum_payload == 0;
+         NLSemanticValueView payload;
+-        return value->variant <= 2 && !value->aggregate_owner &&
+-               !value->scalar_known && !value->scalar_value &&
+-               copy_if_plain(plain, type) &&
+-               copy_call_package(
+-                   c, c->types[type - 1].variant_types[value->variant - 1],
+-                   value->sum_payload, depth + 1, &payload) &&
++        return copy_call_package(c, payload_type, value->sum_payload, depth + 1,
++                                 &payload) &&
+                (value->carrier == NL_CARRIER_ENDED || payload.sum_owner == id);
+     }
+     if (value->sum_owner) {
+         NLSemanticValueView owner;
+         if (!nl_semantic_value_view(c, value->sum_owner, &owner) ||
+-            !nl_ordinary_result_type(c, owner.type) || owner.sum_payload != id)
++            !nl_ordinary_scalar_sum_type(c, owner.type) ||
++            owner.sum_payload != id)
+             return false;
+         plain.sum_owner = 0;
+     }
+@@ -280,7 +289,7 @@ static bool copy_call_value(const CopyCallPlan *plan,
+         return copy_call_scalar_value(f, node, &view) &&
+                (!integer || view.scalar_value <= nl_integer_mask(integer));
+     }
+-    if (nl_ordinary_result_type(f->context, node->type))
++    if (nl_ordinary_scalar_sum_type(f->context, node->type))
+         return plan->world_sealed && node->result_count == 1 &&
+                node->results[0].type == node->type &&
+                copy_call_package(f->context, node->type, node->results[0].value,
+@@ -386,7 +395,7 @@ static bool copy_call_copy(const CopyCallPlan *plan, const CopyCallFrame *frame,
+     if (nl_ordinary_copy_product_type(c, node->type))
+         return plan->world_sealed &&
+                copy_call_product(c, node->type, node->results[0].value, &after);
+-    if (nl_ordinary_result_type(c, node->type))
++    if (nl_ordinary_scalar_sum_type(c, node->type))
+         return plan->world_sealed && decl->view.value == original &&
+                (owner == f || original <= f->branch_value_prefix) &&
+                copy_call_package(c, node->type, original, 0, &before) &&
+@@ -1027,45 +1036,52 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+     return valid;
+ }
+ 
+-static bool copy_call_result_constructor(CopyCallPlan *plan,
+-                                         CopyCallFrame *frame,
+-                                         const NLCheckedNodeView *node,
+-                                         size_t depth)
++static bool copy_call_sum_constructor(CopyCallPlan *plan, CopyCallFrame *frame,
++                                      const NLCheckedNodeView *node,
++                                      size_t depth)
+ {
+     const NLCheckedFragment *f = frame->fragment;
+     NLSemanticValueView package;
++    if (!plan->world_sealed ||
++        !nl_ordinary_scalar_sum_type(f->context, node->type) ||
++        node->result_count != 1 || node->results[0].type != node->type ||
++        !copy_call_package(f->context, node->type, node->results[0].value, 0,
++                           &package) ||
++        !node->variant || node->variant != package.variant)
++        return false;
++    const NLTypeEntry *entry = &f->context->types[node->type - 1];
++    const NLTypeId payload_type = entry->variant_types[node->variant - 1];
++    if (!payload_type)
++        return !node->initializer && !package.sum_payload;
+     const NLCheckedNodeView *operand =
+         nl_checked_node_view(f, node->initializer);
+-    return plan->world_sealed &&
+-           nl_ordinary_result_type(f->context, node->type) && node->variant &&
+-           node->variant <= 2 && operand &&
+-           operand->type == f->context->types[node->type - 1]
+-                                .variant_types[node->variant - 1] &&
++    return operand && operand->type == payload_type &&
+            operand->result_count == 1 &&
+-           copy_call_package(f->context, node->type, node->results[0].value, 0,
+-                             &package) &&
+-           node->variant == package.variant &&
++           operand->results[0].type == payload_type &&
+            operand->results[0].value == package.sum_payload &&
+            copy_call_expression(plan, frame, node->initializer, depth + 1);
+ }
+ 
+-static bool copy_call_result_match(CopyCallPlan *plan, CopyCallFrame *frame,
+-                                   NLCheckedNodeId id, size_t depth)
++static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
++                                NLCheckedNodeId id, size_t depth)
+ {
+     const NLCheckedFragment *f = frame->fragment;
+     const NLCheckedNodeView *match = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *input =
+         nl_checked_node_view(f, match->initializer);
+     NLSemanticValueView value;
+-    if (!plan->world_sealed || frame->loan || match->borrowed_match ||
+-        match->item_count != 2 || !input || input->result_count != 1 ||
+-        !nl_ordinary_result_type(f->context, input->type) ||
++    if (!plan->world_sealed || frame->loan || match->borrowed_match || !input ||
++        input->result_count != 1 ||
++        !nl_ordinary_scalar_sum_type(f->context, input->type) ||
+         !copy_call_expression(plan, frame, match->initializer, depth + 1) ||
+         !copy_call_package(f->context, input->type, input->results[0].value, 0,
+                            &value) ||
+         (match->terminates ? (match->type || match->result_count)
+                            : !match->normal_frame_unchanged))
+         return false;
++    const NLTypeEntry *sum = &f->context->types[input->type - 1];
++    if (match->item_count != sum->view.variant_count)
++        return false;
+     if (match->normal_arms == 1) {
+         const NLCheckedNodeView *replay = nl_checked_node_view(f, match->tail);
+         if (!replay || replay->kind != NL_CHECKED_BLOCK || replay->terminates ||
+@@ -1076,15 +1092,16 @@ static bool copy_call_result_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     }
+     bool seen[2] = {false, false};
+     size_t normal = 0;
+-    frame->arms += 2;
+-    for (size_t i = 0; i < 2; ++i) {
++    frame->arms += match->item_count;
++    for (size_t i = 0; i < match->item_count; ++i) {
+         const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
+         const NLCheckedNodeView *root =
+             nl_checked_node_view(arm, nl_checked_root(arm));
+         if (!arm || arm->h_origin != f->h_origin || arm->source != f->source ||
+             !copy_call_context(arm->context) || arm->context == f->context ||
+             !root || root->kind != NL_CHECKED_MATCH_ARM || !root->variant ||
+-            root->variant > 2 || seen[root->variant - 1] ||
++            root->variant > sum->view.variant_count ||
++            seen[root->variant - 1] ||
+             nl_control_exits_count(arm->loop_returns))
+             return false;
+         seen[root->variant - 1] = true;
+@@ -1106,9 +1123,8 @@ static bool copy_call_result_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .first_local = plan->visible_count};
+         if (root->symbol) {
+             NLSemanticBindingView binding;
+-            const NLTypeId type = f->context->types[input->type - 1]
+-                                      .variant_types[root->variant - 1];
+-            if (root->symbol != match->match_binding_prefix + 1 ||
++            const NLTypeId type = sum->variant_types[root->variant - 1];
++            if (!type || root->symbol != match->match_binding_prefix + 1 ||
+                 plan->visible_count == NL_SEMANTIC_MAX_ENTRIES ||
+                 !nl_semantic_binding_view(arm->context, root->symbol,
+                                           &binding) ||
+@@ -1553,7 +1569,7 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     plan->uses_usize |= node->type == plan->usize;
+     const bool product = nl_ordinary_copy_product_type(f->context, node->type);
+     plan->uses_product |= product;
+-    plan->uses_result |= nl_ordinary_result_type(f->context, node->type);
++    plan->uses_sum |= nl_ordinary_scalar_sum_type(f->context, node->type);
+     switch (node->kind) {
+     case NL_CHECKED_BLOCK:
+         return copy_call_nested_block(plan, frame, node, depth);
+@@ -1631,9 +1647,9 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     case NL_CHECKED_IF:
+         return copy_call_selection(plan, frame, id, depth);
+     case NL_CHECKED_SUM_CONSTRUCTOR:
+-        return copy_call_result_constructor(plan, frame, node, depth);
++        return copy_call_sum_constructor(plan, frame, node, depth);
+     case NL_CHECKED_MATCH:
+-        return copy_call_result_match(plan, frame, id, depth);
++        return copy_call_sum_match(plan, frame, id, depth);
+     case NL_CHECKED_NUMERIC_CONVERSION:
+         if (nl_ordinary_integer_conversion(f, f->context, node)) {
+             if (!plan->world_sealed ||
+@@ -1735,7 +1751,7 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+                                 NLTypeId type)
+ {
+     if (nl_ordinary_copy_product_type(c, type) ||
+-        nl_ordinary_result_type(c, type))
++        nl_ordinary_scalar_sum_type(c, type))
+         return fprintf(stream, "nl_type_%zu", type) >= 0;
+     NLSemanticTypeView pointer;
+     if (nl_ordinary_integer_pointer_type(c, type, &pointer)) {
+@@ -2057,19 +2073,38 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+     return true;
+ }
+ 
+-static bool copy_call_emit_result(FILE *stream, const NLCheckedFragment *f,
+-                                  NLCheckedNodeId id, size_t depth,
+-                                  const CopyCallPlan *plan)
++static bool copy_call_emit_variant_field(FILE *stream, const NLTypeEntry *sum,
++                                         size_t index)
++{
++    /* These labels come from the predefined scalar-sum registry. Keep the
++     * historic ok/err member spelling in generated C. */
++    const char *name = sum->variant_names[index];
++    return name && *name &&
++           fprintf(stream, "%c%s", tolower((unsigned char)*name), name + 1) >=
++               0;
++}
++
++static bool copy_call_emit_sum(FILE *stream, const NLCheckedFragment *f,
++                               NLCheckedNodeId id, size_t depth,
++                               const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-    return copy_call_emit_expression(stream, f, node->initializer, depth,
+-                                     plan) &&
+-           v0_indent(stream, depth) &&
+-           copy_call_emit_type(stream, f->context, node->type) &&
+-           fprintf(stream, " nl_result_%zu = {.tag = %zu, .%s = ", id,
+-                   node->variant, node->variant == 1 ? "ok" : "err") >= 0 &&
+-           copy_call_emit_value(stream, f, node->initializer, depth) &&
+-           fputs("};\n", stream) >= 0;
++    const NLTypeEntry *sum = &f->context->types[node->type - 1];
++    const size_t index = node->variant - 1;
++    const bool has_payload = sum->variant_types[index] != 0;
++    if ((has_payload && !copy_call_emit_expression(stream, f, node->initializer,
++                                                   depth, plan)) ||
++        !v0_indent(stream, depth) ||
++        !copy_call_emit_type(stream, f->context, node->type) ||
++        fprintf(stream, " nl_result_%zu = {.tag = %zu", id, node->variant) < 0)
++        return false;
++    if (has_payload &&
++        (fputs(", .", stream) < 0 ||
++         !copy_call_emit_variant_field(stream, sum, index) ||
++         fputs(" = ", stream) < 0 ||
++         !copy_call_emit_value(stream, f, node->initializer, depth)))
++        return false;
++    return fputs("};\n", stream) >= 0;
+ }
+ 
+ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+@@ -2092,7 +2127,7 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+           fprintf(stream, " nl_match_value_%zu_%zu;\n", depth, id) < 0)))
+         return false;
+     const size_t inside = depth + 1;
+-    for (size_t i = 0; i < 2; ++i) {
++    for (size_t i = 0; i < node->item_count; ++i) {
+         const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
+         const NLCheckedNodeView *root =
+             nl_checked_node_view(arm, nl_checked_root(arm));
+@@ -2106,10 +2141,10 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+             (!v0_indent(stream, inside) || fputs("const ", stream) < 0 ||
+              !copy_call_emit_type(stream, arm->context,
+                                   type->variant_types[root->variant - 1]) ||
+-             fprintf(stream, " nl_local_%zu = nl_matched_%zu_%zu.%s;\n",
+-                     root->symbol, depth, id,
+-                     root->variant == 1 ? "ok" : "err") < 0 ||
+-             !v0_indent(stream, inside) ||
++             fprintf(stream, " nl_local_%zu = nl_matched_%zu_%zu.",
++                     root->symbol, depth, id) < 0 ||
++             !copy_call_emit_variant_field(stream, type, root->variant - 1) ||
++             fputs(";\n", stream) < 0 || !v0_indent(stream, inside) ||
+              fprintf(stream, "(void)nl_local_%zu;\n", root->symbol) < 0))
+             return false;
+         if (!copy_call_emit_block(stream, arm, body, inside, plan))
+@@ -2417,7 +2452,7 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+     if (kind == NL_CHECKED_IF)
+         return copy_call_emit_selection(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_SUM_CONSTRUCTOR)
+-        return copy_call_emit_result(stream, f, id, depth, plan);
++        return copy_call_emit_sum(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_MATCH)
+         return copy_call_emit_match(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_INTEGER_BINARY)
+@@ -2481,18 +2516,24 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+                  "\"NewLang requires the checked u16 target layout\");\n",
+                  sizeof(uint16_t), _Alignof(uint16_t)) < 0))
+         return false;
+-    if (plan->uses_result) {
++    if (plan->uses_sum) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
+         for (NLTypeId i = 1; i <= c->type_count; ++i) {
+-            if (!nl_ordinary_result_type(c, i))
++            if (!nl_ordinary_scalar_sum_type(c, i))
+                 continue;
+             const NLTypeEntry *t = &c->types[i - 1];
+-            if (fputs("typedef struct { uint8_t tag; ", stream) < 0 ||
+-                !copy_call_emit_type(stream, c, t->variant_types[0]) ||
+-                fputs(" ok; ", stream) < 0 ||
+-                !copy_call_emit_type(stream, c, t->variant_types[1]) ||
+-                fprintf(stream, " err; } nl_type_%zu;\n", i) < 0)
++            if (fputs("typedef struct { uint8_t tag;", stream) < 0)
++                return false;
++            for (size_t v = 0; v < t->view.variant_count; ++v)
++                if (t->variant_types[v] &&
++                    (fputc(' ', stream) == EOF ||
++                     !copy_call_emit_type(stream, c, t->variant_types[v]) ||
++                     fputc(' ', stream) == EOF ||
++                     !copy_call_emit_variant_field(stream, t, v) ||
++                     fputc(';', stream) == EOF))
++                    return false;
++            if (fprintf(stream, " } nl_type_%zu;\n", i) < 0)
+                 return false;
+         }
+     }
+@@ -2574,12 +2615,12 @@ static CopyCallAdmission copy_call_prepare(CopyCallPlan *plan,
+     plan->world_sealed = evidence == NL_ENTRY_EVIDENCE_WORLD;
+     if (!copy_call_expression(plan, &frame, id, 0))
+         return plan->range_oom ? COPY_CALL_RESOURCE : COPY_CALL_UNSUPPORTED;
+-    if (plan->uses_result)
++    if (plan->uses_sum && plan->usize)
+         for (NLTypeId i = 1; i <= c->type_count; ++i)
+-            if (nl_ordinary_result_type(c, i))
+-                plan->uses_usize |=
+-                    c->types[i - 1].variant_types[0] == plan->usize ||
+-                    c->types[i - 1].variant_types[1] == plan->usize;
++            if (nl_ordinary_scalar_sum_type(c, i))
++                for (size_t v = 0; v < c->types[i - 1].view.variant_count; ++v)
++                    plan->uses_usize |=
++                        c->types[i - 1].variant_types[v] == plan->usize;
+     if (!plan->uses_product)
+         return COPY_CALL_READY;
+     if (!plan->world_sealed)
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 449b4b391a2991d4bb13694c4cc4ba238fabc5a6..71dd8224b0b7f244e2eb28fae6d54a4f1059dcfc 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -33,7 +33,7 @@ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *arm,
+     return match && match->kind == NL_CHECKED_MATCH && !match->borrowed_match &&
+                    match->item_count == 2 && *index < match->item_count &&
+                    input &&
+-                   nl_ordinary_result_type(parent->context, input->type) &&
++                   nl_ordinary_scalar_sum_type(parent->context, input->type) &&
+                    nl_checked_match_arm(parent, *site, *index) == arm
+                ? parent
+                : NULL;
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index 67e8465f0aa40b0af809854b8d8907f6f871c11a..cba77a3f9e4fa4320942ec4e2860db47057c7f22 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -103,8 +103,9 @@ static inline NLCheckStatus nl_control_profile_tree(
+             iteration->scalar_loop_site == i + 1 &&
+             (node->terminates || node->type == nl_semantic_unit_type(world) ||
+              node->type == nl_semantic_core_type(world, NL_TYPE_USIZE));
+-        const bool result_match = matched && !node->borrowed_match &&
+-                                  nl_ordinary_result_type(world, matched->type);
++        const bool result_match =
++            matched && !node->borrowed_match &&
++            nl_ordinary_scalar_sum_type(world, matched->type);
+         const bool integer_conversion =
+             nl_ordinary_integer_conversion(f, world, node);
+         profile->selection |= node->kind == NL_CHECKED_IF;
+@@ -120,7 +121,7 @@ static inline NLCheckStatus nl_control_profile_tree(
+         profile->product_value |=
+             nl_ordinary_copy_product_type(world, node->type);
+         profile->result_value |=
+-            result_match || nl_ordinary_result_type(world, node->type);
++            result_match || nl_ordinary_scalar_sum_type(world, node->type);
+         profile->predicate_call |=
+             predicate_body && nl_checked_usize_comparison_kind(node->kind);
+         profile->scoped_loan |=
+@@ -199,7 +200,7 @@ nl_control_profile(const NLCheckedFragment *f, const NLSemanticContext *c,
+         const NLPlaceId root = c->occurrences[i].root;
+         profile->dedicated |=
+             !root || root > c->place_count ||
+-            !nl_ordinary_result_type(c, c->places[root - 1].type);
++            !nl_ordinary_scalar_sum_type(c, c->places[root - 1].type);
+     }
+     for (size_t i = 0; i < c->type_count; ++i)
+         profile->dedicated |= c->types[i].recursive_header;
+diff --git a/src/parser.c b/src/parser.c
+index ad28be669b796b78a80c9f7bcd74cfec02d8a495..2008c5757aed70c85580132d23266d656e5f0b4f 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -19,8 +19,7 @@ struct NLParser {
+     bool have_token;
+     size_t depth;
+     bool match_scrutinee;
+-    bool array4_initializer; /* Ordinary direct-constructor context only. */
+-    NLSyntaxTree *tree;      /* Owned only while a fragment call is active. */
++    NLSyntaxTree *tree; /* Owned only while a fragment call is active. */
+     NLParseStatus status;
+     NLParseDiagnostic failure;
+ };
+@@ -204,29 +203,32 @@ static bool mode(NLParser *parser, NLAccessSyntax *out_mode)
+     return true;
+ }
+ 
+-/* Closed committed Option spellings; current token is < after Option. */
+-static NLSyntaxNode *option_ptr(NLParser *parser, NLSourceSpan start)
++static NLSyntaxNode *type_application(NLParser *, NLSourceSpan,
++                                      const NLSyntaxNode *);
++
++/* Closed Option spellings; current token is < after Option. */
++static NLSyntaxNode *option_type(NLParser *parser, NLSourceSpan start)
+ {
+     if (!expect_punct(parser, '<', "REC-TYPE-PROFILE",
+                       "expected Option argument"))
+         goto profile;
+-    if (word(parser, "u8")) {
+-        if (!NEWLANG_EXPERIMENTAL_OPTION_ARRAY4_SOURCE &&
+-            !parser->array4_initializer) {
+-            fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, start,
+-                 "ARRAY4-FORM-UNSUPPORTED",
+-                 "standalone Option<u8> source support is not implemented");
++    if (word(parser, "u8") || word(parser, "usize")) {
++        NLSyntaxNode *payload =
++            node(parser, NL_SYNTAX_TYPE_NAME, parser->token.span);
++        if (!payload)
+             return NULL;
+-        }
++        payload->view.data.name = parser->token.span;
+         consume(parser);
+         if (!peek(parser))
+             return NULL;
+         const size_t end = parser->token.span.end_byte;
+         if (!expect_punct(parser, '>', "ARRAY4-OPTION-TYPE",
+-                          "expected Option<u8> close"))
++                          "expected scalar Option close"))
+             return NULL;
+-        return node(parser, NL_SYNTAX_OPTION_U8,
+-                    (NLSourceSpan){start.start_byte, end});
++        NLSyntaxNode *result = type_application(parser, start, payload);
++        if (result)
++            result->view.span.end_byte = end;
++        return result;
+     }
+     if (word(parser, "OneBacking")) {
+         consume(parser);
+@@ -284,10 +286,14 @@ static NLSyntaxNode *array4_type(NLParser *parser, NLSourceSpan start)
+         goto unsupported;
+     const NLSourceSpan option = parser->token.span;
+     consume(parser);
+-    NLSyntaxNode *element = option_ptr(parser, option);
++    NLSyntaxNode *element = option_type(parser, option);
+     if (element == NULL)
+         return NULL;
+-    if (element->view.kind != NL_SYNTAX_OPTION_U8 ||
++    const NLSyntaxView *payload =
++        element->view.kind == NL_SYNTAX_TYPE_APPLICATION
++            ? nl_syntax_node_view(element->view.data.aggregate.type_arguments)
++            : NULL;
++    if (!payload || !nl_array4_word(parser->source, payload->data.name, "u8") ||
+         !expect_punct(parser, ',', "ARRAY4-TYPE", "expected static count") ||
+         !peek(parser) || parser->token.kind != NL_TOKEN_DIGITS)
+         goto unsupported;
+@@ -386,7 +392,7 @@ static NLSyntaxNode *type_in_context(NLParser *parser, bool nominal_position)
+         goto done;
+     }
+     if (!is_exclusive && is_option && punct(parser, '<')) {
+-        result = option_ptr(parser, name_span);
++        result = option_type(parser, name_span);
+         goto done;
+     }
+     if ((nominal_position || is_result) && !is_exclusive && !is_ptr &&
+@@ -1268,7 +1274,6 @@ static NLSyntaxNode *source_primary(NLParser *parser)
+ {
+     if (!enter(parser))
+         return NULL;
+-    const bool saved_array = parser->array4_initializer;
+     NLSyntaxNode *result = NULL;
+     bool ordinary_unchecked = false;
+     NLSourceSpan unchecked_name = {0};
+@@ -1363,7 +1368,6 @@ ordinary_name:
+         consume(parser);
+     const bool applied = applied_constructor(parser, exact_result);
+     if (exact_array && !applied && punct(parser, '<')) {
+-        parser->array4_initializer = true;
+         NLSyntaxNode *t = array4_type(parser, name);
+         if (t == NULL || !expect_punct(parser, '{', "ARRAY4-OPEN",
+                                        "expected Array initializer"))
+@@ -1422,7 +1426,7 @@ ordinary_name:
+         goto done;
+     NLSyntaxNode *qualified_type = NULL;
+     if (!applied && exact_option && punct(parser, '<')) {
+-        qualified_type = option_ptr(parser, name);
++        qualified_type = option_type(parser, name);
+         if (qualified_type == NULL)
+             goto done;
+         if (!punct(parser, ':') && !punct(parser, '.')) {
+@@ -1666,7 +1670,6 @@ ordinary_name:
+              "P5-EXPRESSION-UNSUPPORTED", "expression extension outside P5");
+     }
+ done:
+-    parser->array4_initializer = saved_array;
+     --parser->depth;
+     return parser->status == NL_PARSE_OK ? result : NULL;
+ }
+@@ -2242,11 +2245,9 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+     if (!families)
+         for (const NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next)
+             if (n->view.kind == NL_SYNTAX_TYPE_APPLICATION) {
+-                NLSourceView name;
+-                if (nl_source_view(parser->source,
+-                                   n->view.data.aggregate.type_name, &name) &&
+-                    name.length == sizeof("Result") - 1 &&
+-                    memcmp(name.bytes, "Result", name.length) == 0)
++                const NLSourceSpan name = n->view.data.aggregate.type_name;
++                if (nl_array4_word(parser->source, name, "Result") ||
++                    nl_array4_word(parser->source, name, "Option"))
+                     continue;
+                 fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, n->view.span,
+                      "P2-SYNTAX-UNSUPPORTED",
+@@ -2262,9 +2263,8 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+     return root;
+ }
+ 
+-/* An implementation-support fence, not a prohibition of Array Copy or
+- * standalone Option in the language. Keep the broader historical test parser
+- * unchanged. Both unit parsing and retained-body reparsing use this fence. */
++/* Both unit parsing and retained-body reparsing enforce the selected Array4
++ * source profile. The broader historical test parser skips this fence. */
+ static void array4_support(NLParser *parser)
+ {
+     if (NEWLANG_EXPERIMENTAL_OPTION_ARRAY4_SOURCE)
+@@ -2334,7 +2334,6 @@ static NLParseStatus fragment(NLParser *parser, NLSyntaxTree **out_tree,
+         (void)nl_lexer_init(&parser->lexer, parser->source);
+     parser->have_token = false;
+     parser->depth = 0;
+-    parser->array4_initializer = false;
+     parser->status = NL_PARSE_OK;
+     parser->tree = nl_syntax_tree_create(parser->source);
+     if (parser->tree == NULL) {
+diff --git a/src/semantic.c b/src/semantic.c
+index 63748ff6a459f3b4936bdc2272afe3e62de8bedc..09d4f8d820cd98b7962337321cad7367eeb5a253 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1446,45 +1446,59 @@ NLCheckStatus nl_semantic_seed_scalar(NLSemanticContext *c, const char *name,
+     return status;
+ }
+ 
+-static bool result_scalar(const NLSemanticContext *c, NLTypeId type)
++static bool scalar_sum_payload(const NLSemanticContext *c, NLTypeId type)
+ {
+     return type && (type == nl_semantic_core_type(c, NL_TYPE_U8) ||
+                     type == nl_semantic_core_type(c, NL_TYPE_USIZE));
+ }
+ 
+-bool nl_ordinary_result_type(const NLSemanticContext *c, NLTypeId type)
++bool nl_ordinary_scalar_sum_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     if (!c || !type || type > c->type_count)
+         return false;
+     const NLTypeEntry *entry = &c->types[type - 1];
+-    return entry->ordinary_result && entry->view.kind == NL_TYPE_SUM &&
+-           entry->view.is_copy && entry->view.is_discardable &&
+-           entry->view.variant_count == 2 &&
+-           result_scalar(c, entry->variant_types[0]) &&
+-           result_scalar(c, entry->variant_types[1]);
++    if ((!entry->ordinary_result && !entry->option_target) ||
++        entry->view.kind != NL_TYPE_SUM || !entry->view.is_copy ||
++        !entry->view.is_discardable || entry->view.variant_count != 2 ||
++        !scalar_sum_payload(c, entry->variant_types[1]))
++        return false;
++    return entry->ordinary_result
++               ? !entry->option_target &&
++                     scalar_sum_payload(c, entry->variant_types[0])
++               : !entry->variant_types[0] &&
++                     entry->variant_types[1] == entry->option_target;
+ }
+ 
+-NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *c, NLTypeId ok,
+-                                          NLTypeId err, NLTypeId *out)
+-{
+-    if (!result_scalar(c, ok) || !result_scalar(c, err))
++/* The family marker and ordered payload types determine nominal identity.
++ * Array4 and ordinary Option share this Option instance. */
++static NLCheckStatus scalar_sum_registry(NLSemanticContext *c, bool result,
++                                         NLTypeId first, NLTypeId second,
++                                         NLTypeId *out)
++{
++    if ((result ? !scalar_sum_payload(c, first) : first != 0) ||
++        !scalar_sum_payload(c, second))
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+-    /* Intern by the ordered pair. Equal payload types still have two tags. */
++    const NLTypeId option_target = result ? 0 : second;
+     for (size_t i = 0; i < c->type_count; ++i)
+-        if (c->types[i].ordinary_result && c->types[i].variant_types[0] == ok &&
+-            c->types[i].variant_types[1] == err) {
++        if (c->types[i].ordinary_result == result &&
++            c->types[i].option_target == option_target &&
++            c->types[i].variant_types[0] == first &&
++            c->types[i].variant_types[1] == second &&
++            c->types[i].view.kind == NL_TYPE_SUM) {
+             *out = i + 1;
+             return NL_CHECK_OK;
+         }
+-    NLTypeEntry type = {.ordinary_result = true,
++    NLTypeEntry type = {.ordinary_result = result,
++                        .option_target = option_target,
+                         .view = {.kind = NL_TYPE_SUM,
+                                  .is_copy = true,
+                                  .is_discardable = true,
+                                  .variant_count = 2},
+-                        .variant_types = {ok, err}};
+-    NLCheckStatus status = copy_name("Ok", &type.variant_names[0]);
++                        .variant_types = {first, second}};
++    NLCheckStatus status =
++        copy_name(result ? "Ok" : "None", &type.variant_names[0]);
+     if (status == NL_CHECK_OK)
+-        status = copy_name("Err", &type.variant_names[1]);
++        status = copy_name(result ? "Err" : "Some", &type.variant_names[1]);
+     void *storage = NULL;
+     if (status == NL_CHECK_OK)
+         status = append_storage(c->types, c->type_count, sizeof(*c->types),
+@@ -1500,6 +1514,18 @@ NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *c, NLTypeId ok,
+     return NL_CHECK_OK;
+ }
+ 
++NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *c, NLTypeId ok,
++                                          NLTypeId err, NLTypeId *out)
++{
++    return scalar_sum_registry(c, true, ok, err, out);
++}
++
++NLCheckStatus nl_scalar_option_registry(NLSemanticContext *c, NLTypeId payload,
++                                        NLTypeId *out)
++{
++    return scalar_sum_registry(c, false, 0, payload, out);
++}
++
+ NLCheckStatus nl_semantic_register_sum(NLSemanticContext *c, const char *name,
+                                        const NLSumVariant *variants,
+                                        size_t count, NLTypeId *out)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d2f1971e2f18554ce313633cb5b7451e37f5fb5d..032e12f16942ba8ac7d26498f77248059d143440 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -327,6 +327,18 @@ static bool predefined_result_application(Check *check, const NLSyntaxView *s)
+             nl_syntax_next_argument(s->data.aggregate.type_arguments));
+ }
+ 
++static NLTypeId scalar_option_application(Check *, const NLSyntaxView *);
++
++static NLTypeId check_type_application(Check *check, const NLSyntaxView *node,
++                                       bool completing)
++{
++    if (equal_name(check, node->data.aggregate.type_name, "Option"))
++        return scalar_option_application(check, node);
++    if (predefined_result_application(check, node))
++        return result_application(check, node);
++    return nominal_application(check, node, completing);
++}
++
+ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+ {
+     const NLSyntaxView *const node = nl_syntax_node_view(syntax);
+@@ -334,17 +346,18 @@ static NLTypeId check_type(Check *check, const NLSyntaxNode *syntax)
+         return 0;
+     }
+     NLTypeId result = 0;
+-    if (node->kind == NL_SYNTAX_OPTION_U8 ||
+-        node->kind == NL_SYNTAX_ARRAY4_TYPE) {
++    if (node->kind == NL_SYNTAX_ARRAY4_TYPE) {
++        (void)host(check, nl_array4_registry(check->context, &result),
++                   node->span);
++    } else if (node->kind == NL_SYNTAX_OPTION_U8) {
+         (void)host(check,
+-                   nl_array4_registry(check->context,
+-                                      node->kind == NL_SYNTAX_ARRAY4_TYPE,
+-                                      &result),
++                   nl_scalar_option_registry(
++                       check->context,
++                       nl_semantic_core_type(check->context, NL_TYPE_U8),
++                       &result),
+                    node->span);
+     } else if (node->kind == NL_SYNTAX_TYPE_APPLICATION) {
+-        result = predefined_result_application(check, node)
+-                     ? result_application(check, node)
+-                     : nominal_application(check, node, false);
++        result = check_type_application(check, node, false);
+     } else if (node->kind == NL_SYNTAX_TYPE_NAME) {
+         const NLIntegerType *integer =
+             nl_integer_type_name(check->source, node->data.name);
+@@ -773,7 +786,7 @@ static bool ref_compatible(NLSemanticTypeView actual,
+ 
+ static NLCheckedNodeId expression(Check *, const NLSyntaxNode *);
+ static NLCheckedNodeId expression_for_parameter(Check *, const NLSyntaxNode *,
+-                                                NLTypeId, bool);
++                                                NLTypeId);
+ 
+ static NLCheckedNodeId binding_argument(Check *check, NLSymbolId symbol,
+                                         NLTypeId expected, NLSourceSpan span,
+@@ -898,7 +911,7 @@ static NLCheckedNodeId argument(Check *check, const NLSyntaxNode *syntax,
+         id = binding_argument(check, symbol, expected, node->span,
+                               node->data.name);
+     } else {
+-        id = expression_for_parameter(check, syntax, expected, false);
++        id = expression_for_parameter(check, syntax, expected);
+     }
+     if (check->terminated)
+         return id;
+@@ -3448,7 +3461,7 @@ static bool avs_type(const NLSemanticContext *c, NLTypeId type)
+ }
+ 
+ static NLCheckedNodeId aggregate(Check *, const NLSyntaxView *);
+-static NLCheckedNodeId sum_constructor(Check *, const NLSyntaxView *, bool);
++static NLCheckedNodeId sum_constructor(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId array4_constructor(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId sum_match(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId source_if(Check *, const NLSyntaxView *);
+@@ -4933,7 +4946,7 @@ static NLCheckedNodeId array4_read(Check *check, const Array4ReadCheck *active)
+ 
+ static NLCheckedNodeId expression(Check *check, const NLSyntaxNode *syntax)
+ {
+-    return expression_for_parameter(check, syntax, 0, false);
++    return expression_for_parameter(check, syntax, 0);
+ }
+ 
+ static bool assertion_operand_syntax(const NLSyntaxView *node)
+@@ -4961,8 +4974,7 @@ static bool assertion_operand_syntax(const NLSyntaxView *node)
+ 
+ static NLCheckedNodeId expression_for_parameter(Check *check,
+                                                 const NLSyntaxNode *syntax,
+-                                                NLTypeId expected_parameter,
+-                                                bool array_element)
++                                                NLTypeId expected_parameter)
+ {
+     /* Seed before any branch copies Check, so distinct syntactic trials in
+      * sibling worlds share the finite source-profile counter. */
+@@ -5076,7 +5088,7 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+     } else if (node->kind == NL_SYNTAX_BLOCK) {
+         result = source_block(check, node);
+     } else if (node->kind == NL_SYNTAX_SUM_CONSTRUCTOR) {
+-        result = sum_constructor(check, node, array_element);
++        result = sum_constructor(check, node);
+     } else if (node->kind == NL_SYNTAX_ARRAY4_CONSTRUCTOR) {
+         result = array4_constructor(check, node);
+     } else if (node->kind == NL_SYNTAX_FIELD_DESIGNATOR) {
+@@ -7168,21 +7180,40 @@ static NLTypeId result_application(Check *check, const NLSyntaxView *s)
+     return 0;
+ }
+ 
+-static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s,
+-                                       bool array_element)
++static NLTypeId scalar_option_application(Check *check, const NLSyntaxView *s)
++{
++    const NLSyntaxNode *argument = s->data.aggregate.type_arguments;
++    if (!argument || nl_syntax_next_argument(argument)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, s->span, "OPTION-TYPE-ARITY",
++             "Option requires exactly one type argument");
++        return 0;
++    }
++    const NLTypeId payload = check_type(check, argument);
++    if (!payload)
++        return 0;
++    NLTypeId type = 0;
++    const NLCheckStatus status =
++        nl_scalar_option_registry(check->context, payload, &type);
++    if (status == NL_CHECK_SEMANTIC_UNSUPPORTED)
++        fail(check, status, s->span, "OPTION-TYPE-PROFILE",
++             "ordinary scalar Option currently supports u8 and usize payloads");
++    else if (host(check, status, s->span))
++        return type;
++    return 0;
++}
++
++static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s)
+ {
+     NLSemanticContext *c = check->context;
+     NLTypeId type = 0;
+     const NLSyntaxView *qualifier =
+         nl_syntax_node_view(s->data.constructor.type);
+-    if (qualifier && qualifier->kind == NL_SYNTAX_TYPE_APPLICATION) {
+-        type = result_application(check, qualifier);
+-        if (!type)
+-            return 0;
+-    } else if (qualifier) {
++    if (qualifier) {
+         type = check_type(check, s->data.constructor.type);
+         if (type == 0)
+             return 0;
++    }
++    if (qualifier && !nl_ordinary_scalar_sum_type(c, type)) {
+         const NLTypeId ptr = c->types[type - 1].option_target;
+         const bool custody =
+             ptr != 0 && c->types[ptr - 1].live_tail_target != 0;
+@@ -7197,7 +7228,7 @@ static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s,
+             return 0;
+         }
+         if (ptr == 0 ||
+-            (ptr != nl_semantic_core_type(c, NL_TYPE_U8) && !custody &&
++            (!custody &&
+              c->types[c->types[ptr - 1].view.target - 1].incomplete)) {
+             fail(check, NL_CHECK_SEMANTIC_ERROR, s->span, "REC-INCOMPLETE-TYPE",
+                  "Option value construction needs header completion");
+@@ -7229,14 +7260,6 @@ static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s,
+              "constructor payload shape/arity does not match variant");
+         return 0;
+     }
+-    if (c->types[type - 1].option_target ==
+-            nl_semantic_core_type(c, NL_TYPE_U8) &&
+-        variant != 1 && !array_element) {
+-        fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, s->span,
+-             "ARRAY4-OPTION-VARIANT",
+-             "speculative Option<u8> construction permits only None");
+-        return 0;
+-    }
+     NLCheckedNodeId init = 0;
+     NLValueId payload = 0;
+     if (payload_type != 0) {
+@@ -7314,17 +7337,9 @@ static NLCheckedNodeId array4_constructor(Check *check, const NLSyntaxView *s)
+     bool has_some = false;
+     for (size_t i = 0; i < 4; ++i) {
+         const NLSyntaxView *syntax = nl_syntax_node_view(element);
+-        const NLSyntaxView *qualifier =
+-            syntax->kind == NL_SYNTAX_SUM_CONSTRUCTOR
+-                ? nl_syntax_node_view(syntax->data.constructor.type)
+-                : NULL;
+-        /* Only an immediate qualified leaf gets the Array construction
+-         * context. The operand itself goes through ordinary expression CHECK.
+-         */
+-        const bool direct_option =
+-            qualifier && qualifier->kind == NL_SYNTAX_OPTION_U8;
+-        NLCheckedNodeId child =
+-            expression_for_parameter(check, element, 0, direct_option);
++        /* Check the ordinary constructor, then enforce the Array4 profile on
++         * its already resolved type and direct source form. */
++        NLCheckedNodeId child = expression(check, element);
+         if (!child)
+             return 0;
+         const NLValueId value = one_result(check, child);
+@@ -7334,7 +7349,8 @@ static NLCheckedNodeId array4_constructor(Check *check, const NLSyntaxView *s)
+                  "initializer must have exact Option<u8> type");
+             return 0;
+         }
+-        if (!direct_option ||
++        if (syntax->kind != NL_SYNTAX_SUM_CONSTRUCTOR ||
++            !syntax->data.constructor.type ||
+             view(check, child)->kind != NL_CHECKED_SUM_CONSTRUCTOR) {
+             fail(check, NL_CHECK_SEMANTIC_ERROR, view(check, child)->span,
+                  "ARRAY4-ELEMENT-CONSTRUCTOR",
+@@ -8489,7 +8505,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     NLSemanticValueView joined_ref = {.type = types[0]};
+     const bool reference = c->types[types[0] - 1].view.kind == NL_TYPE_REF;
+     const bool copying =
+-        flat_copy(c, types[0]) || nl_ordinary_result_type(c, types[0]);
++        flat_copy(c, types[0]) || nl_ordinary_scalar_sum_type(c, types[0]);
+     const bool pointer = c->types[types[0] - 1].view.kind == NL_TYPE_PTR;
+     NLValueId pointer_prefix = 0;
+     NLValueId opaque_prefix[2] = {0};
+@@ -8706,7 +8722,7 @@ static bool branch_exit_evidence(Check *check,
+                 : NULL;
+         if (parent->kind != NL_CHECKED_IF &&
+             (!input ||
+-             !nl_ordinary_result_type(artifact->context, input->type)))
++             !nl_ordinary_scalar_sum_type(artifact->context, input->type)))
+             continue;
+         if (nl_h_owner_replay(artifact, artifact->arms[i].match, NULL))
+             continue;
+@@ -8733,7 +8749,7 @@ static bool branch_exit_evidence(Check *check,
+         }
+         const bool product = nl_ordinary_copy_product_type(c, final.type);
+         if (!product && !flat_copy(c, final.type) &&
+-            !nl_ordinary_result_type(c, final.type) &&
++            !nl_ordinary_scalar_sum_type(c, final.type) &&
+             (final.value == 0 || final.value != result->returned.value ||
+              final.value > arm_prefix)) {
+             if_precision(check, parent->span);
+@@ -8860,7 +8876,7 @@ static bool join_if_function_exits(Check *check)
+             final.value = joined;
+         }
+     } else if ((flat_copy(check->context, final.type) ||
+-                nl_ordinary_result_type(check->context, final.type)) &&
++                nl_ordinary_scalar_sum_type(check->context, final.type)) &&
+                final.value != 0) {
+         nl_sem_end_value(check->context, final.value);
+         final.value = new_value(
+@@ -11196,21 +11212,23 @@ static bool normal_scalar_result(const NLSemanticContext *c,
+            !v.field_count && !v.variant && !v.sum_payload && !v.sum_owner;
+ }
+ 
+-/* A normal Result match arm may carry a scalar or an ordinary Result by
+- * value. The frame check separately accounts for the scrutinee and locals. */
++/* A normal scalar-sum match arm may carry a scalar or a scalar sum by value.
++ * The frame check separately accounts for the scrutinee and locals. */
+ static bool normal_match_value(const NLSemanticContext *c,
+                                const NLCheckedNodeView *result)
+ {
+     const NLTypeId type = result->type;
+     if (type == nl_semantic_unit_type(c))
+         return true;
+-    if (!nl_ordinary_result_type(c, type))
++    if (!nl_ordinary_scalar_sum_type(c, type))
+         return nl_ordinary_copy_member_type(c, type) &&
+                normal_scalar_result(c, result, c->types[type - 1].view.kind);
+     const NLCheckedResult output = result->results[0];
+     NLSemanticValueView value;
++    const NLTypeEntry *entry = &c->types[type - 1];
+     if (result->result_count != 1 || output.type != type ||
+-        !nl_semantic_value_view(c, output.value, &value) || value.variant > 2 ||
++        !nl_semantic_value_view(c, output.value, &value) ||
++        value.variant > entry->view.variant_count ||
+         !nl_node_value_same(
+             value, (NLSemanticValueView){.type = type,
+                                          .carrier = NL_CARRIER_LOOSE,
+@@ -11218,17 +11236,19 @@ static bool normal_match_value(const NLSemanticContext *c,
+                                          .sum_payload = value.sum_payload}))
+         return false;
+     if (!value.variant)
+-        return nl_sum_unknown_result(c, value);
++        return nl_scalar_sum_unknown(c, value);
++    const NLTypeId payload_type = entry->variant_types[value.variant - 1];
++    if (!payload_type)
++        return value.sum_payload == 0;
+     NLSemanticValueView payload;
+     return nl_semantic_value_view(c, value.sum_payload, &payload) &&
+            nl_node_value_same(
+                payload,
+-               (NLSemanticValueView){
+-                   .type = c->types[type - 1].variant_types[value.variant - 1],
+-                   .carrier = NL_CARRIER_SUM,
+-                   .sum_owner = output.value,
+-                   .scalar_known = payload.scalar_known,
+-                   .scalar_value = payload.scalar_value});
++               (NLSemanticValueView){.type = payload_type,
++                                     .carrier = NL_CARRIER_SUM,
++                                     .sum_owner = output.value,
++                                     .scalar_known = payload.scalar_known,
++                                     .scalar_value = payload.scalar_value});
+ }
+ 
+ static bool normal_u8_result(const NLSemanticContext *c,
+@@ -12273,11 +12293,18 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+     NLSemanticContext *c = check->context;
+     const NLSemanticValueView value = c->values[input - 1];
+     const NLTypeId type = value.type;
+-    const bool result_match = nl_ordinary_result_type(c, type);
++    const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
++    const bool array_match =
++        check->array4_read && check->in_source_loan &&
++        nl_syntax_node_view(check->array4_read->syntax.match) == syntax &&
++        init == check->artifact->array4_read &&
++        c->types[type - 1].option_target == u8;
++    const bool result_match =
++        !array_match && nl_ordinary_scalar_sum_type(c, type);
+     if (result_match && (check->in_source_loan || check->loop)) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "RESULT-MATCH-PROFILE",
+-             "ordinary Result match requires an unloaned function body");
++             "ordinary scalar-sum match requires an unloaned function body");
+         return 0;
+     }
+     if (nl_sum_unknown_node_option(c, value)) {
+@@ -12287,7 +12314,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         return 0;
+     }
+     if (c->types[type - 1].view.kind != NL_TYPE_SUM ||
+-        (!value.variant && !nl_sum_unknown_result(c, value))) {
++        (!value.variant && !nl_scalar_sum_unknown(c, value))) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+              "P9-MATCH-PRECISION",
+              "function match requires a concrete registered sum value");
+@@ -12355,12 +12382,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "every variant requires exactly one arm");
+         return 0;
+     }
+-    const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
+-    const bool array_copy =
+-        check->array4_read && check->in_source_loan &&
+-        nl_syntax_node_view(check->array4_read->syntax.match) == syntax &&
+-        init == check->artifact->array4_read && count == 2 &&
+-        c->types[type - 1].option_target == u8;
++    const bool array_copy = array_match && count == 2;
+     const bool array_update = array_copy && check->array4_read->destination;
+     if (array_copy)
+         for (size_t i = 0; i < count; ++i)
+@@ -12570,7 +12592,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              !normal_match_value(branch.context, &result))) {
+             fail(&branch, NL_CHECK_ANALYSIS_PRECISION_LIMIT, a->span,
+                  "RESULT-MATCH-CONTINUATION",
+-                 "normal Result arm requires a plain Copy result and an "
++                 "normal scalar-sum arm requires a plain Copy result and an "
+                  "unchanged caller frame");
+             goto failure;
+         }
+@@ -12753,7 +12775,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "multiple normal function-match states require a richer join");
+         return 0;
+     }
+-    /* An ordinary Result has a runtime tag. Only a normal arm feeds the
++    /* An ordinary scalar sum has a runtime tag. Only a normal arm feeds the
+      * lexical continuation. The Return edge stays in the function exit set.
+      * The older concrete match still replays its actual variant. */
+     const bool normal_replay =
+@@ -15532,7 +15554,7 @@ static bool body_signature(const NLSemanticContext *c,
+         return false;
+     bool has_product = nl_ordinary_copy_product_type(c, result);
+     bool by_value = has_product || nl_ordinary_copy_member_type(c, result);
+-    bool has_result = nl_ordinary_result_type(c, result);
++    bool has_result = nl_ordinary_scalar_sum_type(c, result);
+     bool scalar_or_result = has_result || result == nl_semantic_unit_type(c) ||
+                             nl_ordinary_copy_member_type(c, result);
+     for (size_t i = 0; i < count; ++i) {
+@@ -15540,7 +15562,7 @@ static bool body_signature(const NLSemanticContext *c,
+         if (!body_signature_type(c, type, true))
+             return false;
+         const bool product = nl_ordinary_copy_product_type(c, type);
+-        const bool sum = nl_ordinary_result_type(c, type);
++        const bool sum = nl_ordinary_scalar_sum_type(c, type);
+         has_product |= product;
+         has_result |= sum;
+         by_value &= product || nl_ordinary_copy_member_type(c, type);
+@@ -15744,7 +15766,7 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                 true,  t.kind == NL_TYPE_PTR || t.access == NL_ACCESS_WRITE,
+                 0};
+         }
+-        if (t.kind == NL_TYPE_SUM && !nl_ordinary_result_type(c, type)) {
++        if (t.kind == NL_TYPE_SUM && !nl_ordinary_scalar_sum_type(c, type)) {
+             value.variant = 1;
+             NLTypeId payload_type = c->types[type - 1].variant_types[0];
+             if (payload_type != 0) {
+@@ -16412,9 +16434,8 @@ static bool complete_nominal_applications(Check *check,
+              v->kind == NL_SYNTAX_AGGREGATE ||
+              v->kind == NL_SYNTAX_AGGREGATE_BINDING) &&
+             v->data.aggregate.type_arguments &&
+-            !(v->kind == NL_SYNTAX_TYPE_APPLICATION &&
+-                      predefined_result_application(check, v)
+-                  ? result_application(check, v)
++            !(v->kind == NL_SYNTAX_TYPE_APPLICATION
++                  ? check_type_application(check, v, true)
+                   : nominal_application(check, v, true)))
+             return false;
+     }
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 43a6150e00f2570129e07b50594e812a028246c8..cad9fdc4a47cde5b730f270b233efc9079064d15 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -142,7 +142,7 @@ typedef struct NLNodeJoinProof {
+     bool complete;
+     struct NLNodeJoinProof *next;
+ } NLNodeJoinProof;
+-NLCheckStatus nl_array4_registry(NLSemanticContext *, bool, NLTypeId *);
++NLCheckStatus nl_array4_registry(NLSemanticContext *, NLTypeId *);
+ bool nl_array4_type(const NLSemanticContext *, NLTypeId);
+ 
+ NLCheckStatus nl_array4_capture(NLCheckedFragment *, NLCheckedNodeId,
+@@ -410,10 +410,12 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *, NLPlaceId);
+ void nl_sum_detach(NLSemanticContext *, NLPlaceId);
+ NLCheckStatus nl_sum_payload_changed(NLSemanticContext *, NLPlaceId);
+ bool nl_sum_authority(const NLSemanticContext *, NLTypeId);
+-bool nl_ordinary_result_type(const NLSemanticContext *, NLTypeId);
+-bool nl_sum_unknown_result(const NLSemanticContext *, NLSemanticValueView);
++bool nl_ordinary_scalar_sum_type(const NLSemanticContext *, NLTypeId);
++bool nl_scalar_sum_unknown(const NLSemanticContext *, NLSemanticValueView);
+ NLCheckStatus nl_ordinary_result_registry(NLSemanticContext *, NLTypeId,
+                                           NLTypeId, NLTypeId *);
++NLCheckStatus nl_scalar_option_registry(NLSemanticContext *, NLTypeId,
++                                        NLTypeId *);
+ 
+ void nl_raw_dispose(NLSemanticContext *);
+ NLCheckStatus nl_raw_clone(const NLSemanticContext *, NLSemanticContext *);
+diff --git a/src/sum.c b/src/sum.c
+index 8ad847cf6290b40cdbc154fcf00ea2ca54d976ee..83cedf9b3dd40fe689d8b14ee37add994e5ac7cf 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -34,9 +34,9 @@ static bool unknown_sum(NLSemanticValueView v)
+            !v.occupancy.length;
+ }
+ 
+-bool nl_sum_unknown_result(const NLSemanticContext *c, NLSemanticValueView v)
++bool nl_scalar_sum_unknown(const NLSemanticContext *c, NLSemanticValueView v)
+ {
+-    return nl_ordinary_result_type(c, v.type) && unknown_sum(v);
++    return nl_ordinary_scalar_sum_type(c, v.type) && unknown_sum(v);
+ }
+ 
+ bool nl_sum_unknown_node_option(const NLSemanticContext *c,
+@@ -61,7 +61,7 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *c, NLPlaceId root)
+         return NL_CHECK_OK;
+     const NLSemanticValueView v = c->values[r.current_value - 1];
+     if (v.variant == 0)
+-        return (nl_sum_unknown_node_option(c, v) || nl_sum_unknown_result(c, v))
++        return (nl_sum_unknown_node_option(c, v) || nl_scalar_sum_unknown(c, v))
+                    ? NL_CHECK_OK /* no unconditionally present occurrence */
+                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+     if (v.sum_payload == 0)
+@@ -142,7 +142,7 @@ NLCheckStatus nl_sum_validate(const NLSemanticContext *c)
+         const NLTypeEntry *t = &c->types[v.type - 1];
+         if (v.carrier == NL_CARRIER_ENDED || t->view.kind != NL_TYPE_SUM)
+             continue;
+-        if (nl_sum_unknown_node_option(c, v) || nl_sum_unknown_result(c, v))
++        if (nl_sum_unknown_node_option(c, v) || nl_scalar_sum_unknown(c, v))
+             continue;
+         if (v.variant == 0 || v.variant > t->view.variant_count)
+             return NL_CHECK_INTERNAL_ERROR;
+diff --git a/tests/p2320/coexist.nl b/tests/p2320/coexist.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b145c91629d08360d4ef25cfeb91b2b85b521c5b
+--- /dev/null
++++ b/tests/p2320/coexist.nl
+@@ -0,0 +1,29 @@
++fn narrow(input: Option<u8>) -> Result<u8, usize> {
++    match input {
++        Some(value) => { Result<u8, usize>::Ok(value) },
++        None => { Result<u8, usize>::Err(usize(31)) },
++    }
++}
++
++fn wide(input: Result<u8, usize>) -> Option<usize> {
++    match input {
++        Err(value) => { Option<usize>::Some(value) },
++        Ok(_) => { Option<usize>::None },
++    }
++}
++
++fn main() -> unit {
++    let first = wide(narrow(Option<u8>::None));
++    let second = wide(narrow(Option<u8>::Some(u8(23))));
++    let carried = match first {
++        Some(value) => { value },
++        None => { usize(41) },
++    };
++    let fallback = match second {
++        None => { usize(57) },
++        Some(value) => { value },
++    };
++    assert(carried == usize(31));
++    assert(fallback == usize(57));
++    unit
++}
+diff --git a/tests/p2320/fixtures/constructor-unknown.nl b/tests/p2320/fixtures/constructor-unknown.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..67a2c9a51c06600af33137829a08d631da16aa91
+--- /dev/null
++++ b/tests/p2320/fixtures/constructor-unknown.nl
+@@ -0,0 +1 @@
++fn main() -> unit { let invalid = Option<u8>::Missing; unit }
+diff --git a/tests/p2320/fixtures/constructor-wrong-variant.nl b/tests/p2320/fixtures/constructor-wrong-variant.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..fcfde813e73b82bf2a3fb116d381bf43f13eedab
+--- /dev/null
++++ b/tests/p2320/fixtures/constructor-wrong-variant.nl
+@@ -0,0 +1 @@
++fn main() -> unit { let invalid = Option<usize>::Ok(usize(9)); unit }
+diff --git a/tests/p2320/fixtures/duplicate-arm.nl b/tests/p2320/fixtures/duplicate-arm.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..08ae02a712e0a079a0da6ecb7d364f9f39fa3b83
+--- /dev/null
++++ b/tests/p2320/fixtures/duplicate-arm.nl
+@@ -0,0 +1,2 @@
++fn measure(x: Option<u8>) -> u8 { match x { None => { u8(0) }, None => { u8(1) }, Some(n) => { n }, } }
++fn main() -> unit { unit }
+diff --git a/tests/p2320/fixtures/inputs.sha256 b/tests/p2320/fixtures/inputs.sha256
+new file mode 100644
+index 0000000000000000000000000000000000000000..d8a62cd4a1a65b4525cce59d7bed6addc162cab9
+--- /dev/null
++++ b/tests/p2320/fixtures/inputs.sha256
+@@ -0,0 +1,14 @@
++5b3735d1feb8b31baaee495345c06a9dba66da773569310c6b6c746db18a8095  constructor-unknown.nl
++4fd8de2cd6a24ffc607fc7403702cb18fc450292b518fc130237da1ea8fdb7af  constructor-wrong-variant.nl
++b680779019f7d730c14e2efde8da16967688a7ae00adf94ea71b6a84f3d76dc3  duplicate-arm.nl
++f64b4adeef7ea58acb107d0288f3f45baab13a0257234e644c993c77dfaae7a8  missing-arm.nl
++2da06c58c98f764edb852439d733f54427c8d207fafa20dbfea6bf657fce6245  none-binding.nl
++814d9dcbfab4f38f07373eb435690508c4830d465ce443dc9ffe8fc9c807c575  none-with-payload.nl
++feaf89536cc55a2e98da95555c0822157e5ca6b7de6e5b7607cd0c3d3d9f93d9  oracle.json
++b95b4ae9ed18248e5e27022da3e9565444fe1fbf32f5e69e440feb501c41bace  some-without-payload.nl
++7ce35dcfdd339f377cc19627d31e4ec13495d8e82791b65055c9cd33cd7147f0  some-wrong-payload.nl
++51815fd6ca4e06dc6a365d5f3f87c91bd26c6c46d0c2d05fbf2202fcf0620517  spec-construct.nl
++927ef73fa309f8f09d2fd6e999948f89e0a8b0d5fd3a773df23f664ac4b654f9  u8-transport.nl
++5db77b30ac1042f004a8fd2582b8797e438c85a72137e9f8031df7612a3fb8ad  usize-transport.nl
++3b458b96bbc15a9dbacf0c8d00e8255c2d8453fbe6a6451cb3f1acb64ea3cd94  wrong-actual.nl
++b613d933f73a5cf39da0f19aae2581a90bba5e2b94063bf18ac7bc2cf77b7949  wrong-variant-arm.nl
+diff --git a/tests/p2320/fixtures/missing-arm.nl b/tests/p2320/fixtures/missing-arm.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cf73d303d9a4f2106eb2126496d5ac9c3d8b1dfb
+--- /dev/null
++++ b/tests/p2320/fixtures/missing-arm.nl
+@@ -0,0 +1,2 @@
++fn measure(x: Option<u8>) -> u8 { match x { Some(n) => { n }, } }
++fn main() -> unit { unit }
+diff --git a/tests/p2320/fixtures/none-binding.nl b/tests/p2320/fixtures/none-binding.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5975335ee1d22840cca0d76c69dcab68af50b95b
+--- /dev/null
++++ b/tests/p2320/fixtures/none-binding.nl
+@@ -0,0 +1,2 @@
++fn measure(x: Option<u8>) -> u8 { match x { None(n) => { n }, Some(n) => { n }, } }
++fn main() -> unit { unit }
+diff --git a/tests/p2320/fixtures/none-with-payload.nl b/tests/p2320/fixtures/none-with-payload.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..21c2ff97470aa2a8001467458d924b83b96b7c6a
+--- /dev/null
++++ b/tests/p2320/fixtures/none-with-payload.nl
+@@ -0,0 +1 @@
++fn main() -> unit { let invalid = Option<u8>::None(u8(1)); unit }
+diff --git a/tests/p2320/fixtures/oracle.json b/tests/p2320/fixtures/oracle.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..a554e94ee887a09e933a14f1831644b3fc045ac1
+--- /dev/null
++++ b/tests/p2320/fixtures/oracle.json
+@@ -0,0 +1,95 @@
++{
++  "u8-transport": {
++    "native": [
++      37,
++      91,
++      37
++    ],
++    "constructors": [
++      [
++        2,
++        37
++      ],
++      [
++        1,
++        null
++      ]
++    ],
++    "observer_arms": [
++      2,
++      1,
++      2
++    ],
++    "payload_calls": 1
++  },
++  "usize-transport": {
++    "native": [
++      613,
++      1003,
++      613
++    ],
++    "constructors": [
++      [
++        2,
++        613
++      ],
++      [
++        1,
++        null
++      ]
++    ],
++    "observer_arms": [
++      2,
++      1,
++      2
++    ],
++    "payload_calls": 1
++  },
++  "spec-construct": {
++    "native": [
++      7,
++      42
++    ],
++    "basis": "\u00a726.3 uses u32; this is the selected usize instantiation with a separate unit entry and an assertion harness"
++  },
++  "constructor-unknown": {
++    "check": 3,
++    "diagnostic": "P6-UNKNOWN-VARIANT"
++  },
++  "constructor-wrong-variant": {
++    "check": 3,
++    "diagnostic": "P6-UNKNOWN-VARIANT"
++  },
++  "none-with-payload": {
++    "check": 3,
++    "diagnostic": "P6-CONSTRUCTOR-SHAPE"
++  },
++  "some-without-payload": {
++    "check": 3,
++    "diagnostic": "P6-CONSTRUCTOR-SHAPE"
++  },
++  "some-wrong-payload": {
++    "check": 3,
++    "diagnostic": "P6-PAYLOAD-TYPE"
++  },
++  "missing-arm": {
++    "check": 3,
++    "diagnostic": "P6-EXHAUSTIVENESS"
++  },
++  "duplicate-arm": {
++    "check": 3,
++    "diagnostic": "P6-EXHAUSTIVENESS"
++  },
++  "wrong-variant-arm": {
++    "check": 3,
++    "diagnostic": "P6-UNKNOWN-VARIANT"
++  },
++  "none-binding": {
++    "check": 3,
++    "diagnostic": "P6-PATTERN-SHAPE"
++  },
++  "wrong-actual": {
++    "check": 3,
++    "diagnostic": "P3-TYPE-MISMATCH"
++  }
++}
+diff --git a/tests/p2320/fixtures/some-without-payload.nl b/tests/p2320/fixtures/some-without-payload.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d80d4032cd3bcc7091d10e5c2531d598972e0618
+--- /dev/null
++++ b/tests/p2320/fixtures/some-without-payload.nl
+@@ -0,0 +1 @@
++fn main() -> unit { let invalid = Option<usize>::Some; unit }
+diff --git a/tests/p2320/fixtures/some-wrong-payload.nl b/tests/p2320/fixtures/some-wrong-payload.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..0ec35fa4212bbcaa829ab8fcd4ed6ebd28839aa2
+--- /dev/null
++++ b/tests/p2320/fixtures/some-wrong-payload.nl
+@@ -0,0 +1 @@
++fn main() -> unit { let invalid = Option<u8>::Some(usize(12)); unit }
+diff --git a/tests/p2320/fixtures/spec-construct.nl b/tests/p2320/fixtures/spec-construct.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1fa61ad00cc2bae9b0ff698e262747900103a460
+--- /dev/null
++++ b/tests/p2320/fixtures/spec-construct.nl
+@@ -0,0 +1,15 @@
++fn main() -> unit {
++    let empty = Option<usize>::None;
++    let value = Option<usize>::Some(usize(42));
++    let first = match empty {
++        None => { usize(7) },
++        Some(n) => { n },
++    };
++    let second = match value {
++        None => { usize(9) },
++        Some(n) => { n },
++    };
++    assert(first == usize(7));
++    assert(second == usize(42));
++    unit
++}
+diff --git a/tests/p2320/fixtures/u8-transport.nl b/tests/p2320/fixtures/u8-transport.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea76cd7299fa82b4f860b565828ee68c9e1a5582
+--- /dev/null
++++ b/tests/p2320/fixtures/u8-transport.nl
+@@ -0,0 +1,40 @@
++fn payload(input: u8) -> u8 {
++    input
++}
++
++fn make(ready: bool, input: u8) -> Option<u8> {
++    if (ready) {
++        Option<u8>::Some(payload(input))
++    } else {
++        Option<u8>::None
++    }
++}
++
++fn forward(input: Option<u8>) -> Option<u8> {
++    let saved = input;
++    saved
++}
++
++fn witness(value: u8) -> u8 {
++    value
++}
++
++fn observe(input: Option<u8>) -> u8 {
++    match input {
++        Some(value) => { witness(value) },
++        None => { witness(u8(91)) },
++    }
++}
++
++fn main() -> unit {
++    let present = make(usize(1) < usize(2), u8(37));
++    let forwarded = forward(present);
++    let missing = forward(make(usize(2) < usize(1), u8(38)));
++    let observed = observe(forwarded);
++    let defaulted = observe(missing);
++    let retained = observe(present);
++    assert(observed == u8(37));
++    assert(defaulted == u8(91));
++    assert(retained == u8(37));
++    unit
++}
+diff --git a/tests/p2320/fixtures/usize-transport.nl b/tests/p2320/fixtures/usize-transport.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..2d59d2ccd24c429e0b7a4208bd26496bc3284f3a
+--- /dev/null
++++ b/tests/p2320/fixtures/usize-transport.nl
+@@ -0,0 +1,40 @@
++fn payload(input: usize) -> usize {
++    input
++}
++
++fn make(ready: bool, input: usize) -> Option<usize> {
++    if (ready) {
++        Option<usize>::Some(payload(input))
++    } else {
++        Option<usize>::None
++    }
++}
++
++fn forward(input: Option<usize>) -> Option<usize> {
++    let saved = input;
++    saved
++}
++
++fn witness(value: usize) -> usize {
++    value
++}
++
++fn observe(input: Option<usize>) -> usize {
++    match input {
++        None => { witness(usize(1003)) },
++        Some(value) => { witness(value) },
++    }
++}
++
++fn main() -> unit {
++    let present = make(usize(1) < usize(2), usize(613));
++    let forwarded = forward(present);
++    let missing = forward(make(usize(2) < usize(1), usize(614)));
++    let observed = observe(forwarded);
++    let defaulted = observe(missing);
++    let retained = observe(present);
++    assert(observed == usize(613));
++    assert(defaulted == usize(1003));
++    assert(retained == usize(613));
++    unit
++}
+diff --git a/tests/p2320/fixtures/wrong-actual.nl b/tests/p2320/fixtures/wrong-actual.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c45ca6685a52b6e7c1bb923b8a6cb9e7a59f2d7c
+--- /dev/null
++++ b/tests/p2320/fixtures/wrong-actual.nl
+@@ -0,0 +1,2 @@
++fn relay(x: Option<u8>) -> Option<u8> { x }
++fn main() -> unit { relay(Option<usize>::None); unit }
+diff --git a/tests/p2320/fixtures/wrong-variant-arm.nl b/tests/p2320/fixtures/wrong-variant-arm.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..46c72eb5534c556a265ff500e460ca19db69a8f9
+--- /dev/null
++++ b/tests/p2320/fixtures/wrong-variant-arm.nl
+@@ -0,0 +1,2 @@
++fn measure(x: Option<u8>) -> u8 { match x { Ok(n) => { n }, None => { u8(0) }, } }
++fn main() -> unit { unit }
+diff --git a/tests/p2320/probe.c b/tests/p2320/probe.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..d13da049e91355fca7cf4c04a10ab75edac6e910
+--- /dev/null
++++ b/tests/p2320/probe.c
+@@ -0,0 +1,202 @@
++#include "../../src/h_origin_internal.h"
++#include "../support/node_checked.h"
++
++#include <stdio.h>
++
++static const NLCheckedNodeView *root(const NLCheckedFragment *f)
++{
++    return nl_checked_node_view(f, nl_checked_root(f));
++}
++
++static NLCheckedNodeId find(const NLCheckedFragment *f, NLCheckedKind kind)
++{
++    for (NLCheckedNodeId i = 1; i <= nl_checked_node_count(f); ++i)
++        if (nl_checked_node_view(f, i)->kind == kind)
++            return i;
++    return 0;
++}
++
++static bool named(const NLCheckedFragment *f, const NLCheckedNodeView *n,
++                  const char *name)
++{
++    NLSourceView word;
++    return nl_source_view(nl_checked_source(f), n->name, &word) &&
++           word.length == strlen(name) &&
++           memcmp(word.bytes, name, word.length) == 0;
++}
++
++static bool same_result(NLCheckedResult a, NLCheckedResult b)
++{
++    return a.type == b.type && a.value == b.value;
++}
++
++static bool plain_unknown(const NLCheckedFragment *f, NLCheckedResult result)
++{
++    NLSemanticValueView value;
++    return nl_semantic_value_view(nl_checked_context(f), result.value,
++                                  &value) &&
++           value.type == result.type && !value.variant && !value.sum_payload;
++}
++
++static bool constructor(const NLCheckedFragment *arm, size_t tag, NLTypeId type,
++                        NLTypeId payload_type, size_t expected,
++                        size_t *producer)
++{
++    const NLCheckedNodeView *edge = root(arm);
++    CHECK(edge && !edge->terminates && edge->result_count == 1 &&
++          edge->type == type);
++    const NLCheckedNodeView *block =
++        nl_checked_node_view(arm, edge->initializer);
++    CHECK(block && same_result(block->results[0], edge->results[0]));
++    const NLCheckedNodeView *node = nl_checked_node_view(arm, block->tail);
++    const NLSemanticContext *world = nl_checked_context(arm);
++    NLSemanticValueView value;
++    CHECK(node && node->kind == NL_CHECKED_SUM_CONSTRUCTOR &&
++          same_result(edge->results[0], node->results[0]) &&
++          nl_semantic_value_view(world, node->results[0].value, &value) &&
++          value.type == type && node->variant == tag && value.variant == tag);
++    if (tag == 1) {
++        CHECK(!node->initializer && !value.sum_payload);
++    } else {
++        const NLCheckedNodeView *call =
++            nl_checked_node_view(arm, node->initializer);
++        NLSemanticValueView payload;
++        CHECK(call && named(arm, call, "payload") &&
++              call->kind == NL_CHECKED_REGISTERED_CALL &&
++              call->results[0].value == value.sum_payload &&
++              nl_checked_call_body(arm, node->initializer) &&
++              nl_semantic_value_view(world, value.sum_payload, &payload) &&
++              payload.type == payload_type &&
++              payload.sum_owner == node->results[0].value &&
++              payload.scalar_known && payload.scalar_value == expected);
++        *producer = call->function;
++    }
++    return true;
++}
++
++static bool inspect_match(const NLCheckedFragment *body, NLTypeId option,
++                          NLTypeId scalar, size_t *witness)
++{
++    const NLCheckedNodeId id = find(body, NL_CHECKED_MATCH);
++    const NLCheckedNodeView *match = nl_checked_node_view(body, id);
++    CHECK(match && match->normal_arms == 2 && !match->terminates &&
++          match->type == scalar && match->result_count == 1);
++    const NLCheckedNodeView *input =
++        nl_checked_node_view(body, match->initializer);
++    CHECK(input && input->type == option &&
++          input->value_use == NL_VALUE_COPIED &&
++          plain_unknown(body, input->results[0]));
++    unsigned tags = 0;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(body, id, i);
++        const NLCheckedNodeView *edge = root(arm);
++        const NLSemanticContext *world = nl_checked_context(arm);
++        CHECK(edge && world != nl_checked_context(body) && !edge->terminates &&
++              edge->type == scalar && edge->variant >= 1 && edge->variant <= 2);
++        tags |= 1U << edge->variant;
++        const NLCheckedNodeView *block =
++            nl_checked_node_view(arm, edge->initializer);
++        CHECK(block && same_result(edge->results[0], block->results[0]));
++        const NLCheckedNodeView *call = nl_checked_node_view(arm, block->tail);
++        CHECK(call && named(arm, call, "witness") &&
++              nl_checked_call_body(arm, block->tail));
++        const NLCheckedNodeView *actual =
++            nl_checked_node_view(arm, call->first_argument);
++        CHECK(actual && actual->type == scalar);
++        if (edge->variant == 2) {
++            NLSemanticBindingView binder;
++            CHECK(edge->symbol && actual->symbol == edge->symbol &&
++                  nl_semantic_binding_view(world, edge->symbol, &binder) &&
++                  binder.type == scalar);
++        } else {
++            CHECK(!edge->symbol && !actual->symbol);
++        }
++        CHECK(!*witness || *witness == call->function);
++        *witness = call->function;
++    }
++    CHECK(tags == ((1U << 1) | (1U << 2)));
++    return true;
++}
++
++static bool observe(const TestNode *fixture, size_t first)
++{
++    const NLCheckedFragment *entry = fixture->entry;
++    const NLCheckedFragment *main =
++        nl_checked_call_body(entry, nl_checked_root(entry));
++    const NLSemanticContext *world = nl_checked_context(main);
++    CHECK(main &&
++          nl_h_custody_entry_evidence(entry) == NL_ENTRY_EVIDENCE_WORLD &&
++          nl_checked_proof_class(entry) != NL_CHECKED_PROOF_INVALID);
++    size_t producer = 0, forward = 0, observer = 0, witness = 0;
++    NLSymbolId original = 0;
++    NLTypeId option = 0, scalar = 0;
++    size_t made = 0, forwarded = 0, observed = 0;
++    for (NLCheckedNodeId i = 1; i <= nl_checked_node_count(main); ++i) {
++        const NLCheckedNodeView *call = nl_checked_node_view(main, i);
++        if (call->kind != NL_CHECKED_REGISTERED_CALL)
++            continue;
++        const NLCheckedFragment *body = nl_checked_call_body(main, i);
++        const NLCheckedNodeView *actual =
++            nl_checked_node_view(main, call->first_argument);
++        CHECK(body && nl_checked_context(body) == world && actual &&
++              root(body) &&
++              same_result(root(body)->results[0], call->results[0]));
++        const NLSymbolId formal = nl_h_custody_exact_formals(main, i);
++        NLSemanticBindingView bound;
++        CHECK(formal && nl_semantic_binding_view(world, formal, &bound) &&
++              bound.type == actual->type &&
++              bound.value == actual->results[0].value);
++        if (named(main, call, "make")) {
++            const NLCheckedNodeView *incoming =
++                nl_checked_node_view(main, actual->next_argument);
++            NLSemanticTypeView type;
++            CHECK(incoming && plain_unknown(main, call->results[0]) &&
++                  nl_semantic_type_view(world, call->type, &type) &&
++                  type.kind == NL_TYPE_SUM && type.variant_count == 2 &&
++                  type.is_copy && type.is_discardable &&
++                  (!option ||
++                   (option == call->type && scalar == incoming->type)));
++            option = call->type;
++            scalar = incoming->type;
++            const NLCheckedNodeId id = find(body, NL_CHECKED_IF);
++            CHECK(constructor(nl_checked_if_arm(body, id, 0), 2, option, scalar,
++                              first + made, &producer) &&
++                  constructor(nl_checked_if_arm(body, id, 1), 1, option, scalar,
++                              0, &producer));
++            ++made;
++        } else if (named(main, call, "forward")) {
++            CHECK(actual->type == option && call->type == option &&
++                  bound.value != call->results[0].value &&
++                  plain_unknown(main, call->results[0]));
++            if (!forwarded) {
++                CHECK(actual->value_use == NL_VALUE_COPIED && actual->symbol);
++                original = actual->symbol;
++            }
++            forward = call->function;
++            ++forwarded;
++        } else {
++            CHECK(named(main, call, "observe") && actual->type == option &&
++                  actual->value_use == NL_VALUE_COPIED &&
++                  inspect_match(body, option, scalar, &witness));
++            if (observed == 2)
++                CHECK(actual->symbol == original);
++            observer = call->function;
++            ++observed;
++        }
++    }
++    CHECK(made == 2 && forwarded == 2 && observed == 3 && original);
++    printf("%zu %zu %zu %zu\n", producer, forward, observer, witness);
++    return true;
++}
++
++int main(int argc, char **argv)
++{
++    TestNode fixture = {0};
++    size_t value = 0;
++    if (argc != 3 || sscanf(argv[2], "%zu", &value) != 1)
++        return 2;
++    const bool ok =
++        node_checked_load(argv[1], &fixture) && observe(&fixture, value);
++    node_checked_destroy(&fixture);
++    return ok ? 0 : 1;
++}
+diff --git a/tests/p2320/run.py b/tests/p2320/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..d59a1edef85c1a6516c58cd174eb65e2a69da9c4
+--- /dev/null
++++ b/tests/p2320/run.py
+@@ -0,0 +1,137 @@
++"""Check source-issued Option packages and observe actual C17 calls."""
++from hashlib import sha256
++import json
++from pathlib import Path
++import re
++import resource
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++FIXTURES = HERE / "fixtures"
++SENTINEL = b"/* keep the preceding artifact */\n"
++
++
++def run(*args):
++    return subprocess.run(args, capture_output=True, timeout=45)
++
++
++def success(*args):
++    p = run(*args)
++    assert p.returncode == 0 and not p.stderr, (args, p.returncode, p.stdout, p.stderr)
++    return p.stdout
++
++
++def add_trace(code, function, label, kind):
++    definition = re.compile(
++        rf"^static [^\n]+ nl_fn_{function}\(const [^,\n]+ (nl_local_\d+)\)\n\{{\n",
++        re.M,
++    )
++
++    def trace(match):
++        formal = match[1]
++        if kind == "scalar":
++            extra = f'    printf("{label} %ju\\n", (uintmax_t){formal});\n'
++        else:
++            extra = f'    printf("{label} %u", (unsigned){formal}.tag);\n'
++            if kind == "option":
++                extra += (f'    if ({formal}.tag == 2) '
++                          f'printf(" %ju", (uintmax_t){formal}.some);\n')
++            extra += "    putchar('\\n');\n"
++        return match[0] + extra
++
++    code, count = definition.subn(trace, code)
++    assert count == 1, (function, label)
++    return code
++
++
++def instrument(code, functions):
++    for function, (label, kind) in zip(functions, (
++        ("payload", "scalar"), ("forward", "option"),
++        ("match", "tag"), ("arm", "scalar"),
++    ), strict=True):
++        code = add_trace(code, function, label, kind)
++    return ("#include <stdio.h>\n" + code).encode()
++
++
++def native(root, host, sanitizer, name, code, trace):
++    path = root / f"{name}.c"
++    path.write_bytes(code)
++    for opt in ("-O0", "-O2"):
++        binary = root / f"{name}{opt}"
++        flags = ["-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", opt]
++        if sanitizer != "none":
++            flags += [f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all",
++                      "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"]
++        success(host, *flags, path, "-o", binary)
++        assert success(binary).decode().splitlines() == trace, (name, opt, trace)
++
++
++def positive(compiler, probe, host, sanitizer, source, root, expected):
++    assert not success(compiler, "--check", source)
++    output = root / "named.c"
++    output.write_bytes(SENTINEL)
++    c = success(compiler, source)
++    assert c and not success(compiler, "--emit-c17-to", output, source)
++    assert output.read_bytes() == c
++    native(root, host, sanitizer, "plain", c, [])
++    if "observer_arms" in expected:
++        values = expected["native"]
++        functions = [int(i) for i in success(probe, source, str(values[0])).split()]
++        assert len(functions) == 4 and len(set(functions)) == 4 and all(functions)
++        trace = [f"payload {values[0]}"] * expected["payload_calls"]
++        trace.extend(f"forward {tag}" + ("" if val is None else f" {val}")
++                     for tag, val in expected["constructors"])
++        for tag, value in zip(expected["observer_arms"], values, strict=True):
++            trace.extend((f"match {tag}", f"arm {value}"))
++        native(root, host, sanitizer, "observed", instrument(c.decode(), functions), trace)
++        print(source.stem, "owned and strict O0/O2", trace, flush=True)
++    else:
++        print(source.stem, "strict O0/O2 with source assertions", flush=True)
++
++
++def negative(compiler, source, root, expected):
++    def rejected(*options):
++        p = run(compiler, *options, source)
++        assert p.returncode == expected["check"] and not p.stdout, p
++        assert f"error(semantic)[{expected['diagnostic']}]".encode() in p.stderr, p
++
++    rejected("--check")
++    rejected()
++    output = root / "saved.c"
++    output.write_bytes(SENTINEL)
++    before = output.stat()
++    rejected("--emit-c17-to", output)
++    after = output.stat()
++    assert output.read_bytes() == SENTINEL
++    assert (before.st_ino, before.st_mtime_ns) == (after.st_ino, after.st_mtime_ns)
++    rejected("--emit-c17-to", root / "absent.c")
++    assert set(root.iterdir()) == {output}
++    print(source.stem, expected["diagnostic"], "stdout=0 and output preserved", flush=True)
++
++
++def main(compiler, probe, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    for line in (FIXTURES / "inputs.sha256").read_text().splitlines():
++        digest, name = line.split()
++        assert sha256((FIXTURES / name).read_bytes()).hexdigest() == digest, name
++    oracle = json.loads((FIXTURES / "oracle.json").read_text())
++    assert set(oracle) == {p.stem for p in FIXTURES.glob("*.nl")}
++    with TemporaryDirectory(prefix="p2320-") as tmp:
++        for name, expected in oracle.items():
++            root = Path(tmp) / name
++            root.mkdir()
++            source = FIXTURES / f"{name}.nl"
++            if "check" in expected:
++                negative(compiler, source, root, expected)
++            else:
++                positive(compiler, probe, host, sanitizer, source, root, expected)
++        root = Path(tmp) / "coexist"
++        root.mkdir()
++        positive(compiler, probe, host, sanitizer, HERE / "coexist.nl", root, {})
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p791/native.py b/tests/p791/native.py
+index 680d05e7c92f44d902276ea18894193bf4c27c15..674a900209ec5e70174da631b1fe4c6ed8e8be08 100644
+--- a/tests/p791/native.py
++++ b/tests/p791/native.py
+@@ -33,6 +33,19 @@ with tempfile.TemporaryDirectory(prefix='p791-') as tmp:
+         emitted = run([compiler, source])
+         target.write_text('correct C sentinel')
+         named = run([compiler, '--emit-c17-to', target, source])
++        if name in ('standalone_option.nl', 'option_function.nl'):
++            # The frozen oracle records the original missing capability.
++            # The original sources now exercise the ordinary None carrier.
++            require(check); require(emitted); require(named)
++            assert not (check.stdout or check.stderr or emitted.stderr or
++                        named.stdout or named.stderr)
++            assert emitted.stdout and target.read_text() == emitted.stdout
++            native = helpers[0].execute(tmp, cc, source.stem, emitted.stdout,
++                                        True, sanitizer)
++            print(json.dumps({'source': name, 'sha256': digest, 'check': 0,
++                              'C17_sha256': hashlib.sha256(emitted.stdout.encode()).hexdigest(),
++                              'native': native}))
++            continue
+         if name not in ('one.nl', 'two.nl'):
+             assert check.returncode == emitted.returncode == named.returncode == 3
+             assert not check.stdout and not emitted.stdout and not named.stdout
