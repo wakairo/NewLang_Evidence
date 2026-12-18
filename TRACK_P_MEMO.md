@@ -1,5 +1,25 @@
 # Track P メモ
 
+## #2311／#2314 の振り返り（2026-12-17 採用）
+
+固定9原本の閉包率は、無変更 main の2/9から9/9になった。候補 `8fac7c2` では、正例5件は実値まで、負例3件は指定の拒否と出力保全まで、1件は既定 check の診断付き trap まで確認した。ローカル整数の read と store を既存の貸出・値・Change の検査と C17 経路に合流させ、非終端分岐は実際の loop header と Continue の証拠で扱った。独立 F/R と Required 8/8 を経て公開1版・公開後修正0巡。ACTUAL から Draft 公開まで2時間39分36秒、公開から採用まで38分54秒。振り返りでは、差し戻し件数とあわせて、所見の重大性、公開前後の所要時間、実装の再利用範囲を評価する。 [基点の独立確認](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7802447094) · [P HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7806567817) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2312#issuecomment-7806854510) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7807527525)
+
+### 公開前は影響範囲を選び、全件は Required CI で確認する
+
+今回は通常・ASan/LSan・UBSan を各1,560件、同じ候補でローカル確認した。CTest 実行時間は順に21分15秒、1時間23分48秒、27分12秒で、一部は並走した。公開後の GitHub CI では ASan の Heavy・Light A・Light B が並列に走り、起動から37分24秒で揃った。公開前にローカルで全構成を回した判断が CI の開始を遅らせた。通常の一巡で検出した P596 の履歴ハッシュ回帰は、変更対象と既存の固定ハッシュ検査の依存を先に照合できた事例。出力先の再利用と容量枯渇も再実行を招き、最終版では容量起因の9件を同じバイナリで再測定した。 [#2136 の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7825966036) · [ローカル実測と原ログ](https://github.com/wakairo/NewLang_Evidence/tree/387fb893c6281f4b6c511eec82a9e14d15a52cca/p2311-integer-loan-control) · [自然 CI](https://github.com/wakairo/NewLang_Compiler/actions/runs/50056890829)
+
+- **ローカルでは差分とリスクから選ぶ。** FIRST で変更した入口と呼出元、退役経路、間接依存する CTest・履歴ハッシュをたどる。機能の正負、必要な CHECK・owned・C17/native、関連する既存 OOM・rollback・no-clobber を選ぶ。ASan/LSan や UBSan は変更した経路と、そこで検査する寿命・境界・演算を通すセットを選ぶ。広い回帰を先に見る理由があるときは、速い通常構成一つを候補にする。再実行前には既存出力を退避し、作業先と一時領域を分け、空き bytes と inode を確認する。
+- **全件と構成差は公開 Draft の Required CI で確認する。** 同じ HEAD の CI へ渡す範囲、ローカルで選んだ試験と理由、実行結果を HANDOFF に記す。全 sanitizer のローカル全件を公開前の既定から外す。個別 RELEASE の指定や CI で再現できないリスクがあれば、その範囲と追加試験の理由を記録する。公開後の通常の回帰修正も開発の一部とし、初回ログを保全して修復 HEAD の関連試験と Required CI で確認する。次の振り返りではローカルと CI の件数・時間・それぞれが最初に拾った所見を記録する。安全性所見の STOP と採用条件は Process と C の RELEASE に従う。 [Development Process §4.1.3](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md#413-v0-compiler-first-の-git-native-証拠管理と安全性中心の-ci-c293--2026-11-08)
+
+### 固定原本の閉包率と、未知の独立原本の到達率
+
+報告には、P が実装前に参照した固定集合の **閉包率** と、実装中に P が見ていない独立 R 原本の **到達率** を別々に記す。#2314 の独立 R は同じ9件を再実測した。未知原本の到達率はこのサイクルでは未測定。次の題目を決める際は、C の裁定に従い、独立 R が採用仕様と能力範囲から既存9原本を参照せずに原本と oracle を固定し、次の実装に着手する前の無変更 main で測る案を優先する。関数境界を含め、配列・ポインタ・直和型も選択済みの範囲に応じて分母に入れる。分母、main の SHA、最初の停止層（source、CHECK、owned、C17、native）・診断を残し、目的の観測を止める一般則を選ぶ根拠にする。採用後の holdout の常設化と採否への扱いは C の裁定に従い、独立原本の開示順と来歴を守る。 [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2312#issuecomment-7806854510) · [#2136 の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7825966036)
+
+### 関数抽出と、合成を止める責務の境界
+
+- **関数抽出を FIRST の対照に入れる。** F と採用 main `045f738` の比較では、loan 内の直接 `read(r)` は native まで到達した。`ref<read,usize>` の helper へ抽出した形は CHECK の `LOCAL-READ-PROFILE`、`ref<write,usize>` の store helper は CHECK 通過後の C17 `V1-BACKEND-UNSUPPORTED` で止まった。同じ元 place・mode・loan の寿命・評価順・観測値を保つ inline／helper の組を固定し、最初の停止層を測る。変更した mode や終了した loan を使う負例も置く。 [F FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2313#issuecomment-7806837702) · [採用 main での比較](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7825966036)
+- **値の事実の伝播と C17 の経路選択を個別に測る。** `v < u8(200)` の事実を使う直接の加算と、同じ値を有効な loan から read した後の加算を対照にする。採用 main の後者は `INTEGER-ARITHMETIC-PRECISION` で止まった。同じ状態版から読んだ Copy と、別値・書込み後の失効を併せて測る。本体単位で専用経路へ送る `ptr_from_ref`、swap、非スカラ loop は、普通の操作との合成で最初に欠ける証拠または発行資格を調べる。完全に発散する main と Array→Span→element も既知の未対応として残す。未知原本の実測から優先度を提案し、仕様・権限の変更や次の実装の範囲は C の裁定に従う。 [実測と提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7825966036) · [採用時の dispatch](https://github.com/wakairo/NewLang_Compiler/blob/045f73826a62e121498523fb2580f7cc6b42ff98/src/ordinary_control_internal.h)
+
 ## 証明と照会を統合する実装サイクル（#2300）
 
 #2294 と #2298 で、入口の適格性が独立した値の証明を遮る所見が続いた。C は責務の境界を示す条件が成立したと裁定した。先に解法の主張と照会の境界をレビューし、その反証に対照を使う。[C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2300) · [構造上の指摘](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7793106790)
@@ -32,7 +52,7 @@ Minus 0.8 §8.4 の明示 `--contracts=assume` を通常 CLI の CHECK、標準�
 
 ### 公開前の検証を変える点
 
-- **変更した共有入口から既存の呼出元をたどる。** 初版の通常82件、ASan/LSan・UBSan 各11件には、終端スロットのない引数配列を渡す既存 OOM 対照が漏れた。Early ASan の P1123 が `argv[argc]` への書込みを検出し、P は旧版の P1208 でも同じ ASan 所見を再現した。修復は呼出元の配列を読み取り専用とし、固定候補の該当 OOM、名前付き出力保全、再試行を各 sanitizer で再測定した。次に CLI や同様の共有入口を変更したら、外部 CLI と内部呼出しを FIRST に列挙し、配列の長さ・変更の可否・境界の引数数を記す。公開前の最終候補で ASan/LSan と UBSan の既存 CTest 全件を各1回実行することを既定案とする。環境や時間に制約がある場合も影響する既存 OOM 群、出力保全と再試行を先に実行し、未実行の範囲・理由・残る判断を HANDOFF に明記する。[初回 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7796499344) · [修復 HANDOFF と原ログ](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7797254016)
+- **変更した共有入口から既存の呼出元をたどる。** 初版の通常82件、ASan/LSan・UBSan 各11件には、終端スロットのない引数配列を渡す既存 OOM 対照が漏れた。Early ASan の P1123 が `argv[argc]` への書込みを検出し、P は旧版の P1208 でも同じ ASan 所見を再現した。修復は呼出元の配列を読み取り専用とし、固定候補の該当 OOM、名前付き出力保全、再試行を各 sanitizer で再測定した。次に CLI や同様の共有入口を変更したら、外部 CLI と内部呼出しを FIRST に列挙し、配列の長さ・変更の可否・境界の引数数を記す。当時は公開前に ASan/LSan と UBSan の全件実行を既定案とした。この既定は #2311 の振り返りで改めた。現行のローカル試験の選定と全件確認の分担は [公開前は影響範囲を選び、全件は Required CI で確認する](#公開前は影響範囲を選び全件は-required-ci-で確認する) を参照する。[初回 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7796499344) · [修復 HANDOFF と原ログ](https://github.com/wakairo/NewLang_Compiler/issues/2304#issuecomment-7797254016)
 - **案Aは FIRST の条文と実際の受理条件を一対一で照合する。** 初版の案Aは、算術を含む P を正例と解釈し、check／assume の生成差を確認した。独立 F が調べた既存 CHECK の `assertion_operand_syntax` は、凍結 §8.4 の列挙を越えて加減乗除・剰余を許していた。再利用する判定も読み、条文の許可項目・除外項目を CHECK の入口と再帰条件、必要なら発行側の資格に対応づける。許可される比較・論理・局所 Copy／固定 Copy field と、演算前提を満たしていても P に置けない算術を対にする。入れ子と到達しない短絡右辺を含め、既定・明示 check・明示 assume で CHECK の判定をそろえ、発行拒否は無出力・名前付き出力保全まで見る。条件外の通常算術は別の正例で確認する。[凍結 §8.4](https://github.com/wakairo/NewLang_Compiler/blob/e634cdad8b9e307252f7b80fc28ae222804b8112/docs/reference/NewLang_v0_spec.md#L1323-L1344) · [独立 F 所見](https://github.com/wakairo/NewLang_Compiler/issues/2306#issuecomment-7796603168)
 
 ### 独立プログラムの到達を次の判断に使う
