@@ -1,0 +1,928 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 130ae3c3fe90d0b9b09ea51accc5e263f269ba5a..568e5c10e941de898e9172cf484c90e72c574a24 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2675,6 +2675,8 @@ include(tests/p1455/CMakeLists.txt)
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2327_owned_occurrence.unit COMMAND p2327_sum_loan_probe
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/first/reading-entry.nl")
++    add_test(NAME p2327_payload_place_identity.unit COMMAND p2327_sum_loan_probe
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/repair/payload-place.nl" places)
+     add_test(NAME p2327_copy_sum_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/borrow-rollback.nl")
+     add_test(NAME p2327_copy_sum_named_output.unit COMMAND p694_fault_test
+@@ -2682,6 +2684,10 @@ include(tests/p1455/CMakeLists.txt)
+         "${CMAKE_CURRENT_BINARY_DIR}/p2327-sum.c")
+     add_test(NAME p2327_copy_sum_cycle_rollback.unit COMMAND p733_driver_test reject
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/first/cycle.nl")
++    add_test(NAME p2327_tag_reobservation_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/repair/tag-and-store.nl")
++    add_test(NAME p2327_tag_whole_conflict_rollback.unit COMMAND p733_driver_test reject
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2327/repair/tag-then-whole-direct.nl")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 81bc1a66b5b48068de8836b1b084cbe480e431ff..aa0f75391ccdba36f5c0240a2e09906e114a1f71 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -367,7 +367,7 @@ NLCheckStatus nl_fixed_end_dependencies(const NLSemanticContext *c,
+     return NL_CHECK_OK;
+ }
+ 
+-/* A product replacement changes all fixed descendants of that child. The
++/* A product replacement changes all fixed descendants of its target. The
+  * places and incarnations belong to the destination, the packages to the
+  * incoming value. The caller owns the transaction if a fact cannot be issued.
+  */
+@@ -375,14 +375,22 @@ static NLCheckStatus refresh_fixed_descendants(NLSemanticContext *c,
+                                                NLPlaceId root)
+ {
+     const NLSemanticPlaceView *p = &c->places[root - 1];
++    if (!p->live || !p->current_value || p->current_value > c->value_count ||
++        p->fixed_field_count > NL_SEMANTIC_MAX_FIELDS)
++        return NL_CHECK_INTERNAL_ERROR;
+     const NLSemanticValueView *v = &c->values[p->current_value - 1];
+     if (v->type != p->type || v->field_count != p->fixed_field_count)
+         return NL_CHECK_INTERNAL_ERROR;
+     for (size_t i = 0; i < v->field_count; ++i) {
+         const NLPlaceId child = p->fixed_fields[i];
+         const NLValueId value = v->fields[i];
++        if (!child || child > c->place_count || !value ||
++            value > c->value_count)
++            return NL_CHECK_INTERNAL_ERROR;
+         NLSemanticPlaceView *member = &c->places[child - 1];
+-        if (!value || value > c->value_count ||
++        if (!member->live || member->parent_aggregate != root ||
++            member->parent_incarnation != p->incarnation ||
++            member->parent_field_index != i ||
+             c->values[value - 1].type != member->type)
+             return NL_CHECK_INTERNAL_ERROR;
+         NLCheckStatus s = nl_sem_fresh_fact(c, &member->current_fact);
+@@ -398,6 +406,14 @@ static NLCheckStatus refresh_fixed_descendants(NLSemanticContext *c,
+     return NL_CHECK_OK;
+ }
+ 
++NLCheckStatus nl_fixed_refresh_product(NLSemanticContext *c, NLPlaceId place)
++{
++    if (!place || place > c->place_count)
++        return NL_CHECK_INTERNAL_ERROR;
++    const NLCheckStatus status = refresh_fixed_descendants(c, place);
++    return status == NL_CHECK_OK ? nl_fixed_validate(c) : status;
++}
++
+ NLCheckStatus nl_fixed_change(NLSemanticContext *c, NLPlaceId child,
+                               NLValueId incoming, bool discard)
+ {
+@@ -454,11 +470,8 @@ NLCheckStatus nl_fixed_change(NLSemanticContext *c, NLPlaceId child,
+     c->places[root - 1].current_fact = rf;
+     c->places[child - 1].current_value = incoming;
+     c->places[child - 1].current_fact = cf;
+-    if (product) {
+-        s = refresh_fixed_descendants(c, child);
+-        return s == NL_CHECK_OK ? nl_fixed_validate(c) : s;
+-    }
+-    return nl_sum_attach(c, child);
++    return product ? nl_fixed_refresh_product(c, child)
++                   : nl_sum_attach(c, child);
+ }
+ 
+ NLCheckStatus nl_fixed_validate(const NLSemanticContext *c)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index dcf3e64ee4b2fe3ea8ef282954b76976bb810f4a..0cdb476ee04ff5ec8ddeb9f97a876700ddf9711c 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -613,12 +613,20 @@ static bool concrete_ref(Check *check, NLValueId value, NLSourceSpan span)
+     return true;
+ }
+ 
+-/* Explicit ref scopes are modeled separately from unsupported hidden value
+- * dependencies. Unknown active referents cannot establish disjointness. */
+-static bool conflicts(Check *check, NLPlaceId place, bool exclusive,
+-                      bool ending, NLValueId except, NLSourceSpan span)
++typedef enum {
++    PLACE_ACCESS,
++    PLACE_EXCLUSIVE,
++    PLACE_CHANGE,
++    PLACE_END
++} PlaceUse;
++
++/* Ordinary observation leaves the current occurrence intact. Change and
++ * End checks also protect the dependent capabilities of its descendants. */
++static bool conflicts(Check *check, NLPlaceId place, PlaceUse use,
++                      NLValueId except, NLSourceSpan span)
+ {
+     NLSemanticContext *const c = check->context;
++    const bool exclusive = use == PLACE_EXCLUSIVE, ending = use == PLACE_END;
+     for (size_t i = 0; i < c->value_count; ++i) {
+         const NLSemanticValueView v = c->values[i];
+         const NLSemanticTypeView t = c->types[v.type - 1].view;
+@@ -635,16 +643,21 @@ static bool conflicts(Check *check, NLPlaceId place, bool exclusive,
+             if (t.is_exclusive && suspended(c, i + 1)) {
+                 continue;
+             }
+-            if (fact.occurrence_dependency != 0 &&
+-                c->occurrences[fact.occurrence_dependency - 1].live &&
+-                nl_fixed_contains(
+-                    c, place,
+-                    c->occurrences[fact.occurrence_dependency - 1].root)) {
+-                fail(check, NL_CHECK_SEMANTIC_ERROR, span,
+-                     "P6-OCCURRENCE-CONFLICT",
+-                     "whole-sum transition would end a live payload ref "
+-                     "dependency");
+-                return true;
++            if (use != PLACE_ACCESS && fact.occurrence_dependency != 0) {
++                NLSemanticOccurrenceView occurrence;
++                if (!nl_semantic_occurrence_view(c, fact.occurrence_dependency,
++                                                 &occurrence)) {
++                    (void)host(check, NL_CHECK_INTERNAL_ERROR, span);
++                    return true;
++                }
++                if (occurrence.live &&
++                    nl_fixed_contains(c, place, occurrence.root)) {
++                    fail(check, NL_CHECK_SEMANTIC_ERROR, span,
++                         "P6-OCCURRENCE-CONFLICT",
++                         "operation conflicts with a live payload ref "
++                         "dependency");
++                    return true;
++                }
+             }
+             if (fact.place == 0 || fact.scope == 0) {
+                 if (exclusive || ending || t.is_exclusive) {
+@@ -729,7 +742,7 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+     if (type.is_copy) {
+         if ((nl_fixed_type(c, binding.type) ||
+              nl_nominal_instance(c, binding.type)) &&
+-            conflicts(check, binding.place, false, false, 0, span))
++            conflicts(check, binding.place, PLACE_ACCESS, 0, span))
+             return 0;
+         if (!host(check, nl_sem_copy_value(c, binding.value, &value), span)) {
+             return 0;
+@@ -742,7 +755,7 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                  "surviving value depends on the ending root");
+             return 0;
+         }
+-        if (conflicts(check, binding.place, false, true, 0, span)) {
++        if (conflicts(check, binding.place, PLACE_END, 0, span)) {
+             return 0;
+         }
+         nl_sum_detach(c, binding.place);
+@@ -849,7 +862,7 @@ static NLCheckedNodeId binding_argument(Check *check, NLSymbolId symbol,
+             if (!concrete_ref(check, binding.value, span))
+                 return 0;
+             if (conflicts(check, c->values[binding.value - 1].reference.place,
+-                          true, false, binding.value, span)) {
++                          PLACE_EXCLUSIVE, binding.value, span)) {
+                 return 0;
+             }
+             NLScopeId child_scope;
+@@ -1099,7 +1112,7 @@ static bool write_ref(Check *check, NLValueId value, NLSourceSpan span)
+     if (!concrete_ref(check, value, span))
+         return false;
+     return !conflicts(check, check->context->values[value - 1].reference.place,
+-                      false, false, value, span);
++                      PLACE_CHANGE, value, span);
+ }
+ 
+ /* Bindings designate places. Change(place) updates their current package;
+@@ -1359,8 +1372,7 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                  "lifetime-ending authority refers to wrong LifetimeDomain");
+             return false;
+         }
+-        if (conflicts(check, place, false, true, 0,
+-                      view(check, args[0])->span)) {
++        if (conflicts(check, place, PLACE_END, 0, view(check, args[0])->span)) {
+             return false;
+         }
+         if (kind == NL_CHECKED_DESTROY &&
+@@ -1508,9 +1520,6 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                      "store requires Discardable(T)");
+                 return false;
+             }
+-            if (c->types[old.type - 1].view.kind == NL_TYPE_SUM &&
+-                conflicts(check, place, false, false, first, span))
+-                return false;
+             const NLCheckStatus dep = nl_fixed_change_dependencies(
+                 c, place, kind == NL_CHECKED_STORE ? old.current_value : 0);
+             if (dep != NL_CHECK_OK) {
+@@ -1658,9 +1667,8 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                 operation.custody_extraction.old_occurrence =
+                     old.payload_occurrence;
+             }
+-            nl_sum_detach(c, place);
+-            if (ordinary_payload)
+-                nl_fixed_detach(c, place);
++            if (!ordinary_payload)
++                nl_sum_detach(c, place);
+             c->places[place - 1].current_value = second;
+             c->places[place - 1].current_fact = fact;
+             c->values[second - 1].carrier = NL_CARRIER_PLACE;
+@@ -1672,9 +1680,10 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             c->values[old.current_value - 1].sum_owner = 0;
+             if (kind == NL_CHECKED_STORE)
+                 nl_sem_end_value(c, old.current_value);
+-            if (!host(check, nl_sum_attach(c, place), span) ||
+-                (ordinary_payload &&
+-                 !host(check, nl_fixed_attach(c, place), span)) ||
++            if (!host(check,
++                      ordinary_payload ? nl_fixed_refresh_product(c, place)
++                                       : nl_sum_attach(c, place),
++                      span) ||
+                 !host(check, nl_sum_payload_changed(c, place), span))
+                 return false;
+             refresh_sum_bindings(check, place);
+@@ -1783,7 +1792,7 @@ static bool owner_entry(Check *check, NLCheckedNodeId id,
+      * against all surviving Value/Occurrence blockers, not only selected p. */
+     if (!host(check, nl_raw_validate(c), span))
+         return false;
+-    if (conflicts(check, f.place, false, true, 0, span))
++    if (conflicts(check, f.place, PLACE_END, 0, span))
+         return false;
+     NLCheckStatus blockers = nl_fixed_end_dependencies(c, f.place, SIZE_MAX);
+     if (blockers != NL_CHECK_OK) {
+@@ -1861,7 +1870,7 @@ static bool producer_entry(Check *check, NLCheckedNodeId id,
+     const NLReferenceFacts tail = c->values[values[1] - 1].reference;
+     if (!reference_live(check, values[1], span) ||
+         !host(check, nl_raw_validate(c), span) ||
+-        conflicts(check, tail.place, false, true, 0, span))
++        conflicts(check, tail.place, PLACE_END, 0, span))
+         return false;
+     NLCheckStatus blockers = nl_fixed_end_dependencies(c, tail.place, SIZE_MAX);
+     if (blockers != NL_CHECK_OK) {
+@@ -3685,7 +3694,7 @@ static NLCheckedNodeId field_ref(Check *check, const NLSyntaxView *s,
+     NLCheckedField field;
+     NLValueId parent;
+     if (!ref_field_selection(check, s, scalar_read, &field, &parent) ||
+-        conflicts(check, field.child, false, false, parent, s->span))
++        conflicts(check, field.child, PLACE_ACCESS, parent, s->span))
+         return 0;
+     /* Copy exactly the parent's dependency evidence. Fixed projection changes
+      * the referent site/type, not scope, permission or authority. Ordinary refs
+@@ -3961,7 +3970,7 @@ static NLCheckedNodeId ordinary_integer_read(Check *check,
+              "ordinary integer read requires a current lexical root");
+         return 0;
+     }
+-    if (conflicts(check, referent, false, false, ref, span))
++    if (conflicts(check, referent, PLACE_ACCESS, ref, span))
+         return 0;
+     NLValueId copy;
+     if (!host(check, nl_sem_copy_value(c, place.current_value, &copy), s->span))
+@@ -3994,7 +4003,7 @@ static NLCheckedNodeId field_read(Check *check, const NLSyntaxView *s)
+     NLCheckedField evidence;
+     if (!fixed_selection(check, s, NL_ACCESS_READ, &evidence))
+         return 0;
+-    if (conflicts(check, evidence.child, false, false, 0, s->span))
++    if (conflicts(check, evidence.child, PLACE_ACCESS, 0, s->span))
+         return 0;
+     NLValueId copy;
+     if (!host(check, nl_sem_copy_value(c, evidence.old_value, &copy), s->span))
+@@ -4904,7 +4913,7 @@ static NLCheckedNodeId array4_read(Check *check, const Array4ReadCheck *active)
+         (void)host(check, NL_CHECK_INTERNAL_ERROR, projection_span);
+         return 0;
+     }
+-    if (conflicts(check, child, false, false, parent_value, projection_span))
++    if (conflicts(check, child, PLACE_ACCESS, parent_value, projection_span))
+         return 0;
+ 
+     const NLCheckedField field = {
+@@ -5905,7 +5914,7 @@ static bool end_bindings(Check *check, size_t floor, NLSourceSpan span)
+             const NLCheckStatus ending =
+                 nl_fixed_end_dependencies(c, entry->view.place, floor);
+             if (!host(check, ending, span) ||
+-                conflicts(check, entry->view.place, false, true,
++                conflicts(check, entry->view.place, PLACE_END,
+                           entry->view.value, span))
+                 return false;
+             end_temporary(check, entry->view.value);
+@@ -5934,7 +5943,7 @@ static bool end_bindings(Check *check, size_t floor, NLSourceSpan span)
+                      "surviving value depends on ending local");
+                 return false;
+             }
+-            if (conflicts(check, entry->view.place, false, true, 0, span))
++            if (conflicts(check, entry->view.place, PLACE_END, 0, span))
+                 return false;
+             nl_sum_detach(c, entry->view.place);
+             nl_fixed_detach(c, entry->view.place);
+@@ -12413,6 +12422,9 @@ static bool borrowed_function_arm(Check *check, const NLSyntaxView *arm,
+     const NLPlaceId place = ref.reference.place;
+     const NLTypeId target =
+         c->types[mode.target - 1].variant_types[variant - 1];
++    /* An alternate tag is only a hypothesis in the arm's cloned world.
++     * Ref uses there still check currentness. The parent replay below uses
++     * only the actual tag and retains its installed occurrence. */
+     if (c->values[c->places[place - 1].current_value - 1].variant != variant) {
+         const NLValueId payload =
+             target ? unknown_product_member(check, target, arm->span, 0) : 0;
+@@ -12534,7 +12546,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+                  "match needs the current lexical sum or its actual payload");
+             return 0;
+         }
+-        if (conflicts(check, place, false, false, input, syntax->span))
++        if (conflicts(check, place, PLACE_ACCESS, input, syntax->span))
+             return 0;
+         if (!check->branch_budget)
+             check->branch_budget = &check->branch_steps;
+@@ -14469,7 +14481,7 @@ static NLCheckedNodeId sum_match(Check *check, const NLSyntaxView *s)
+                 .type = type, .variant = incoming_variant, .sum_payload = p},
+             s->span);
+         if (next == 0 ||
+-            conflicts(check, root, false, false, scrutinee, s->span))
++            conflicts(check, root, PLACE_CHANGE, scrutinee, s->span))
+             return 0;
+         NLValueId old = c->places[root - 1].current_value;
+         nl_sum_detach(c, root);
+@@ -14675,7 +14687,7 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+              "P3-DEPENDENCIES-UNSUPPORTED", "local dependencies need proof");
+         return 0;
+     }
+-    if (conflicts(check, place, false, false, 0, operand))
++    if (conflicts(check, place, PLACE_ACCESS, 0, operand))
+         return 0;
+     char *name = source_name_copy(check, s->data.loan.binding);
+     if (name == NULL)
+@@ -14945,7 +14957,7 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+             return 0;
+         }
+     }
+-    if (conflicts(check, facts.place, false, false, 0, syntax->span))
++    if (conflicts(check, facts.place, PLACE_ACCESS, 0, syntax->span))
+         return 0;
+     facts.scope = c->values[sv - 1].reference.scope;
+     facts.writable = write;
+@@ -15084,7 +15096,7 @@ static NLCheckedNodeId allocated_ref(Check *check, const NLSyntaxNode *node)
+                  "neither actual source operand can name this incarnation");
+             return 0;
+         }
+-        if (conflicts(check, target, false, false, 0, syntax->span))
++        if (conflicts(check, target, PLACE_ACCESS, 0, syntax->span))
+             return 0;
+         const NLTypeId type = compound(check, NL_TYPE_REF, pt.target,
+                                        NL_ACCESS_READ, false, syntax->span);
+@@ -15352,8 +15364,9 @@ static NLCheckedNodeId loan(Check *check, const NLSyntaxView *syntax)
+             domain = source_value.domain;
+         }
+     }
+-    if (conflicts(check, place, syntax->data.loan.is_exclusive, false, 0,
+-                  source_span)) {
++    const PlaceUse acquisition =
++        syntax->data.loan.is_exclusive ? PLACE_EXCLUSIVE : PLACE_ACCESS;
++    if (conflicts(check, place, acquisition, 0, source_span)) {
+         return 0;
+     }
+     const NLTypeId ref_type =
+@@ -15768,8 +15781,8 @@ NLCheckStatus nl_semantic_check_raw_operation(NLSemanticContext *context,
+         if (actual.kind == NL_TYPE_REF &&
+             (!reference_live(&check, values[i], operation->operands[i].span) ||
+              !concrete_ref(&check, values[i], operation->operands[i].span) ||
+-             conflicts(&check, c->values[values[i] - 1].reference.place, false,
+-                       false, values[i], operation->operands[i].span))) {
++             conflicts(&check, c->values[values[i] - 1].reference.place,
++                       PLACE_ACCESS, values[i], operation->operands[i].span))) {
+             goto failure;
+         }
+         if (i == 0) {
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index f2ee8786a037b8c3d4766bd0b18d52b1e0bee164..68ff929e256222f9ed0e316878da11a092e55b0b 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -395,6 +395,7 @@ NLCheckStatus nl_fixed_change_dependencies(const NLSemanticContext *, NLPlaceId,
+ NLCheckStatus nl_fixed_end_dependencies(const NLSemanticContext *, NLPlaceId,
+                                         size_t ending_binding_floor);
+ NLCheckStatus nl_fixed_change(NLSemanticContext *, NLPlaceId, NLValueId, bool);
++NLCheckStatus nl_fixed_refresh_product(NLSemanticContext *, NLPlaceId);
+ static inline bool nl_fixed_frame_same(NLSemanticPlaceView a,
+                                        NLSemanticPlaceView b)
+ {
+diff --git a/tests/p2327/probe.c b/tests/p2327/probe.c
+index c24e0f5f4d1480e7deaa0e64297274686977248e..d44abcc2e9516acf6e3c15be50a802f1a9890208 100644
+--- a/tests/p2327/probe.c
++++ b/tests/p2327/probe.c
+@@ -30,23 +30,26 @@ static const NLCheckedNodeView *find_node(const NLCheckedFragment *f,
+     return NULL;
+ }
+ 
+-static bool observe(const TestNode *loaded)
++static const NLCheckedFragment *called_body(const TestNode *loaded,
++                                            const char *callee)
+ {
+-    CHECK(nl_h_custody_entry_evidence(loaded->entry) ==
+-          NL_ENTRY_EVIDENCE_WORLD);
+     const NLCheckedFragment *entry =
+         nl_checked_call_body(loaded->entry, nl_checked_root(loaded->entry));
+-    const NLCheckedFragment *process = NULL;
+     for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(entry); ++id) {
+         const NLCheckedNodeView *node = nl_checked_node_view(entry, id);
+         NLSourceView name;
+         if (node->kind == NL_CHECKED_REGISTERED_CALL &&
+             nl_source_view(nl_checked_source(entry), node->name, &name) &&
+-            name.length == 7 && memcmp(name.bytes, "process", 7) == 0) {
+-            process = nl_checked_call_body(entry, id);
+-            break;
+-        }
++            name.length == strlen(callee) &&
++            memcmp(name.bytes, callee, name.length) == 0)
++            return nl_checked_call_body(entry, id);
+     }
++    return NULL;
++}
++
++static bool observe(const TestNode *loaded)
++{
++    const NLCheckedFragment *process = called_body(loaded, "process");
+     CHECK(process);
+     const NLSemanticContext *c = nl_checked_context(process);
+     const NLCheckedNodeView *before =
+@@ -131,11 +134,126 @@ static bool observe(const TestNode *loaded)
+     return true;
+ }
+ 
++enum {
++    PAYLOAD,
++    DATA,
++    COUNT,
++    OTHER,
++    SIBLING,
++    SUBOBJECT_COUNT
++};
++
++typedef struct {
++    NLOccurrenceId occurrence;
++    NLPlaceId root, ids[SUBOBJECT_COUNT];
++    NLSemanticPlaceView places[SUBOBJECT_COUNT];
++} PayloadTree;
++
++static bool observe_tree(const NLCheckedFragment *body,
++                         const NLCheckedNodeView *init, PayloadTree *out)
++{
++    const NLCheckedNodeView *block =
++        nl_checked_node_view(body, init->initializer);
++    CHECK(block && init->loan.body_nonescape_proved);
++    const NLCheckedNodeView *match = nl_checked_node_view(body, block->tail);
++    CHECK(match && match->borrowed_match);
++    const NLCheckedFragment *arm = nl_checked_match_arm(body, block->tail, 1);
++    const NLCheckedNodeView *pattern =
++        nl_checked_node_view(arm, nl_checked_root(arm));
++    const NLSemanticContext *c = nl_checked_context(arm);
++    NLSemanticBindingView binding;
++    NLSemanticValueView ref;
++    NLSemanticOccurrenceView occurrence;
++    NLSemanticPlaceView root;
++    CHECK(pattern && pattern->variant == 2 && pattern->symbol &&
++          nl_semantic_binding_view(c, pattern->symbol, &binding) &&
++          nl_semantic_value_view(c, binding.value, &ref) &&
++          nl_semantic_occurrence_view(c, ref.reference.occurrence_dependency,
++                                      &occurrence) &&
++          occurrence.live && occurrence.payload_place == ref.reference.place &&
++          occurrence.root == init->loan.place &&
++          nl_semantic_place_view(c, occurrence.root, &root) &&
++          root.payload_occurrence == ref.reference.occurrence_dependency);
++    out->root = occurrence.root;
++    out->occurrence = ref.reference.occurrence_dependency;
++    out->ids[PAYLOAD] = occurrence.payload_place;
++    CHECK(nl_semantic_place_view(c, out->ids[PAYLOAD], &out->places[PAYLOAD]) &&
++          out->places[PAYLOAD].fixed_field_count == 2 &&
++          out->places[PAYLOAD].incarnation == ref.reference.incarnation);
++    out->ids[DATA] = out->places[PAYLOAD].fixed_fields[0];
++    out->ids[SIBLING] = out->places[PAYLOAD].fixed_fields[1];
++    CHECK(nl_semantic_place_view(c, out->ids[DATA], &out->places[DATA]) &&
++          out->places[DATA].fixed_field_count == 2);
++    out->ids[COUNT] = out->places[DATA].fixed_fields[0];
++    out->ids[OTHER] = out->places[DATA].fixed_fields[1];
++    for (size_t i = COUNT; i < SUBOBJECT_COUNT; ++i)
++        CHECK(nl_semantic_place_view(c, out->ids[i], &out->places[i]) &&
++              out->places[i].fixed_field_count == 0);
++    for (size_t i = 0; i < SUBOBJECT_COUNT; ++i)
++        CHECK(out->places[i].live && out->places[i].current_fact);
++    return true;
++}
++
++static bool observe_places(const TestNode *loaded)
++{
++    const NLCheckedFragment *body = called_body(loaded, "rotate");
++    CHECK(body);
++    const NLCheckedNodeView *block =
++        nl_checked_node_view(body, nl_checked_root(body));
++    CHECK(block && block->kind == NL_CHECKED_BLOCK);
++    PayloadTree observed[4] = {0};
++    size_t count = 0;
++    for (NLCheckedNodeId id = block->first_item; id;) {
++        const NLCheckedNodeView *item = nl_checked_node_view(body, id);
++        CHECK(item);
++        const NLCheckedNodeView *init =
++            nl_checked_node_view(body, item->initializer);
++        if (init && init->kind == NL_CHECKED_LOAN_HEADER) {
++            const NLCheckedNodeView *loan =
++                nl_checked_node_view(body, init->initializer);
++            CHECK(loan);
++            const NLCheckedNodeView *tail =
++                nl_checked_node_view(body, loan->tail);
++            if (tail && tail->kind == NL_CHECKED_MATCH) {
++                CHECK(count < 4 && observe_tree(body, init, &observed[count]));
++                ++count;
++            }
++        }
++        id = item->next_item;
++    }
++    CHECK(count == 4);
++    for (size_t i = 0; i < count; ++i) {
++        const PayloadTree *tree = &observed[i];
++        printf("observation %zu root %zu occurrence %zu", i, tree->root,
++               tree->occurrence);
++        for (size_t j = 0; j < SUBOBJECT_COUNT; ++j)
++            printf(" %zu/%zu fact=%zu", tree->ids[j],
++                   tree->places[j].incarnation, tree->places[j].current_fact);
++        puts("");
++    }
++    for (size_t i = 1; i < count; ++i) {
++        const PayloadTree *prior = &observed[i - 1], *tree = &observed[i];
++        const bool whole = i == count - 1;
++        CHECK(prior->root == tree->root &&
++              (prior->occurrence != tree->occurrence) == whole);
++        for (size_t j = 0; j < SUBOBJECT_COUNT; ++j)
++            CHECK(
++                (prior->ids[j] != tree->ids[j]) == whole &&
++                (prior->places[j].incarnation != tree->places[j].incarnation) ==
++                    whole &&
++                prior->places[j].current_fact != tree->places[j].current_fact);
++    }
++    return true;
++}
++
+ int main(int argc, char **argv)
+ {
+     TestNode checked = {0};
++    const bool places = argc == 3 && strcmp(argv[2], "places") == 0;
+     const bool ok =
+-        argc == 2 && node_checked_load(argv[1], &checked) && observe(&checked);
++        (argc == 2 || places) && node_checked_load(argv[1], &checked) &&
++        nl_h_custody_entry_evidence(checked.entry) == NL_ENTRY_EVIDENCE_WORLD &&
++        (places ? observe_places(&checked) : observe(&checked));
+     node_checked_destroy(&checked);
+     return ok ? 0 : 1;
+ }
+diff --git a/tests/p2327/repair/inputs.sha256 b/tests/p2327/repair/inputs.sha256
+new file mode 100644
+index 0000000000000000000000000000000000000000..926ba5053017e266b6053ffa9eee335aaee9c149
+--- /dev/null
++++ b/tests/p2327/repair/inputs.sha256
+@@ -0,0 +1,6 @@
++25a60e9c1a315b39cdeab22b439a9b81969f20985252fab60104b56c383504f1  payload-place.nl
++be439a08ee87d5e0b5effdecf32d639a6152ec36bcf1f76c72fd1d940ed92e7a  tag-and-store.nl
++502242136110bca214fb164a00a85642de8af74e6a973c5313f9a054ddd8a29e  tag-reobserve.nl
++3657c6a33ea9eb1720526a75094434c86f6198fcae3e0cbe02296f1c2c54ed68  tag-then-whole-replace.nl
++ffe40f8661ec9ef74acf23448bb2eb21476498837ee947322d165de1566b9a8d  tag-then-whole-store.nl
++e023ddddb1963c5583c6369e7ba6ddfd9ec4a9a966fef5e02b443c0e11cab38f  oracle.json
+diff --git a/tests/p2327/repair/oracle.json b/tests/p2327/repair/oracle.json
+new file mode 100644
+index 0000000000000000000000000000000000000000..085a58a7e018615081cabf21adf2f7b38c6eddd3
+--- /dev/null
++++ b/tests/p2327/repair/oracle.json
+@@ -0,0 +1,15 @@
++{
++  "payload-place": {
++    "replace": {"old": [2, 11, 12], "current": [3, 7, 8]},
++    "store": {"current": [4, 9, 10]},
++    "same_fixed_place_and_incarnation": ["payload", "data", "data.count", "data.other", "sibling"],
++    "new_facts_after_each_update": true,
++    "whole_same_tag": {"old": [4, 9, 10], "current": [6, 13, 14]},
++    "whole_fresh_occurrence_and_descendants": true,
++    "result": 2
++  },
++  "tag-reobserve": {"normal_output": 17, "unaffected_marker": 13},
++  "tag-and-store": {"current_through_original_payload_ref": 8},
++  "tag-then-whole-replace": {"reject_at": "replace(alias, ...)", "output_preserved": true},
++  "tag-then-whole-store": {"reject_at": "store(alias, ...)", "output_preserved": true}
++}
+diff --git a/tests/p2327/repair/payload-place.nl b/tests/p2327/repair/payload-place.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..563feda25b818122b48e186630c46199740bbc20
+--- /dev/null
++++ b/tests/p2327/repair/payload-place.nl
+@@ -0,0 +1,87 @@
++struct Inner { count: u8, other: u8 }
++struct Sample { data: Inner, sibling: u8 }
++sum Reading { Empty, Ready(Sample), Cached(Sample) }
++
++fn rotate(value: Reading) -> u8 {
++    let start = loan_read(value) { |root|
++        match root {
++            Empty => { u8(0) },
++            Ready(payload) => {
++                let x = read(payload);
++                let inner = x@data;
++                inner@count
++            },
++            Cached(_) => { u8(0) },
++        }
++    };
++    let earlier = loan_write(value) { |root|
++        match root {
++            Empty => { u8(0) },
++            Ready(payload) => {
++                let old = replace(payload, Sample { data: Inner { count: u8(3), other: u8(7) }, sibling: u8(8) });
++                let current = read(payload);
++                let current_inner = current@data;
++                let old_inner = old@data;
++                assert(current_inner@count == u8(3));
++                assert(current_inner@other == u8(7));
++                assert(current@sibling == u8(8));
++                assert(old_inner@other == u8(11));
++                assert(old@sibling == u8(12));
++                old_inner@count
++            },
++            Cached(_) => { u8(0) },
++        }
++    };
++    let middle = loan_write(value) { |root|
++        match root {
++            Empty => { u8(0) },
++            Ready(payload) => {
++                store(payload, Sample { data: Inner { count: u8(4), other: u8(9) }, sibling: u8(10) });
++                let current = read(payload);
++                let inner = current@data;
++                assert(inner@other == u8(9));
++                assert(current@sibling == u8(10));
++                inner@count
++            },
++            Cached(_) => { u8(0) },
++        }
++    };
++    let displaced = loan_write(value) { |root|
++        replace(root, Reading::Ready(Sample { data: Inner { count: u8(6), other: u8(13) }, sibling: u8(14) }))
++    };
++    let last = loan_read(value) { |root|
++        match root {
++            Empty => { u8(0) },
++            Ready(payload) => {
++                let current = read(payload);
++                let inner = current@data;
++                assert(inner@other == u8(13));
++                assert(current@sibling == u8(14));
++                inner@count
++            },
++            Cached(_) => { u8(0) },
++        }
++    };
++    match displaced {
++        Empty => { unit },
++        Ready(old) => {
++            let inner = old@data;
++            assert(inner@count == u8(4));
++            assert(inner@other == u8(9));
++            assert(old@sibling == u8(10));
++            unit
++        },
++        Cached(_) => { unit },
++    };
++    assert(start == u8(2));
++    assert(middle == u8(4));
++    assert(last == u8(6));
++    earlier
++}
++
++fn main() -> unit {
++    let original = Reading::Ready(Sample { data: Inner { count: u8(2), other: u8(11) }, sibling: u8(12) });
++    let result = rotate(original);
++    assert(result == u8(2));
++    unit
++}
+diff --git a/tests/p2327/repair/siblings.sha256 b/tests/p2327/repair/siblings.sha256
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad2eb895a8d56b01082daa759e5ad32d598b4250
+--- /dev/null
++++ b/tests/p2327/repair/siblings.sha256
+@@ -0,0 +1 @@
++cf0d70a0f66ddad09362b7758886a31d85d15ba9b3e16af8611e22aad4e6337c  tag-then-whole-direct.nl
+diff --git a/tests/p2327/repair/tag-and-store.nl b/tests/p2327/repair/tag-and-store.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..4a2d199cc6620cf779f7bcd20c7014bf768b50e4
+--- /dev/null
++++ b/tests/p2327/repair/tag-and-store.nl
+@@ -0,0 +1,31 @@
++struct Payload { code: u8 }
++sum Packet { Empty, Active(Payload), Saved(Payload) }
++
++fn revise(packet: Packet) -> u8 {
++    loan_write(packet) { |parent|
++        match parent {
++            Empty => { u8(0) },
++            Active(prior) => {
++                let prior_copy = read(prior);
++                assert(prior_copy@code == u8(2));
++                match parent {
++                    Empty => { unit },
++                    Saved(_) => { unit },
++                    Active(again) => {
++                        store(again, Payload { code: u8(8) });
++                        unit
++                    },
++                };
++                let updated = read(prior);
++                updated@code
++            },
++            Saved(_) => { u8(1) },
++        }
++    }
++}
++
++fn main() -> unit {
++    let result = revise(Packet::Active(Payload { code: u8(2) }));
++    assert(result == u8(8));
++    unit
++}
+diff --git a/tests/p2327/repair/tag-reobserve.nl b/tests/p2327/repair/tag-reobserve.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e04f219ee1b25da16d1cdf247b4f44095ea0b8c9
+--- /dev/null
++++ b/tests/p2327/repair/tag-reobserve.nl
+@@ -0,0 +1,33 @@
++struct Payload { code: u8, marker: u8 }
++sum Packet { Empty, Active(Payload), Saved(Payload) }
++
++fn observe(packet: Packet) -> u8 {
++    loan_read(packet) { |parent|
++        match parent {
++            Empty => { u8(0) },
++            Active(prior) => {
++                let alias = parent;
++                let current = match alias {
++                    Empty => { u8(1) },
++                    Saved(_) => { u8(2) },
++                    Active(again) => {
++                        let observed = read(again);
++                        observed@code
++                    },
++                };
++                let copy = read(prior);
++                assert(copy@code == current);
++                assert(copy@marker == u8(13));
++                current
++            },
++            Saved(_) => { u8(3) },
++        }
++    }
++}
++
++fn main() -> unit {
++    let packet = Packet::Active(Payload { code: u8(17), marker: u8(13) });
++    let result = observe(packet);
++    assert(result == u8(17));
++    unit
++}
+diff --git a/tests/p2327/repair/tag-then-whole-direct.nl b/tests/p2327/repair/tag-then-whole-direct.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..6448cd1a156e9f8501c5aa8db48d157a6f37b1ad
+--- /dev/null
++++ b/tests/p2327/repair/tag-then-whole-direct.nl
+@@ -0,0 +1,26 @@
++struct Payload { code: u8 }
++sum Packet { Empty, Active(Payload), Saved(Payload) }
++
++fn main() -> unit {
++    let packet = Packet::Active(Payload { code: u8(2) });
++    loan_write(packet) { |parent|
++        match parent {
++            Empty => { unit },
++            Saved(_) => { unit },
++            Active(prior) => {
++                let alias = parent;
++                let tag = match alias {
++                    Empty => { u8(0) },
++                    Active(_) => { u8(1) },
++                    Saved(_) => { u8(2) },
++                };
++                assert(tag == u8(1));
++                store(alias, Packet::Saved(Payload { code: u8(8) }));
++                let copied = read(prior);
++                assert(copied@code == u8(2));
++                unit
++            },
++        }
++    };
++    unit
++}
+diff --git a/tests/p2327/repair/tag-then-whole-replace.nl b/tests/p2327/repair/tag-then-whole-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ea4874a28842c62806e8472bd1890ddbcee12596
+--- /dev/null
++++ b/tests/p2327/repair/tag-then-whole-replace.nl
+@@ -0,0 +1,27 @@
++struct Payload { code: u8 }
++sum Packet { Empty, Active(Payload), Saved(Payload) }
++
++fn revise(packet: Packet) -> u8 {
++    loan_write(packet) { |parent|
++        match parent {
++            Empty => { u8(0) },
++            Active(prior) => {
++                let alias = parent;
++                let _tag = match alias {
++                    Empty => { u8(0) },
++                    Active(_) => { u8(1) },
++                    Saved(_) => { u8(2) },
++                };
++                let old = replace(alias, Packet::Active(Payload { code: u8(8) }));
++                let copied = read(prior);
++                copied@code
++            },
++            Saved(_) => { u8(1) },
++        }
++    }
++}
++
++fn main() -> unit {
++    let result = revise(Packet::Active(Payload { code: u8(2) }));
++    unit
++}
+diff --git a/tests/p2327/repair/tag-then-whole-store.nl b/tests/p2327/repair/tag-then-whole-store.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..00f50079abaa5634e5b6587c22e2b2dd25bdd3d7
+--- /dev/null
++++ b/tests/p2327/repair/tag-then-whole-store.nl
+@@ -0,0 +1,27 @@
++struct Payload { code: u8 }
++sum Packet { Empty, Active(Payload), Saved(Payload) }
++
++fn revise(packet: Packet) -> u8 {
++    loan_write(packet) { |parent|
++        match parent {
++            Empty => { u8(0) },
++            Active(prior) => {
++                let alias = parent;
++                let _tag = match alias {
++                    Empty => { u8(0) },
++                    Active(_) => { u8(1) },
++                    Saved(_) => { u8(2) },
++                };
++                store(alias, Packet::Saved(Payload { code: u8(8) }));
++                let copied = read(prior);
++                copied@code
++            },
++            Saved(_) => { u8(1) },
++        }
++    }
++}
++
++fn main() -> unit {
++    let result = revise(Packet::Active(Payload { code: u8(2) }));
++    unit
++}
+diff --git a/tests/p2327/run.py b/tests/p2327/run.py
+index 39299ce7019b5cb6ce75682ca1753b089479bd8f..b50eee967f81d1447e7a16cdbcfe51bb94aa826a 100644
+--- a/tests/p2327/run.py
++++ b/tests/p2327/run.py
+@@ -9,6 +9,7 @@ import sys
+ 
+ ROOT = Path(__file__).resolve().parent
+ FIRST = ROOT / "first"
++REPAIR = ROOT / "repair"
+ SENTINEL = b"/* previous output */\n"
+ STRICT = ("-std=c17", "-pedantic-errors", "-Wall", "-Wextra", "-Werror")
+ 
+@@ -23,7 +24,7 @@ def success(*command):
+     return result.stdout
+ 
+ 
+-def rejected(compiler, path, directory, code, status=3):
++def rejected(compiler, path, directory, code, status=3, error_line=None):
+     named = directory / "existing.c"
+     absent = directory / "absent.c"
+     named.write_bytes(SENTINEL)
+@@ -33,6 +34,8 @@ def rejected(compiler, path, directory, code, status=3):
+         result = run(compiler, *options, path)
+         assert result.returncode == status and not result.stdout, result
+         assert f"[{code}]".encode() in result.stderr, result
++        if error_line is not None:
++            assert f"{path}:{error_line}:".encode() in result.stderr, result
+     after = named.stat()
+     assert before.st_ino == after.st_ino and before.st_mtime_ns == after.st_mtime_ns
+     assert named.read_bytes() == SENTINEL and set(directory.iterdir()) == {named}
+@@ -60,9 +63,11 @@ def native(compiler, host, sanitizer, path, directory):
+ 
+ def main(compiler, host, sanitizer):
+     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+-    for line in (FIRST / "inputs.sha256").read_text().splitlines():
+-        digest, name = line.split()
+-        assert sha256((FIRST / name).read_bytes()).hexdigest() == digest, name
++    for manifest in (FIRST / "inputs.sha256", REPAIR / "inputs.sha256",
++                     REPAIR / "siblings.sha256"):
++        for line in manifest.read_text().splitlines():
++            digest, name = line.split()
++            assert sha256((manifest.parent / name).read_bytes()).hexdigest() == digest, name
+     library = FIRST / "reading-original.nl"
+     assert (FIRST / "reading-entry.nl").read_bytes().startswith(library.read_bytes())
+     assert not success(compiler, "--check", library)
+@@ -90,6 +95,13 @@ def main(compiler, host, sanitizer):
+             rejected(compiler, FIRST / f"{name}.nl", case(name), code)
+         name = "nested-conflict"
+         rejected(compiler, ROOT / f"{name}.nl", case(name), "P6-OCCURRENCE-CONFLICT")
++        for name in ("payload-place", "tag-reobserve", "tag-and-store"):
++            native(compiler, host, sanitizer, REPAIR / f"{name}.nl", case(name))
++        for name in ("tag-then-whole-replace", "tag-then-whole-store"):
++            rejected(compiler, REPAIR / f"{name}.nl", case(name), "P6-OCCURRENCE-CONFLICT")
++        name = "tag-then-whole-direct"
++        rejected(compiler, REPAIR / f"{name}.nl", case(name), "P6-OCCURRENCE-CONFLICT",
++                 error_line=18)
+ 
+ 
+ if __name__ == "__main__":
