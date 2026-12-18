@@ -1,0 +1,262 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 048f48df7fa32a5773bf242e82d70e2e20075132..4d93ba94e1080df62ffc4f44804c7ddb5dd5ac19 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -7175,6 +7175,23 @@ static size_t sum_variant(Check *check, NLTypeId type, NLSourceSpan name)
+     return 0;
+ }
+ 
++static NLTypeId ordinary_sum_payload_type(Check *check,
++                                          const NLSyntaxNode *syntax,
++                                          const char *code)
++{
++    const NLSyntaxView *type = nl_syntax_node_view(syntax);
++    const bool ref = type->kind == NL_SYNTAX_TYPE_REF;
++    if (!ref && type->kind != NL_SYNTAX_TYPE_PTR)
++        return check_type(check, syntax);
++    /* A capability's referent is not a by-value containment edge. Neither
++     * capability qualifies for this carrier. The selected recursive
++     * Option<ptr<H>> has its own registration path. */
++    fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, type->span, code,
++         ref ? "ref is not a storable sum payload"
++             : "ptr is outside the ordinary Copy sum payload profile");
++    return 0;
++}
++
+ static NLTypeId result_application(Check *check, const NLSyntaxView *s)
+ {
+     const NLSyntaxNode *ok = s->data.aggregate.type_arguments;
+@@ -7184,15 +7201,17 @@ static NLTypeId result_application(Check *check, const NLSyntaxView *s)
+              "Result requires exactly two type arguments");
+         return 0;
+     }
+-    const NLTypeId success = check_type(check, ok);
+-    const NLTypeId failure = success ? check_type(check, err) : 0;
++    const char *const code = "RESULT-TYPE-PROFILE";
++    const NLTypeId success = ordinary_sum_payload_type(check, ok, code);
++    const NLTypeId failure =
++        success ? ordinary_sum_payload_type(check, err, code) : 0;
+     if (!failure)
+         return 0;
+     NLTypeId type;
+     const NLCheckStatus status =
+         nl_ordinary_result_registry(check->context, success, failure, &type);
+     if (status == NL_CHECK_SEMANTIC_UNSUPPORTED)
+-        fail(check, status, s->span, "RESULT-TYPE-PROFILE",
++        fail(check, status, s->span, code,
+              "ordinary Result needs completed Copy payload carriers");
+     else if (host(check, status, s->span))
+         return type;
+@@ -7207,14 +7226,15 @@ static NLTypeId scalar_option_application(Check *check, const NLSyntaxView *s)
+              "Option requires exactly one type argument");
+         return 0;
+     }
+-    const NLTypeId payload = check_type(check, argument);
++    const char *const code = "OPTION-TYPE-PROFILE";
++    const NLTypeId payload = ordinary_sum_payload_type(check, argument, code);
+     if (!payload)
+         return 0;
+     NLTypeId type = 0;
+     const NLCheckStatus status =
+         nl_ordinary_option_registry(check->context, payload, &type);
+     if (status == NL_CHECK_SEMANTIC_UNSUPPORTED)
+-        fail(check, status, s->span, "OPTION-TYPE-PROFILE",
++        fail(check, status, s->span, code,
+              "ordinary Option needs a completed Copy payload carrier");
+     else if (host(check, status, s->span))
+         return type;
+@@ -16448,6 +16468,7 @@ done:
+ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
+ {
+     const NLSyntaxView *s = d->syntax;
++    const char *const code = "SUM-PAYLOAD-PROFILE";
+     const size_t count = s->data.sum_declaration.count;
+     if (!count || count > NL_SEMANTIC_MAX_VARIANTS) {
+         (void)host(check, NL_CHECK_RESOURCE_LIMIT, s->span);
+@@ -16469,8 +16490,8 @@ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
+         if (!variants[i].name)
+             goto done;
+         if (variant->data.parameter.type) {
+-            variants[i].payload =
+-                check_type(check, variant->data.parameter.type);
++            variants[i].payload = ordinary_sum_payload_type(
++                check, variant->data.parameter.type, code);
+             if (!variants[i].payload)
+                 goto done;
+         }
+@@ -16478,7 +16499,7 @@ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
+     const NLCheckStatus status =
+         nl_complete_source_sum(check->context, d->type, variants, count);
+     if (status == NL_CHECK_SEMANTIC_UNSUPPORTED)
+-        fail(check, status, s->span, "SUM-PAYLOAD-PROFILE",
++        fail(check, status, s->span, code,
+              "sum payload needs a completed ordinary Copy carrier and "
+              "coherent target layout");
+     else if (host(check, status, s->span))
+diff --git a/tests/unit/recursive_type_test.c b/tests/unit/recursive_type_test.c
+index 763843bb6bafd3107c8a237ee028699c6854289d..84662e1102ee3a89bd869b301c19a87e05449535 100644
+--- a/tests/unit/recursive_type_test.c
++++ b/tests/unit/recursive_type_test.c
+@@ -3,6 +3,8 @@
+ #include <stdlib.h>
+ 
+ static const char decl[] = "struct Node{next:Option<ptr<Node>>,payload:u8,}";
++static const char value_cycle[] = "struct N{a:Option<N>,b:u8}";
++static const char ref_payload[] = "struct N{a:Option<ref<read,N>>,b:u8}";
+ static const char body[] =
+     "fn main()->unit{let n=Node{next:Option<ptr<Node>>::None,payload:u8(7)};"
+     "let Node{next,payload}=n;next;payload;unit}";
+@@ -46,12 +48,13 @@ static bool register_text(NLSemanticContext *c, const char *text,
+     NLFunctionUnitDiagnostic d = {0};
+     const NLCheckStatus status =
+         nl_semantic_register_function_unit(c, inputs, 1, &d);
+-    if (status != expected)
+-        fprintf(stderr, "status %d expected %d: %s\n", status, expected,
+-                d.diagnostic.diagnostic.code);
+-    CHECK(status == expected);
+-    if (code != NULL)
+-        CHECK(strcmp(code, d.diagnostic.diagnostic.code) == 0);
++    const char *actual = d.diagnostic.diagnostic.code;
++    const bool matches =
++        status == expected && (!code || (actual && strcmp(code, actual) == 0));
++    if (!matches)
++        fprintf(stderr, "%s: CHECK %d (%s), expected %d (%s)\n", text, status,
++                actual ? actual : "-", expected, code ? code : "-");
++    CHECK(matches);
+     nl_syntax_tree_destroy(t);
+     nl_source_destroy(s);
+     return true;
+@@ -86,23 +89,43 @@ static bool parser_tests(void)
+             ->kind == NL_SYNTAX_OPTION_PTR);
+     nl_syntax_tree_destroy(t);
+     nl_source_destroy(s);
+-    const char *outside[] = {"struct N{a:Foo<ptr<N>>,b:u8}",
+-                             "struct N{a:Option<N>,b:u8}",
+-                             "struct N{a:Option<ref<read,N>>,b:u8}",
+-                             "struct N{a:Option<ptr<ptr<N>>>,b:u8}",
+-                             "struct N{a:u8,b:Option<ptr<N>>}",
+-                             "struct N{a:Option<ptr<N>>,b:u8,c:u8}",
+-                             "struct N{a:Option<ptr<N>>,b:bool}",
+-                             "struct N;"};
+-    for (size_t i = 0; i < sizeof(outside) / sizeof(outside[0]); ++i) {
++    const struct {
++        const char *text;
++        NLParseStatus status;
++        const char *code;
++    } cases[] = {{"struct N{a:Foo<ptr<N>>,b:u8}", NL_PARSE_SYNTAX_UNSUPPORTED,
++                  "P2-SYNTAX-UNSUPPORTED"},
++                 {value_cycle, NL_PARSE_OK, NULL},
++                 {ref_payload, NL_PARSE_OK, NULL},
++                 {"struct N{a:Option<ptr<ptr<N>>>,b:u8}", NL_PARSE_SYNTAX_ERROR,
++                  "REC-TYPE-PROFILE"},
++                 {"struct N{a:u8,b:Option<ptr<N>>}",
++                  NL_PARSE_SYNTAX_UNSUPPORTED, "AVS-DECL-PROFILE"},
++                 {"struct N{a:Option<ptr<N>>,b:u8,c:u8}",
++                  NL_PARSE_SYNTAX_UNSUPPORTED, "AVS-DECL-PROFILE"},
++                 {"struct N{a:Option<ptr<N>>,b:bool}",
++                  NL_PARSE_SYNTAX_UNSUPPORTED, "AVS-DECL-PROFILE"},
++                 {"struct N;", NL_PARSE_SYNTAX_ERROR, "AVS-DECL-OPEN"}};
++    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+         NLParser *p = NULL;
+         s = NULL;
+         t = NULL;
+-        CHECK(nl_source_create(outside[i], strlen(outside[i]), "outside", &s) ==
+-              NL_SOURCE_OK);
++        NLParseDiagnostic diagnostic = {0};
++        CHECK(nl_source_create(cases[i].text, strlen(cases[i].text),
++                               "recursive parser case", &s) == NL_SOURCE_OK);
+         CHECK(nl_parser_create(s, &p) == NL_PARSE_OK);
+-        CHECK(nl_parser_parse_function_unit(p, &t, NULL) != NL_PARSE_OK &&
+-              t == NULL);
++        const NLParseStatus status =
++            nl_parser_parse_function_unit(p, &t, &diagnostic);
++        const char *actual = diagnostic.diagnostic.code;
++        const bool matches =
++            status == cases[i].status &&
++            (!cases[i].code || (actual && strcmp(cases[i].code, actual) == 0));
++        if (!matches)
++            fprintf(stderr, "%s: SOURCE %d (%s), expected %d (%s)\n",
++                    cases[i].text, status, actual ? actual : "-",
++                    cases[i].status, cases[i].code ? cases[i].code : "-");
++        CHECK(matches && ((t != NULL) == (status == NL_PARSE_OK)));
++        nl_syntax_tree_destroy(t);
+         nl_parser_destroy(p);
+         nl_source_destroy(s);
+     }
+@@ -295,22 +318,38 @@ static bool cycle(void)
+ }
+ static bool negatives(void)
+ {
+-    const char *text[] = {
+-        "struct N{a:Option<ptr<Missing>>,b:u8}",
+-        "struct N{a:Option<ptr<u8>>,b:u8}",
+-        "struct N{a:Option<ptr<N>>,a:u8}",
+-        "struct N{a:Option<ptr<N>>,b:u8}struct N{a:Option<ptr<N>>,b:u8}",
+-        "struct N{a:Option<ptr<N>>,b:u8}fn N()->unit{unit}",
+-        "struct unit{a:Option<ptr<unit>>,b:u8}"};
+-    for (size_t i = 0; i < sizeof(text) / sizeof(text[0]); ++i) {
++    const struct {
++        const char *text;
++        NLCheckStatus status;
++        const char *code;
++    } cases[] = {
++        {"struct N{a:Option<ptr<Missing>>,b:u8}", NL_CHECK_SEMANTIC_ERROR,
++         "P3-UNKNOWN-TYPE"},
++        {"struct N{a:Option<ptr<u8>>,b:u8}", NL_CHECK_SEMANTIC_UNSUPPORTED,
++         "REC-SELF-TARGET"},
++        {"struct N{a:Option<ptr<N>>,a:u8}", NL_CHECK_SEMANTIC_ERROR, NULL},
++        {"struct N{a:Option<ptr<N>>,b:u8}struct N{a:Option<ptr<N>>,b:u8}",
++         NL_CHECK_SEMANTIC_ERROR, NULL},
++        {"struct N{a:Option<ptr<N>>,b:u8}fn N()->unit{unit}",
++         NL_CHECK_SEMANTIC_ERROR, NULL},
++        {"struct unit{a:Option<ptr<unit>>,b:u8}", NL_CHECK_SEMANTIC_ERROR,
++         NULL},
++        {value_cycle, NL_CHECK_SEMANTIC_ERROR, "PRODUCT-CONTAINMENT-CYCLE"},
++        {ref_payload, NL_CHECK_SEMANTIC_UNSUPPORTED, "OPTION-TYPE-PROFILE"},
++        {"struct N{a:Option<ref<read,u8>>,b:u8}", NL_CHECK_SEMANTIC_UNSUPPORTED,
++         "OPTION-TYPE-PROFILE"},
++        {"sum Named { Next(Result<u8, ref<read,Named>>) }",
++         NL_CHECK_SEMANTIC_UNSUPPORTED, "RESULT-TYPE-PROFILE"},
++        {"sum Named { Next(ref<read,Named>) }", NL_CHECK_SEMANTIC_UNSUPPORTED,
++         "SUM-PAYLOAD-PROFILE"},
++        {"sum Named { Next(ptr<Named>) }", NL_CHECK_SEMANTIC_UNSUPPORTED,
++         "SUM-PAYLOAD-PROFILE"}};
++    for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); ++i) {
+         NLSemanticContext *c = NULL;
+         CHECK(nl_semantic_create(&c) == NL_CHECK_OK);
+         TestState before;
+         CHECK(test_state(c, &before));
+-        CHECK(register_text(c, text[i],
+-                            i == 1 ? NL_CHECK_SEMANTIC_UNSUPPORTED
+-                                   : NL_CHECK_SEMANTIC_ERROR,
+-                            NULL));
++        CHECK(register_text(c, cases[i].text, cases[i].status, cases[i].code));
+         CHECK(test_unchanged(c, &before));
+         nl_semantic_destroy(c);
+     }
+diff --git a/tests/unit/source_slice_test.c b/tests/unit/source_slice_test.c
+index a22f358692fa22923ce9cf917aadd8cc495d1832..2291750a20fad64198da20338f67891514f217ad 100644
+--- a/tests/unit/source_slice_test.c
++++ b/tests/unit/source_slice_test.c
+@@ -60,6 +60,7 @@ static bool parser_tests(void)
+         "{}",
+         "x+y", /* C587 flat addition; operand typing belongs to CHECK. */
+         "match x {None=>{x}}", /* canonical P6 syntax, formerly unsupported */
++        "Option<u32>::None",   /* §26.3 payloadless constructor */
+         "{ x; x }",
+         "{ let x = y; x }",
+         "{let(a,b)=take(p,d); let Pair{a,b,}=pair; Pair{b:b,a:a,}}",
+@@ -78,10 +79,9 @@ static bool parser_tests(void)
+     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); ++i)
+         CHECK(parse_case(invalid[i], NL_PARSE_SYNTAX_ERROR));
+     const char *unsupported[] = {
+-        "let(a,_)=f()",      "let(a,(b,c))=f()", "let Pair{a:renamed,b}=p",
+-        "Option<u32>::None", "struct Pair{a:T}", "{ |x:T| x }",
+-        "let [a,b]=x",       "Pair{a,b}",        "let Pair{a,..}=p",
+-        "let Pair{a{b},c}=p"};
++        "let(a,_)=f()",     "let(a,(b,c))=f()", "let Pair{a:renamed,b}=p",
++        "struct Pair{a:T}", "{ |x:T| x }",      "let [a,b]=x",
++        "Pair{a,b}",        "let Pair{a,..}=p", "let Pair{a{b},c}=p"};
+     for (size_t i = 0; i < sizeof(unsupported) / sizeof(unsupported[0]); ++i)
+         CHECK(parse_case(unsupported[i], NL_PARSE_SYNTAX_UNSUPPORTED));
+     /* Source order, structural roles and precise name spans. */

@@ -1,0 +1,1 @@
+struct N{a:Option<ptr<N>>,b:bool}

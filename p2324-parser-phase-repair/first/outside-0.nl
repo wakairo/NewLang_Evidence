@@ -1,0 +1,1 @@
+struct N{a:Foo<ptr<N>>,b:u8}

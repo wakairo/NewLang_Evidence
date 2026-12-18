@@ -1,0 +1,1 @@
+struct N{a:Option<ptr<Missing>>,b:u8}

@@ -1,0 +1,1 @@
+sum Named { Next(ref<read,Named>) }

@@ -1,0 +1,1 @@
+struct N{a:Option<ref<read,u8>>,b:u8}

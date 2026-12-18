@@ -1,0 +1,1 @@
+sum Named { Next(ptr<u8>) }

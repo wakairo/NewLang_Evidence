@@ -1,0 +1,1 @@
+struct N{a:Option<ptr<N>>,b:u8}fn main()->unit{let n=N{a:Option<ptr<N>>::None,b:u8(7)};n;unit}

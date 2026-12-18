@@ -1,0 +1,1 @@
+struct N{a:Option<ptr<N>>,b:u8,c:u8}

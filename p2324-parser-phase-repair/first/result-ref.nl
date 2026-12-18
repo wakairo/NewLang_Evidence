@@ -1,0 +1,1 @@
+fn get()->Result<u8, ref<read,u8>>{Result<u8, ref<read,u8>>::Ok(u8(3))}
