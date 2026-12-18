@@ -1,5 +1,25 @@
 # Track P メモ
 
+## #2316／#2318 の振り返り（2026-12-18 採用）
+
+整数の `read/store/replace` を通常の named helper に抽出し、実 ref の同一性、評価順、caller の旧値と更新後の状態を保った。P の既知正例は strict native **2/7 → 7/7**、負例は指定の拒否と出力保全 **7/7**。独立 R の先行8件は基点 `045f738` で native 正常完了 **3/8**、凍結 oracle 一致 **2/8**、修復候補ではそれぞれ **4/8** と **3/8**。採用 main `8e47a55` の別 holdout は CHECK **2/4**、native と oracle 一致 **1/4**。既知集合の閉包、同じ先行原本の改善、採用後の未知原本の到達は別々に追う。 [P 初版](https://github.com/wakairo/NewLang_Compiler/issues/2316#issuecomment-7826824936) · [C 総括](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7828906151) · [R holdout](https://github.com/wakairo/NewLang_Compiler/issues/2315#issuecomment-7828876305)
+
+### 次の題目は、最初の停止を根本原因で数えて提案する
+
+着手前に分かっていた停止は、名義 sum 宣言と関数署名の standalone Option が各2件、scoped formal の読取りが1件だった。C は関数抽出を選び、P はその契約を閉じた。次は P も、選定前に匿名の停止集計を比較し、頻度の高い入口を掘り下げる。採用後 holdout では sum 宣言と `ARRAY4-FORM-UNSUPPORTED` が各1件、通常 C17 の未対応が1件。提言の「6/12」は前後の別集合・別 pin にまたがる入口の停止件数で、同じ main の到達率には使わない。診断名が同じ行も発生位置を確認する。先行の standalone Option は配列操作に到達する前の型・署名の停止だった。 [先行 R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2315#issuecomment-7826243547) · [C 選定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7826268214) · [提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7830719258)
+
+- **FIRST の題目候補。** 無変更 main の SHA、集合・分母、最初の停止層と診断、根本原因ごとの件数、開ける通常プログラム、有限の実装範囲を並べる。安全性の STOP を優先し、その上で件数が最も多い原因を第一候補にする。件数が並ぶ場合や順位を変える提案では、実用上の波及、依存、安全に閉じる範囲を実測とともに C に示す。次の読み取り候補は §26.1 の sum 宣言入口と、Option の型・値渡し署名。仕様の完結した例も固定 main で測り、断片は補足として扱う。題目の確定と仕様・権限の裁定は C に従う。
+- **適格性を型の性質で検討する。** 同じ loan の直接形と named helper 形を比べ、Copy・storable、貸出 mode、有効な place/incarnation、結果の依存、C17 の格納先の生存のうち、実際に必要な条件を示す。bool・struct の直接 loan で先に止まる形は、helper 側だけを広げる計画の根拠にしない。型の性質で共通化できる範囲を採用済み仕様で確認し、未選択の source は C に返す。 [型別の対照](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7830719258)
+- **独立性と指標。** P は開示まで holdout 原本・oracle を参照せず、匿名集計を選定に使う。開示済み原本は回帰へ移し、未知のまま測る次の集合は R/C の担当とする。HANDOFF では CHECK、C17、native、oracle 一致、意図した拒否までの到達を分母・pin・未実行とともに記録する。サイクル横断の累計も集合ごとに示す。同じ原本の再試行は新規未知件数に含めない。 [C の測定裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7826125468)
+
+### 初版の重点検査に、変更した受理境界と C の寿命を含める
+
+初回 Draft まで **20分38秒**（#2314 は2時間39分36秒）。公開から採用までは **1時間47分27秒**、公開3版・修復2巡、最終 Required 8/8。C が発見した1巡目は、CHECK の pointer 来歴があっても、生成 C の移転先で元 local の格納先が生きている証拠が不足した安全性修復だった。2巡目は、合法な scoped `ref<read,u8>` の C17 発行を旧未対応と期待する既存2件の見落としだった。初回 GCC RED から修復 RELEASE まで26分03秒、最終 HEAD の自然 CI は約46分15秒。 [C 総括](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7828906151) · [寿命修復](https://github.com/wakairo/NewLang_Compiler/issues/2316#issuecomment-7827454329) · [試験修復](https://github.com/wakairo/NewLang_Compiler/issues/2316#issuecomment-7828010776)
+
+- FIRST で今回変わる受理・拒否と、それを期待する既存 CTest を対応づける。CTest 登録から間接 runner、履歴アダプター、同じ機能の旧 unsupported 対照までたどり、初回公開前の重点検査に含める。#2318 では `u8_call_checked_c.integration` と `nested_u8_checked_c.integration` が該当した。採用済み仕様に従って正例へ移し、凍結 runner の bytes は保全し、現行アダプターで実 ref、実値、strict native を確認した。隣接拒否と失敗時の保全も同時に測る。全構成・全件の網羅は Required CI に委ねる。
+- 所有・貸出・pointer に触れる変更では、source CHECK の来歴と、生成先の C lexical scope における実格納先の生存を設計時に照合する。生きた外側 local を渡す正例と、ブロックや loan の終了で根拠を失う負例を対にし、後者は C を出す前に拒否して名前付き出力を保全する。
+- 公開後の最初の CI RED は原ログと HEAD を確保し、安全性の修復中でも独立に分類できる旧期待・実装回帰・環境要因を早めに C へ共有する。更新のまとめ方は分離した検証結果と RELEASE に従う。次の振り返りでは、FIRST の順位と実際に選んだ題目、同じ固定集合で開いた最初の停止、公開前に拾った既存期待、初回 RED から分類までの時間を確認する。
+
 ## #2311／#2314 の振り返り（2026-12-17 採用）
 
 固定9原本の閉包率は、無変更 main の2/9から9/9になった。候補 `8fac7c2` では、正例5件は実値まで、負例3件は指定の拒否と出力保全まで、1件は既定 check の診断付き trap まで確認した。ローカル整数の read と store を既存の貸出・値・Change の検査と C17 経路に合流させ、非終端分岐は実際の loop header と Continue の証拠で扱った。独立 F/R と Required 8/8 を経て公開1版・公開後修正0巡。ACTUAL から Draft 公開まで2時間39分36秒、公開から採用まで38分54秒。振り返りでは、差し戻し件数とあわせて、所見の重大性、公開前後の所要時間、実装の再利用範囲を評価する。 [基点の独立確認](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7802447094) · [P HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7806567817) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2312#issuecomment-7806854510) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2311#issuecomment-7807527525)
