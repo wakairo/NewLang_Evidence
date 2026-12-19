@@ -1,0 +1,357 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 460e0db69dc99948985ae3fcdbd4ee5edba4e7a7..18e08f8704f517817f4fd684e39456450a4da838 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2160,7 +2160,7 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         node->kind == NL_CHECKED_SPAN_ELEMENT)
+         return fprintf(stream, "nl_span_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_SPAN_LENGTH)
+-        return fprintf(stream, "((size_t)%zu)", node->scalar_result.value) >= 0;
++        return fprintf(stream, "nl_span_length_%zu", id) >= 0;
+     if (nl_ordinary_integer_conversion(f, f->context, node)) {
+         const NLIntegerType *target =
+             copy_call_integer_type(f->context, node->type);
+@@ -2198,6 +2198,13 @@ static bool copy_call_emit_expression(FILE *, const NLCheckedFragment *,
+                                       NLCheckedNodeId, size_t,
+                                       const CopyCallPlan *);
+ 
++static bool copy_call_emit_span_type(FILE *stream, NLTypeId array,
++                                     NLAccessSyntax access)
++{
++    return fprintf(stream, "nl_%s_span_type_%zu",
++                   access == NL_ACCESS_WRITE ? "write" : "read", array) >= 0;
++}
++
+ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+                                 NLTypeId type)
+ {
+@@ -2222,6 +2229,8 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+     case NL_TYPE_BYTE:
+     case NL_TYPE_UNIT:
+         return fputs("uint8_t", stream) >= 0;
++    case NL_TYPE_SPAN:
++        return copy_call_emit_span_type(stream, scalar.target, scalar.access);
+     default:
+         return false;
+     }
+@@ -2236,13 +2245,6 @@ static bool copy_call_emit_declaration(FILE *stream, const NLSemanticContext *c,
+                 fputs("const ", stream) >= 0) &&
+                copy_call_emit_type(stream, c, ref.target) &&
+                fputs(" *const", stream) >= 0;
+-    if (nl_semantic_type_view(c, type, &ref) && ref.kind == NL_TYPE_SPAN) {
+-        const NLTypeId element = c->types[ref.target - 1].view.target;
+-        return (ref.access == NL_ACCESS_WRITE ||
+-                fputs("const ", stream) >= 0) &&
+-               copy_call_emit_type(stream, c, element) &&
+-               fputs(" *const", stream) >= 0;
+-    }
+     if (nl_ordinary_integer_pointer_type(c, type, &ref))
+         return copy_call_emit_type(stream, c, type) &&
+                fputs("const", stream) >= 0;
+@@ -2250,14 +2252,12 @@ static bool copy_call_emit_declaration(FILE *stream, const NLSemanticContext *c,
+            copy_call_emit_type(stream, c, type);
+ }
+ 
+-/* C17 leaves the evaluation order of call arguments unspecified. Emit each
+- * actual and its nested calls as separate full expressions before the call. */
+-static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
+-                                      NLCheckedNodeId id, size_t depth,
+-                                      const CopyCallPlan *plan)
++/* Save each evaluated actual before the next one can change its source. */
++static bool copy_call_emit_actuals(FILE *stream, const NLCheckedFragment *f,
++                                   NLCheckedNodeId id, size_t depth,
++                                   const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *call = nl_checked_node_view(f, id);
+-    const bool result = call->result_count && call->type != plan->unit;
+     NLCheckedNodeId arg = call->first_argument;
+     for (size_t i = 0; i < call->argument_count; ++i) {
+         const NLCheckedNodeView *actual = nl_checked_node_view(f, arg);
+@@ -2271,6 +2271,17 @@ static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
+             return false;
+         arg = actual->next_argument;
+     }
++    return true;
++}
++
++static bool copy_call_emit_invocation(FILE *stream, const NLCheckedFragment *f,
++                                      NLCheckedNodeId id, size_t depth,
++                                      const CopyCallPlan *plan)
++{
++    const NLCheckedNodeView *call = nl_checked_node_view(f, id);
++    const bool result = call->result_count && call->type != plan->unit;
++    if (!copy_call_emit_actuals(stream, f, id, depth, plan))
++        return false;
+     if (!v0_indent(stream, depth) ||
+         (result && (fputs("const ", stream) < 0 ||
+                     !copy_call_emit_type(stream, f->context, call->type) ||
+@@ -2893,42 +2904,52 @@ static bool copy_call_emit_span(FILE *stream, const NLCheckedFragment *f,
+                                 const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-    const NLCheckedNodeId base = node->first_argument;
+-    if (!copy_call_emit_expression(stream, f, base, depth, plan))
++    if (!copy_call_emit_actuals(stream, f, id, depth, plan))
+         return false;
+     if (node->kind == NL_CHECKED_SPAN_LENGTH)
+-        return v0_indent(stream, depth) && fputs("(void)(", stream) >= 0 &&
+-               copy_call_emit_value(stream, f, base, depth) &&
+-               fputs(");\n", stream) >= 0;
+-    const NLCheckedNodeId index = nl_checked_node_view(f, base)->next_argument;
+-    const NLCheckedNodeView *offset = nl_checked_node_view(f, index);
+-    if (offset && !copy_call_emit_expression(stream, f, index, depth, plan))
+-        return false;
+-    if (node->kind == NL_CHECKED_SUBSPAN) {
+-        const NLCheckedNodeId count = offset->next_argument;
+-        if (!copy_call_emit_expression(stream, f, count, depth, plan) ||
+-            !v0_indent(stream, depth) || fputs("(void)(", stream) < 0 ||
+-            !copy_call_emit_value(stream, f, count, depth) ||
+-            fputs(");\n", stream) < 0)
++        return v0_indent(stream, depth) &&
++               fprintf(stream,
++                       "const size_t nl_span_length_%zu = "
++                       "nl_actual_%zu_0.length;\n",
++                       id, id) >= 0;
++
++    size_t array_length = 0;
++    if (node->kind == NL_CHECKED_ARRAY_SPAN) {
++        const NLTypeId array = f->context->types[node->type - 1].view.target;
++        array_length = f->context->types[array - 1].view.element_count;
++        if (!array_length &&
++            (!v0_indent(stream, depth) ||
++             fprintf(stream, "(void)nl_actual_%zu_0;\n", id) < 0))
+             return false;
+     }
+     if (!v0_indent(stream, depth) ||
+         !copy_call_emit_declaration(stream, f->context, node->type, false) ||
+         fprintf(stream, " nl_span_%zu = ", id) < 0)
+         return false;
+-    if (!f->context->values[node->results[0].value - 1].span_length &&
+-        node->kind != NL_CHECKED_SPAN_ELEMENT) {
+-        if (fputs("NULL", stream) < 0)
++    switch (node->kind) {
++    case NL_CHECKED_ARRAY_SPAN:
++        if (array_length ? fprintf(stream, "{ nl_actual_%zu_0->elements, %zu }",
++                                   id, array_length) < 0
++                         : fputs("{ NULL, 0 }", stream) < 0)
+             return false;
+-    } else if (node->kind == NL_CHECKED_ARRAY_SPAN) {
+-        if (fputc('(', stream) == EOF ||
+-            !copy_call_emit_value(stream, f, base, depth) ||
+-            fputs(")->elements", stream) < 0)
++        break;
++    case NL_CHECKED_SUBSPAN:
++        /* Empty spans have no data pointer, even when derived from a span
++         * that already has no storage. Do not form NULL + 0. */
++        if (fprintf(stream,
++                    "{ nl_actual_%zu_2 ? nl_actual_%zu_0.data + nl_actual_%zu_1"
++                    " : NULL, nl_actual_%zu_2 }",
++                    id, id, id, id) < 0)
+             return false;
+-    } else if (!copy_call_emit_value(stream, f, base, depth) ||
+-               fputs(" + ", stream) < 0 ||
+-               !copy_call_emit_value(stream, f, index, depth))
++        break;
++    case NL_CHECKED_SPAN_ELEMENT:
++        if (fprintf(stream, "nl_actual_%zu_0.data + nl_actual_%zu_1", id, id) <
++            0)
++            return false;
++        break;
++    default:
+         return false;
++    }
+     return fputs(";\n", stream) >= 0 && v0_indent(stream, depth) &&
+            fprintf(stream, "(void)nl_span_%zu;\n", id) >= 0;
+ }
+@@ -3128,12 +3149,24 @@ static bool copy_call_emit_array_carrier(FILE *stream,
+             return false;
+     } else if (fputs("unsigned char empty; ", stream) < 0)
+         return false;
+-    return fprintf(stream,
+-                   "} nl_type_%zu;\n"
+-                   "_Static_assert(sizeof(nl_type_%zu) == %zu && "
+-                   "_Alignof(nl_type_%zu) == %zu, "
+-                   "\"NewLang Array target layout\");\n",
+-                   id, id, t.size, id, t.alignment) >= 0;
++    if (fprintf(stream,
++                "} nl_type_%zu;\n"
++                "_Static_assert(sizeof(nl_type_%zu) == %zu && "
++                "_Alignof(nl_type_%zu) == %zu, "
++                "\"NewLang Array target layout\");\n",
++                id, id, t.size, id, t.alignment) < 0)
++        return false;
++    const NLAccessSyntax modes[] = {NL_ACCESS_READ, NL_ACCESS_WRITE};
++    for (size_t i = 0; i < sizeof(modes) / sizeof(*modes); ++i) {
++        if (fputs("typedef struct { ", stream) < 0 ||
++            (modes[i] == NL_ACCESS_READ && fputs("const ", stream) < 0) ||
++            !copy_call_emit_type(stream, c, t.target) ||
++            fputs(" *data; size_t length; } ", stream) < 0 ||
++            !copy_call_emit_span_type(stream, id, modes[i]) ||
++            fputs(";\n", stream) < 0)
++            return false;
++    }
++    return true;
+ }
+ 
+ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+diff --git a/tests/p2338/array-subspan-oob.nl b/tests/p2338/array-subspan-oob.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..02722d2e66dd292beea592b7347580d7038c414c
+--- /dev/null
++++ b/tests/p2338/array-subspan-oob.nl
+@@ -0,0 +1,13 @@
++fn main() -> unit {
++    let input = Array<u8,3>{u8(17), u8(53), u8(97)};
++    let start = usize(2);
++    let width = loan_read(input) { |root|
++        let window = subspan(array_span(root), start, {
++            loan_write(start) { |cursor| store(cursor, usize(0)) };
++            usize(2)
++        });
++        len(window)
++    };
++    assert(width == usize(2));
++    unit
++}
+diff --git a/tests/p2338/array.py b/tests/p2338/array.py
+index 39e629867d6344a4d045524e4e35cbbd96f9231c..a472341bc0727541cbf37dfd5cd8f47122742356 100644
+--- a/tests/p2338/array.py
++++ b/tests/p2338/array.py
+@@ -25,12 +25,14 @@ def main(compiler, host, sanitizer):
+             "array4-copy", "array4-span", "array-u8-2", "array-empty",
+             "array-empty-at-end", "array-nested", "array-option-replace",
+             "array-update-exact", "array-update-bound", "by-value-array",
+-            "guarded-index-named", "array-bound-element",
++            "guarded-index-named", "array-bound-element", "ordered-subspan-read",
++            "ordered-subspan-replace",
+         ):
+             native(compiler, host, sanitizer, HERE / (name + ".nl"), case(name))
+ 
+         for name, code in (
+             ("array-oob", "SPAN-ELEMENT-BOUNDS"),
++            ("array-subspan-oob", "SPAN-SUBSPAN-BOUNDS"),
+             ("array-other-index", "SPAN-ELEMENT-BOUNDS"),
+             ("array-read-mode", "P3-WRITE-REF-REQUIRED"),
+             ("array-element-escape", "P8-EXIT-DEPENDENCY"),
+diff --git a/tests/p2338/ordered-subspan-read.nl b/tests/p2338/ordered-subspan-read.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..eac7d9255f9b73d95c5bd52d82e920a5d8363860
+--- /dev/null
++++ b/tests/p2338/ordered-subspan-read.nl
+@@ -0,0 +1,40 @@
++fn keep(first: usize, second: usize) -> usize {
++    second;
++    first
++}
++
++fn main() -> unit {
++    let input = Array<u8,3>{u8(17), u8(53), u8(97)};
++    let start = usize(1);
++    let visits = usize(0);
++    let picked = loan_read(input) { |root|
++        let whole = array_span(root);
++        let window = subspan(whole, {
++            loan_write(visits) { |counter| store(counter, read(counter) + usize(1)) };
++            start
++        }, {
++            loan_write(visits) { |counter| store(counter, read(counter) + usize(1)) };
++            loan_write(start) { |cursor| store(cursor, usize(0)) };
++            usize(2)
++        });
++        let width = len(window);
++        assert(width == usize(2));
++        let empty = subspan(window, width, {
++            loan_write(visits) { |counter| store(counter, read(counter) + usize(1)) };
++            usize(0)
++        });
++        let empty_width = len(empty);
++        assert(empty_width == usize(0));
++        read(element(window, usize(1)))
++    };
++    assert(picked == u8(97));
++    assert(visits == usize(3));
++    assert(start == usize(0));
++    let earlier = keep(visits, {
++        loan_write(visits) { |counter| store(counter, usize(4)) };
++        usize(0)
++    });
++    assert(earlier == usize(3));
++    assert(visits == usize(4));
++    unit
++}
+diff --git a/tests/p2338/ordered-subspan-replace.nl b/tests/p2338/ordered-subspan-replace.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d214c860295ba01c003ae0d2ff992863fc5eb2d0
+--- /dev/null
++++ b/tests/p2338/ordered-subspan-replace.nl
+@@ -0,0 +1,34 @@
++fn main() -> unit {
++    let original = Array<u8,3>{u8(12), u8(63), u8(108)};
++    let target = original;
++    let start = usize(1);
++    let old = loan_write(target) { |root|
++        let window = subspan(array_span(root), start, {
++            loan_write(start) { |cursor| store(cursor, usize(0)) };
++            usize(1)
++        });
++        replace(element(window, usize(0)), {
++            loan_write(start) { |cursor| store(cursor, usize(2)) };
++            u8(45)
++        })
++    };
++    let first = loan_read(target) { |root|
++        read(element(array_span(root), usize(0)))
++    };
++    let current = loan_read(target) { |root|
++        read(element(array_span(root), usize(1)))
++    };
++    let sibling = loan_read(target) { |root|
++        read(element(array_span(root), usize(2)))
++    };
++    let prior = loan_read(original) { |root|
++        read(element(array_span(root), usize(1)))
++    };
++    assert(old == u8(63));
++    assert(first == u8(12));
++    assert(current == u8(45));
++    assert(sibling == u8(108));
++    assert(prior == u8(63));
++    assert(start == usize(2));
++    unit
++}
+diff --git a/tests/p541/native_test.py b/tests/p541/native_test.py
+index c3a115b210051a2459d0621c3a3f574e753e4fe8..a47a3ca4c4dd805ff72cdeb7cbb35abebca1e1c1 100644
+--- a/tests/p541/native_test.py
++++ b/tests/p541/native_test.py
+@@ -111,8 +111,29 @@ def main():
+         source = directory / (name + '.nl')
+         default = run([regular, '--check', str(source)])
+         expected_regular = run([compiler, '--check', str(source)])
+-        require(default.returncode == expected_regular.returncode and not default.stdout,
+-                'P791 ordinary direct-constructor CHECK differs from opt-in')
++        if name == 'second_nonleaf':
++            # Minus 0.7 allows an ordinary Copy expression as an Array element.
++            # The frozen opt-in driver still has its constructor-only boundary.
++            require(default.returncode == 0 and not (default.stdout or default.stderr),
++                    f'{name}: ordinary Array CHECK failed: {default}')
++            emitted = run([regular, str(source)])
++            require(emitted.returncode == 0 and emitted.stdout and not emitted.stderr,
++                    f'{name}: ordinary Array C17 failed: {emitted}')
++            with tempfile.TemporaryDirectory(prefix='p541-ordinary-') as tmp:
++                root = Path(tmp)
++                output = root / 'named.c'
++                output.write_bytes(b'/* prior output */\n')
++                named = run([regular, '--emit-c17-to', str(output), str(source)])
++                require(named.returncode == 0 and not (named.stdout or named.stderr)
++                        and output.read_bytes() == emitted.stdout.encode(),
++                        f'{name}: ordinary named C17 differs: {named}')
++                native = execute(root, cc, 'ordinary', emitted.stdout, True, sanitizer)
++            print(json.dumps({'case': name, 'ordinary_check': 0, 'ordinary_c17': 0,
++                              'c17_sha256': hashlib.sha256(emitted.stdout.encode()).hexdigest(),
++                              'ordinary_native': native}))
++        else:
++            require(default.returncode == expected_regular.returncode and not default.stdout,
++                    'P791 ordinary direct-constructor CHECK differs from opt-in')
+         expected = case['expected']
+         if expected['check']:
+             for args in [['--check'], []]:
