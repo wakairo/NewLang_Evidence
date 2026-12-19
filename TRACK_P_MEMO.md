@@ -1,5 +1,26 @@
 # Track P メモ
 
+## #2338／#2342 の振り返り（2026-12-19 採用）
+
+固定 Copy Array の値渡しと字句 span を接続した。公開6版・修復5巡。独立 R の `x9d` は初版の CHECK P6 を越えた後、後続 call の P7 が4版連続し、最初の観測後に3回再発した。P の対照に入れた別 span の長さや追加の上限で添字を一つに絞れても、普通の複数要素 span では保持する腕に誤った証明義務が残った。失効と別 extent の修復には効果があったが、同じ停止を解く試験として使い切れなかった。最終 `0add76f` は独立の正例2件が strict C17/native で各4値一致、範囲の負例は期待どおり。Required 8/8、採用 main `2b76722`。初回公開から採用は4時間06分49秒、最終 HANDOFF から採用は51分20秒。 [P の5巡の分類](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865347970) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2339#issuecomment-7863782065) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7864393832)
+
+### 再発時は、対照が通った理由を一般則に戻して確認する
+
+- **次の1〜2サイクルで試す。** 独立 R が同じ診断を2回返したら、P は再公開前に短い原因分析を書く。固定原本の識別子、最初の停止層と発行箇所、前版で閉じた義務、残る義務、判別した結果を示す。同じ診断でも原因は照合する。P 自作の対照で旧 HEAD の RED を固定できない段階では、未解決の義務を C に返し、開示できる意味条件を確認する。C 側の P 向け Issue テンプレートにも発動条件を1行置く提案がある。同型の再発があれば C と正本化を再検討する。 [Joji の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865455833) · [試行の追記](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865511063)
+- **FIRST では補助条件を外した正例を置く。** 今回なら同じ複数要素 span の `i < len(s)` と不変の実添字だけで、書く単独 call、`i == len(s)` で飛ばす単独 call、書く→飛ばす→書くを比較する。異なる範囲内の位置、同じ添字の Copy、別添字・mode・scope の負例で、元値、子と隣接値、借用終了を確認する。同じ証明が必要な形を一つずつ替え、定義時・実呼出しの CHECK で早く判別し、候補で実値・失敗時保全まで測る。追加した照会に割当があれば、その実経路で資源失敗の伝達、rollback と no-clobber を測る。 [編集前の判別対照](https://github.com/wakairo/NewLang_Compiler/issues/2338#issuecomment-7863415898)
+- **反復する干渉は責務単位で直す。** 編集前に定義で検査する腕、実書込みの到達辺、書かない正常辺を分け、各辺で使える値・位置と post-state を短く示す。範囲の事実と同じ元・loan・配置の同一性を分ける。実書込みの単一 child と真正な Change、スキップ時の値と借用終了、矛盾や失効後に使える根拠、照会失敗と OOM をそれぞれ CHECK の発行点と C17 の再照合点まで対応づける。複数の責務を触る差分は独立に検査できる増分に切り、共通経路が第2の消費者にも効くか確かめる。既知 true の書込み後に scalar の既知性を落とす合流は、次の共通化の対照候補に残す。 [最終 F 所見](https://github.com/wakairo/NewLang_Compiler/issues/2340#issuecomment-7863784951)
+- **案Aは初版・再発のリスクに応じて使う。** 発行・合流・生成をまたぐ変更や上の再発では、公開前の固定私有 HEAD で P の別サブエージェントにコードと仕様を先に読んでもらう。P の正例を見る前に、不要な条件を外した正例か、根拠が失効する負例を一つ選んでもらい、旧版と候補で測る。所見と処置を HEAD に結び付け、公開後の正式 F と、原本・oracle を開示前に固定する独立 R の来歴を保つ。#2342 で確認できた案Aは最終版で、残った `store` の兄弟形を P が追加実測した。 [最終 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2338#issuecomment-7863711715)
+
+### 次の題目と未知入力の測り方
+
+- **優先候補は固定デコーダーの最初の停止。** `g9e` は CHECK `P3-UNKNOWN-CALLEE`、5 fixture 未実行。提言の `2b76722` での貸出内外の比較は、引数上限／`len(s)` 上限の loop と `usize(u8)` 変換で入口の差を示した。診断の一致は `g9e` の原因候補なので、通常本体との同じ操作を `loan_read`／`loan_write` で比較し、mode・scope を保つ共通経路を C に提案する。元デコーダーには CHECK→C17→native→5 fixture 一致の同じ目標を使う。カーソルの差から和を証明する下限は C/M の裁定事項とし、採用済み契約に沿う `assert` と、利用者に証明責務が移る `unchecked` も候補として比較する。 [提言と公開対照](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865455833)
+- **既知の回帰と独立な組合せを測る。** 次の holdout は、Array と loop／Result、Span と関数抽出、更新と失効、複数添字の bounds、失敗時のカーソル維持から、C/R が未知の原本と oracle を固定する。採用後の空 Array の限定 PASS はその1件の計測として残す。各原本の最初の停止と目的の層までの到達を、P の自作正例と分けて集計する。 [採用後の限定測定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7864777807)
+- **小さい残件は独立に扱う。** `true`／`false` の実装接続、Array の Deferred 位置の診断文は、小さな別 PR の候補として C に示す。旧い拒否テストを仕様上の拒否・当時未対応・履歴対照に分類する作業は一度きりの棚卸しとして扱う。個々の変更では、影響する既存期待を重点検査に選ぶ。 [小さい残件](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865455833) · [棚卸しの追記](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865511063)
+
+### 引渡しと次回の振り返り
+
+Issue では、何が止まり、何を直し、どこまで届いたか、残件と次の判断を先に書く。固定 HEAD・結果・未実行・根拠のリンクを示し、復元や保全に必要な manifest・SHA・inode の詳細は Evidence 側へ置く。認可で必要な照合と Evidence の復元確認は当該手順に従う。ローカルは影響する責務の重点試験、全件は Required CI。次の振り返りでは、初版・再公開前に判別できた所見、同型の再発数、案Aで拾った所見、元原本の到達、修復時間と CI 時間を確認する。 [Development Process §10](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md#10-現在の運用方針) · [Evidence 保存方針](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Evidence_Archive_and_Codex_Cloud_Disk_Policy.md)
+
 ## #2316／#2318 の振り返り（2026-12-18 採用）
 
 整数の `read/store/replace` を通常の named helper に抽出し、実 ref の同一性、評価順、caller の旧値と更新後の状態を保った。P の既知正例は strict native **2/7 → 7/7**、負例は指定の拒否と出力保全 **7/7**。独立 R の先行8件は基点 `045f738` で native 正常完了 **3/8**、凍結 oracle 一致 **2/8**、修復候補ではそれぞれ **4/8** と **3/8**。採用 main `8e47a55` の別 holdout は CHECK **2/4**、native と oracle 一致 **1/4**。既知集合の閉包、同じ先行原本の改善、採用後の未知原本の到達は別々に追う。 [P 初版](https://github.com/wakairo/NewLang_Compiler/issues/2316#issuecomment-7826824936) · [C 総括](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7828906151) · [R holdout](https://github.com/wakairo/NewLang_Compiler/issues/2315#issuecomment-7828876305)
