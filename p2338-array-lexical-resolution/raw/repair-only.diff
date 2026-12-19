@@ -1,0 +1,682 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 18e08f8704f517817f4fd684e39456450a4da838..34441f14edf06ee42537222af5a867ad1f79ac1b 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -32,6 +32,7 @@ typedef struct CopyCallLoan {
+     const NLCheckedNodeView *node;
+     const struct CopyCallLoan *outer;
+     NLReferenceFacts payload;
++    NLTypeId array_read_member;
+ } CopyCallLoan;
+ 
+ typedef struct CopyCallFrame {
+@@ -1228,6 +1229,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!plan->world_sealed || !input || input->result_count != 1)
+         return false;
+     NLTypeId type = input->type;
++    const bool array_value_match = !borrowed && frame->loan;
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+             !copy_call_reference(plan, frame, input, &value) ||
+@@ -1237,7 +1239,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         type = mode.target;
+         plan->uses_sum = true;
+-    } else if (frame->loan ||
++    } else if ((array_value_match &&
++                (frame->loan->array_read_member != type ||
++                 match->normal_arms != match->item_count)) ||
+                !copy_call_expression(plan, frame, match->initializer,
+                                      depth + 1) ||
+                !copy_call_package(f->context, type, input->results[0].value, 0,
+@@ -1273,7 +1277,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             seen[root->variant - 1] ||
+             nl_control_exits_count(arm->loop_returns))
+             return false;
+-        if (borrowed &&
++        if ((borrowed || array_value_match) &&
+             (arm->result_match_parent != f || arm->result_match_node != id ||
+              arm->result_match_arm_index != i || root->terminates))
+             return false;
+@@ -1898,6 +1902,7 @@ static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedField *field = &node->field;
+     const NLCheckedLoanPlan *loan = &node->loan;
+     NLSemanticScopeView scope;
++    NLTypeId array_read_member = 0;
+     if (!plan->world_sealed || !nl_c17_completed_loan(node, body) ||
+         !nl_semantic_scope_view(f->context, loan->scope, &scope) ||
+         scope.active || body->type != node->type ||
+@@ -1956,10 +1961,15 @@ static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
+                 return false;
+             plan->uses_sum |= sum;
+             plan->uses_array |= array;
++            if (array && loan->access == NL_ACCESS_READ)
++                array_read_member =
++                    f->context->types[binding.type - 1].view.target;
+         }
+     }
+     const size_t visible = plan->visible_count;
+-    const CopyCallLoan active = {.node = node, .outer = frame->loan};
++    const CopyCallLoan active = {.node = node,
++                                 .outer = frame->loan,
++                                 .array_read_member = array_read_member};
+     frame->loan = &active;
+     const bool valid = copy_call_block(plan, frame, body, depth + 1);
+     frame->loan = active.outer;
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 4cb6813575745f303abdc0cad57335a8242b259e..fd56fcc79fd13f49ab6b1b7361a398e8b943b3c1 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -100,7 +100,7 @@ bool nl_ordinary_copy_member_type(const NLSemanticContext *c, NLTypeId type)
+             (t.layout_known && nl_ordinary_copy_product_type(c, type)));
+ }
+ 
+-/* A result is loose and an installed product names its actual local place.
++/* A result is loose and an installed aggregate names its actual local place.
+  * Each resolved member belongs to its actual parent in this same world. */
+ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+                              NLValueId id, NLPlaceId place, NLValueId owner,
+@@ -112,8 +112,9 @@ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+         !nl_semantic_value_view(c, id, &value))
+         return false;
+     const NLTypeEntry *t = &c->types[type - 1];
+-    const bool product = nl_ordinary_copy_product_type(c, type);
+-    if (!product && !ordinary_copy_scalar(t->view.kind))
++    const bool aggregate =
++        nl_ordinary_copy_product_type(c, type) || nl_fixed_array_type(c, type);
++    if (!aggregate && !ordinary_copy_scalar(t->view.kind))
+         return false;
+     NLSemanticValueView expected = {.type = type,
+                                     .carrier = place   ? NL_CARRIER_PLACE
+@@ -122,7 +123,7 @@ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+                                     .owner_place = place,
+                                     .aggregate_owner = owner,
+                                     .field_count =
+-                                        product ? t->view.field_count : 0,
++                                        aggregate ? t->view.field_count : 0,
+                                     .scalar_known = value.scalar_known,
+                                     .scalar_value = value.scalar_value};
+     memcpy(expected.fields, value.fields,
+@@ -134,7 +135,7 @@ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+     if (value.scalar_known) {
+         const NLNominalUsizeTarget *target = nl_nominal_usize_target(c);
+         const NLIntegerType *integer = nl_integer_kind(t->view.kind);
+-        if (product || t->view.kind == NL_TYPE_UNIT ||
++        if (aggregate || t->view.kind == NL_TYPE_UNIT ||
+             (t->view.kind == NL_TYPE_BOOL && value.scalar_value > 1) ||
+             (t->view.kind == NL_TYPE_BYTE && value.scalar_value > UINT8_MAX) ||
+             (integer && value.scalar_value > nl_integer_mask(integer)) ||
+diff --git a/src/parser.c b/src/parser.c
+index 07bf4bc24343ee7b293d6e2011ee85b1ac2153e6..5a99ebccbf50464024653e339877365ab381a8bb 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -2320,20 +2320,16 @@ static NLSyntaxNode *function_unit(NLParser *parser)
+     return root;
+ }
+ 
+-/* Both unit parsing and retained-body reparsing enforce the selected Array4
+- * source profile. The broader historical test parser skips this fence. */
++/* Preserve the historical Array4 shapes in unit and retained-body parsing.
++ * Other syntax keeps its ordinary Array types and calls for CHECK to resolve.
++ */
+ static void array4_support(NLParser *parser)
+ {
+     if (NEWLANG_EXPERIMENTAL_OPTION_ARRAY4_SOURCE)
+         return;
+     size_t constructors = 0;
+-    bool uses_array_element = false;
+     bool legacy_initializers = true;
+     for (const NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next) {
+-        if (n->view.kind == NL_SYNTAX_EXPR_CALL &&
+-            nl_array4_word(parser->source, n->view.data.call.callee,
+-                           "array_element"))
+-            uses_array_element = true;
+         if (n->view.kind == NL_SYNTAX_FIXED_ARRAY_TYPE &&
+             !legacy_array_type(&n->view, parser->source))
+             return;
+@@ -2359,8 +2355,11 @@ static void array4_support(NLParser *parser)
+                 legacy_initializers = false;
+         }
+     }
+-    if (!constructors || (!uses_array_element && !legacy_initializers))
++    if (!constructors)
+         return;
++    /* The legacy shape recognizers require legacy constructors. Restore the
++     * ordinary syntax if they do not recognize the complete shape. */
++    parser->tree->array4_promoted = true;
+     for (NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next) {
+         if (n->view.kind == NL_SYNTAX_FIXED_ARRAY_TYPE)
+             n->view.kind = NL_SYNTAX_ARRAY4_TYPE;
+@@ -2381,45 +2380,34 @@ static void array4_support(NLParser *parser)
+             fn->view.data.function.count ||
+             !nl_array4_word(parser->source, fn->view.data.function.name,
+                             "main"))
+-            goto unsupported;
++            goto ordinary;
+         body = fn->view.data.function.body;
+     }
+     if (!body || body->view.kind != NL_SYNTAX_BLOCK || constructors > 2)
+-        goto unsupported;
++        goto ordinary;
+     const NLSyntaxNode *item = body->view.data.block.items;
+     for (size_t i = 0; i < constructors; ++i) {
+         if (!item || item->view.kind != NL_SYNTAX_BINDING ||
+             !item->view.data.binding.initializer ||
+             item->view.data.binding.initializer->view.kind !=
+                 NL_SYNTAX_ARRAY4_CONSTRUCTOR)
+-            goto unsupported;
++            goto ordinary;
+         item = item->argument_next;
+     }
+     const NLSyntaxNode *tail = body->view.data.block.tail;
+     if (!tail || tail->view.kind != NL_SYNTAX_EXPR_NAME ||
+         !nl_array4_word(parser->source, tail->view.data.name, "unit"))
+-        goto unsupported;
+-    if (!item ||
+-        (!item->argument_next && item->view.kind == NL_SYNTAX_STATEMENT &&
+-         nl_array4_read_source(
+-             parser->source,
+-             nl_syntax_node_view(item->view.data.statement.expression), NULL)))
+-        return;
+-unsupported:
+-    if (!uses_array_element) {
+-        for (NLSyntaxNode *n = parser->tree->nodes; n; n = n->owned_next) {
+-            if (n->view.kind == NL_SYNTAX_ARRAY4_TYPE)
+-                n->view.kind = NL_SYNTAX_FIXED_ARRAY_TYPE;
+-            if (n->view.kind == NL_SYNTAX_ARRAY4_CONSTRUCTOR)
+-                n->view.kind = NL_SYNTAX_FIXED_ARRAY_CONSTRUCTOR;
+-        }
++        goto ordinary;
++    if (item
++            ? !item->argument_next && item->view.kind == NL_SYNTAX_STATEMENT &&
++                  nl_array4_read_source(
++                      parser->source,
++                      nl_syntax_node_view(item->view.data.statement.expression),
++                      NULL)
++            : legacy_initializers)
+         return;
+-    }
+-    fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, root->span,
+-         "ARRAY4-FORM-UNSUPPORTED",
+-         "normal Array4 implementation supports only one or two direct local "
+-         "constructors followed by unit; other source forms are not "
+-         "implemented");
++ordinary:
++    nl_syntax_use_fixed_arrays(parser->tree);
+ }
+ 
+ typedef NLSyntaxNode *(*Fragment)(NLParser *parser);
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 9d77cf75eacd0f73291c3f44db66d3444f33854c..f00702819414d3bf21e8ea27f2722309daab1f11 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -114,7 +114,8 @@ typedef struct Check {
+     bool assertion_condition; /* §8.4 reads and already selected operators */
+     bool lexical_octet_calls; /* call lookup in a selected discard unit */
+     const Array4ReadCheck *array4_read; /* borrowed while checking one loan */
+-    bool capture_copy_body; /* actual or unpublished local-Copy contents */
++    NLTypeId array_read_member; /* direct lexical read loan of a fixed Array */
++    bool capture_copy_body;     /* actual or unpublished local-Copy contents */
+     NLSymbolId nominal_octet_symbol;
+     NLSymbolId readonly_u8_parameter;
+     NLSemanticBindingView readonly_binding;
+@@ -12861,7 +12862,14 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "P6-NESTED-MATCH", "nested match needs an ordinary Copy sum");
+         return 0;
+     }
+-    if (result_match && !borrowed && (check->in_source_loan || check->loop)) {
++    /* A loose Copy sum of the Array element type can be matched during the
++     * read loan. Each arm still has to preserve the frame and loan state. */
++    const bool array_value_match = !check->allocated_slice &&
++                                   type == check->array_read_member &&
++                                   value.carrier == NL_CARRIER_LOOSE &&
++                                   nl_ordinary_sum_package(c, type, input);
++    if (result_match && !borrowed &&
++        (check->loop || (check->in_source_loan && !array_value_match))) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "RESULT-MATCH-PROFILE",
+              "ordinary scalar-sum match requires an unloaned function body");
+@@ -14957,9 +14965,10 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+     Array4ReadCheck array_read = {0};
+     const bool array_loan = nl_array4_type(c, root.type) &&
+                             array4_loan_source(check, s, source, &array_read);
++    const bool fixed_array =
++        !s->data.loan.from_ptr && nl_fixed_array_type(c, root.type);
+     const bool supported_type =
+-        field || nl_ordinary_integer_loan_type(c, root.type) ||
+-        (!s->data.loan.from_ptr && nl_fixed_array_type(c, root.type)) ||
++        field || nl_ordinary_integer_loan_type(c, root.type) || fixed_array ||
+         (!s->data.loan.from_ptr && nl_ordinary_copy_sum_type(c, root.type)) ||
+         (check->allocated_slice && custody_type(c, root.type)) ||
+         (!write && nl_recursive_local_type(c, root.type)) || array_loan;
+@@ -15026,10 +15035,13 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+     const size_t saved_floor = check->arm_floor;
+     const bool saved_loan = check->in_source_loan;
+     const Array4ReadCheck *saved_array = check->array4_read;
++    const NLTypeId saved_array_member = check->array_read_member;
+     LoopControl *saved_loop = check->loop;
+     check->has_arm_floor = true;
+     check->arm_floor = bindings;
+     check->in_source_loan = true;
++    check->array_read_member =
++        fixed_array && !field && !write ? type.target : 0;
+     if (array_loan) {
+         array_read.loan = id;
+         check->array4_read = &array_read;
+@@ -15041,6 +15053,7 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+     check->arm_floor = saved_floor;
+     check->in_source_loan = saved_loan;
+     check->array4_read = saved_array;
++    check->array_read_member = saved_array_member;
+     check->loop = saved_loop;
+     if (body == 0) {
+         id = 0;
+@@ -17618,6 +17631,8 @@ register_function_unit(NLSemanticContext *context,
+                                           parameter, &body),
+                       span))
+                 goto failure;
++            if (count != 1 || total != 1 || !d->tree->array4_promoted)
++                nl_syntax_use_fixed_arrays(body->syntax);
+             registered = nl_sem_register_source_function(
+                 check.context, d->name, types, parameter, result, body);
+             nl_body_release(body);
+@@ -17688,7 +17703,10 @@ register_function_unit(NLSemanticContext *context,
+         const NLSourceSpan span =
+             nl_syntax_node_view(d->syntax->data.function.body)->span;
+         NLFunctionEntry *f = &check.context->functions[d->function - 1];
+-        if (nl_array4_update_body(
++        const bool legacy_unit =
++            count == 1 && total == 1 && d->tree->array4_promoted;
++        if ((!d->tree->array4_promoted || legacy_unit) &&
++            nl_array4_update_body(
+                 check.source,
+                 nl_syntax_node_view(d->syntax->data.function.body),
+                 NL_ARRAY4_UPDATE_DEFER_COVERAGE, NULL) &&
+@@ -17708,6 +17726,10 @@ register_function_unit(NLSemanticContext *context,
+                                           f->count, &f->body);
+         if (!host(&check, created, span))
+             goto failure;
++        /* The retained fragment does not see the unit's other declarations.
++         * Keep the unit's choice even if the fragment fits a legacy shape. */
++        if (!legacy_unit)
++            nl_syntax_use_fixed_arrays(f->body->syntax);
+         if (family && !avs && total == 1 && !f->count &&
+             f->result == nl_semantic_unit_type(check.context) &&
+             strcmp(d->name, "main") == 0) {
+diff --git a/src/syntax.c b/src/syntax.c
+index 95330385b7449f8a6e503209c0b6c2640ed7450d..cecd874710b21361e89266c2fef6bee50d33ffd0 100644
+--- a/src/syntax.c
++++ b/src/syntax.c
+@@ -24,6 +24,19 @@ NLSyntaxNode *nl_syntax_node_create(NLSyntaxTree *tree, NLSyntaxKind kind,
+     return node;
+ }
+ 
++void nl_syntax_use_fixed_arrays(NLSyntaxTree *tree)
++{
++    if (!tree->array4_promoted)
++        return;
++    for (NLSyntaxNode *n = tree->nodes; n; n = n->owned_next) {
++        if (n->view.kind == NL_SYNTAX_ARRAY4_TYPE)
++            n->view.kind = NL_SYNTAX_FIXED_ARRAY_TYPE;
++        if (n->view.kind == NL_SYNTAX_ARRAY4_CONSTRUCTOR)
++            n->view.kind = NL_SYNTAX_FIXED_ARRAY_CONSTRUCTOR;
++    }
++    tree->array4_promoted = false;
++}
++
+ void nl_syntax_tree_destroy(NLSyntaxTree *tree)
+ {
+     if (tree != NULL) {
+diff --git a/src/syntax_internal.h b/src/syntax_internal.h
+index 3e6bd513c458cca627a7e376773a7860675c3cdf..069c61ba85de940f6d64ae3ff67629eff97a55c9 100644
+--- a/src/syntax_internal.h
++++ b/src/syntax_internal.h
+@@ -18,10 +18,12 @@ struct NLSyntaxTree {
+     NLSyntaxNode *root;
+     NLSyntaxNode *nodes;
+     size_t node_count;
++    bool array4_promoted;
+ };
+ 
+ NLSyntaxTree *nl_syntax_tree_create(const NLSource *source);
+ NLSyntaxNode *nl_syntax_node_create(NLSyntaxTree *tree, NLSyntaxKind kind,
+                                     NLSourceSpan span);
++void nl_syntax_use_fixed_arrays(NLSyntaxTree *tree);
+ 
+ #endif
+diff --git a/tests/p2045/run.py b/tests/p2045/run.py
+index 12e95a28fd127412c1253bd17de323d85f010cbd..c822d2b66093bc264108635be58e2c058181bcf2 100644
+--- a/tests/p2045/run.py
++++ b/tests/p2045/run.py
+@@ -105,6 +105,8 @@ def main(compiler, probe, faults, host, sanitizer):
+             for suffix, source_form in (("-discard", text), ("-discard-implicit", implicit)):
+                 variants.append((name + suffix, discarded_match(source_form), *expected))
+                 twins.append((name, name + suffix))
++    # A use outside the historical projection shape reaches ordinary
++    # lookup, where the unresolved legacy callee is rejected.
+     rejects = (
+         ("bounds", "usize(1)", "usize(4)", "ARRAY4-INDEX-BOUNDS"),
+         ("index-type", "usize(1)", "u8(1)", "ARRAY4-INDEX-TYPE"),
+@@ -114,7 +116,7 @@ def main(compiler, probe, faults, host, sanitizer):
+         ("shadow-read", "let tx_slots =", "let read =", "P3-UNKNOWN-CALLEE"),
+         ("shadow-element", "let tx_slots =", "let array_element =", "P3-UNKNOWN-CALLEE"),
+         ("twice", "        unit\n",
+-         "        read(array_element(window, usize(1)));\n        unit\n", "ARRAY4-FORM-UNSUPPORTED"),
++         "        read(array_element(window, usize(1)));\n        unit\n", "P3-UNKNOWN-CALLEE"),
+     )
+     with TemporaryDirectory(prefix="p2045-array4-") as temp:
+         temp = Path(temp)
+@@ -157,7 +159,7 @@ def main(compiler, probe, faults, host, sanitizer):
+             ("wrong-none-type", "u8(23)", "usize(23)", "ARRAY4-MATCH-PROFILE"),
+             ("none-range", "u8(23)", "u8(256)", "V1-U8-LITERAL-RANGE"),
+             ("match-bounds", "usize(1)", "usize(4)", "ARRAY4-INDEX-BOUNDS"),
+-            ("unrelated-use", "        selected;", "        tx_slots;", "ARRAY4-FORM-UNSUPPORTED"),
++            ("unrelated-use", "        selected;", "        tx_slots;", "P3-UNKNOWN-CALLEE"),
+         ):
+             folder = temp / name
+             folder.mkdir()
+@@ -167,9 +169,9 @@ def main(compiler, probe, faults, host, sanitizer):
+             ("discard-missing-some", discarded, some, "", "P6-EXHAUSTIVENESS"),
+             ("discard-wrong-payload", discarded, "{ payload }", "{ unavailable }", "P3-UNKNOWN-BINDING"),
+             ("discard-wrong-type", discarded, "u8(23)", "usize(23)", "ARRAY4-MATCH-PROFILE"),
+-            ("discard-extra-item", discarded, "        };\n", "        };\n" + read + "\n", "ARRAY4-FORM-UNSUPPORTED"),
+-            ("match-loan-tail", discarded, "        };\n", "        }\n", "ARRAY4-FORM-UNSUPPORTED"),
+-            ("outer-no-tail", source, "\n    unit\n}\n", "\n}\n", "ARRAY4-FORM-UNSUPPORTED"),
++            ("discard-extra-item", discarded, "        };\n", "        };\n" + read + "\n", "P3-UNKNOWN-CALLEE"),
++            ("match-loan-tail", discarded, "        };\n", "        }\n", "P3-UNKNOWN-CALLEE"),
++            ("outer-no-tail", source, "\n    unit\n}\n", "\n}\n", "P3-UNKNOWN-CALLEE"),
+         )
+         for name, candidate, old, new, diagnostic in additional_rejects:
+             folder = temp / name
+diff --git a/tests/p2058/run.py b/tests/p2058/run.py
+index a7464242a6e0c065cc27e8151a61d5abf21f393b..06ec4b40ba9be54e9b680b64a0e2431dd0d27416 100644
+--- a/tests/p2058/run.py
++++ b/tests/p2058/run.py
+@@ -148,6 +148,8 @@ def main(compiler, probe, faults, host, sanitizer):
+     )
+     missing = "[P6-EXHAUSTIVENESS]: every variant requires exactly one arm"
+     duplicate = "[P6-EXHAUSTIVENESS]: duplicate variant arm"
++    # A use outside the historical projection shape reaches ordinary
++    # lookup, where the unresolved legacy callee is rejected.
+     rejects = (
+         ("missing-none", changed(source, none_arm, ""), missing),
+         ("duplicate-none", changed(source, none_arm, none_arm * 2), duplicate),
+@@ -155,15 +157,15 @@ def main(compiler, probe, faults, host, sanitizer):
+         ("duplicate-some", changed(source, some_arm, some_arm * 2), duplicate),
+         ("empty-match", changed(source, none_arm + some_arm, ""), missing),
+         ("none-with-payload-pattern", changed(source, "None =>", "None(extra) =>"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("escaped-writer", changed(source,
+             "                    replace(writer, incoming);\n                    unit\n                };",
+             "                    unit\n                };\n                replace(writer, incoming);"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("unrelated-equal-literal", changed(source, "replace(writer, incoming)", "replace(writer, u8(43))"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("array-not-destination", changed(source, "loan_write(queue@mode)", "loan_write(cells@mode)"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("missing-field", changed(source, "loan_write(queue@mode)", "loan_write(queue@missing)"),
+          "FIELD-UNKNOWN-FIELD"),
+         ("bounds", changed(source, "usize(1)", "usize(4)"), "ARRAY4-INDEX-BOUNDS"),
+@@ -172,26 +174,26 @@ def main(compiler, probe, faults, host, sanitizer):
+          "ARRAY4-INDEX-BOUNDS"),
+         ("destination-first-wrong-root",
+          changed(destination_first, "loan_write(queue@mode)", "loan_write(cells@mode)"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("destination-after-loan", move_destination(source, "    let mode_after"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("direct-post-bounds", changed(direct_some, "usize(1)", "usize(4)"),
+          "ARRAY4-INDEX-BOUNDS"),
+         ("direct-post-duplicate", changed(direct_some, "    queue@reserve;", "    queue@mode;"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("direct-post-wrong-root", changed(direct_some, "    queue@reserve;", "    cells@reserve;"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("mixed-post-wrong-discard", changed(second_direct, "    mode_after;", "    queue;"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+     )
+     rejects += (
+         ("implicit-entry-bounds",
+          changed(changed(source, entry_tail, "\n}\n"), "usize(1)", "usize(4)"),
+          "ARRAY4-INDEX-BOUNDS"),
+         ("scalar-entry-tail", changed(source, entry_tail, "\n    u8(71)\n}\n"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+         ("abrupt-entry-return", changed(source, entry_tail, "\n    return unit;\n}\n"),
+-         "ARRAY4-FORM-UNSUPPORTED"),
++         "P3-UNKNOWN-CALLEE"),
+     )
+     with TemporaryDirectory(prefix="p2058-array4-update-") as directory:
+         temp = Path(directory)
+diff --git a/tests/p2338/array-call-lexical.nl b/tests/p2338/array-call-lexical.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..d41293f0072853a78d025ec426e255d478974739
+--- /dev/null
++++ b/tests/p2338/array-call-lexical.nl
+@@ -0,0 +1,35 @@
++fn main() -> unit {
++    let source = Array<Option<u8>,4>{
++        Option<u8>::None, Option<u8>::Some(u8(39)),
++        Option<u8>::None, Option<u8>::None
++    };
++    let copy = source;
++    let argument = u8(91);
++    let called = array_element(argument, {
++        loan_write(argument) { |target| store(target, u8(7)) };
++        u8(0)
++    });
++    let old = loan_write(copy) { |root|
++        let slot = subspan(array_span(root), usize(1), usize(1));
++        replace(element(slot, usize(0)), Option<u8>::Some(u8(73)))
++    };
++    let current = loan_read(copy) { |root| read(element(array_span(root), usize(1))) };
++    let sibling = loan_read(copy) { |root| read(element(array_span(root), usize(0))) };
++    let prior = loan_read(source) { |root| read(element(array_span(root), usize(1))) };
++    let was = match old { None => { u8(0) }, Some(x) => { x } };
++    let now = match current { None => { u8(0) }, Some(x) => { x } };
++    let other = match sibling { None => { u8(12) }, Some(x) => { x } };
++    let unchanged = match prior { None => { u8(0) }, Some(x) => { x } };
++    assert(called == u8(91));
++    assert(argument == u8(7));
++    assert(was == u8(39));
++    assert(now == u8(73));
++    assert(other == u8(12));
++    assert(unchanged == u8(39));
++    unit
++}
++
++fn array_element(first: u8, effect: u8) -> u8 {
++    effect;
++    first
++}
+diff --git a/tests/p2338/array-call-retained-body.nl b/tests/p2338/array-call-retained-body.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..4e71c835464a29aa38afac2ee4961ef8fc79f355
+--- /dev/null
++++ b/tests/p2338/array-call-retained-body.nl
+@@ -0,0 +1,21 @@
++fn main() -> unit {
++    let input = Array<Option<u8>,4>{
++        Option<u8>::None, Option<u8>::Some(u8(39)),
++        Option<u8>::None, Option<u8>::None
++    };
++    loan_read(input) { |root|
++        read(array_element(len(array_span(root)), usize(27)));
++        unit
++    };
++    unit
++}
++
++fn array_element(length: usize, other: usize) -> usize {
++    other;
++    length
++}
++
++fn read(value: usize) -> unit {
++    assert(value == usize(4));
++    unit
++}
+diff --git a/tests/p2338/array-match-in-loan.nl b/tests/p2338/array-match-in-loan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..47564dbd2e82f9495f5ca6581ad1dc126275eec3
+--- /dev/null
++++ b/tests/p2338/array-match-in-loan.nl
+@@ -0,0 +1,23 @@
++fn select(input: Array<Option<u8>,4>, index: usize) -> u8 {
++    loan_read(input) { |root|
++        let window = array_span(root);
++        if (index < len(window)) {
++            let picked = read(element(window, index));
++            match picked { None => { u8(19) }, Some(value) => { value } }
++        } else { u8(0) }
++    }
++}
++
++fn main() -> unit {
++    let input = Array<Option<u8>,4>{
++        Option<u8>::None, Option<u8>::Some(u8(39)),
++        Option<u8>::None, Option<u8>::None
++    };
++    let present = select(input, usize(1));
++    let missing = select(input, usize(0));
++    let outside = select(input, usize(4));
++    assert(present == u8(39));
++    assert(missing == u8(19));
++    assert(outside == u8(0));
++    unit
++}
+diff --git a/tests/p2338/array-write-join.nl b/tests/p2338/array-write-join.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..72c4aede221d1efad46d5fcfb6866cb4818b2338
+--- /dev/null
++++ b/tests/p2338/array-write-join.nl
+@@ -0,0 +1,32 @@
++fn update(input: Array<u8,2>, chosen: bool) -> Array<u8,2> {
++    let copy = input;
++    if (chosen) {
++        loan_write(copy) { |root|
++            replace(element(array_span(root), usize(1)), u8(72));
++            unit
++        };
++        unit
++    } else {
++        loan_write(copy) { |root|
++            replace(element(array_span(root), usize(1)), u8(79));
++            unit
++        };
++        unit
++    };
++    copy
++}
++
++fn main() -> unit {
++    let original = Array<u8,2>{u8(31), u8(54)};
++    let left = update(original, u8(1) == u8(1));
++    let right = update(original, u8(0) == u8(1));
++    let first = loan_read(left) { |root| read(element(array_span(root), usize(1))) };
++    let second = loan_read(right) { |root| read(element(array_span(root), usize(1))) };
++    let sibling = loan_read(right) { |root| read(element(array_span(root), usize(0))) };
++    let prior = loan_read(original) { |root| read(element(array_span(root), usize(1))) };
++    assert(first == u8(72));
++    assert(second == u8(79));
++    assert(sibling == u8(31));
++    assert(prior == u8(54));
++    unit
++}
+diff --git a/tests/p2338/array.py b/tests/p2338/array.py
+index a472341bc0727541cbf37dfd5cd8f47122742356..a9fa34a0a6e70def621447a2a6021fa4f80aeef5 100644
+--- a/tests/p2338/array.py
++++ b/tests/p2338/array.py
+@@ -21,12 +21,22 @@ def main(compiler, host, sanitizer):
+             directory.mkdir()
+             return directory
+ 
++        def derived(name, original, *edits):
++            copy = (HERE / f"{original}.nl").read_text()
++            for before, after in edits:
++                assert copy.count(before) == 1
++                copy = copy.replace(before, after)
++            path = root / f"{name}.nl"
++            path.write_text(copy)
++            return path
++
+         for name in (
+             "array4-copy", "array4-span", "array-u8-2", "array-empty",
+             "array-empty-at-end", "array-nested", "array-option-replace",
+             "array-update-exact", "array-update-bound", "by-value-array",
+             "guarded-index-named", "array-bound-element", "ordered-subspan-read",
+-            "ordered-subspan-replace",
++            "ordered-subspan-replace", "array-call-lexical",
++            "array-call-retained-body", "array-match-in-loan", "array-write-join",
+         ):
+             native(compiler, host, sanitizer, HERE / (name + ".nl"), case(name))
+ 
+@@ -44,6 +54,61 @@ def main(compiler, host, sanitizer):
+         ):
+             reject(compiler, HERE / (name + ".nl"), case(name), code)
+ 
++        renamed = root / "array-call-renamed.nl"
++        renamed.write_text((HERE / "array-call-lexical.nl").read_text()
++                           .replace("array_element", "pick_value"))
++        native(compiler, host, sanitizer, renamed, case(renamed.stem))
++
++        for name, original, edits in (
++            ("array-match-direct", "array-match-in-loan", (
++                ("            let picked = read(element(window, index));\n"
++                 "            match picked",
++                 "            match read(element(window, index))"),
++            )),
++            ("array-write-join-other-child", "array-write-join", (
++                ("replace(element(array_span(root), usize(1)), u8(79))",
++                 "replace(element(array_span(root), usize(0)), u8(79))"),
++                ("assert(second == u8(79))", "assert(second == u8(54))"),
++                ("assert(sibling == u8(31))", "assert(sibling == u8(79))"),
++            )),
++        ):
++            native(compiler, host, sanitizer, derived(name, original, *edits), case(name))
++
++        for name, original, code, edits in (
++            ("array-call-shadow", "array-call-lexical", "P3-NOT-CALLABLE", (
++                ("    let called =", "    let array_element = u8(55);\n    let called ="),
++            )),
++            ("array-call-arity", "array-call-lexical", "P3-ARITY", (
++                ("fn array_element(first: u8, effect: u8) -> u8 {\n    effect;",
++                 "fn array_element(first: u8) -> u8 {"),
++            )),
++            ("array-call-bounds", "array-call-lexical", "SPAN-ELEMENT-BOUNDS", (
++                ("replace(element(slot, usize(0))", "replace(element(slot, usize(1))"),
++            )),
++            ("array-match-bounds", "array-match-in-loan", "SPAN-ELEMENT-BOUNDS", (
++                ("index < len", "index <= len"),
++            )),
++            ("array-match-arm-write", "array-match-in-loan", "RESULT-MATCH-CONTINUATION", (
++                ("    loan_read(input)", "    let status = u8(0);\n    loan_read(input)"),
++                ("Some(value) => { value }", """Some(value) => {
++                loan_write(status) { |target| store(target, u8(1)) };
++                value
++            }"""),
++            )),
++            ("array-match-write-loan", "array-match-in-loan", "RESULT-MATCH-PROFILE", (
++                ("loan_read(input)", "loan_write(input)"),
++            )),
++            ("array-write-join-range", "array-write-join", "INTEGER-ARITHMETIC-PRECISION", (
++                ("    copy\n", """    let observed = loan_read(copy) { |root|
++        read(element(array_span(root), usize(1)))
++    };
++    observed + u8(180);
++    copy
++"""),
++            )),
++        ):
++            reject(compiler, derived(name, original, *edits), case(name), code)
++
+ 
+ if __name__ == "__main__":
+     main(*sys.argv[1:])
