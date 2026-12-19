@@ -6,7 +6,11 @@
 
 ### 再発時は、対照が通った理由を一般則に戻して確認する
 
-- **次の1〜2サイクルで試す。** 独立 R が同じ診断を2回返したら、P は再公開前に短い原因分析を書く。固定原本の識別子、最初の停止層と発行箇所、前版で閉じた義務、残る義務、判別した結果を示す。同じ診断でも原因は照合する。P 自作の対照で旧 HEAD の RED を固定できない段階では、未解決の義務を C に返し、開示できる意味条件を確認する。C 側の P 向け Issue テンプレートにも発動条件を1行置く提案がある。同型の再発があれば C と正本化を再検討する。 [Joji の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865455833) · [試行の追記](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865511063)
+**次の1〜2サイクルで試す。** [#2343 の C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2343) で使う一行。
+
+独立 R が同じ固定例・同じ層で同じ診断を2回観測したら、P は次の公開前に残った最初の責務と旧HEADで原因を区別するREDを短く記録し、判別不能ならCへ返す。
+
+- **原因分析。**固定原本の識別子、最初の停止層と発行箇所、前版で閉じた義務、残る義務、判別した結果を示す。同じ診断でも原因は照合する。P 自作の対照で旧 HEAD の RED を固定できない段階では、未解決の義務を C に返し、開示できる意味条件を確認する。C 側の P 向け Issue テンプレートにも発動条件を1行置く提案がある。同型の再発があれば C と正本化を再検討する。 [Joji の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865455833) · [試行の追記](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865511063)
 - **FIRST では補助条件を外した正例を置く。** 今回なら同じ複数要素 span の `i < len(s)` と不変の実添字だけで、書く単独 call、`i == len(s)` で飛ばす単独 call、書く→飛ばす→書くを比較する。異なる範囲内の位置、同じ添字の Copy、別添字・mode・scope の負例で、元値、子と隣接値、借用終了を確認する。同じ証明が必要な形を一つずつ替え、定義時・実呼出しの CHECK で早く判別し、候補で実値・失敗時保全まで測る。追加した照会に割当があれば、その実経路で資源失敗の伝達、rollback と no-clobber を測る。 [編集前の判別対照](https://github.com/wakairo/NewLang_Compiler/issues/2338#issuecomment-7863415898)
 - **反復する干渉は責務単位で直す。** 編集前に定義で検査する腕、実書込みの到達辺、書かない正常辺を分け、各辺で使える値・位置と post-state を短く示す。範囲の事実と同じ元・loan・配置の同一性を分ける。実書込みの単一 child と真正な Change、スキップ時の値と借用終了、矛盾や失効後に使える根拠、照会失敗と OOM をそれぞれ CHECK の発行点と C17 の再照合点まで対応づける。複数の責務を触る差分は独立に検査できる増分に切り、共通経路が第2の消費者にも効くか確かめる。既知 true の書込み後に scalar の既知性を落とす合流は、次の共通化の対照候補に残す。 [最終 F 所見](https://github.com/wakairo/NewLang_Compiler/issues/2340#issuecomment-7863784951)
 - **案Aは初版・再発のリスクに応じて使う。** 発行・合流・生成をまたぐ変更や上の再発では、公開前の固定私有 HEAD で P の別サブエージェントにコードと仕様を先に読んでもらう。P の正例を見る前に、不要な条件を外した正例か、根拠が失効する負例を一つ選んでもらい、旧版と候補で測る。所見と処置を HEAD に結び付け、公開後の正式 F と、原本・oracle を開示前に固定する独立 R の来歴を保つ。#2342 で確認できた案Aは最終版で、残った `store` の兄弟形を P が追加実測した。 [最終 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2338#issuecomment-7863711715)
