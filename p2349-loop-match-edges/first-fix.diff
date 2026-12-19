@@ -1,0 +1,191 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index ba95cf9ee9bffa173968ec881dd8028a1fdcdd6c..3037f70814778d3a2ea046e1febfe0056087f081 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1236,6 +1236,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     const bool array_value_match = !borrowed && frame->loan;
+     const bool loop_value_match =
+         !borrowed && frame->loop && frame->loan == frame->loop_loan;
++    const bool loop_exit_match = loop_value_match && !frame->loan;
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+             !copy_call_reference(plan, frame, input, &value) ||
+@@ -1245,9 +1246,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         type = mode.target;
+         plan->uses_sum = true;
+-    } else if ((array_value_match && !frame->loan->array_read_loan) ||
+-               ((array_value_match || loop_value_match) &&
+-                match->normal_arms != match->item_count) ||
++    } else if ((array_value_match &&
++                (!frame->loan->array_read_loan ||
++                 match->normal_arms != match->item_count)) ||
+                !copy_call_expression(plan, frame, match->initializer,
+                                      depth + 1) ||
+                !copy_call_package(f->context, type, input->results[0].value, 0,
+@@ -1285,9 +1286,8 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         if ((borrowed || array_value_match || loop_value_match) &&
+             (arm->result_match_parent != f || arm->result_match_node != id ||
+-             arm->result_match_arm_index != i || root->terminates))
+-            return false;
+-        if (loop_value_match && nl_control_exits_count(arm->exits))
++             arm->result_match_arm_index != i ||
++             (root->terminates && !loop_exit_match)))
+             return false;
+         seen[root->variant - 1] = true;
+         const NLCheckedNodeView *block =
+@@ -1335,11 +1335,14 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+         }
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+-            branch.returns != nl_control_exits_count(arm->exits) ||
+-            (loop_value_match && copy_call_exits(&branch)) ||
+-            (root->terminates && !branch.returns))
++            copy_call_exits(&branch) != nl_control_exits_count(arm->exits) ||
++            (!loop_exit_match && (branch.breaks || branch.continues)) ||
++            (loop_value_match && branch.returns) ||
++            (root->terminates && !copy_call_exits(&branch)))
+             return false;
+         frame->returns += branch.returns;
++        frame->breaks += branch.breaks;
++        frame->continues += branch.continues;
+         plan->visible_count = branch.first_local;
+     }
+     return match->normal_arms == normal && match->terminates == (normal == 0);
+@@ -2651,6 +2654,19 @@ static bool copy_call_emit_sum(FILE *stream, const NLCheckedFragment *f,
+     return fputs("};\n", stream) >= 0;
+ }
+ 
++/* A C switch would capture a Break targeting the surrounding source loop. */
++static bool copy_call_match_breaks_loop(const NLCheckedFragment *f,
++                                        NLCheckedNodeId id, size_t arms)
++{
++    for (size_t i = 0; i < arms; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
++        for (size_t j = 0; j < nl_control_exits_count(arm->exits); ++j)
++            if (nl_control_exit_view(arm->exits, j)->kind == NL_EXIT_BREAK)
++                return true;
++    }
++    return false;
++}
++
+ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+                                  NLCheckedNodeId id, size_t depth,
+                                  const CopyCallPlan *plan)
+@@ -2674,9 +2690,11 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+           !copy_call_emit_type(stream, f->context, node->type) ||
+           fprintf(stream, " nl_match_value_%zu_%zu;\n", depth, id) < 0)))
+         return false;
+-    if (!v0_indent(stream, depth) ||
+-        fprintf(stream, "switch (nl_matched_%zu_%zu%stag) {\n", depth, id,
+-                member) < 0)
++    const bool loop_break =
++        copy_call_match_breaks_loop(f, id, node->item_count);
++    if (!loop_break && (!v0_indent(stream, depth) ||
++                        fprintf(stream, "switch (nl_matched_%zu_%zu%stag) {\n",
++                                depth, id, member) < 0))
+         return false;
+     const size_t inside = depth + 1;
+     for (size_t i = 0; i < node->item_count; ++i) {
+@@ -2685,8 +2703,12 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+             nl_checked_node_view(arm, nl_checked_root(arm));
+         const NLCheckedNodeView *body =
+             nl_checked_node_view(arm, root->initializer);
+-        if (!v0_indent(stream, depth) ||
+-            fprintf(stream, "case %zu: {\n", root->variant) < 0)
++        if (!v0_indent(stream, depth))
++            return false;
++        if ((loop_break
++                 ? fprintf(stream, "%sif (nl_matched_%zu_%zu%stag == %zu) {\n",
++                           i ? "else " : "", depth, id, member, root->variant)
++                 : fprintf(stream, "case %zu: {\n", root->variant)) < 0)
+             return false;
+         if (root->symbol &&
+             (!v0_indent(stream, inside) ||
+@@ -2710,11 +2732,14 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+              !copy_call_emit_value(stream, arm, body->tail, inside) ||
+              fputs(";\n", stream) < 0))
+             return false;
+-        if ((!root->terminates &&
++        if ((!loop_break && !root->terminates &&
+              (!v0_indent(stream, inside) || fputs("break;\n", stream) < 0)) ||
+             !v0_indent(stream, depth) || fputs("}\n", stream) < 0)
+             return false;
+     }
++    if (loop_break)
++        return v0_indent(stream, depth) &&
++               fputs("else { abort(); }\n", stream) >= 0;
+     return v0_indent(stream, depth) &&
+            fputs("default: abort();\n", stream) >= 0 &&
+            v0_indent(stream, depth) && fputs("}\n", stream) >= 0;
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 0a73735ae71122d9fa051f2c474e5af249828926..d23f2ba207eaca3734069f2c58bb453c7f13f4b7 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -11,7 +11,7 @@ static bool contains(NLSourceSpan outer, NLSourceSpan inner)
+            inner.end_byte <= outer.end_byte;
+ }
+ 
+-/* Cross a retained IF or ordinary Result arm on its actual checked edge. */
++/* Cross a retained IF or ordinary Copy sum arm on its actual checked edge. */
+ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *arm,
+                                                  NLCheckedNodeId *site,
+                                                  size_t *index)
+@@ -31,8 +31,7 @@ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *arm,
+     const NLCheckedNodeView *input =
+         match ? nl_checked_node_view(parent, match->initializer) : NULL;
+     return match && match->kind == NL_CHECKED_MATCH && !match->borrowed_match &&
+-                   match->item_count == 2 && *index < match->item_count &&
+-                   input &&
++                   *index < match->item_count && input &&
+                    nl_ordinary_copy_sum_type(parent->context, input->type) &&
+                    nl_checked_match_arm(parent, *site, *index) == arm
+                ? parent
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 7c558372fece5e5b60fa7ae3c75b34dff3d5a3a4..53a931c2bc23a9c9543422c02320a56f10aeae0c 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -12930,6 +12930,23 @@ static bool close_borrowed_arm(Check *check, NLReferenceFacts child,
+     return true;
+ }
+ 
++static bool ordinary_loop_match_arm(const Check *arm)
++{
++    const NLControlExits *exits = arm->artifact->exits;
++    const size_t count = nl_control_exits_count(exits);
++    if (nl_control_exits_count(arm->artifact->loop_returns))
++        return false;
++    if (arm->in_source_loan)
++        return !arm->terminated && count == 0;
++    for (size_t i = 0; i < count; ++i) {
++        const NLControlExitView *exit = nl_control_exit_view(exits, i);
++        if ((exit->kind != NL_EXIT_BREAK && exit->kind != NL_EXIT_CONTINUE) ||
++            !nl_control_target_same(exit->target, arm->loop->target))
++            return false;
++    }
++    return !arm->terminated || count != 0;
++}
++
+ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+ {
+     if (nl_syntax_node_view(syntax->data.match.scrutinee)->kind ==
+@@ -13299,15 +13316,11 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         NLCheckedNodeId body = expression(&branch, a->data.arm.body);
+         if (body == 0)
+             goto failure;
+-        /* A value match inside the active loop rejoins the current iteration.
+-         * Each forked arm must complete normally in that frame. */
+-        if (loop_value_match &&
+-            (branch.terminated ||
+-             nl_control_exits_count(branch.artifact->exits) ||
+-             nl_control_exits_count(branch.artifact->loop_returns))) {
++        if (loop_value_match && !ordinary_loop_match_arm(&branch)) {
+             fail(&branch, NL_CHECK_SEMANTIC_UNSUPPORTED, a->span,
+                  "RESULT-MATCH-PROFILE",
+-                 "Copy sum match in an ordinary loop requires normal arms");
++                 "Copy sum match in an ordinary loop requires normal arms "
++                 "or unloaned break/continue to that loop");
+             goto failure;
+         }
+         if (borrowed &&

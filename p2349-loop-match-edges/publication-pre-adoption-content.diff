@@ -1,0 +1,923 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
++    add_test(NAME p2349_copy_sum_loan.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2349/run.py"
++        $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    set(p2349_sum "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2349/inside.nl")
++    add_test(NAME p2349_copy_sum_loan_rollback.unit COMMAND p2119_owned rollback
++        "${p2349_sum}")
++    add_test(NAME p2349_copy_sum_loan_named_output.unit COMMAND p694_fault_test
++        "${p2349_sum}" "${CMAKE_CURRENT_BINARY_DIR}/p2349-copy-sum.c" resource)
++    set(p2349_iteration "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2349/loop-fault.nl")
++    add_test(NAME p2349_copy_sum_iteration_rollback.unit COMMAND p2119_owned rollback
++        "${p2349_iteration}")
++    add_test(NAME p2349_copy_sum_iteration_named_output.unit COMMAND p694_fault_test
++        "${p2349_iteration}" "${CMAKE_CURRENT_BINARY_DIR}/p2349-copy-sum-iteration.c" resource)
++    set_tests_properties(p2349_copy_sum_iteration_rollback.unit
++        p2349_copy_sum_iteration_named_output.unit PROPERTIES TIMEOUT 180)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+-    NLTypeId array_read_member;
++    bool array_read_loan;
++    const bool loop_value_match =
++        !borrowed && frame->loop && frame->loan == frame->loop_loan;
++    const bool loop_exit_match = loop_value_match && !frame->loan;
+-                (frame->loan->array_read_member != type ||
++                (!frame->loan->array_read_loan ||
+-        if ((borrowed || array_value_match) &&
++        if ((borrowed || array_value_match || loop_value_match) &&
+-             arm->result_match_arm_index != i || root->terminates))
++             arm->result_match_arm_index != i ||
++             (root->terminates && !loop_exit_match)))
++                                .loop = loop_value_match ? frame->loop : NULL,
++                                .loop_loan =
++                                    loop_value_match ? frame->loop_loan : NULL,
+-        CopyCallLoan payload_scope = {.node = root, .outer = frame->loan};
++        /* The implicit payload scope adds a reference without opening a
++         * source loan. Keep the eligibility of the nearest lexical loan. */
++        CopyCallLoan payload_scope = {
++            .node = root,
++            .outer = frame->loan,
++            .array_read_loan = frame->loan && frame->loan->array_read_loan};
+-            branch.returns != nl_control_exits_count(arm->exits) ||
+-            (root->terminates && !branch.returns))
++            copy_call_exits(&branch) != nl_control_exits_count(arm->exits) ||
++            (!loop_exit_match && (branch.breaks || branch.continues)) ||
++            (loop_value_match && branch.returns) ||
++            (root->terminates && !copy_call_exits(&branch)))
++        frame->breaks += branch.breaks;
++        frame->continues += branch.continues;
+-    NLTypeId array_read_member = 0;
++    bool array_read_loan = false;
+-            if (array && loan->access == NL_ACCESS_READ)
+-                array_read_member =
+-                    f->context->types[binding.type - 1].view.target;
++            array_read_loan = array && loan->access == NL_ACCESS_READ;
+-    const CopyCallLoan active = {.node = node,
+-                                 .outer = frame->loan,
+-                                 .array_read_member = array_read_member};
++    const CopyCallLoan active = {
++        .node = node, .outer = frame->loan, .array_read_loan = array_read_loan};
+-    if (!v0_indent(stream, depth) ||
+-        fprintf(stream, "switch (nl_matched_%zu_%zu%stag) {\n", depth, id,
+-                member) < 0)
++    /* A C switch would capture a Break targeting the enclosing iteration.
++     * Select the dispatch form from the validated lexical loop ancestry. */
++    const bool in_loop = copy_call_iteration(f) != NULL;
++    if (!in_loop && (!v0_indent(stream, depth) ||
++                     fprintf(stream, "switch (nl_matched_%zu_%zu%stag) {\n",
++                             depth, id, member) < 0))
+-        if (!v0_indent(stream, depth) ||
+-            fprintf(stream, "case %zu: {\n", root->variant) < 0)
++        if (!v0_indent(stream, depth))
++            return false;
++        if ((in_loop
++                 ? fprintf(stream, "%sif (nl_matched_%zu_%zu%stag == %zu) {\n",
++                           i ? "else " : "", depth, id, member, root->variant)
++                 : fprintf(stream, "case %zu: {\n", root->variant)) < 0)
+-        if ((!root->terminates &&
++        if ((!in_loop && !root->terminates &&
++    if (in_loop)
++        return v0_indent(stream, depth) &&
++               fputs("else { abort(); }\n", stream) >= 0;
+diff --git a/src/control.c b/src/control.c
+--- a/src/control.c
++++ b/src/control.c
+-        a->occurrence_count != b->occurrence_count ||
++        a->occurrence_count > b->occurrence_count ||
++        (!copy_slots_exact_memory &&
++         a->occurrence_count != b->occurrence_count) ||
+-    if (a->region_count != 0 || a->occurrence_count != 0)
++    if (a->region_count != 0 ||
++        (a->occurrence_count != 0 && !copy_slots_exact_memory))
++    /* A captured Copy sum's installed payload stays in the exact frame,
++     * including when the sum is a fixed Array child. Slot widening gives no
++     * permission to change a captured occurrence. */
++    for (size_t i = 0; i < a->occurrence_count; ++i) {
++        const NLSemanticOccurrenceView x = a->occurrences[i],
++                                       y = b->occurrences[i];
++        if (x.live != y.live || x.root != y.root ||
++            x.payload_place != y.payload_place || x.variant != y.variant ||
++            (x.live &&
++             (!x.root || x.root > a->place_count ||
++              !nl_ordinary_copy_sum_type(a, a->places[x.root - 1].type))))
++            return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++    }
++    /* Projection can retain the history of a sum bound in this iteration.
++     * Neither place of an ended local occurrence belongs to the loop frame. */
++    for (size_t i = a->occurrence_count; i < b->occurrence_count; ++i) {
++        const NLSemanticOccurrenceView v = b->occurrences[i];
++        if (v.live || v.root <= a->place_count ||
++            v.payload_place <= a->place_count)
++            return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++    }
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+-/* Cross a retained IF or ordinary Result arm on its actual checked edge. */
++/* Cross a retained IF or ordinary Copy sum arm on its actual checked edge. */
+-                   match->item_count == 2 && *index < match->item_count &&
+-                   input &&
++                   *index < match->item_count && input &&
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+-    NLTypeId array_read_member; /* direct lexical read loan of a fixed Array */
+-    bool capture_copy_body;     /* actual or unpublished local-Copy contents */
++    bool
++        array_read_loan; /* current direct lexical read loan of a fixed Array */
++    bool capture_copy_body; /* actual or unpublished local-Copy contents */
++static bool ordinary_loop_match_arm(const Check *arm)
++{
++    const NLControlExits *exits = arm->artifact->exits;
++    const size_t count = nl_control_exits_count(exits);
++    if (nl_control_exits_count(arm->artifact->loop_returns))
++        return false;
++    if (arm->in_source_loan)
++        return !arm->terminated && count == 0;
++    for (size_t i = 0; i < count; ++i) {
++        const NLControlExitView *exit = nl_control_exit_view(exits, i);
++        if ((exit->kind != NL_EXIT_BREAK && exit->kind != NL_EXIT_CONTINUE) ||
++            !nl_control_target_same(exit->target, arm->loop->target))
++            return false;
++    }
++    return !arm->terminated || count != 0;
++}
++
+-    /* A loose Copy sum of the Array element type can be matched during the
+-     * read loan. Each arm still has to preserve the frame and loan state. */
+-    const bool array_value_match = !check->allocated_slice &&
+-                                   type == check->array_read_member &&
+-                                   value.carrier == NL_CARRIER_LOOSE &&
+-                                   nl_ordinary_sum_package(c, type, input);
+-    if (result_match && !borrowed &&
+-        (check->loop || (check->in_source_loan && !array_value_match))) {
++    /* A detached Copy sum can rejoin the current ordinary iteration after
++     * the loan that supplied it has closed. An active loan must still be
++     * an eligible fixed Array read loan. */
++    const bool detached_match = result_match && !borrowed;
++    const bool loop_value_match = detached_match && check->loop != NULL;
++    if (detached_match && (check->in_source_loan || loop_value_match) &&
++        ((check->in_source_loan &&
++          (check->allocated_slice || !check->array_read_loan)) ||
++         (loop_value_match && !ordinary_loop_control(check->loop)) ||
++         value.carrier != NL_CARRIER_LOOSE ||
++         !nl_ordinary_sum_package(c, type, input))) {
+-             "ordinary scalar-sum match requires an unloaned function body");
++             "Copy sum match needs an unloaned function body or an eligible "
++             "fixed Array read loan");
++        if (loop_value_match && !ordinary_loop_match_arm(&branch)) {
++            fail(&branch, NL_CHECK_SEMANTIC_UNSUPPORTED, a->span,
++                 "RESULT-MATCH-PROFILE",
++                 "Copy sum match in an ordinary loop requires normal arms "
++                 "or unloaned break/continue to that loop");
++            goto failure;
++        }
+-    const NLTypeId saved_array_member = check->array_read_member;
++    const bool saved_array_read_loan = check->array_read_loan;
+-    check->array_read_member =
+-        fixed_array && !field && !write ? type.target : 0;
++    check->array_read_loan = fixed_array && !field && !write;
+-    check->array_read_member = saved_array_member;
++    check->array_read_loan = saved_array_read_loan;
+diff --git a/src/sum.c b/src/sum.c
+--- a/src/sum.c
++++ b/src/sum.c
++        const NLSemanticPlaceView *parent =
++            r.parent_aggregate && nl_fixed_live(c, i + 1)
++                ? &c->places[r.parent_aggregate - 1]
++                : NULL;
+-            r.parent_aggregate != 0 && nl_fixed_live(c, i + 1) &&
+-            ((nl_recursive_local_type(c,
+-                                      c->places[r.parent_aggregate - 1].type) &&
+-              r.parent_field_index + 1 <
+-                  c->places[r.parent_aggregate - 1].fixed_field_count) ||
+-             nl_array4_type(c, c->places[r.parent_aggregate - 1].type)) &&
++            parent &&
++            ((nl_recursive_local_type(c, parent->type) &&
++              r.parent_field_index + 1 < parent->fixed_field_count) ||
++             (nl_fixed_array_type(c, parent->type) &&
++              c->types[parent->type - 1].view.target == r.type)) &&
+-            v.aggregate_owner ==
+-                c->places[r.parent_aggregate - 1].current_value &&
++            v.aggregate_owner && v.aggregate_owner <= c->value_count &&
++            v.aggregate_owner == parent->current_value &&
+diff --git a/tests/p2349/borrowed-payload.nl b/tests/p2349/borrowed-payload.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/borrowed-payload.nl
++sum Mark { Vacant, Count(usize) }
++fn make_mark(value: usize) -> Mark { Mark::Count(value) }
++
++fn main() -> unit {
++    let numbers = Array<u8,2>{u8(11), u8(13)};
++    let maybe = Option<u8>::Some(u8(22));
++    let region_free = make_mark(usize(715));
++    let score = loan_read(maybe) { |tagged|
++        loan_read(numbers) { |window|
++            let sampled = read(element(array_span(window), usize(0)));
++            assert(sampled == u8(11));
++            match tagged {
++                None => { usize(0) },
++                Some(occupied) => {
++                    let copy = read(occupied);
++                    assert(copy == u8(22));
++                    match region_free {
++                        Vacant => { usize(42) },
++                        Count(count) => { count },
++                    }
++                },
++            }
++        }
++    };
++    assert(score == usize(715));
++    unit
++}
+diff --git a/tests/p2349/decoder.nl b/tests/p2349/decoder.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/decoder.nl
++sum Octet { Present(u8), End }
++struct Outcome { cursor: usize, payload: u8, status: u8 }
++fn classify(octet: u8) -> Octet {
++    if (octet == u8(249)) { Octet::End } else { Octet::Present(octet) }
++}
++fn decode(bytes: Array<u8,4>, cursor: usize) -> Outcome {
++    let result = loan_read(bytes) { |root|
++        let window = array_span(root);
++        let limit = len(window);
++        if (cursor < limit) {
++            let octet = read(element(window, cursor));
++            let packet = classify(octet);
++            match packet {
++                Present(payload) => {
++                    let next = cursor + usize(1);
++                    Outcome{cursor: next, payload: payload, status: u8(1)}
++                },
++                End => { Outcome{cursor: cursor, payload: u8(0), status: u8(2)} },
++            }
++        } else {
++            Outcome{cursor: cursor, payload: u8(0), status: u8(0)}
++        }
++    };
++    result
++}
++
++fn main() -> unit {
++    let bytes = Array<u8,4>{u8(9),u8(173),u8(249),u8(61)};
++    let first = decode(bytes, usize(1));
++    let short = decode(bytes, usize(4));
++    let end = decode(bytes, usize(2));
++    let last = decode(bytes, usize(3));
++    assert(first@cursor == usize(2));
++    assert(first@payload == u8(173));
++    assert(first@status == u8(1));
++    assert(short@cursor == usize(4));
++    assert(short@payload == u8(0));
++    assert(short@status == u8(0));
++    assert(end@cursor == usize(2));
++    assert(end@payload == u8(0));
++    assert(end@status == u8(2));
++    assert(last@cursor == usize(4));
++    assert(last@payload == u8(61));
++    assert(last@status == u8(1));
++    unit
++}
+diff --git a/tests/p2349/inside.nl b/tests/p2349/inside.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/inside.nl
++sum Octet { Present(u8), End }
++fn classify(octet: u8) -> Octet {
++    if (octet == u8(249)) { Octet::End } else { Octet::Present(octet) }
++}
++
++fn receive(bytes: Array<u8,2>) -> u8 {
++    let result = loan_read(bytes) { |root|
++        let view = array_span(root);
++        let octet = read(element(view, usize(1)));
++        let packet = classify(octet);
++        match packet {
++            Present(payload) => { payload },
++            End => { u8(83) },
++        }
++    };
++    result
++}
++
++fn main() -> unit {
++    let payload = receive(Array<u8,2>{u8(9),u8(173)});
++    let terminal = receive(Array<u8,2>{u8(9),u8(249)});
++    assert(payload == u8(173));
++    assert(terminal == u8(83));
++    unit
++}
+diff --git a/tests/p2349/loop-call-sum.nl b/tests/p2349/loop-call-sum.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/loop-call-sum.nl
++fn categorize(b: u8) -> Option<u8> { if (b == u8(0)) { Option<u8>::None } else { Option<u8>::Some(b) } }
++
++fn scan(data: Array<u8,3>, start: usize) -> Option<u8> {
++    let answer = loan_read(data) { |original|
++        let window = array_span(original);
++        let limit = len(window);
++        let byte = loop (cursor = start) {
++            if (cursor < limit) {
++                let current = categorize(read(element(window, cursor)));
++                let decoded = match current {
++                    Some(payload) => { payload },
++                    None => { u8(0) },
++                };
++                if (decoded == u8(0)) { continue(cursor + usize(1)); } else { break decoded; }
++            } else { break u8(0); }
++        };
++        if (byte == u8(0)) { Option<u8>::None } else { Option<u8>::Some(byte) }
++    };
++    answer
++}
++
++fn main() -> unit {
++    let input = Array<u8,3>{u8(0),u8(83),u8(12)};
++    let result = scan(input, usize(0));
++    let byte = match result { Some(payload) => { payload }, None => { u8(211) } };
++    let edge = scan(input, usize(3));
++    let fallback = match edge { Some(payload) => { payload }, None => { u8(211) } };
++    assert(byte == u8(83));
++    assert(fallback == u8(211));
++    unit
++}
+diff --git a/tests/p2349/loop-copy-sum.nl b/tests/p2349/loop-copy-sum.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/loop-copy-sum.nl
++fn scan(data: Array<Option<u8>,3>, start: usize) -> Option<u8> {
++    let answer = loan_read(data) { |original|
++        let window = array_span(original);
++        let limit = len(window);
++        let byte = loop (cursor = start) {
++            if (cursor < limit) {
++                let current = read(element(window, cursor));
++                let decoded = match current {
++                    Some(payload) => { payload },
++                    None => { u8(0) },
++                };
++                if (decoded == u8(0)) { continue(cursor + usize(1)); } else { break decoded; }
++            } else { break u8(0); }
++        };
++        if (byte == u8(0)) { Option<u8>::None } else { Option<u8>::Some(byte) }
++    };
++    answer
++}
++
++fn main() -> unit {
++    let input = Array<Option<u8>,3>{Option<u8>::None, Option<u8>::Some(u8(83)), Option<u8>::Some(u8(12))};
++    let result = scan(input, usize(0));
++    let byte = match result { Some(payload) => { payload }, None => { u8(211) } };
++    let edge = scan(input, usize(3));
++    let fallback = match edge { Some(payload) => { payload }, None => { u8(211) } };
++    assert(byte == u8(83));
++    assert(fallback == u8(211));
++    unit
++}
+diff --git a/tests/p2349/loop-fault.nl b/tests/p2349/loop-fault.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/loop-fault.nl
++fn scan(input: Array<Option<u8>,2>) -> u8 {
++    loan_read(input) { |root|
++        let view = array_span(root);
++        loop (index = usize(0)) {
++            if (index < len(view)) {
++                let byte = match read(element(view, index)) {
++                    Some(payload) => { payload },
++                    None => { u8(0) },
++                };
++                if (byte == u8(0)) { continue(index + usize(1)); } else { break byte; }
++            } else { break u8(0); }
++        }
++    }
++}
++
++fn main() -> unit {
++    let value = scan(Array<Option<u8>,2>{Option<u8>::None, Option<u8>::Some(u8(83))});
++    assert(value == u8(83));
++    unit
++}
+diff --git a/tests/p2349/loop-match-after-loan.nl b/tests/p2349/loop-match-after-loan.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/loop-match-after-loan.nl
++sum Cell { Skip, Octet(u8) }
++fn decode(cells: Array<Cell,2>, start: usize) -> u8 {
++    loop (offset = start) {
++        let token = loan_read(cells) { |root|
++            let window = array_span(root);
++            if (offset < len(window)) {
++                match read(element(window, offset)) {
++                    Skip => { Option<u8>::None },
++                    Octet(value) => { Option<u8>::Some(value) },
++                }
++            } else { Option<u8>::None }
++        };
++        let byte = match token {
++            None => { u8(0) },
++            Some(present) => { present },
++        };
++        if (offset < usize(2)) {
++            if (byte == u8(0)) { continue(offset + usize(1)); }
++            else { break byte; }
++        } else { break u8(229); }
++    }
++}
++fn main() -> unit {
++    let cells = Array<Cell,2>{Cell::Skip, Cell::Octet(u8(113))};
++    let value = decode(cells, usize(0));
++    let short = decode(cells, usize(2));
++    assert(value == u8(113));
++    assert(short == u8(229));
++    unit
++}
+diff --git a/tests/p2349/loop-match-edges.nl b/tests/p2349/loop-match-edges.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/loop-match-edges.nl
++sum Cell { Skip, Stop(u8), Octet(u8), End }
++fn decode(cells: Array<Cell,4>, start: usize, seed: u8) -> u8 {
++    loop (offset = start, carry = seed) {
++        let token = loan_read(cells) { |root|
++            let window = array_span(root);
++            if (offset < len(window)) { read(element(window, offset)) }
++            else { Cell::End }
++        };
++        let copied = token;
++        let byte = match copied {
++            Skip => {
++                if (offset < usize(4)) { continue(offset + usize(1), u8(42)); }
++                else { break u8(241); }
++            },
++            Stop(value) => { break value; },
++            Octet(value) => { value },
++            End => { break u8(229); },
++        };
++        if (carry == u8(42)) { break byte; }
++        else { break u8(167); }
++    }
++}
++fn main() -> unit {
++    let cells = Array<Cell,4>{Cell::Skip, Cell::Octet(u8(113)), Cell::Stop(u8(97)), Cell::End};
++    let stepped = decode(cells, usize(0), u8(4));
++    let normal = decode(cells, usize(1), u8(4));
++    let stopped = decode(cells, usize(2), u8(4));
++    let end = decode(cells, usize(3), u8(4));
++    let short = decode(cells, usize(4), u8(4));
++    assert(stepped == u8(113));
++    assert(normal == u8(167));
++    assert(stopped == u8(97));
++    assert(end == u8(229));
++    assert(short == u8(229));
++    unit
++}
+diff --git a/tests/p2349/match-in-scalar-loan.nl b/tests/p2349/match-in-scalar-loan.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/match-in-scalar-loan.nl
++sum Mark { Missing, Largo(usize), Short(u8) }
++
++fn score(samples: Array<u8,2>, mark: Mark) -> usize {
++    let picked = loan_read(samples) { |root|
++        let sampled = read(element(array_span(root), usize(1)));
++        assert(sampled == u8(19));
++        let snapshot = u8(23);
++        loan_read(snapshot) { |local|
++            let nested = read(local);
++            assert(nested == u8(23));
++            match mark {
++                Missing => { usize(7) },
++                Largo(value) => { value },
++                Short(value) => { usize(value) },
++            }
++        }
++    };
++    picked
++}
++
++fn main() -> unit {
++    let input = Array<u8,2>{u8(3), u8(19)};
++    let first = score(input, Mark::Largo(usize(295)));
++    let second = score(input, Mark::Short(u8(61)));
++    let third = score(input, Mark::Missing);
++    assert(first == usize(295));
++    assert(second == usize(61));
++    assert(third == usize(7));
++    unit
++}
+diff --git a/tests/p2349/match-scope-escape.nl b/tests/p2349/match-scope-escape.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/match-scope-escape.nl
++sum Mark { Missing, Largo(usize), Short(u8) }
++
++fn main() -> unit {
++    let input = Array<u8,2>{u8(3), u8(19)};
++    let mark = Mark::Largo(usize(1));
++    let escaped = loan_read(input) { |parent|
++        match mark {
++            Missing => { usize(0) },
++            Largo(_) => { usize(1) },
++            Short(_) => { usize(0) },
++        };
++        element(array_span(parent), usize(1))
++    };
++    let value = read(escaped);
++    assert(value == u8(19));
++    unit
++}
+diff --git a/tests/p2349/outside.nl b/tests/p2349/outside.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/outside.nl
++sum Octet { Present(u8), End }
++fn classify(octet: u8) -> Octet {
++    if (octet == u8(249)) { Octet::End } else { Octet::Present(octet) }
++}
++
++fn receive(bytes: Array<u8,2>) -> u8 {
++    let octet = loan_read(bytes) { |root|
++        let view = array_span(root);
++        read(element(view, usize(1)))
++    };
++    let packet = classify(octet);
++    match packet {
++        Present(payload) => { payload },
++        End => { u8(83) },
++    }
++}
++
++fn main() -> unit {
++    let payload = receive(Array<u8,2>{u8(9),u8(173)});
++    let terminal = receive(Array<u8,2>{u8(9),u8(249)});
++    assert(payload == u8(173));
++    assert(terminal == u8(83));
++    unit
++}
+diff --git a/tests/p2349/run.py b/tests/p2349/run.py
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/run.py
++"""Observe actual Copy sum matches and closed lexical Array read loans."""
++
++from pathlib import Path
++import re
++import resource
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++SUPPORT = runpy.run_path(str(HERE.parent / "p2331/run.py"))
++NATIVE_C = runpy.run_path(str(HERE.parent / "p2324/run.py"))["native"]
++
++
++def replace_once(text, before, after):
++    assert text.count(before) == 1, before
++    return text.replace(before, after, 1)
++
++
++def decoder_bounds(code):
++    decoder = re.search(
++        r"^static (?:nl_type_\d+|uint8_t) nl_fn_\d+\(const nl_type_\d+ (nl_local_\d+), "
++        r"const size_t (nl_local_\d+)(?:, const uint8_t nl_local_\d+)?\)\n\{\n",
++        code, re.M,
++    )
++    assert decoder is not None
++    array, cursor = decoder.groups()
++    start = decoder.end()
++    return array, cursor, start, code.index("\n}\n", start)
++
++
++def observe_reads(code, *, scan):
++    code = code.decode()
++    array, cursor, start, end = decoder_bounds(code)
++    body, sites = re.subn(
++        r"(?m)^( +const uint8_t nl_read_\d+ = )\*(nl_span_\d+);$",
++        rf"\g<1>observe_read(\g<2>, {array}.elements);",
++        code[start:end],
++    )
++    assert sites == (2 if scan else 1), sites
++    body, exits = re.subn(r"(?m)^    return nl_local_\d+;$", lambda m: "    finish();\n" + m[0], body)
++    assert exits == 1
++    code = code[:start] + f"    begin({cursor});\n" + body + code[end:]
++    entry = code.index("int main(void)")
++    arm = code.index("    return 0;", entry)
++    code = code[:arm] + "    if (calls != 4) abort();\n" + code[arm:]
++    cursors = "0, 4, 2, 3" if scan else "1, 4, 2, 3"
++    offsets = "{0, 1, 1}, {0}, {2, 2}, {3, 3}" if scan else "{1}, {0}, {2}, {3}"
++    values = "{0, 173, 173}, {0}, {249, 249}, {61, 61}" if scan else "{173}, {0}, {249}, {61}"
++    counts = "3, 0, 2, 2" if scan else "1, 0, 1, 1"
++    observer = f"""#include <stdint.h>
++#include <stddef.h>
++#include <stdlib.h>
++static const size_t cursors[] = {{ {cursors} }};
++static const size_t counts[] = {{ {counts} }};
++static const size_t offsets[][3] = {{ {offsets} }};
++static const uint8_t values[][3] = {{ {values} }};
++static size_t calls, reads;
++static void begin(size_t cursor) {{
++    if (calls >= 4 || cursor != cursors[calls]) abort();
++    ++calls;
++    reads = 0;
++}}
++static uint8_t observe_read(const uint8_t *address, const uint8_t *array) {{
++    const size_t call = calls - 1;
++    if (reads >= counts[call] || address != array + offsets[call][reads]) abort();
++    const uint8_t value = *address;
++    if (value != values[call][reads]) abort();
++    ++reads;
++    return value;
++}}
++static void finish(void) {{
++    if (reads != counts[calls - 1]) abort();
++}}
++"""
++    return (observer + code).encode()
++
++
++def observe_sum_loop_reads(code, visits):
++    code = code.decode()
++    array, cursor, start, end = decoder_bounds(code)
++
++    def check_read(match):
++        indent, address = match.groups()
++        return (f"{indent}if (reads >= expected || {address} != &{array}.elements[{cursor} + reads]) abort();\n"
++                f"{indent}++reads;\n" + match[0])
++
++    body, sites = re.subn(r"(?m)^( +)const nl_type_\d+ nl_read_\d+ = \*(nl_span_\d+);$",
++                         check_read, code[start:end])
++    assert sites == 1
++    body, exits = re.subn(r"(?m)^    return nl_(?:local|loop_value)_\d+;$",
++                         lambda m: "    if (reads != expected) abort();\n" + m[0], body)
++    assert exits == 1
++    begin = (f"    if (scan_calls >= {len(visits)} || {cursor} != cursors[scan_calls]) abort();\n"
++             "    size_t reads = 0;\n"
++             "    const size_t expected = read_counts[scan_calls++];\n")
++    code = code[:start] + begin + body + code[end:]
++    end_of_main = code.index("    return 0;", code.index("int main(void)"))
++    code = code[:end_of_main] + f"    if (scan_calls != {len(visits)}) abort();\n" + code[end_of_main:]
++    cursors = ", ".join(str(cursor) for cursor, _ in visits)
++    counts = ", ".join(str(count) for _, count in visits)
++    return ("#include <stddef.h>\n#include <stdlib.h>\nstatic size_t scan_calls;\n"
++            f"static const size_t cursors[] = {{ {cursors} }};\n"
++            f"static const size_t read_counts[] = {{ {counts} }};\n" + code).encode()
++
++
++def main(compiler, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    positive, negative = SUPPORT["native"], SUPPORT["reject"]
++    original = (HERE / "inside.nl").read_text()
++    with TemporaryDirectory(prefix="p2349-") as tmp:
++        root = Path(tmp)
++
++        def case(name):
++            output = root / name
++            output.mkdir()
++            return output
++
++        def source(name, text):
++            path = root / (name + ".nl")
++            path.write_text(text)
++            return path
++
++        for name in ("outside", "inside", "decoder", "scan-helper", "borrowed-payload", "scalar-loan-then-match"):
++            out = case(name)
++            positive(compiler, host, sanitizer, HERE / (name + ".nl"), out)
++            if name in ("decoder", "scan-helper"):
++                code = (out / "generated.c").read_bytes()
++                NATIVE_C(host, sanitizer, out, "observed", observe_reads(code, scan=name == "scan-helper"), [])
++        direct = replace_once(original, "let packet = classify(octet);\n        match packet",
++                              "match classify(octet)")
++        positive(compiler, host, sanitizer, source("direct", direct), case("direct"))
++        wildcard = replace_once((HERE / "borrowed-payload.nl").read_text(),
++                                "Some(occupied) => {\n                    let copy = read(occupied);\n                    assert(copy == u8(22));",
++                                "Some(_) => {")
++        positive(compiler, host, sanitizer, source("borrowed-wildcard", wildcard), case("borrowed-wildcard"))
++
++        loop = HERE / "loop-copy-sum.nl"
++        iteration = case("loop-copy-sum")
++        positive(compiler, host, sanitizer, loop, iteration)
++        code = (iteration / "generated.c").read_bytes()
++        NATIVE_C(host, sanitizer, iteration, "observed", observe_sum_loop_reads(code, ((0, 2), (3, 0))), [])
++        positive(compiler, host, sanitizer, HERE / "loop-call-sum.nl", case("loop-call-sum"))
++
++        after_loan = HERE / "loop-match-after-loan.nl"
++        after_loan_output = case(after_loan.stem)
++        positive(compiler, host, sanitizer, after_loan, after_loan_output)
++        generated = (after_loan_output / "generated.c").read_bytes()
++        NATIVE_C(host, sanitizer, after_loan_output, "observed",
++                 observe_sum_loop_reads(generated, ((0, 2), (2, 0))), [])
++        after_loan_source = after_loan.read_text()
++        copied = replace_once(after_loan_source, "let byte = match token",
++                              "let detached = token;\n        let byte = match detached")
++        positive(compiler, host, sanitizer, source("post-loan-copy", copied), case("post-loan-copy"))
++        early_break = replace_once(after_loan_source, "Some(present) => { present }",
++                                   "Some(present) => { break present; }")
++        early_continue = replace_once(after_loan_source, "None => { u8(0) }", """None => {
++                if (offset < usize(2)) { continue(offset + usize(1)); }
++                else { break u8(229); }
++            }""")
++        for name, early in (("post-loan-break", early_break), ("post-loan-continue", early_continue)):
++            positive(compiler, host, sanitizer, source(name, early), case(name))
++
++        edges = HERE / "loop-match-edges.nl"
++        output = case(edges.stem)
++        positive(compiler, host, sanitizer, edges, output)
++        code = (output / "generated.c").read_bytes()
++        NATIVE_C(host, sanitizer, output, "observed",
++                 observe_sum_loop_reads(code, ((0, 2), (1, 1), (2, 1), (3, 1), (4, 0))), [])
++        edge_source = edges.read_text()
++        continuation = """        if (carry == u8(42)) { break byte; }
++        else { break u8(167); }"""
++        alternatives = (
++            ("post-loan-mixed-block",
++             replace_once(replace_once(edge_source, continuation, "        break byte;"),
++                          "Octet(value) => { value }",
++                          "Octet(value) => { { if (carry == u8(42)) { value } else { break u8(167); } } }")),
++            ("post-loan-two-normal",
++             replace_once(replace_once(edge_source, "End => { break u8(229); }",
++                                       "End => { u8(229) }"),
++                          continuation, "        break byte;").replace("normal == u8(167)", "normal == u8(113)")),
++            ("post-loan-no-normal",
++             replace_once(replace_once(edge_source, "let byte = match copied", "match copied"),
++                          "Octet(value) => { value }", "Octet(value) => { break value; }")
++             .replace("        };\n" + continuation, "        }").replace("normal == u8(167)", "normal == u8(113)")),
++            ("post-loan-reordered",
++             replace_once(edge_source,
++                          "            Stop(value) => { break value; },\n"
++                          "            Octet(value) => { value },\n"
++                          "            End => { break u8(229); },",
++                          "            End => { break u8(229); },\n"
++                          "            Octet(value) => { value },\n"
++                          "            Stop(value) => { break value; },")),
++        )
++        for name, alternative in alternatives:
++            positive(compiler, host, sanitizer, source(name, alternative), case(name))
++        for name, before, after, diagnostic in (
++            ("post-loan-arity", "offset + usize(1), u8(42)", "offset + usize(1)", "P14-CONTINUE-ARITY"),
++            ("post-loan-carry-type", "offset + usize(1), u8(42)", "usize(1), usize(42)", "P14-CONTINUE-TYPE"),
++            ("post-loan-break-type", "End => { break u8(229); }", "End => { break usize(229); }", "P14-BREAK-TYPE"),
++            ("crosses-loan", "else { Cell::End }", "else { break u8(229); }", "P14-CONTROL-CONTEXT"),
++            ("post-loan-return", "Stop(value) => { break value; }", "Stop(value) => { return value; }", "RESULT-MATCH-PROFILE"),
++        ):
++            invalid = replace_once(edge_source, before, after)
++            negative(compiler, source(name, invalid), case(name), diagnostic)
++
++        fault = (HERE / "loop-fault.nl").read_text()
++        singleton = fault.replace("Array<Option<u8>,2>", "Array<Option<u8>,1>")
++        singleton = replace_once(singleton, "Option<u8>::None, Option<u8>::Some(u8(83))",
++                                 "Option<u8>::Some(u8(83))")
++        positive(compiler, host, sanitizer, source("singleton-direct", singleton), case("singleton-direct"))
++        singleton_local = replace_once(singleton, "let byte = match read(element(view, index)) {",
++                                       "let cell = read(element(view, index));\n"
++                                       "                let byte = match cell {")
++        positive(compiler, host, sanitizer, source("singleton-local", singleton_local), case("singleton-local"))
++
++        loop_source = loop.read_text()
++        for name, before, after, diagnostic in (
++            ("iteration-unproved-index", "cursor < limit", "cursor <= limit", "SPAN-ELEMENT-BOUNDS"),
++            ("iteration-write-loan", "loan_read(data)", "loan_write(data)", "RESULT-MATCH-PROFILE"),
++            ("iteration-break-in-arm", "                    Some(payload) => { payload },",
++             "                    Some(payload) => { break payload; },", "RESULT-MATCH-PROFILE"),
++            ("iteration-continue-in-arm", "                    None => { u8(0) },",
++             "                    None => { continue(cursor + usize(1)); },", "RESULT-MATCH-PROFILE"),
++        ):
++            negative(compiler, source(name, replace_once(loop_source, before, after)), case(name), diagnostic)
++
++        updated_capture = replace_once(loop_source, "    let answer = loan_read(data)",
++                                       "    let saved = Option<u8>::Some(u8(39));\n"
++                                       "    let answer = loan_read(data)")
++        updated_capture = replace_once(
++            updated_capture, "{ continue(cursor + usize(1)); }",
++            "{ loan_write(saved) { |dest| replace(dest, Option<u8>::Some(u8(39))); unit }; "
++            "continue(cursor + usize(1)); }",
++        )
++        negative(compiler, source("changed-captured-occurrence", updated_capture),
++                 case("changed-captured-occurrence"), "P14-ITERATION-ESCAPE")
++
++        for name, before, after, diagnostic in (
++            ("outside-element", "End => { u8(83) }", "End => { read(element(view, usize(2))) }", "SPAN-ELEMENT-BOUNDS"),
++            ("wrong-payload", "End => { u8(83) }", "End(extra) => { extra }", "P6-PATTERN-SHAPE"),
++            ("missing-arm", "            End => { u8(83) },\n", "", "P6-EXHAUSTIVENESS"),
++            ("wrong-result", "End => { u8(83) }", "End => { usize(83) }", "RESULT-MATCH-CONTINUATION"),
++            ("read-mode", "read(element(view, usize(1)))", "replace(element(view, usize(1)), u8(41))", "P3-WRITE-REF-REQUIRED"),
++            ("write-loan", "loan_read(bytes)", "loan_write(bytes)", "RESULT-MATCH-PROFILE"),
++        ):
++            negative(compiler, source(name, replace_once(original, before, after)), case(name), diagnostic)
++        decoder = (HERE / "decoder.nl").read_text()
++        inclusive = replace_once(decoder, "if (cursor < limit)", "if (cursor <= limit)")
++        negative(compiler, source("inclusive", inclusive), case("inclusive"), "SPAN-ELEMENT-BOUNDS")
++        negative(compiler, HERE / "match-scope-escape.nl", case("scope-escape"),
++                 "P8-EXIT-DEPENDENCY")
++        negative(compiler, HERE / "match-in-scalar-loan.nl", case("match-in-scalar-loan"),
++                 "RESULT-MATCH-PROFILE")
++        wrong_nominal = """sum Other { Present(u8), End }
++fn take_octet(packet: Octet) -> Octet { packet }
++""" + replace_once(original, "let packet = classify(octet);",
++                   "let packet = take_octet(Other::Present(octet));")
++        negative(compiler, source("wrong-nominal", wrong_nominal), case("wrong-nominal"),
++                 "P3-TYPE-MISMATCH")
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2349/scalar-loan-then-match.nl b/tests/p2349/scalar-loan-then-match.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/scalar-loan-then-match.nl
++sum Mark { Missing, Largo(usize), Short(u8) }
++
++fn score(samples: Array<u8,2>, mark: Mark) -> usize {
++    let picked = loan_read(samples) { |root|
++        let sampled = read(element(array_span(root), usize(1)));
++        assert(sampled == u8(19));
++        let snapshot = u8(23);
++        let nested = loan_read(snapshot) { |local| read(local) };
++        assert(nested == u8(23));
++        match mark {
++            Missing => { usize(7) },
++            Largo(value) => { value },
++            Short(value) => { usize(value) },
++        }
++    };
++    picked
++}
++
++fn main() -> unit {
++    let input = Array<u8,2>{u8(3), u8(19)};
++    let first = score(input, Mark::Largo(usize(295)));
++    let second = score(input, Mark::Short(u8(61)));
++    let third = score(input, Mark::Missing);
++    assert(first == usize(295));
++    assert(second == usize(61));
++    assert(third == usize(7));
++    unit
++}
+diff --git a/tests/p2349/scan-helper.nl b/tests/p2349/scan-helper.nl
+new file mode 100644
+--- /dev/null
++++ b/tests/p2349/scan-helper.nl
++sum Octet { Present(u8), End }
++struct Outcome { cursor: usize, payload: u8, status: u8 }
++fn classify(octet: u8) -> Octet {
++    if (octet == u8(249)) { Octet::End } else { Octet::Present(octet) }
++}
++fn decode(bytes: Array<u8,4>, cursor: usize) -> Outcome {
++    let result = loan_read(bytes) { |root|
++        let window = array_span(root);
++        let limit = len(window);
++        let scan = loop (offset = cursor) {
++            if (offset < limit) {
++                let tag = read(element(window, offset));
++                if (tag == u8(0)) { continue(offset + usize(1)); }
++                else { break offset; }
++            } else { break offset; }
++        };
++        if (scan < limit) {
++            let octet = read(element(window, scan));
++            let packet = classify(octet);
++            match packet {
++                Present(payload) => {
++                    let next = scan + usize(1);
++                    Outcome{cursor: next, payload: payload, status: u8(1)}
++                },
++                End => { Outcome{cursor: scan, payload: u8(0), status: u8(2)} },
++            }
++        } else {
++            Outcome{cursor: scan, payload: u8(0), status: u8(0)}
++        }
++    };
++    result
++}
++
++fn main() -> unit {
++    let bytes = Array<u8,4>{u8(0),u8(173),u8(249),u8(61)};
++    let first = decode(bytes, usize(0));
++    let short = decode(bytes, usize(4));
++    let end = decode(bytes, usize(2));
++    let last = decode(bytes, usize(3));
++    assert(first@cursor == usize(2));
++    assert(first@payload == u8(173));
++    assert(first@status == u8(1));
++    assert(short@cursor == usize(4));
++    assert(short@payload == u8(0));
++    assert(short@status == u8(0));
++    assert(end@cursor == usize(2));
++    assert(end@payload == u8(0));
++    assert(end@status == u8(2));
++    assert(last@cursor == usize(4));
++    assert(last@payload == u8(61));
++    assert(last@status == u8(1));
++    unit
++}
