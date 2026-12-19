@@ -1,0 +1,35 @@
+fn change(input: Array<usize,3>, i: usize, requested: usize, incoming: usize) -> Array<usize,3> {
+    let copied = input;
+    loan_write(copied) { |root|
+        let whole = array_span(root);
+        let other = subspan(whole, usize(0), usize(1));
+        if (i == requested && i < len(other)) {
+            let index = i + usize(1);
+            replace(element(whole, index), incoming);
+            unit
+        } else { unit };
+        unit
+    };
+    copied
+}
+
+fn pick(input: Array<usize,3>, index: usize) -> usize {
+    loan_read(input) { |root|
+        let whole = array_span(root);
+        if (index < len(whole)) { read(element(whole, index)) } else { usize(0) }
+    }
+}
+
+fn main() -> unit {
+    let original = Array<usize,3>{usize(29), usize(57), usize(83)};
+    let written = change(original, usize(0), usize(0), usize(71));
+    let untouched = change(written, usize(1), usize(1), usize(103));
+    let next = change(untouched, usize(0), usize(0), usize(97));
+    assert(pick(original, usize(1)) == usize(57));
+    assert(pick(written, usize(1)) == usize(71));
+    assert(pick(untouched, usize(1)) == usize(71));
+    assert(pick(next, usize(1)) == usize(97));
+    assert(pick(next, usize(0)) == usize(29));
+    assert(pick(next, usize(2)) == usize(83));
+    unit
+}

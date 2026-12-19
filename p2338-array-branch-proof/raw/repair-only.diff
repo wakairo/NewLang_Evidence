@@ -1,0 +1,232 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 02276a51aa60f04022047d5d0b901154d3d9fa88..780c3b87505ba3ee23664bb7d2c82f59070ba3a9 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1435,8 +1435,11 @@ static bool expression_range(ExpressionRangeWalk *walk,
+      * Its specialized operands do not describe this edge. */
+     const uint64_t ordered = value.scalar_value ^ nl_integer_sign(type);
+     if (value.scalar_known && !nl_integer_range_empty(*range) &&
+-        (ordered < range->lower || ordered > range->upper))
++        (ordered < range->lower || ordered > range->upper)) {
++        if (specialize)
++            walk->contradictory = true;
+         specialize = false;
++    }
+     if (depth < NL_SEMANTIC_MAX_DEPTH && !nl_integer_range_empty(*range) &&
+         !intersect_copy_producer(walk, f, id, node, type, depth + 1, specialize,
+                                  range))
+@@ -1509,6 +1512,10 @@ bool nl_integer_span_element_range(const NLCheckedFragment *f,
+     free(actual.producers.entries);
+     if (!success || !actual.contradictory)
+         return success;
++    /* Once this call's values contradict an arm, no specialized position
++     * can stand in for its retained source proof. Both CHECK and C17 must
++     * discard it before trying the same lexical loan and span. */
++    *range = (NLIntegerRange){1, 0};
+     const NLCheckedNodeView *operand = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *loan =
+         operand ? span_loan(f, operand->span, span->reference) : NULL;
+@@ -1526,7 +1533,7 @@ bool nl_integer_span_element_range(const NLCheckedFragment *f,
+     NLIntegerRange bounds = nl_integer_type_range(usize);
+     success = expression_range(&lexical, f, id, usize, 0, false, &bounds);
+     free(lexical.producers.entries);
+-    if (success && !nl_integer_range_empty(bounds) &&
++    if (success && !lexical.contradictory && !nl_integer_range_empty(bounds) &&
+         bounds.upper < span->span_length)
+         *range = bounds;
+     return success;
+diff --git a/tests/p2338/array-branch-copy-offset.nl b/tests/p2338/array-branch-copy-offset.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5431fbe7202562b3ffd654a470590c9a83faf20f
+--- /dev/null
++++ b/tests/p2338/array-branch-copy-offset.nl
+@@ -0,0 +1,42 @@
++fn change(input: Array<usize,3>, i: usize, requested: usize, incoming: usize) -> Array<usize,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let whole = array_span(root);
++        let other = subspan(whole, usize(0), usize(1));
++        let checked_i = i;
++        if (checked_i == requested && checked_i < usize(1)) {
++            let index = checked_i + usize(1);
++            replace(element(whole, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<usize,3>, index: usize) -> usize {
++    loan_read(input) { |root|
++        let whole = array_span(root);
++        if (index < len(whole)) { read(element(whole, index)) } else { usize(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<usize,3>{usize(29), usize(57), usize(83)};
++    let written = change(original, usize(0), usize(0), usize(71));
++    let untouched = change(written, usize(1), usize(1), usize(103));
++    let next = change(untouched, usize(0), usize(0), usize(97));
++    let result_1 = pick(original, usize(1));
++    assert(result_1 == usize(57));
++    let result_2 = pick(written, usize(1));
++    assert(result_2 == usize(71));
++    let result_3 = pick(untouched, usize(1));
++    assert(result_3 == usize(71));
++    let result_4 = pick(next, usize(1));
++    assert(result_4 == usize(97));
++    let result_5 = pick(next, usize(0));
++    assert(result_5 == usize(29));
++    let result_6 = pick(next, usize(2));
++    assert(result_6 == usize(83));
++    unit
++}
+diff --git a/tests/p2338/array-branch-other-span.nl b/tests/p2338/array-branch-other-span.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..272945515394b48c60f93e1c17509f859c55cd25
+--- /dev/null
++++ b/tests/p2338/array-branch-other-span.nl
+@@ -0,0 +1,41 @@
++fn change(input: Array<usize,3>, i: usize, requested: usize, incoming: usize) -> Array<usize,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let whole = array_span(root);
++        let other = subspan(whole, usize(0), usize(1));
++        if (i == requested && i < len(other)) {
++            let index = i + usize(1);
++            replace(element(whole, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<usize,3>, index: usize) -> usize {
++    loan_read(input) { |root|
++        let whole = array_span(root);
++        if (index < len(whole)) { read(element(whole, index)) } else { usize(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<usize,3>{usize(29), usize(57), usize(83)};
++    let written = change(original, usize(0), usize(0), usize(71));
++    let untouched = change(written, usize(1), usize(1), usize(103));
++    let next = change(untouched, usize(0), usize(0), usize(97));
++    let result_1 = pick(original, usize(1));
++    assert(result_1 == usize(57));
++    let result_2 = pick(written, usize(1));
++    assert(result_2 == usize(71));
++    let result_3 = pick(untouched, usize(1));
++    assert(result_3 == usize(71));
++    let result_4 = pick(next, usize(1));
++    assert(result_4 == usize(97));
++    let result_5 = pick(next, usize(0));
++    assert(result_5 == usize(29));
++    let result_6 = pick(next, usize(2));
++    assert(result_6 == usize(83));
++    unit
++}
+diff --git a/tests/p2338/array-branch-whole-span.nl b/tests/p2338/array-branch-whole-span.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5aed407efd5a50607584b330d82148f341815b6f
+--- /dev/null
++++ b/tests/p2338/array-branch-whole-span.nl
+@@ -0,0 +1,42 @@
++fn change(input: Array<usize,3>, i: usize, requested: usize, incoming: usize) -> Array<usize,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let whole = array_span(root);
++        let other = whole;
++        let checked_i = i;
++        if (checked_i == requested && checked_i < len(other) && checked_i < usize(1)) {
++            let index = checked_i + usize(1);
++            replace(element(whole, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<usize,3>, index: usize) -> usize {
++    loan_read(input) { |root|
++        let whole = array_span(root);
++        if (index < len(whole)) { read(element(whole, index)) } else { usize(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<usize,3>{usize(29), usize(57), usize(83)};
++    let written = change(original, usize(0), usize(0), usize(71));
++    let untouched = change(written, usize(1), usize(1), usize(103));
++    let next = change(untouched, usize(0), usize(0), usize(97));
++    let result_1 = pick(original, usize(1));
++    assert(result_1 == usize(57));
++    let result_2 = pick(written, usize(1));
++    assert(result_2 == usize(71));
++    let result_3 = pick(untouched, usize(1));
++    assert(result_3 == usize(71));
++    let result_4 = pick(next, usize(1));
++    assert(result_4 == usize(97));
++    let result_5 = pick(next, usize(0));
++    assert(result_5 == usize(29));
++    let result_6 = pick(next, usize(2));
++    assert(result_6 == usize(83));
++    unit
++}
+diff --git a/tests/p2338/array.py b/tests/p2338/array.py
+index 4edadc8d633d0c8c1372056608723ef2d4b34d08..3f70b237947d49a43be5310dcb3b477e8fde8cc2 100644
+--- a/tests/p2338/array.py
++++ b/tests/p2338/array.py
+@@ -38,6 +38,7 @@ def main(compiler, host, sanitizer):
+             "ordered-subspan-replace", "array-call-lexical",
+             "array-call-retained-body", "array-match-in-loan", "array-write-join",
+             "array-value-write-offset", "array-write-skipped-normal",
++            "array-branch-copy-offset", "array-branch-whole-span",
+         ):
+             native(compiler, host, sanitizer, HERE / (name + ".nl"), case(name))
+ 
+@@ -52,6 +53,7 @@ def main(compiler, host, sanitizer):
+             ("array-wrong-extent", "P3-TYPE-MISMATCH"),
+             ("array-wrong-member", "ARRAY-ELEMENT-TYPE"),
+             ("guarded-replace", "P7-SINGULAR-REF-PRECISION"),
++            ("array-branch-other-span", "SPAN-ELEMENT-BOUNDS"),
+         ):
+             reject(compiler, HERE / (name + ".nl"), case(name), code)
+ 
+@@ -84,6 +86,14 @@ def main(compiler, host, sanitizer):
+         } else { unit };""", """if (index >= len(view) || index != requested) { unit }
+         else { replace(element(view, index), incoming); unit };"""),
+             )),
++            ("array-branch-other-with-literal", "array-branch-other-span", (
++                ("i == requested && i < len(other)",
++                 "i == requested && i < usize(1) && i < len(other)"),
++            )),
++            ("array-branch-copy-reversed", "array-branch-copy-offset", (
++                ("checked_i == requested && checked_i < usize(1)",
++                 "checked_i < usize(1) && requested == checked_i"),
++            )),
+         ):
+             native(compiler, host, sanitizer, derived(name, original, *edits), case(name))
+ 
+@@ -127,6 +137,16 @@ def main(compiler, host, sanitizer):
+                 ("index == requested && index < len(view)",
+                  "index == requested && index <= len(view)"),
+             )),
++            ("array-branch-other-copy", "array-branch-other-span", "SPAN-ELEMENT-BOUNDS", (
++                ("if (i == requested && i < len(other)) {",
++                 "let checked_i = i;\n        if (checked_i == requested && checked_i < len(other)) {"),
++                ("let index = i + usize(1);",
++                 "let index = checked_i + usize(1);"),
++            )),
++            ("array-branch-other-reversed", "array-branch-other-span", "SPAN-ELEMENT-BOUNDS", (
++                ("i == requested && i < len(other)",
++                 "i < len(other) && i == requested"),
++            )),
+         ):
+             reject(compiler, derived(name, original, *edits), case(name), code)
+ 
