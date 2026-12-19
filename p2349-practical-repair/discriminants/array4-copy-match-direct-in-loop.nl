@@ -1,0 +1,28 @@
+fn scan(data: Array<Option<u8>,4>, start: usize) -> Option<u8> {
+    let answer = loan_read(data) { |original|
+        let window = array_span(original);
+        let limit = len(window);
+        let byte = loop (cursor = start) {
+            if (cursor < limit) {
+                let decoded = match read(element(window, cursor)) {
+                    Some(payload) => { payload },
+                    None => { u8(0) },
+                };
+                break decoded;
+            } else { break u8(0); }
+        };
+        if (byte == u8(0)) { Option<u8>::None } else { Option<u8>::Some(byte) }
+    };
+    answer
+}
+
+fn main() -> unit {
+    let input = Array<Option<u8>,4>{Option<u8>::None, Option<u8>::Some(u8(83)), Option<u8>::Some(u8(12)), Option<u8>::None};
+    let result = scan(input, usize(1));
+    let byte = match result { Some(payload) => { payload }, None => { u8(211) } };
+    let edge = scan(input, usize(4));
+    let fallback = match edge { Some(payload) => { payload }, None => { u8(211) } };
+    assert(byte == u8(83));
+    assert(fallback == u8(211));
+    unit
+}

@@ -1,0 +1,20 @@
+fn inspect(table: Array<Result<u8,u8>,2>, offset: usize) -> u8 {
+    let report = loan_read(table) { |root|
+        let window = array_span(root);
+        if (offset < len(window)) {
+            let packet = read(element(window, offset));
+            match packet {
+                Ok(value) => { Result<u8,u8>::Ok(value) }, Err(fallback) => { Result<u8,u8>::Err(fallback) }
+            }
+        } else { Result<u8,u8>::Err(u8(79)) }
+    };
+    match report { Ok(value) => { value }, Err(fallback) => { fallback } }
+}
+
+fn main() -> unit {
+    let table = Array<Result<u8,u8>,2>{ Result<u8,u8>::Err(u8(79)), Result<u8,u8>::Ok(u8(47)) };
+    assert(inspect(table, usize(1)) == u8(47));
+    assert(inspect(table, usize(0)) == u8(79));
+    assert(inspect(table, usize(2)) == u8(79));
+    unit
+}

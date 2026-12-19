@@ -1,0 +1,14 @@
+fn inspect(table: Array<Result<u8,u8>,2>, offset: usize) -> u8 {
+    let token = loan_read(table) { |root|
+        let window = array_span(root);
+        if (offset < len(window)) {
+            match read(element(window, offset)) { Ok(value) => { value }, Err(fallback) => { fallback } }
+        } else { u8(11) }
+    };
+    let report = if (token == u8(11)) { Result<u8,u8>::Err(u8(79)) } else { Result<u8,u8>::Ok(token) };
+    match report { Ok(value) => { value }, Err(fallback) => { fallback } }
+}
+
+fn main() -> unit {
+    unit
+}
