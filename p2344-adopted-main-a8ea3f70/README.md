@@ -1,0 +1,5 @@
+# P2344 · Adopted P2343 baseline
+
+Merge commit f460b98def93d92a8f3c1e877213dad3dd967d3a, tree f554e5581bf27df7c9b9c73925a4475129e1d4b7, ordered parents prior draft 3e2e501c166ffc27825c3260de9e7d9579de3b7f and adopted main a8ea3f70f108ccea3bf71bfd73c75f541f0b086a. The adopted tree is be1143bc41ec3fbdbc01ad4d789fa6342e70324f, equal to #2348 head. The entire zero-context added/removed line diff agrees relative to the respective old and adopted main; local final diff and remote path list are retained.
+
+Clang and Clang ASan/LSan pass 18/18 each. Coverage includes public source-fragment Bool, original literal IF, exact diagnostics, fixed Array and spans, adopted scanner, allocation rollback, and named output. Independent before/after runs on the unmodified Bool fixture and the two p13 literal wrappers emit byte-identical C17. The original failure and earlier qualification remain in Evidence commit 019e76555d68fe95478350de2b445e530c627329. Final natural CI REST receipts are included here; full results are left to those workflows.
