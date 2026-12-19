@@ -1,0 +1,615 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ce16a76da603e42f03c5f0cf5a28ec7d6c84e20f..3520ba047d58dd63a8baa202ca8b73568c5d04ea 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2698,6 +2698,14 @@ include(tests/p1455/CMakeLists.txt)
+         add_test(NAME p2331_${p2331_case}_named_output.unit COMMAND p694_fault_test
+             "${p2331_source}" "${CMAKE_CURRENT_BINARY_DIR}/p2331-${p2331_case}.c")
+     endforeach()
++    add_test(NAME p2338_observed_integer_order.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2338/run.py"
++        $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    set(p2338_distance "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2338/checked-distance.nl")
++    add_test(NAME p2338_distance_rollback.unit COMMAND p2119_owned rollback
++        "${p2338_distance}")
++    add_test(NAME p2338_distance_named_output.unit COMMAND p694_fault_test
++        "${p2338_distance}" "${CMAKE_CURRENT_BINARY_DIR}/p2338-distance.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index c3ce83c62aa8411db59e644cd294487e31f3bdee..95bcea29f48e1de20ae19e7301ccf9afd126cc35 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1366,6 +1366,13 @@ static bool copy_call_integer_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+                     nl_integer_value_range(integer, b, rhs));
+                 range_proven = nl_integer_arithmetic_range_fits(
+                     integer, op, left_range, right_range, lower);
++                if (!range_proven && op == NL_INTEGER_SUB &&
++                    integer->family == NL_INTEGER_UNSIGNED &&
++                    !nl_integer_replay_order(f, id, body, operands.right, left,
++                                             false, &range_proven)) {
++                    plan->range_oom = true;
++                    return false;
++                }
+                 if (!range_proven) {
+                     if (!nl_integer_replay_expression_range(
+                             f, id, body, node->first_argument, integer, &lhs) ||
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index bd2a92fd0a32552cf3cc352eba73a9ac198cba53..ee49f629b312ed81977e55a294fd0f7fe362562f 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -306,6 +306,7 @@ typedef enum {
+     FIND_COMPARISON,
+     EXCLUDE_VALUE,
+     INTEGER_RANGE,
++    INTEGER_ORDER,
+     UNENTERED
+ } GuardQuestion;
+ typedef struct PredicateMemo PredicateMemo;
+@@ -314,10 +315,12 @@ typedef struct {
+     const NLCheckedFragment *fragment;
+     const NLSemanticContext *world;
+     const NLCheckedNodeView *operand;
++    const NLCheckedNodeView *upper_operand;
+     GuardQuestion question;
+     size_t bound;
+     bool narrowing_entry;
+     bool lexical_bounds; /* induction cannot specialize on caller values */
++    bool strict;
+     const NLLoopLowerBound *loop_carry; /* optional direct observation */
+     PredicateMemo *memo;
+ } GuardQuery;
+@@ -566,10 +569,31 @@ static GuardAnswer checked_predicate_answers(const NLCheckedNodeView *test,
+         !nl_checked_comparison_result(op, test, operands, boolean, &values[0],
+                                       &values[1], &result))
+         return no_fact;
++    if (query->question == FIND_COMPARISON)
++        return proved;
++
++    const NLScalarComparison edge_op = arm ? opposite[op] : op;
++    if (query->question == INTEGER_ORDER) {
++        for (size_t i = 0; i < 2; ++i) {
++            const NLScalarComparison relation = i ? swapped[edge_op] : edge_op;
++            const bool implies =
++                relation == NL_COMPARE_LESS ||
++                (!query->strict && (relation == NL_COMPARE_LESS_EQUAL ||
++                                    relation == NL_COMPARE_EQUAL));
++            if (implies &&
++                same_observation(query->fragment, query->world, query->operand,
++                                 owner, world, nodes[i], assertion) &&
++                same_observation(query->fragment, query->world,
++                                 query->upper_operand, owner, world,
++                                 nodes[1 - i], assertion))
++                return proved;
++        }
++        return no_fact;
++    }
++
++    const NLCheckedNodeId ids[] = {test->first_argument, left->next_argument};
+     bool lexical_constant[2] = {false, false};
+     if (query->lexical_bounds) {
+-        const NLCheckedNodeId ids[] = {test->first_argument,
+-                                       left->next_argument};
+         for (size_t i = 0; i < 2; ++i) {
+             if (!values[i].scalar_known)
+                 continue;
+@@ -591,23 +615,45 @@ static GuardAnswer checked_predicate_answers(const NLCheckedNodeView *test,
+     GuardAnswer answer = no_fact;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLSemanticValueView bound = values[1 - i];
+-        if (!bound.scalar_known ||
+-            (query->lexical_bounds && !lexical_constant[1 - i]) ||
++        const bool bound_known =
++            bound.scalar_known &&
++            (!query->lexical_bounds || lexical_constant[1 - i]);
++        const NLScalarComparison relation = i ? swapped[edge_op] : edge_op;
++        /* A strict edge rules out one type endpoint even when the other
++         * actual has no known value. Its exact type supplies that endpoint. */
++        const bool type_bound =
++            query->question == INTEGER_RANGE &&
++            (relation == NL_COMPARE_LESS || relation == NL_COMPARE_GREATER);
++        if ((!bound_known && !type_bound) ||
+             (query->operand &&
+              !same_observation(query->fragment, query->world, query->operand,
+                                owner, world, nodes[i], assertion)) ||
+             (query->loop_carry &&
+              !loop_observation(query->loop_carry, owner, world, nodes[i])))
+             continue;
+-        if (query->question == FIND_COMPARISON)
+-            return proved;
+         if (query->bound > mask)
+             return no_fact;
+-        const NLScalarComparison edge_op = arm ? opposite[op] : op;
+-        const NLScalarComparison relation = i ? swapped[edge_op] : edge_op;
+         if (query->question == INTEGER_RANGE) {
+-            const GuardAnswer found = {
+-                true, comparison_range(relation, bound.scalar_value, mask)};
++            const uint64_t endpoint = relation == NL_COMPARE_LESS ? mask : 0;
++            GuardAnswer found = {
++                true, comparison_range(
++                          relation, bound_known ? bound.scalar_value : endpoint,
++                          mask)};
++            if (type_bound && bound_known && !query->lexical_bounds &&
++                nl_integer_range_empty(found.range)) {
++                /* A particular caller can skip this edge, e.g. count(0).
++                 * Use the type bound if the known limit only comes from
++                 * specialization. Keep contradictions from source literals. */
++                NLIntegerRange lexical = nl_integer_type_range(integer);
++                if (!lexical_expression_range(owner, world, ids[1 - i], integer,
++                                              &lexical)) {
++                    query->memo->failed = true;
++                    return no_fact;
++                }
++                if (lexical.lower != bound.scalar_value ||
++                    lexical.upper != bound.scalar_value)
++                    found.range = comparison_range(relation, endpoint, mask);
++            }
+             answer = meet_facts(answer, found);
+             continue;
+         }
+@@ -901,6 +947,25 @@ bool nl_integer_guard_range(const NLIntegerGuard *g, const NLCheckedFragment *f,
+     return integer_guard_range(g, f, c, operand, false, current);
+ }
+ 
++bool nl_integer_guard_order(const NLIntegerGuard *g, const NLCheckedFragment *f,
++                            const NLSemanticContext *c,
++                            const NLCheckedNodeView *lower,
++                            const NLCheckedNodeView *upper, bool strict,
++                            bool *found)
++{
++    PredicateMemo memo = {0};
++    const GuardQuery query = {.fragment = f,
++                              .world = c,
++                              .operand = lower,
++                              .upper_operand = upper,
++                              .question = INTEGER_ORDER,
++                              .strict = strict,
++                              .memo = &memo};
++    *found = guard_answers(g->owner, c, g->site, g->arm, &query, 0).proved;
++    free(memo.entries);
++    return !memo.failed;
++}
++
+ bool nl_integer_guard_narrowing_range(const NLIntegerGuard *g,
+                                       const NLCheckedFragment *f,
+                                       const NLSemanticContext *c,
+@@ -1092,6 +1157,25 @@ bool nl_integer_replay_range(const NLCheckedFragment *f, NLCheckedNodeId id,
+     return replay_range(f, id, body, f, operand, current);
+ }
+ 
++bool nl_integer_replay_order(const NLCheckedFragment *f, NLCheckedNodeId id,
++                             const NLCheckedFragment *body,
++                             const NLCheckedNodeView *lower,
++                             const NLCheckedNodeView *upper, bool strict,
++                             bool *found)
++{
++    PredicateMemo memo = {0};
++    const GuardQuery query = {.fragment = f,
++                              .world = f->context,
++                              .operand = lower,
++                              .upper_operand = upper,
++                              .question = INTEGER_ORDER,
++                              .strict = strict,
++                              .memo = &memo};
++    *found = prior_guard(f, id, body, &query).proved;
++    free(memo.entries);
++    return !memo.failed;
++}
++
+ bool nl_integer_replay_unentered(const NLCheckedFragment *f, NLCheckedNodeId id,
+                                  const NLCheckedFragment *body)
+ {
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 21ac9a88d079b4f0f88258bdf93855e97eca8ece..730631e17605e70e33ceb1c60d1341d4112b9e7b 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -64,6 +64,13 @@ bool nl_integer_guard_excludes(const NLIntegerGuard *,
+ bool nl_integer_guard_range(const NLIntegerGuard *, const NLCheckedFragment *,
+                             const NLSemanticContext *,
+                             const NLCheckedNodeView *, NLIntegerRange *);
++/* Both operands must be the observed values on the same reachable edge.
++ * False signals workspace OOM. */
++bool nl_integer_guard_order(const NLIntegerGuard *, const NLCheckedFragment *,
++                            const NLSemanticContext *,
++                            const NLCheckedNodeView *lower,
++                            const NLCheckedNodeView *upper, bool strict,
++                            bool *proved);
+ /* The retained short-circuit entry uses a checked lexical Copy. */
+ static inline bool
+ nl_integer_guard_lexical_copy(const NLCheckedNodeView *operand)
+@@ -91,6 +98,11 @@ bool nl_integer_replay_excludes(const NLCheckedFragment *, NLCheckedNodeId,
+ bool nl_integer_replay_range(const NLCheckedFragment *, NLCheckedNodeId,
+                              const NLCheckedFragment *body,
+                              const NLCheckedNodeView *, NLIntegerRange *);
++bool nl_integer_replay_order(const NLCheckedFragment *, NLCheckedNodeId,
++                             const NLCheckedFragment *body,
++                             const NLCheckedNodeView *lower,
++                             const NLCheckedNodeView *upper, bool strict,
++                             bool *proved);
+ typedef struct {
+     NLIntegerRange local;
+     const NLCheckedFragment *loop_body;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 1206a0d7883b042acdea4256fde306ad60244bdb..1c87043127fde10a486ac0de618b236c3dcddeba 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2701,6 +2701,21 @@ static bool integer_range_on_path(Check *check,
+     return true;
+ }
+ 
++static bool integer_order_on_path(Check *check, const NLCheckedNodeView *lower,
++                                  const NLCheckedNodeView *upper, bool strict)
++{
++    for (const IntegerGuardPath *p = check->integer_guard_path; p;
++         p = p->outer) {
++        bool found;
++        if (!nl_integer_guard_order(&p->guard, check->artifact, check->context,
++                                    lower, upper, strict, &found))
++            return host(check, NL_CHECK_OUT_OF_MEMORY, lower->span);
++        if (found)
++            return true;
++    }
++    return false;
++}
++
+ static bool conversion_range_on_path(void *context,
+                                      const NLCheckedFragment *operand_owner,
+                                      const NLCheckedNodeView *operand,
+@@ -4220,6 +4235,11 @@ static bool integer_interval_precondition(Check *check,
+     if (nl_integer_arithmetic_range_fits(type, op, left_range, right_range,
+                                          NULL))
+         return true;
++    if (op == NL_INTEGER_SUB && type->family == NL_INTEGER_UNSIGNED &&
++        integer_order_on_path(check, rhs_node, lhs_node, false))
++        return true;
++    if (check->status != NL_CHECK_OK)
++        return false;
+     if (!nl_integer_expression_range(owner, world, left, type,
+                                      conversion_range_on_path, check, &lhs) ||
+         !nl_integer_expression_range(owner, world, right, type,
+diff --git a/tests/p2338/after-join.nl b/tests/p2338/after-join.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f14225f756f38dea9d5378bc0872c55348b1a80f
+--- /dev/null
++++ b/tests/p2338/after-join.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32, n: u32) -> u32 { if (i < n) { unit } else { unit }; i + u32(1) }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/both-continues.nl b/tests/p2338/both-continues.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..23d16a1332807f0b3c7e8b2efb7c1c493e2429e6
+--- /dev/null
++++ b/tests/p2338/both-continues.nl
+@@ -0,0 +1,21 @@
++fn count(n: u32, mark: u32, stop: u32) -> u32 {
++    loop (i = u32(0)) {
++        if (i == stop) { return i; }
++        else {
++            if (n > i) {
++                let next = i + u32(1);
++                if (i == mark) { continue(next); }
++                else { continue(i + u32(1)); }
++            } else { break i; }
++        }
++    }
++}
++fn main() -> unit {
++    let zero = count(u32(0), u32(1), u32(8));
++    let normal = count(u32(5), u32(2), u32(8));
++    let early = count(u32(5), u32(1), u32(3));
++    assert(zero == u32(0));
++    assert(normal == u32(5));
++    assert(early == u32(3));
++    unit
++}
+diff --git a/tests/p2338/branch-u32.nl b/tests/p2338/branch-u32.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5afa5453e7a6536d9486c0c6377df88745b73b46
+--- /dev/null
++++ b/tests/p2338/branch-u32.nl
+@@ -0,0 +1,8 @@
++fn advance(i: u32, n: u32) -> u32 { if (i < n) { i + u32(1) } else { i } }
++fn main() -> unit {
++    let stepped = advance(u32(4294967294), u32(4294967295));
++    let same = advance(u32(4294967295), u32(4294967295));
++    assert(stepped == u32(4294967295));
++    assert(same == u32(4294967295));
++    unit
++}
+diff --git a/tests/p2338/call-change.nl b/tests/p2338/call-change.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f02b0ce3fc0f3389b3264b0d1f0db4262be56a51
+--- /dev/null
++++ b/tests/p2338/call-change.nl
+@@ -0,0 +1,12 @@
++fn set(dest: ref<write,u32>, value: u32) -> unit {
++    store(dest, value);
++    unit
++}
++fn bad(i: u32, n: u32, fresh: u32) -> u32 {
++    let local = i;
++    if (local < n) {
++        loan_write(local) { |target| set(target, fresh) };
++        local + u32(1)
++    } else { local }
++}
++fn main() -> unit { unit }
+diff --git a/tests/p2338/checked-distance.nl b/tests/p2338/checked-distance.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8852153598a096eb6c7e17770f8ed292966bbed1
+--- /dev/null
++++ b/tests/p2338/checked-distance.nl
+@@ -0,0 +1,12 @@
++fn remaining(start: usize, limit: usize) -> usize {
++    if (start <= limit) { limit - start } else { usize(0) }
++}
++fn main() -> unit {
++    let room = remaining(usize(2), usize(7));
++    let at = remaining(usize(7), usize(7));
++    let beyond = remaining(usize(8), usize(7));
++    assert(room == usize(5));
++    assert(at == usize(0));
++    assert(beyond == usize(0));
++    unit
++}
+diff --git a/tests/p2338/copy-reversed.nl b/tests/p2338/copy-reversed.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..82caaf028561fac34049284dc3772d47a6db9778
+--- /dev/null
++++ b/tests/p2338/copy-reversed.nl
+@@ -0,0 +1,12 @@
++fn advance(i: i32, n: i32) -> i32 {
++    let saved = i;
++    let limit = n;
++    if (limit > saved) { i + i32(1) } else { i }
++}
++fn main() -> unit {
++    let next = advance(i32(-3), i32(-1));
++    let same = advance(i32(2147483647), i32(2147483647));
++    assert(next == i32(-2));
++    assert(same == i32(2147483647));
++    unit
++}
+diff --git a/tests/p2338/early-return.nl b/tests/p2338/early-return.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..595b334db84cdeac66fd354b36fd99972ef7679b
+--- /dev/null
++++ b/tests/p2338/early-return.nl
+@@ -0,0 +1,15 @@
++fn count(n: u32, stop: u32) -> u32 {
++    loop (i = u32(0)) {
++        if (i == stop) { return i; }
++        else {
++            if (i < n) { continue(i + u32(1)); } else { break i; }
++        }
++    }
++}
++fn main() -> unit {
++    let early = count(u32(6), u32(3));
++    let normal = count(u32(6), u32(9));
++    assert(early == u32(3));
++    assert(normal == u32(6));
++    unit
++}
+diff --git a/tests/p2338/equals-overflow.nl b/tests/p2338/equals-overflow.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e375ae8d6811f842b087755924af7e824ecbd02c
+--- /dev/null
++++ b/tests/p2338/equals-overflow.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32, n: u32) -> u32 { if (i == n) { i + u32(1) } else { i } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/false-edge.nl b/tests/p2338/false-edge.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e4c2bac55ec4c357c5ff7139faf19b728674985
+--- /dev/null
++++ b/tests/p2338/false-edge.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32, n: u32) -> u32 { if (i < n) { i } else { i + u32(1) } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/foreign-upper.nl b/tests/p2338/foreign-upper.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..0d86d48047c90a00e2e78d3ae729352f5df8791b
+--- /dev/null
++++ b/tests/p2338/foreign-upper.nl
+@@ -0,0 +1,2 @@
++fn bad(i: usize, n: usize, other: usize) -> usize { if (i <= n) { other - i } else { usize(0) } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/inclusive-overflow.nl b/tests/p2338/inclusive-overflow.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..bbea06ade904c10d69a8a612c6bc8aeee107c986
+--- /dev/null
++++ b/tests/p2338/inclusive-overflow.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32, n: u32) -> u32 { if (i <= n) { i + u32(1) } else { i } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/loop-i32.nl b/tests/p2338/loop-i32.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c6b39263ba64aaf68e19ce20a73fd84eded155a
+--- /dev/null
++++ b/tests/p2338/loop-i32.nl
+@@ -0,0 +1,12 @@
++fn count(n: i32) -> i32 {
++    loop (i = i32(0)) {
++        if (i < n) { continue(i + i32(1)); } else { break i; }
++    }
++}
++fn main() -> unit {
++    let none = count(i32(0));
++    let five = count(i32(5));
++    assert(none == i32(0));
++    assert(five == i32(5));
++    unit
++}
+diff --git a/tests/p2338/loop-u32.nl b/tests/p2338/loop-u32.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b8ea672eb7051b6f4dbd4e3f8762265182b82c32
+--- /dev/null
++++ b/tests/p2338/loop-u32.nl
+@@ -0,0 +1,12 @@
++fn count(n: u32) -> u32 {
++    loop (i = u32(0)) {
++        if (i < n) { continue(i + u32(1)); } else { break i; }
++    }
++}
++fn main() -> unit {
++    let none = count(u32(0));
++    let five = count(u32(5));
++    assert(none == u32(0));
++    assert(five == u32(5));
++    unit
++}
+diff --git a/tests/p2338/loop-u8.nl b/tests/p2338/loop-u8.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..af1be72be5f53a01640281db76142159af4643c6
+--- /dev/null
++++ b/tests/p2338/loop-u8.nl
+@@ -0,0 +1,12 @@
++fn count(n: u8) -> u8 {
++    loop (i = u8(0)) {
++        if (i < n) { continue(i + u8(1)); } else { break i; }
++    }
++}
++fn main() -> unit {
++    let none = count(u8(0));
++    let five = count(u8(5));
++    assert(none == u8(0));
++    assert(five == u8(5));
++    unit
++}
+diff --git a/tests/p2338/loop-usize.nl b/tests/p2338/loop-usize.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..41206a953936523d69139498bcf1c08f98779c59
+--- /dev/null
++++ b/tests/p2338/loop-usize.nl
+@@ -0,0 +1,12 @@
++fn count(n: usize) -> usize {
++    loop (i = usize(0)) {
++        if (i < n) { continue(i + usize(1)); } else { break i; }
++    }
++}
++fn main() -> unit {
++    let none = count(usize(0));
++    let five = count(usize(5));
++    assert(none == usize(0));
++    assert(five == usize(5));
++    unit
++}
+diff --git a/tests/p2338/mutated.nl b/tests/p2338/mutated.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8d75931242ad10b2bb77dd1986f24e4be479be11
+--- /dev/null
++++ b/tests/p2338/mutated.nl
+@@ -0,0 +1,8 @@
++fn bad(i: u32, n: u32, fresh: u32) -> u32 {
++    let local = i;
++    if (local < n) {
++        loan_write(local) { |target| store(target, fresh) };
++        local + u32(1)
++    } else { local }
++}
++fn main() -> unit { unit }
+diff --git a/tests/p2338/no-guard.nl b/tests/p2338/no-guard.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..5c175c7d4368ae4a9cd543ea3348424cde927778
+--- /dev/null
++++ b/tests/p2338/no-guard.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32) -> u32 { i + u32(1) }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/other-value.nl b/tests/p2338/other-value.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..1085d8208408a4f6f429f42e33b6791a6cd2b8b7
+--- /dev/null
++++ b/tests/p2338/other-value.nl
+@@ -0,0 +1,2 @@
++fn bad(i: u32, n: u32, j: u32) -> u32 { if (i < n) { j + u32(1) } else { j } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/run.py b/tests/p2338/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..ad34461bd44abdc6e8c5cc65976107a95fa48e49
+--- /dev/null
++++ b/tests/p2338/run.py
+@@ -0,0 +1,40 @@
++"""Exercise the same evaluated order on ordinary operations and loop edges."""
++
++from pathlib import Path
++import resource
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++sys.path.insert(0, str(HERE.parent / "p2331"))
++from run import native, reject
++
++
++def main(compiler, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    with TemporaryDirectory(prefix="p2338-") as tmp:
++        root = Path(tmp)
++        for name in (
++            "branch-u32", "checked-distance", "copy-reversed", "early-return",
++            "loop-i32", "loop-u32", "loop-u8", "loop-usize", "widened-loop",
++            "both-continues",
++        ):
++            directory = root / name
++            directory.mkdir()
++            native(compiler, host, sanitizer, HERE / (name + ".nl"), directory)
++
++        for name in (
++            "after-join", "call-change", "equals-overflow", "false-edge",
++            "foreign-upper", "inclusive-overflow", "mutated", "no-guard",
++            "other-value", "signed-distance", "wrong-continue-guard",
++        ):
++            directory = root / name
++            directory.mkdir()
++            code = ("USIZE-SUBTRACTION-PRECISION" if name == "foreign-upper"
++                    else "INTEGER-ARITHMETIC-PRECISION")
++            reject(compiler, HERE / (name + ".nl"), directory, code)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2338/signed-distance.nl b/tests/p2338/signed-distance.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..83a5ad562da4a85d42a582c78c821d44b3424407
+--- /dev/null
++++ b/tests/p2338/signed-distance.nl
+@@ -0,0 +1,2 @@
++fn bad(i: i32, n: i32) -> i32 { if (i <= n) { n - i } else { i32(0) } }
++fn main() -> unit { unit }
+diff --git a/tests/p2338/widened-loop.nl b/tests/p2338/widened-loop.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..cbcb30246629b340958dc640053c2a5e9a0f17fe
+--- /dev/null
++++ b/tests/p2338/widened-loop.nl
+@@ -0,0 +1,12 @@
++fn count(n: u8) -> u32 {
++    loop (i = u32(0)) {
++        if (i < u32(n)) { continue(i + u32(1)); } else { break i; }
++    }
++}
++fn main() -> unit {
++    let none = count(u8(0));
++    let full = count(u8(255));
++    assert(none == u32(0));
++    assert(full == u32(255));
++    unit
++}
+diff --git a/tests/p2338/wrong-continue-guard.nl b/tests/p2338/wrong-continue-guard.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..21b139689a13f06ccd965cfa5cf9789396b21b8f
+--- /dev/null
++++ b/tests/p2338/wrong-continue-guard.nl
+@@ -0,0 +1,9 @@
++fn count(n: u32, alt: u32) -> u32 {
++    loop (i = u32(0)) {
++        if (i < n) {
++            if (i == u32(0)) { continue(i + u32(1)); }
++            else { continue(alt + u32(1)); }
++        } else { break i; }
++    }
++}
++fn main() -> unit { unit }
