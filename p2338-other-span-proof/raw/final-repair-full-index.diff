@@ -1,0 +1,410 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 4fa92a43d4d23d335d15206ae724337c5ecb31ba..3eefa8472177844cba21ee9b3d0d4f0c3bdbc7b1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2714,6 +2714,11 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2338_array}")
+     add_test(NAME p2338_array_named_output.unit COMMAND p694_fault_test
+         "${p2338_array}" "${CMAKE_CURRENT_BINARY_DIR}/p2338-array.c")
++    set(p2338_other_length "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2338/array-other-length-fault.nl")
++    add_test(NAME p2338_other_length_rollback.unit COMMAND p2119_owned rollback
++        "${p2338_other_length}")
++    add_test(NAME p2338_other_length_named_output.unit COMMAND p694_fault_test
++        "${p2338_other_length}" "${CMAKE_CURRENT_BINARY_DIR}/p2338-other-length.c")
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+@@ -3042,6 +3047,8 @@ include(tests/p1455/CMakeLists.txt)
+     get_property(p0_tests DIRECTORY PROPERTY TESTS)
+     set_tests_properties(${p0_tests} PROPERTIES TIMEOUT 90
+         ENVIRONMENT "PYTHONDONTWRITEBYTECODE=1;PYTHONHASHSEED=0;LC_ALL=C;ASAN_OPTIONS=detect_leaks=1:halt_on_error=1;UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1")
++    set_tests_properties(p2338_other_length_rollback.unit PROPERTIES TIMEOUT 240)
++    set_tests_properties(p2338_other_length_named_output.unit PROPERTIES TIMEOUT 180)
+     # The two-producer matrix compiles original and observed C at O0 and O2.
+     set_tests_properties(p1945_two_widening_if.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p1951_selected_byte_helper.integration PROPERTIES TIMEOUT 180)
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 780c3b87505ba3ee23664bb7d2c82f59070ba3a9..233a7abfc8b879ef27f128192a45f697523f4493 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1257,6 +1257,71 @@ span_loan(const NLCheckedFragment *f, NLSourceSpan use, NLReferenceFacts ref)
+     return NULL;
+ }
+ 
++/* A Copy of a span retains its geometry and lexical loan. Follow the checked
++ * value, not another span that happens to occupy the same coordinates in one
++ * invocation. A source-invariant length must belong to this very producer. */
++static bool same_span_value(NLSemanticValueView a, NLSemanticValueView b)
++{
++    return a.type == b.type && !a.reference_count && !b.reference_count &&
++           a.reference.place == b.reference.place &&
++           a.reference.incarnation == b.reference.incarnation &&
++           a.reference.scope == b.reference.scope &&
++           a.reference.provenance == b.reference.provenance &&
++           a.reference.readable == b.reference.readable &&
++           a.reference.writable == b.reference.writable &&
++           a.reference.occurrence_dependency ==
++               b.reference.occurrence_dependency &&
++           a.span_start == b.span_start && a.span_length == b.span_length;
++}
++
++static const NLCheckedNodeView *
++span_length_source(const NLCheckedFragment **owner,
++                   const NLSemanticContext *world, NLCheckedNodeId before,
++                   NLValueId value, NLTypeId type, NLSemanticValueView input)
++{
++    const NLCheckedFragment *f = *owner;
++    for (size_t depth = 0; f && depth < NL_SEMANTIC_MAX_DEPTH; ++depth) {
++        const NLCheckedFragment *parent =
++            f->if_parent ? f->if_parent : f->result_match_parent;
++        if (parent && value <= f->branch_value_prefix) {
++            f = parent;
++            before = f->count + 1;
++            continue;
++        }
++        const NLCheckedNodeView *copy = NULL, *source = NULL;
++        for (NLCheckedNodeId id = 1; id < before; ++id) {
++            const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++            if (!node || node->type != type || node->result_count != 1 ||
++                node->results[0].type != type ||
++                node->results[0].value != value)
++                continue;
++            if (node->kind == NL_CHECKED_IDENTIFIER &&
++                node->value_use == NL_VALUE_COPIED)
++                copy = node;
++            if (node->kind == NL_CHECKED_ARRAY_SPAN ||
++                node->kind == NL_CHECKED_SUBSPAN)
++                source = node;
++        }
++        if (copy) {
++            NLSemanticValueView prior;
++            if (!copy->copied_from || copy->copied_from >= value ||
++                !nl_semantic_value_view(world, copy->copied_from, &prior) ||
++                !same_span_value(input, prior))
++                return NULL;
++            value = copy->copied_from;
++            input = prior;
++            before = (NLCheckedNodeId)(copy - f->nodes) + 1;
++            continue;
++        }
++        if (source) {
++            *owner = f;
++            return source;
++        }
++        return NULL;
++    }
++    return NULL;
++}
++
+ static bool same_span_length(const NLCheckedFragment *f,
+                              const NLSemanticContext *world, NLCheckedNodeId id,
+                              const NLCheckedNodeView *node,
+@@ -1272,17 +1337,61 @@ static bool same_span_length(const NLCheckedFragment *f,
+     const NLCheckedNodeView *arg =
+         nl_checked_node_view(f, node->first_argument);
+     NLSemanticValueView input;
+-    return arg && arg->type == span->type && arg->result_count == 1 &&
+-           arg->results[0].type == span->type && !arg->next_argument &&
+-           nl_semantic_value_view(world, arg->results[0].value, &input) &&
+-           input.type == span->type && !input.reference_count &&
+-           input.reference.place == span->reference.place &&
+-           input.reference.incarnation == span->reference.incarnation &&
+-           input.reference.scope == span->reference.scope &&
+-           input.span_start == span->span_start &&
+-           input.span_length == span->span_length &&
+-           node->scalar_result.value == input.span_length &&
+-           span_loan(f, node->span, input.reference) == bounds->loan;
++    if (!(arg && arg->type == span->type && arg->result_count == 1 &&
++          arg->results[0].type == span->type && !arg->next_argument &&
++          nl_semantic_value_view(world, arg->results[0].value, &input) &&
++          input.type == span->type && !input.reference_count &&
++          input.reference.place == span->reference.place &&
++          input.reference.incarnation == span->reference.incarnation &&
++          input.reference.scope == span->reference.scope &&
++          input.reference.provenance == span->reference.provenance &&
++          input.reference.readable == span->reference.readable &&
++          input.reference.writable == span->reference.writable &&
++          node->scalar_result.value == input.span_length &&
++          span_loan(f, node->span, input.reference) == bounds->loan))
++        return false;
++    if (input.span_start == span->span_start &&
++        input.span_length == span->span_length)
++        return true;
++
++    /* A different span can give a numerical bound only if its own checked
++     * source fixes that length without a particular caller's scalar values.
++     * The target span and its placement remain separate obligations. */
++    NLSemanticTypeView span_type, array_type;
++    if (!nl_semantic_type_view(world, input.type, &span_type) ||
++        span_type.kind != NL_TYPE_SPAN ||
++        !nl_semantic_type_view(world, span_type.target, &array_type) ||
++        array_type.kind != NL_TYPE_ARRAY ||
++        input.span_start > array_type.element_count ||
++        input.span_length > array_type.element_count - input.span_start)
++        return false;
++    const NLCheckedFragment *owner = f;
++    const NLCheckedNodeView *producer =
++        span_length_source(&owner, world, node->first_argument + 1,
++                           arg->results[0].value, input.type, input);
++    if (!producer ||
++        span_loan(owner, producer->span, input.reference) != bounds->loan)
++        return false;
++    if (producer->kind == NL_CHECKED_ARRAY_SPAN)
++        return producer->argument_count == 1 && input.span_start == 0 &&
++               input.span_length == array_type.element_count;
++    if (producer->argument_count != 3)
++        return false;
++    const NLCheckedNodeView *base =
++        nl_checked_node_view(owner, producer->first_argument);
++    const NLCheckedNodeView *start =
++        base ? nl_checked_node_view(owner, base->next_argument) : NULL;
++    const NLCheckedNodeView *extent =
++        start ? nl_checked_node_view(owner, start->next_argument) : NULL;
++    if (!base || !start || !extent || extent->next_argument ||
++        extent->type != nl_semantic_core_type(world, NL_TYPE_USIZE))
++        return false;
++    const NLIntegerType *usize = nl_integer_kind(NL_TYPE_USIZE);
++    NLIntegerRange range = nl_integer_type_range(usize);
++    /* The sibling extent must stand without the target's specialized bounds. */
++    return lexical_expression_range(owner, world, start->next_argument, usize,
++                                    NULL, &range) &&
++           range.lower == input.span_length && range.upper == input.span_length;
+ }
+ 
+ /* Follow the exact evaluated package to a lexical producer that can supply
+diff --git a/tests/p2338/array-other-length-ambiguous.nl b/tests/p2338/array-other-length-ambiguous.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c65c18ab3b6a34ea869e56329530e224539a4eb4
+--- /dev/null
++++ b/tests/p2338/array-other-length-ambiguous.nl
+@@ -0,0 +1,42 @@
++fn change(input: Array<u8,3>, index: usize, requested: usize, incoming: u8) -> Array<u8,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let view = subspan(array_span(root), usize(1), usize(2));
++        let other = subspan(view, usize(0), usize(1));
++        if (index == requested && index < usize(2)) {
++            replace(element(view, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<u8,3>, index: usize) -> u8 {
++    loan_read(input) { |root|
++        let view = array_span(root);
++        if (index < len(view)) { read(element(view, index)) } else { u8(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<u8,3>{u8(29), u8(57), u8(83)};
++    let written = change(original, usize(0), usize(0), u8(71));
++    let untouched = change(written, usize(1), usize(1), u8(103));
++    let next = change(untouched, usize(0), usize(0), u8(97));
++    let old = pick(original, usize(1));
++    let after_write = pick(written, usize(1));
++    let after_skip = pick(untouched, usize(1));
++    let sibling = pick(next, usize(0));
++    let next_value = pick(next, usize(1));
++    let next_sibling = pick(next, usize(2));
++    let still_unchanged = pick(untouched, usize(2));
++    assert(old == u8(57));
++    assert(after_write == u8(71));
++    assert(after_skip == u8(71));
++    assert(sibling == u8(29));
++    assert(next_value == u8(97));
++    assert(next_sibling == u8(83));
++    assert(still_unchanged == u8(83));
++    unit
++}
+diff --git a/tests/p2338/array-other-length-fault.nl b/tests/p2338/array-other-length-fault.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c5aca80acc415cc595f3d71cfe541afc6fefdb25
+--- /dev/null
++++ b/tests/p2338/array-other-length-fault.nl
+@@ -0,0 +1,19 @@
++fn change(input: Array<u8,3>, index: usize) -> Array<u8,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let view = subspan(array_span(root), usize(1), usize(2));
++        let other = subspan(view, usize(0), usize(1));
++        if (index < len(other) && index < usize(2)) {
++            replace(element(view, index), u8(71));
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn main() -> unit {
++    let original = Array<u8,3>{u8(29), u8(57), u8(83)};
++    let skipped = change(original, usize(1));
++    unit
++}
+diff --git a/tests/p2338/array-other-length-only.nl b/tests/p2338/array-other-length-only.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e360c95c1cb46f76fa016846c35ccdc6f6ae0d9a
+--- /dev/null
++++ b/tests/p2338/array-other-length-only.nl
+@@ -0,0 +1,42 @@
++fn change(input: Array<u8,3>, index: usize, requested: usize, incoming: u8) -> Array<u8,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let view = subspan(array_span(root), usize(1), usize(2));
++        let other = subspan(view, usize(0), usize(1));
++        if (index == requested && index < len(other)) {
++            replace(element(view, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<u8,3>, index: usize) -> u8 {
++    loan_read(input) { |root|
++        let view = array_span(root);
++        if (index < len(view)) { read(element(view, index)) } else { u8(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<u8,3>{u8(29), u8(57), u8(83)};
++    let written = change(original, usize(0), usize(0), u8(71));
++    let untouched = change(written, usize(1), usize(1), u8(103));
++    let next = change(untouched, usize(0), usize(0), u8(97));
++    let old = pick(original, usize(1));
++    let after_write = pick(written, usize(1));
++    let after_skip = pick(untouched, usize(1));
++    let sibling = pick(next, usize(0));
++    let next_value = pick(next, usize(1));
++    let next_sibling = pick(next, usize(2));
++    let still_unchanged = pick(untouched, usize(2));
++    assert(old == u8(57));
++    assert(after_write == u8(71));
++    assert(after_skip == u8(71));
++    assert(sibling == u8(29));
++    assert(next_value == u8(97));
++    assert(next_sibling == u8(83));
++    assert(still_unchanged == u8(83));
++    unit
++}
+diff --git a/tests/p2338/array-other-length-skipped.nl b/tests/p2338/array-other-length-skipped.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..7415c91f1713dbe8adaaab689eaeff88c8cd431f
+--- /dev/null
++++ b/tests/p2338/array-other-length-skipped.nl
+@@ -0,0 +1,42 @@
++fn change(input: Array<u8,3>, index: usize, requested: usize, incoming: u8) -> Array<u8,3> {
++    let copied = input;
++    loan_write(copied) { |root|
++        let view = subspan(array_span(root), usize(1), usize(2));
++        let other = subspan(view, usize(0), usize(1));
++        if (index == requested && index < len(other) && index < usize(2)) {
++            replace(element(view, index), incoming);
++            unit
++        } else { unit };
++        unit
++    };
++    copied
++}
++
++fn pick(input: Array<u8,3>, index: usize) -> u8 {
++    loan_read(input) { |root|
++        let view = array_span(root);
++        if (index < len(view)) { read(element(view, index)) } else { u8(0) }
++    }
++}
++
++fn main() -> unit {
++    let original = Array<u8,3>{u8(29), u8(57), u8(83)};
++    let written = change(original, usize(0), usize(0), u8(71));
++    let untouched = change(written, usize(1), usize(1), u8(103));
++    let next = change(untouched, usize(0), usize(0), u8(97));
++    let old = pick(original, usize(1));
++    let after_write = pick(written, usize(1));
++    let after_skip = pick(untouched, usize(1));
++    let sibling = pick(next, usize(0));
++    let next_value = pick(next, usize(1));
++    let next_sibling = pick(next, usize(2));
++    let still_unchanged = pick(untouched, usize(2));
++    assert(old == u8(57));
++    assert(after_write == u8(71));
++    assert(after_skip == u8(71));
++    assert(sibling == u8(29));
++    assert(next_value == u8(97));
++    assert(next_sibling == u8(83));
++    assert(still_unchanged == u8(83));
++    unit
++}
+diff --git a/tests/p2338/array.py b/tests/p2338/array.py
+index 3f70b237947d49a43be5310dcb3b477e8fde8cc2..57dabee7ef79f40882ed3b411d957896661e8e3f 100644
+--- a/tests/p2338/array.py
++++ b/tests/p2338/array.py
+@@ -39,6 +39,8 @@ def main(compiler, host, sanitizer):
+             "array-call-retained-body", "array-match-in-loan", "array-write-join",
+             "array-value-write-offset", "array-write-skipped-normal",
+             "array-branch-copy-offset", "array-branch-whole-span",
++            "array-branch-other-span", "array-other-length-skipped",
++            "array-other-length-only",
+         ):
+             native(compiler, host, sanitizer, HERE / (name + ".nl"), case(name))
+ 
+@@ -53,7 +55,7 @@ def main(compiler, host, sanitizer):
+             ("array-wrong-extent", "P3-TYPE-MISMATCH"),
+             ("array-wrong-member", "ARRAY-ELEMENT-TYPE"),
+             ("guarded-replace", "P7-SINGULAR-REF-PRECISION"),
+-            ("array-branch-other-span", "SPAN-ELEMENT-BOUNDS"),
++            ("array-other-length-ambiguous", "P7-SINGULAR-REF-PRECISION"),
+         ):
+             reject(compiler, HERE / (name + ".nl"), case(name), code)
+ 
+@@ -90,6 +92,25 @@ def main(compiler, host, sanitizer):
+                 ("i == requested && i < len(other)",
+                  "i == requested && i < usize(1) && i < len(other)"),
+             )),
++            ("array-branch-other-copy", "array-branch-other-span", (
++                ("if (i == requested && i < len(other)) {",
++                 "let checked_i = i;\n        if (checked_i == requested && checked_i < len(other)) {"),
++                ("let index = i + usize(1);",
++                 "let index = checked_i + usize(1);"),
++            )),
++            ("array-branch-other-reversed", "array-branch-other-span", (
++                ("i == requested && i < len(other)",
++                 "i < len(other) && i == requested"),
++            )),
++            ("array-other-length-copied", "array-other-length-skipped", (
++                ("if (index == requested && index < len(other) && index < usize(2)) {",
++                 "let count = len(other);\n        let limit = count;\n"
++                 "        if (index == requested && index < limit && index < usize(2)) {"),
++            )),
++            ("array-other-length-direct", "array-other-length-skipped", (
++                ("index < len(other) && index < usize(2)",
++                 "index < len(subspan(view, usize(0), usize(1))) && index < usize(2)"),
++            )),
+             ("array-branch-copy-reversed", "array-branch-copy-offset", (
+                 ("checked_i == requested && checked_i < usize(1)",
+                  "checked_i < usize(1) && requested == checked_i"),
+@@ -137,15 +158,9 @@ def main(compiler, host, sanitizer):
+                 ("index == requested && index < len(view)",
+                  "index == requested && index <= len(view)"),
+             )),
+-            ("array-branch-other-copy", "array-branch-other-span", "SPAN-ELEMENT-BOUNDS", (
+-                ("if (i == requested && i < len(other)) {",
+-                 "let checked_i = i;\n        if (checked_i == requested && checked_i < len(other)) {"),
+-                ("let index = i + usize(1);",
+-                 "let index = checked_i + usize(1);"),
+-            )),
+-            ("array-branch-other-reversed", "array-branch-other-span", "SPAN-ELEMENT-BOUNDS", (
+-                ("i == requested && i < len(other)",
+-                 "i < len(other) && i == requested"),
++            ("array-other-length-equal", "array-other-length-skipped", "P7-SINGULAR-REF-PRECISION", (
++                ("index < len(other) && index < usize(2)",
++                 "index <= len(other) && index < usize(2)"),
+             )),
+         ):
+             reject(compiler, derived(name, original, *edits), case(name), code)
