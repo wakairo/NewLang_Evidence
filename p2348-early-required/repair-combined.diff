@@ -1,0 +1,779 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d91989eece2f68232953891a501c699c1df8c66d..49c3422ae18abc9fcd1bf9ef1715ed28a76a51d0 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1837,7 +1837,7 @@ include(tests/p1455/CMakeLists.txt)
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1188/c254/sources/${profile}.nl")
+     endforeach()
+     add_test(NAME p1188_c254_native.integration COMMAND "${Python3_EXECUTABLE}"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1188/c254/native-v2.py"
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1188/c254/native-current.py"
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p1188_c254_probe>"
+         "${CMAKE_C_COMPILER}" "${CMAKE_C_COMPILER}"
+         "${NEWLANG_SANITIZER}" "${CMAKE_CURRENT_BINARY_DIR}/p1188-c254-native")
+diff --git a/tests/p1123/current.py b/tests/p1123/current.py
+index 36f8184aa0de7a1de06daefac75f6360649ab3d7..7bc6b4abe2e41ae74fe5477e24baabe2b15c9963 100644
+--- a/tests/p1123/current.py
++++ b/tests/p1123/current.py
+@@ -15,10 +15,13 @@ assert sha256(original).hexdigest() == (
+ source = original.decode()
+ assert source.count(ANCHOR) == 1
+ # The original runner still verifies every byte in freeze.json and checks all
+-# remaining old refusals and prior native results. The projection consumes
+-# one historical backend limitation in the current run.
++# remaining refusals and prior native results. Project the old flat-header
++# limitation and the current, later refusal of the writing Break.
+ current = source.replace(ANCHOR, """previous = oracle['negative'].pop('05-flat-header-control')
+ assert previous == dict(parse=0, check=0, emit=4, diagnostic='V1-BACKEND-UNSUPPORTED')
++previous = oracle['negative']['07-extra-source-continue']
++assert previous == dict(parse=0, check=3, emit=3, diagnostic='P14-LOOP-PRECISION')
++oracle['negative']['07-extra-source-continue'] = dict(previous, diagnostic='P6-JOIN-PRECISION')
+ """ + ANCHOR, 1)
+ scope = {"__file__": str(FROZEN), "__name__": "__main__"}
+ exec(compile(current, str(FROZEN) + ":#2331-current", "exec"), scope)
+diff --git a/tests/p1152/run-trial8.py b/tests/p1152/run-trial8.py
+index 80adb78dfcbd24964ac5f6378cca388690b628e4..44438c622d9aa409c2b4ffb12432de7640430699 100644
+--- a/tests/p1152/run-trial8.py
++++ b/tests/p1152/run-trial8.py
+@@ -134,8 +134,9 @@ for name, expected in oracle["positive"].items():
+ 
+ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+     if name == "82-different-child-control":
+-        # The historical precision refusal remains in observed-layers-v1.
+-        expected = {"check": 0, "emit": 4, "named": 4}
++        # The historical CHECK precision and C17 profile refusals remain in
++        # observed-layers-v1.json and oracle.json, respectively.
++        expected = {"check": 0, "emit": 0, "named": 0}
+     source = p / "sources" / (name + ".nl")
+     result = run([compiler, "--check", source], name + "-check")
+     assert result.returncode == expected["check"] and not result.stdout
+@@ -145,7 +146,7 @@ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+         assert not result.stdout
+     else:
+         assert not result.stderr
+-        if name == "80-known-condition":
++        if name in ("80-known-condition", "82-different-child-control"):
+             observe = runpy.run_path(str(p.parent / "p2177/if_coverage.py"))["observe"]
+             for host in dict.fromkeys((gcc, clang)):
+                 with tempfile.TemporaryDirectory() as observations:
+diff --git a/tests/p1158/run-current.py b/tests/p1158/run-current.py
+index d1f17dfef0b0533aa09b821a7298d61a65406fbb..f68f3b5c73dc7daae91904b21d83ec763b0fd89a 100644
+--- a/tests/p1158/run-current.py
++++ b/tests/p1158/run-current.py
+@@ -134,6 +134,11 @@ for name, expected in oracle["positive"].items():
+                 executable.unlink()
+ 
+ for name, expected in {**layers["controls"], **layers["negative"]}.items():
++    if name == "82-extra-return-control":
++        # The frozen backend refusal remains in oracle.json. A captured,
++        # unchanged Copy product can now survive the scalar loop header.
++        assert (expected["check"], expected["emit"], expected["named"]) == (0, 4, 4)
++        expected = {"check": 0, "emit": 0, "named": 0}
+     source = p / "sources" / (name + ".nl")
+     result = run([compiler, "--check", source], name + "-check")
+     assert result.returncode == expected["check"] and not result.stdout
+@@ -143,7 +148,7 @@ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+         assert not result.stdout
+     else:
+         assert not result.stderr
+-        if name == "80-known-return-control":
++        if name in ("80-known-return-control", "82-extra-return-control"):
+             observe = runpy.run_path(str(p.parent / "p2177/if_coverage.py"))["observe"]
+             for host in dict.fromkeys((gcc, clang)):
+                 with tempfile.TemporaryDirectory() as observations:
+diff --git a/tests/p1188/c254/native-current.py b/tests/p1188/c254/native-current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..db3275dd413750a579fc0194736973e060555a02
+--- /dev/null
++++ b/tests/p1188/c254/native-current.py
+@@ -0,0 +1,216 @@
++"""Current C254 source-owned CHECK, carrier safety and native observations."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import subprocess
++import sys
++import tempfile
++from mapping import roles, inspect
++
++here = Path(__file__).resolve().parent
++root = here.parents[2]
++compiler, probe, gcc, clang, sanitizer, destination = sys.argv[1:]
++base = Path(destination)
++base.mkdir(parents=True, exist_ok=True)
++raw = Path(tempfile.mkdtemp(prefix='run-', dir=base))
++sha = lambda b: hashlib.sha256(b).hexdigest()
++freeze = json.loads((here / 'equipment-freeze-v2.json').read_bytes())
++for name, expected in freeze['files'].items():
++    assert sha((root / name).read_bytes()) == expected, name
++oracle = json.loads((here / 'oracle-v1.json').read_bytes())
++extension = json.loads((here / 'oracle-extension-v3.json').read_bytes())
++rows = []
++accepted = []
++
++
++def run(command, label, expected=0):
++    command = list(map(str, command))
++    result = subprocess.run(command, capture_output=True, timeout=120)
++    (raw / (label + '.out')).write_bytes(result.stdout)
++    (raw / (label + '.err')).write_bytes(result.stderr)
++    row = dict(label=label, command=command, status=result.returncode, expected=expected)
++    rows.append(row)
++    (raw / 'observations.json').write_text(json.dumps(rows, indent=2) + '\n')
++    if result.returncode != expected:
++        (raw / 'FIRST.json').write_text(json.dumps(row, indent=2) + '\n')
++        raise AssertionError(row)
++    return result
++
++
++def observer(meta, view, mapping):
++    def array(xs):
++        return ','.join(map(str, xs))
++    calls = len(meta['incoming'])
++    fields = [meta['initial'], meta['peer']]
++    if meta['index']:
++        fields.reverse()
++    cases = []
++    for i, (symbol, local) in enumerate(view['locals'].items()):
++        expected = meta['locals'][local['name']]
++        if expected == 'phase':
++            expression = 'headers[phases-1]'
++        elif expected == 'old':
++            expression = 'olds[phases-1]'
++        elif expected == 'incoming':
++            expression = 'incoming[phases-1]'
++        elif expected == 'peer':
++            expression = str(meta['peer'])
++        elif expected == 'capture':
++            expression = str(meta['captured'])
++        else:
++            assert isinstance(expected, int)
++            expression = str(expected)
++        cases.append(f'case {symbol}: assert(value=={expression}); ++locals[{i}]; break;')
++    local_fn = (f'''assert(phases && phases<={calls});
++ switch(symbol){{{''.join(cases)} default:assert(0);}}'''
++                if calls else '(void)symbol;(void)value;assert(0);')
++    discard_count = len(mapping['direct_discards'])
++    discard = ''
++    if discard_count:
++        choices = ''.join(f'case {symbol}: assert(value=={value}); break;'
++                          for symbol, value in mapping['prefix_values'].items())
++        discard = f'''static void capture_discard(size_t symbol,uint8_t value){{
++ assert(phases && phases<={calls});switch(symbol){{{choices}default:assert(0);}}++discards;
++}}
++''' if calls else '''static void capture_discard(size_t symbol,uint8_t value){
++ (void)symbol;(void)value;assert(0);
++}
++'''
++    arrays = (f'''static const size_t incoming[]={{ {array(meta['incoming'])} }};
++static const size_t olds[]={{ {array(meta['old'])} }};
++''' if calls else '')
++    helper = f'''static void helper_input(size_t value){{
++ assert(calls==returns && calls+1==phases && calls<{calls});
++ assert(value==headers[calls] && *original[{meta['index']}]==child[calls]);++calls;
++}}
++static uint8_t helper_return(uint8_t value){{
++ assert(returns+1==calls && value==incoming[returns]);
++ assert(*original[{meta['index']}]==child[returns]);++returns;return value;
++}}
++''' if calls else '''static void helper_input(size_t value){(void)value;assert(0);}
++static uint8_t helper_return(uint8_t value){assert(0);return value;}
++'''
++    return f'''#include <assert.h>
++#include <stdint.h>
++#include <stddef.h>
++#include <stdio.h>
++#include <stdlib.h>
++static uint8_t *original[2];
++static size_t phases,calls,returns,results,before_reads,after_reads,discards;
++static size_t locals[{len(view['locals'])}];
++static const size_t headers[]={{ {array(meta['headers'])} }};
++static const size_t child[]={{ {array([meta['initial'],*meta['incoming']])} }};
++{arrays}
++static void finish(void){{
++ assert(phases=={len(meta['headers'])} && calls=={calls} && returns==calls);
++ assert(results==1 && before_reads=={meta['prefix_field_reads']} && after_reads==2);
++ assert(discards=={discard_count*calls});
++ for(size_t i=0;i<sizeof locals/sizeof locals[0];++i)assert(locals[i]==calls);
++ puts("C254 physical-original/captured-old/current/helper/phase PASS");
++}}
++static void bind_original(uint8_t *a,uint8_t *b){{
++ assert(!original[0] && !original[1] && a!=b && *a=={fields[0]} && *b=={fields[1]});
++ original[0]=a;original[1]=b;assert(atexit(finish)==0);
++}}
++static void phase(size_t value,uint8_t *a,uint8_t *b){{
++ assert(a==original[0] && b==original[1] && phases<{len(meta['headers'])});
++ assert(value==headers[phases] && *original[{meta['index']}]==child[phases]);
++ assert(*original[{1-meta['index']}]=={meta['peer']});++phases;
++}}
++static void local(size_t symbol,size_t value){{{local_fn}}}
++static void result(size_t value){{
++ assert(value=={meta['headers'][-1]} && *original[{meta['index']}]=={meta['final']});
++ assert(*original[{1-meta['index']}]=={meta['peer']});++results;
++}}
++static void read_original(uint8_t *p,uint8_t value){{
++ assert((p==original[0] || p==original[1]) && value==*p);
++ if(!phases){{
++  assert(value==(p==original[{meta['index']}]?{meta['initial']}:{meta['peer']}));++before_reads;
++ }}else{{
++  assert(phases=={len(meta['headers'])} && results==1);
++  assert(value==(p==original[{meta['index']}]?{meta['final']}:{meta['peer']}));++after_reads;
++ }}
++}}
++{helper}{discard}
++#define NL_LOOP_BIND(a,b) bind_original(a,b)
++#define NL_CURRENT_PHASE(n,a,b) phase(n,a,b)
++#define NL_CURRENT_LOCAL(s,v) local(s,v)
++#define NL_CURRENT_RESULT(n) result(n)
++#define NL_LOOP_READ(a,v) read_original(a,v)
++'''
++
++
++# Finish every negative and every structural gate before the first native build.
++for name, meta in oracle['cases'].items():
++    source = here / 'sources' / (name + '.nl')
++    negative = meta['class'] == 'negative-boundary'
++    status = extension['target_negative_status'] if negative else 0
++    checked = run([compiler, '--check', source], name + '-check', status)
++    emitted = run([compiler, source], name + '-emit', status)
++    target = raw / (name + '-named.c')
++    target.write_bytes(b'C254 original named sentinel\n')
++    before = (target.read_bytes(), target.stat().st_ino, target.stat().st_mtime_ns)
++    run([compiler, '--emit-c17-to', target, source], name + '-named', status)
++    if negative:
++        diagnostic = extension['target_negative_codes'][name]
++        if name == '95-shadow-quantity':
++            assert diagnostic == 'USIZE-ADDITION-PRECISION'
++            # CHECK reaches the exact-memory cyclic frame, where the shadow
++            # still fails the captured-state check. The v3 oracle is historical.
++            diagnostic = 'P14-LOOP-PRECISION'
++        assert f'[{diagnostic}]'.encode() in checked.stderr
++        assert not emitted.stdout and f'[{diagnostic}]'.encode() in emitted.stderr
++        assert (target.read_bytes(), target.stat().st_ino, target.stat().st_mtime_ns) == before
++        continue
++    assert target.read_bytes() == emitted.stdout
++    if meta['class'] == 'existing-byte-control':
++        assert emitted.stdout == (here / 'evidence' / (name + '.c17')).read_bytes()
++        continue
++    traced = run([probe, source], name + '-owned-roles')
++    view = roles(traced.stdout.decode())
++    mapping = inspect(emitted.stdout.decode(), view, meta)
++    (raw / (name + '-mapping.json')).write_text(json.dumps({'roles': view, 'mapping': mapping}, indent=2) + '\n')
++    accepted.append((name, meta, emitted.stdout.decode(), view, mapping))
++
++native_count = 0
++for name, meta, text, view, mapping in accepted:
++    body = mapping['body']
++    for symbol in {u['symbol'] for u in mapping['direct_discards']}:
++        needle = '(void)nl_local_' + str(symbol) + ';'
++        expected = sum(u['symbol'] == symbol for u in mapping['direct_discards'])
++        assert body.count(needle) == expected
++        body = body.replace(needle, f'capture_discard({symbol},nl_local_{symbol});')
++    observed = text[:mapping['start']] + body + text[mapping['stop']:]
++    pattern = r'(static uint8_t nl_fn_' + str(view['helper']) + r'\((?:const )?size_t (nl_local_\d+)\)\n\{\n)(.*?)(^\})'
++    def passive(match):
++        changed, count = re.subn(r'\breturn ([^;\n]+);', r'return helper_return(\1);', match[3])
++        assert count == 1
++        return match[1] + '    helper_input(' + match[2] + ');\n' + changed + match[4]
++    observed, count = re.subn(pattern, passive, observed, flags=re.S | re.M)
++    assert count == 1
++    plain = raw / (name + '.c')
++    plain.write_text(text)
++    instrumented = raw / (name + '-passive.c')
++    instrumented.write_text(observed)
++    header = raw / (name + '-observer.h')
++    header.write_text(observer(meta, view, mapping))
++    for tag, cc in [('gcc', gcc)] + ([] if gcc == clang else [('clang', clang)]):
++        for opt in ['O0', 'O2']:
++            for active in [False, True]:
++                label = name + '-' + tag + '-' + opt + ('-passive' if active else '-raw')
++                exe = raw / label
++                flags = ['-std=c17', '-Wall', '-Wextra', '-Wpedantic', '-Werror', '-UNDEBUG', '-' + opt]
++                if active:
++                    flags += ['-include', header]
++                if sanitizer != 'none':
++                    flags += ['-fsanitize=' + sanitizer, '-fno-sanitize-recover=all', '-fno-omit-frame-pointer']
++                run([cc, *flags, instrumented if active else plain, '-o', exe], label + '-build')
++                result = run([exe], label + '-native')
++                assert not result.stderr
++                assert (b'C254 physical-original/captured-old/current/helper/phase PASS' in result.stdout) == active
++                native_count += 1
++                exe.unlink()
++    print(name, 'source-owned/structural/native PASS', flush=True)
++print('C254 finite source-owned/current/C17/negative/named/controls/native PASS runs', native_count)
++print('C254 raw', raw)
+diff --git a/tests/p1217/CMakeLists.txt b/tests/p1217/CMakeLists.txt
+index e3a0f7215a7c57e3e03d47472b9c29eeec987e2d..ebe6a49f93b525886b235e884d6e74bc77190895 100644
+--- a/tests/p1217/CMakeLists.txt
++++ b/tests/p1217/CMakeLists.txt
+@@ -8,9 +8,9 @@ target_compile_options(p1217_oom PRIVATE -fno-pie)
+ target_link_options(p1217_oom PRIVATE -no-pie
+     -Wl,--wrap=malloc -Wl,--wrap=calloc -Wl,--wrap=realloc)
+ add_test(NAME p1217_source.unit COMMAND "${Python3_EXECUTABLE}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1217/source_gate_v3.py"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1217/source_gate_current.py"
+     "$<TARGET_FILE:newlangc>" "${CMAKE_CURRENT_BINARY_DIR}/p1217-source"
+-    "${CMAKE_C_COMPILER}")
++    "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+ foreach(profile 03-postheap-current-loop 04-preheap-original-current-loop)
+     add_test(NAME p1217_${profile}_current.unit COMMAND p1217_observe
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1217/sources/${profile}.nl")
+diff --git a/tests/p1217/source_gate_current.py b/tests/p1217/source_gate_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6eceaa98db84bd256c37d7df2fcffc0ba1b8c24
+--- /dev/null
++++ b/tests/p1217/source_gate_current.py
+@@ -0,0 +1,67 @@
++"""Current P1217 CLI gate with exact-memory scalar loop observations."""
++from pathlib import Path
++import hashlib
++import json
++import runpy
++import subprocess
++import sys
++
++compiler, output, cc, sanitizer = sys.argv[1:]
++here = Path(__file__).resolve().parent
++out = Path(output)
++out.mkdir()
++manifest = json.loads((here / 'source-freeze-v1.json').read_bytes())
++for name, expected in manifest['files'].items():
++    assert hashlib.sha256((here / name).read_bytes()).hexdigest() == expected, name
++for name, expected in json.loads((here / 'source-freeze-v3.json').read_bytes())['files'].items():
++    assert hashlib.sha256((here / name).read_bytes()).hexdigest() == expected, name
++oracle = json.loads((here / 'oracle-v3.json').read_bytes())
++native = runpy.run_path(str(here.parent / 'p2177/run.py'))
++accepted_now = {'06-no-write-control.nl', '07-no-write-scalar-control.nl'}
++summary = []
++for name in sorted(oracle['positive']) + sorted(oracle['negative']) + sorted(oracle['unsupported']):
++    positive = name in oracle['positive'] or name in accepted_now
++    source = here / 'sources' / name
++    stem = source.stem
++    checked = subprocess.run([compiler, '--check', str(source)], capture_output=True)
++    (out / (stem + '.check.stdout')).write_bytes(checked.stdout)
++    (out / (stem + '.check.stderr')).write_bytes(checked.stderr)
++    target = out / (stem + '.c')
++    target.write_bytes(b'P1217 original named C17 output\n')
++    before = (target.read_bytes(), target.stat().st_ino, target.stat().st_mtime_ns)
++    emitted = subprocess.run([compiler, '--emit-c17-to', str(target), str(source)], capture_output=True)
++    (out / (stem + '.emit.stdout')).write_bytes(emitted.stdout)
++    (out / (stem + '.emit.stderr')).write_bytes(emitted.stderr)
++    after = (target.read_bytes(), target.stat().st_ino, target.stat().st_mtime_ns)
++    row = dict(source=name, positive=positive, check=checked.returncode, emit=emitted.returncode,
++               check_diagnostic=checked.stderr.decode(), emit_diagnostic=emitted.stderr.decode(),
++               no_clobber=after == before if emitted.returncode else None,
++               generated_sha256=hashlib.sha256(target.read_bytes()).hexdigest() if not emitted.returncode else None)
++    summary.append(row)
++    (out / 'FIRST-summary.json').write_text(json.dumps(summary, indent=2) + '\n')
++    print(name, 'CHECK', checked.returncode, 'C17', emitted.returncode, flush=True)
++    if name in accepted_now:
++        assert checked.returncode == emitted.returncode == 0, row
++        code = target.read_bytes()
++        ordinary = native['instrument'](code, source.read_text(), 0, 0, {
++            'original.f0': 38, 'original.f1': 227, 'count': 3,
++            'after': 38, 'sibling': 227, 'result': 3,
++        })
++        stdout = subprocess.run([compiler, str(source)], capture_output=True, timeout=15)
++        assert stdout.returncode == 0 and stdout.stdout == code and not stdout.stderr
++        assert not checked.stdout and not checked.stderr and not emitted.stdout and not emitted.stderr
++        native['native'](out, cc, sanitizer, code, stem + '-plain')
++        native['native'](out, cc, sanitizer, ordinary, stem + '-observed')
++        print(name, 'strict/native result=3 fields=38/227 stores=0', flush=True)
++    elif positive:
++        assert checked.returncode == emitted.returncode == 0, row
++        strict = subprocess.run([cc, '-std=c17', '-Wall', '-Wextra', '-Wpedantic', '-Werror', '-fsyntax-only', str(target)], capture_output=True)
++        (out / (stem + '.syntax.stdout')).write_bytes(strict.stdout)
++        (out / (stem + '.syntax.stderr')).write_bytes(strict.stderr)
++        assert strict.returncode == 0, strict.stderr.decode()
++    else:
++        if name in oracle['unsupported']:
++            assert checked.returncode == oracle['unsupported'][name]['expected_check']
++            assert oracle['unsupported'][name]['diagnostic'] in checked.stderr.decode()
++        assert checked.returncode != 0 and emitted.returncode != 0 and before == after, row
++print('P1217 source CHECK / C17 strict syntax / refusal no-clobber PASS')
+diff --git a/tests/p1347/CMakeLists.txt b/tests/p1347/CMakeLists.txt
+index 0d07aaad6440a978494c502c56c029c163293143..fa5fba9a393f2fc288a0484842f7c8625af402e2 100644
+--- a/tests/p1347/CMakeLists.txt
++++ b/tests/p1347/CMakeLists.txt
+@@ -30,7 +30,7 @@ add_test(NAME p1347_native.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/p1347-native"
+     "${NEWLANG_SANITIZER}")
+ add_test(NAME p1347_negative_cli_oom.integration COMMAND "${Python3_EXECUTABLE}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1347/failure.py" "$<TARGET_FILE:newlangc>"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/failure-current.py" "$<TARGET_FILE:newlangc>"
+     "$<TARGET_FILE:p1332_cli_oom>" "${CMAKE_CURRENT_BINARY_DIR}/p1347-negative" p1347)
+ set_tests_properties(p1347_native.integration p1347_negative_cli_oom.integration
+     p1339_two_input_calls_current.unit p1343_two_input_calls_current.unit
+diff --git a/tests/p1351/CMakeLists.txt b/tests/p1351/CMakeLists.txt
+index 14155aae1ac14931ce202b558253eb1190851004..6f363f54529c33164a20d23c426250fb968ca7bc 100644
+--- a/tests/p1351/CMakeLists.txt
++++ b/tests/p1351/CMakeLists.txt
+@@ -23,7 +23,7 @@ add_test(NAME p1351_native.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/p1351-native"
+     "${NEWLANG_SANITIZER}")
+ add_test(NAME p1351_negative_cli_oom.integration COMMAND "${Python3_EXECUTABLE}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1351/failure.py" "$<TARGET_FILE:newlangc>"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/failure-current.py" "$<TARGET_FILE:newlangc>"
+     "$<TARGET_FILE:p1332_cli_oom>" "${CMAKE_CURRENT_BINARY_DIR}/p1351-negative" p1351)
+ add_test(NAME p1351_legacy_C_origin.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1351/compatibility.py" "$<TARGET_FILE:newlangc>"
+diff --git a/tests/p1355/CMakeLists.txt b/tests/p1355/CMakeLists.txt
+index b100ad9b597bcf286d88cab4e49f77fea8cd012c..96e01099e046f3f70e3243286c52645c61131b46 100644
+--- a/tests/p1355/CMakeLists.txt
++++ b/tests/p1355/CMakeLists.txt
+@@ -24,7 +24,7 @@ add_test(NAME p1355_native.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/p1355-native"
+     "${NEWLANG_SANITIZER}")
+ add_test(NAME p1355_negative_cli_oom.integration COMMAND "${Python3_EXECUTABLE}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1355/failure.py" "$<TARGET_FILE:newlangc>"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/failure-current.py" "$<TARGET_FILE:newlangc>"
+     "$<TARGET_FILE:p1332_cli_oom>" "${CMAKE_CURRENT_BINARY_DIR}/p1355-negative" p1355)
+ set_tests_properties(p1355_native.integration p1355_negative_cli_oom.integration
+     PROPERTIES TIMEOUT 180)
+diff --git a/tests/p1359/CMakeLists.txt b/tests/p1359/CMakeLists.txt
+index c65085f6407f477092bb092dca1530e9b4580af8..10d10b3e0399053c98fbcb0afceb9f3e96e3e945 100644
+--- a/tests/p1359/CMakeLists.txt
++++ b/tests/p1359/CMakeLists.txt
+@@ -29,7 +29,7 @@ add_test(NAME p1359_native.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_C_COMPILER}" "${CMAKE_CURRENT_BINARY_DIR}/p1359-native"
+     "${NEWLANG_SANITIZER}")
+ add_test(NAME p1359_negative_cli_oom.integration COMMAND "${Python3_EXECUTABLE}"
+-    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/failure.py" "$<TARGET_FILE:newlangc>"
++    "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/failure-current.py" "$<TARGET_FILE:newlangc>"
+     "$<TARGET_FILE:p1332_cli_oom>" "${CMAKE_CURRENT_BINARY_DIR}/p1359-negative" p1359)
+ add_test(NAME p1359_legacy_C_origin.integration COMMAND "${Python3_EXECUTABLE}"
+     "${CMAKE_CURRENT_SOURCE_DIR}/tests/p1359/compatibility.py" "$<TARGET_FILE:newlangc>"
+diff --git a/tests/p1359/failure-current.py b/tests/p1359/failure-current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..19561b2cc53379e9467e46fea4ebefbd24622843
+--- /dev/null
++++ b/tests/p1359/failure-current.py
+@@ -0,0 +1,113 @@
++"""Current lexical wrapper refusals and named-output fault sweeps."""
++import hashlib
++from pathlib import Path
++import re
++import subprocess
++import sys
++import tempfile
++
++
++compiler, injector, parent, family = sys.argv[1:5]
++root = Path(__file__).resolve().parent.parent / family
++cases = {
++    "p1359": ({
++        "N-wrong-argument": b"P3-TYPE-MISMATCH",
++        "N-ended-loan": b"P8-EXIT-DEPENDENCY",
++        "N-third-call": b"USIZE-ADDITION-PRECISION",
++    }, ["A-two-inputs", "B-reversed-field"]),
++    "p1355": ({
++        "N-wrong-argument": b"P3-TYPE-MISMATCH",
++        "N-ended-loan": b"P8-EXIT-DEPENDENCY",
++        "N-two-inner": b"USIZE-ADDITION-PRECISION",
++        "N-extra-wrapper": b"USIZE-ADDITION-PRECISION",
++    }, ["A-input83", "B-input137-index1"]),
++
++    "p1351": ({
++        "N-wrong-type": b"P8-BODY-RESULT",
++        "N-ended-loan": b"P8-EXIT-DEPENDENCY",
++        "N-two-inner": b"USIZE-ADDITION-PRECISION",
++        "N-extra-wrapper": b"USIZE-ADDITION-PRECISION",
++    }, ["A-wrapper", "B-wrapper-index1"]),
++    "p1347": ({
++        "N-wrong-type": b"P3-TYPE-MISMATCH",
++        "N-ended-loan": b"P8-EXIT-DEPENDENCY",
++        "N-extra-original": b"P14-LOOP-PRECISION",
++        "N-third-call": b"USIZE-ADDITION-PRECISION",
++    }, ["A-updated-caller", "B-reverse-field"]),
++}
++negative, positives = cases[family]
++Path(parent).mkdir(parents=True, exist_ok=True)
++work = Path(tempfile.mkdtemp(prefix="negative-", dir=parent))
++
++
++def run(label, command):
++    result = subprocess.run(list(map(str, command)), capture_output=True,
++                            timeout=60)
++    (work / (label + ".stdout")).write_bytes(result.stdout)
++    (work / (label + ".stderr")).write_bytes(result.stderr)
++    return result
++
++
++def snapshot(path):
++    stat = path.stat()
++    return path.read_bytes(), stat.st_ino, stat.st_mtime_ns
++
++
++for name, code in negative.items():
++    # The promoted scalar value operations can reach the exact-memory loop
++    # boundary. These cyclic call replays still fail before emitting C17.
++    if code == b"USIZE-ADDITION-PRECISION":
++        code = b"P14-LOOP-PRECISION"
++    source = root / (name + ".nl")
++    target = work / (name + ".c")
++    absent = work / (name + ".absent.c")
++    target.write_bytes(b"CURRENT preserve rejected output\n")
++    before = snapshot(target)
++    for label, options in (
++        ("check", ["--check"]), ("stdout", []),
++        ("existing", ["--emit-c17-to", target]), ("absent", ["--emit-c17-to", absent]),
++    ):
++        result = run(name + "." + label, [compiler, *options, source])
++        assert result.returncode == 3 and not result.stdout and b"[" + code + b"]" in result.stderr, result
++    assert snapshot(target) == before
++    assert not absent.exists()
++    assert not list(work.glob(target.name + ".tmp.*"))
++    print(name, "semantic rejection/no-clobber PASS", flush=True)
++
++for name in positives:
++    source = root / (name + ".nl")
++    target = work / (name + ".c")
++    census = run(name + ".census", [injector, source, target, 0])
++    match = re.fullmatch(rb"events=(\d+) fired=0 status=0\n", census.stdout)
++    assert census.returncode == 0 and match and not census.stderr
++    total = int(match[1])
++    original = target.read_bytes()
++    original_sha = hashlib.sha256(original).hexdigest()
++    assert total > 4
++    points = sorted({1, 2, total // 2, total})
++    assert len(points) <= 4
++    for ordinal in points + ["write", "flush"]:
++        target.write_bytes(b"CURRENT preserve bytes inode mtime\n")
++        before = snapshot(target)
++        label = name + ".fault-" + str(ordinal)
++        result = run(label, [injector, source, target, ordinal])
++        match = re.fullmatch(rb"events=(\d+) fired=1 status=(\d+)\n",
++                             result.stdout)
++        assert result.returncode == 0 and match and result.stderr
++        status = int(match[2])
++        if isinstance(ordinal, str):
++            assert status == 1 and b"V0-C-OUTPUT" in result.stderr
++        else:
++            assert int(match[1]) >= ordinal
++            assert status == 1 or (
++                status == 3 and b"error(host)[P3-OUT-OF-MEMORY]" in result.stderr)
++        assert snapshot(target) == before
++        assert not list(work.glob(target.name + ".tmp.*"))
++        retry = run(label + ".retry",
++                    [compiler, "--emit-c17-to", target, source])
++        assert retry.returncode == 0 and not retry.stdout and not retry.stderr
++        assert hashlib.sha256(target.read_bytes()).hexdigest() == original_sha
++        print(name, "fault", ordinal, "census", total,
++              "no-clobber/retry PASS", flush=True)
++
++print(work, flush=True)
+diff --git a/tests/p2109/run.py b/tests/p2109/run.py
+index fb0cfc0a18391639738a9aa11c1e0d987a48ac2e..5b034b261a546a34ee5de1613010d9e0a8500de8 100644
+--- a/tests/p2109/run.py
++++ b/tests/p2109/run.py
+@@ -8,7 +8,7 @@ import runpy
+ import sys
+ from tempfile import TemporaryDirectory
+ 
+-from cases import cases
++from cases import case as scan_case, cases
+ 
+ 
+ directory = Path(__file__).resolve().parent
+@@ -121,13 +121,33 @@ def positive(compiler, probe, cc, sanitizer, path, case, support):
+ def main():
+     compiler, probe, cc, sanitizer = sys.argv[1:]
+     support = runpy.run_path(str(directory.parent / "p2095/run.py"))
++    native = runpy.run_path(str(directory.parent / "p2177/run.py"))["positive"]
+     with TemporaryDirectory() as tmp:
++        root = Path(tmp)
+         for name, source, case in cases():
+-            path = Path(tmp) / f"{name}.nl"
++            path = root / f"{name}.nl"
+             path.write_text(source)
+             if case["after"] == 0:
+                 row = positive(compiler, probe, cc, sanitizer, path, case, support)
+                 print(json.dumps(row, sort_keys=True))
++            elif case["after"] == 4:
++                # Keep the old source and its C17 outcome in cases.py. Observe
++                # the generic loop lowering with both outcomes of its guard.
++                stores = [(61, 149)]
++                if name == "extra-write":
++                    stores.append((149, 149))
++                after = dict(exit_cursor=11, last_start=14, short=0,
++                             displaced=stores[-1][0], old=stores[-1][0],
++                             current=149, sibling=212)
++                native(root / name, compiler, cc, sanitizer, source,
++                       len(stores), 0, after, branch=2, store=("tag.f0", stores))
++                _, short, _ = scan_case(name, 17, case["form"])
++                unchanged = {"tag.f0": 61, "tag.f1": 212, "exit_cursor": 17,
++                             "last_start": 14, "short": 1}
++                native(root / (name + "-short"), compiler, cc, sanitizer, short, 0, 1,
++                       unchanged, early=True, branch=1, store=("tag.f0", stores))
++                print(f"{name} strict C17/native old={after['old']} current=149 "
++                      f"sibling=212 stores={len(stores)}; short stores=0")
+             else:
+                 support["negative"](compiler, path, case["check"],
+                                     f"[{case['diagnostic']}]".encode())
+diff --git a/tests/p2112/run.py b/tests/p2112/run.py
+index 3f67804787b2f3e6f8c406c7930022a199ab7dc1..07f075da227c58b78f6d5d92e943602ee8f31055 100644
+--- a/tests/p2112/run.py
++++ b/tests/p2112/run.py
+@@ -8,7 +8,7 @@ import runpy
+ import sys
+ from tempfile import TemporaryDirectory
+ 
+-from cases import cases
++from cases import case as scan_case, cases
+ 
+ 
+ directory = Path(__file__).resolve().parent
+@@ -175,8 +175,47 @@ def positive(compiler, probe, cc, sanitizer, path, case):
+     }, sort_keys=True))
+ 
+ 
++def ordinary_scan_pair(native, root, compiler, cc, sanitizer, path, source, case):
++    name = path.stem
++    reverse = case["form"] == "reversed"
++    incoming = case["incoming"]
++    staged = case["staged"]
++    stores = [(67, staged)]
++    if incoming == "two-writes":
++        stores.append((staged, staged))
++    # The reversed comparison has different semantics. It returns at 15 < 18
++    # and reaches the normal path when the cursor is 21.
++    normal_cursor, return_cursor = (21, 15) if reverse else (15, 21)
++    _, sibling, _ = scan_case(name, 21, form=case["form"], incoming=incoming)
++    normal, terminal = (sibling, source) if reverse else (source, sibling)
++    after = dict(exit_cursor=normal_cursor, last_start=18, short=0,
++                 displaced=stores[-1][0], old=stores[-1][0],
++                 active=staged, staged=staged)
++    unchanged = {"destination.f0": 67, "destination.f1": staged,
++                 "exit_cursor": return_cursor, "last_start": 18, "short": 1}
++    if incoming == "other-original":
++        other = {"other.f0": 67, "other.f1": staged}
++        after.update(other)
++        unchanged.update(other)
++    store = ("destination.f0", stores)
++    native(root / (name + "-normal"), compiler, cc, sanitizer, normal,
++           len(stores), 0, after, branch=2, store=store)
++    native(root / (name + "-return"), compiler, cc, sanitizer, terminal,
++           0, 1, unchanged, early=True, branch=1, store=store)
++    if incoming == "other-original":
++        changed = normal.replace("let other = ModeState{active: u8(67), staged: u8(203)}",
++                                 "let other = ModeState{active: u8(67), staged: u8(121)}")
++        after.update(active=121, **{"other.f1": 121})
++        native(root / (name + "-distinguish-input"), compiler, cc, sanitizer, changed,
++               1, 0, after, branch=2, store=("destination.f0", [(67, 121)]))
++    print(f"{name} strict C17/native cursor={normal_cursor} old={stores[-1][0]} "
++          f"current={staged} sibling={staged} stores={len(stores)}; "
++          f"cursor={return_cursor} Return stores=0")
++
++
+ def main():
+     compiler, probe, cc, sanitizer = sys.argv[1:]
++    native = runpy.run_path(str(directory.parent / "p2177/run.py"))["positive"]
+     with TemporaryDirectory() as tmp:
+         root = Path(tmp)
+         for name, source, case in cases():
+@@ -184,6 +223,8 @@ def main():
+             path.write_text(source)
+             if case["c17"] == 0:
+                 positive(compiler, probe, cc, sanitizer, path, case)
++            elif case["c17"] == 4:
++                ordinary_scan_pair(native, root, compiler, cc, sanitizer, path, source, case)
+             else:
+                 support["negative"](compiler, path, case["check"],
+                                     f"[{case['diagnostic']}]".encode())
+diff --git a/tests/p2177/if_coverage.py b/tests/p2177/if_coverage.py
+index 7d2fe03cfbdc178612cb13cd9c5a6009ebfbd7f4..89e75ee122ff14c21141af49c05140ec94ed9e67 100644
+--- a/tests/p2177/if_coverage.py
++++ b/tests/p2177/if_coverage.py
+@@ -158,9 +158,13 @@ ROWS = {
+     })},
+     "p1152": {
+         "80-known-condition": finish(1, old=66, updated=137, sibling=192, old_copy=66),
++        "82-different-child-control": finish(1, result=14, copied=14, decision=1,
++                                             old=66, updated=137, sibling=192, old_copy=66),
+     },
+     "p1158": {
+         "80-known-return-control": leave(0, **{"original.f0": 83, "original.f1": 151}),
++        "82-extra-return-control": finish(1, result=16, copied=16, decision=0,
++                                          old=109, updated=182, sibling=37, old_copy=109),
+     },
+     "p1169": {
+         "81-existing-return-control": leave(0, **{"original.f0": 83, "original.f1": 151}),
+@@ -221,6 +225,12 @@ OTHER_BRANCH = {
+                                 leave(0, **{"parcel.f0": 57, "parcel.f1": 218})),
+     ("p2106", "unit-outer-write"): ("input_end = usize(146)", "input_end = usize(144)",
+                                    leave(0, **{"tag.f0": 41, "tag.f1": 207})),
++    ("p1152", "82-different-child-control"): (
++        "copied < usize(15)", "copied < usize(14)",
++        finish(1, result=14, copied=14, decision=0, old=192, updated=66, sibling=23, old_copy=192)),
++    ("p1158", "82-extra-return-control"): (
++        "copied < usize(16)", "copied < usize(17)",
++        leave(0, result=16, copied=16, decision=1, **{"original.f0": 37, "original.f1": 109})),
+ }
+ 
+ 
+diff --git a/tests/p2177/run.py b/tests/p2177/run.py
+index c1f677fcd5d01e95ab1e25ae5345505451fd08f5..7a09c1ac715defacf2d7c6ba29b88e0df76cd42b 100644
+--- a/tests/p2177/run.py
++++ b/tests/p2177/run.py
+@@ -22,7 +22,7 @@ emit, invoke = SUPPORT["emit"], SUPPORT["invoke"]
+ # An explicit Return inside an IF has a different C path from a normal
+ # function epilogue. Observe it and the stores at the point of execution.
+ RETURN = re.compile(r"^( {8,})return(?: [^;\n]*)?;$", re.M)
+-CHANGE = re.compile(r"^( +)\*nl_local_\d+ = nl_incoming_\d+;$", re.M)
++CHANGE = re.compile(r"^( +)\*(nl_local_\d+) = (nl_incoming_\d+);$", re.M)
+ MAIN = re.compile(r"^int main\(void\)\n\{\n    nl_fn_(\d+)\(\);\n", re.M)
+ LOCAL = re.compile(r"^    (?:const )?\w+ (nl_local_\d+) = ", re.M)
+ CALL = re.compile(r"^    const \w+ (nl_call_\d+) = nl_fn_\d+\(", re.M)
+@@ -166,7 +166,7 @@ P_CASES = (
+ )
+ 
+ 
+-def instrument(code, source, changes, returns, expected, early=False, branch=None):
++def instrument(code, source, changes, returns, expected, early=False, branch=None, store=None):
+     text = code.decode()
+     main = MAIN.search(text)
+     assert main, text
+@@ -200,8 +200,26 @@ def instrument(code, source, changes, returns, expected, early=False, branch=Non
+     else:
+         index = start + generated.rindex("    return;")
+     text = text[:index] + "".join(checks) + text[index:]
++    if store is None:
++        text = CHANGE.sub(lambda x: x[1] + "++seen_changes;\n" + x[0], text)
++    else:
++        place, values = store
++        root, field = place.split(".", 1)
++        assert values
++
++        def observe_store(match):
++            indent, pointer, incoming = match.groups()
++            alternatives = " || ".join(
++                f"(seen_changes == {i} && *{pointer} == {old} && {incoming} == {new})"
++                for i, (old, new) in enumerate(values)
++            )
++            return (f"{indent}if ({pointer} != &{loc[root]}.{field} || !({alternatives})) abort();\n"
++                    f"{indent}++seen_changes;\n{match[0]}")
++
++        finish = text.index("\n}\n", start)
++        observed = CHANGE.sub(observe_store, text[start:finish])
++        text = text[:start] + observed + text[finish:]
+     text = RETURN.sub(lambda x: x[1] + "++seen_exits;\n" + x[0], text)
+-    text = CHANGE.sub(lambda x: x[1] + "++seen_changes;\n" + x[0], text)
+     entry = MAIN.search(text)
+     text = (text[:entry.end()]
+             + f"    if (seen_changes != {changes} || seen_exits != {returns}) abort();\n"
+@@ -229,12 +247,12 @@ def native(folder, host, sanitizer, code, mode, expected=b""):
+ 
+ 
+ def positive(folder, compiler, host, sanitizer, source, changes, returns, expected,
+-             early=False, branch=None):
++             early=False, branch=None, store=None):
+     folder.mkdir()
+     code = emit(compiler, folder, source, True)
+     native(folder, host, sanitizer, code, "plain")
+     native(folder, host, sanitizer,
+-           instrument(code, source, changes, returns, expected, early, branch), "observed")
++           instrument(code, source, changes, returns, expected, early, branch, store), "observed")
+ 
+ 
+ def legacy(folder, compiler, host, sanitizer):

@@ -1,0 +1,101 @@
+diff --git a/tests/p1123/current.py b/tests/p1123/current.py
+index 36f8184aa0de7a1de06daefac75f6360649ab3d7..7bc6b4abe2e41ae74fe5477e24baabe2b15c9963 100644
+--- a/tests/p1123/current.py
++++ b/tests/p1123/current.py
+@@ -15,10 +15,13 @@ assert sha256(original).hexdigest() == (
+ source = original.decode()
+ assert source.count(ANCHOR) == 1
+ # The original runner still verifies every byte in freeze.json and checks all
+-# remaining old refusals and prior native results. The projection consumes
+-# one historical backend limitation in the current run.
++# remaining refusals and prior native results. Project the old flat-header
++# limitation and the current, later refusal of the writing Break.
+ current = source.replace(ANCHOR, """previous = oracle['negative'].pop('05-flat-header-control')
+ assert previous == dict(parse=0, check=0, emit=4, diagnostic='V1-BACKEND-UNSUPPORTED')
++previous = oracle['negative']['07-extra-source-continue']
++assert previous == dict(parse=0, check=3, emit=3, diagnostic='P14-LOOP-PRECISION')
++oracle['negative']['07-extra-source-continue'] = dict(previous, diagnostic='P6-JOIN-PRECISION')
+ """ + ANCHOR, 1)
+ scope = {"__file__": str(FROZEN), "__name__": "__main__"}
+ exec(compile(current, str(FROZEN) + ":#2331-current", "exec"), scope)
+diff --git a/tests/p1152/run-trial8.py b/tests/p1152/run-trial8.py
+index 80adb78dfcbd24964ac5f6378cca388690b628e4..44438c622d9aa409c2b4ffb12432de7640430699 100644
+--- a/tests/p1152/run-trial8.py
++++ b/tests/p1152/run-trial8.py
+@@ -134,8 +134,9 @@ for name, expected in oracle["positive"].items():
+ 
+ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+     if name == "82-different-child-control":
+-        # The historical precision refusal remains in observed-layers-v1.
+-        expected = {"check": 0, "emit": 4, "named": 4}
++        # The historical CHECK precision and C17 profile refusals remain in
++        # observed-layers-v1.json and oracle.json, respectively.
++        expected = {"check": 0, "emit": 0, "named": 0}
+     source = p / "sources" / (name + ".nl")
+     result = run([compiler, "--check", source], name + "-check")
+     assert result.returncode == expected["check"] and not result.stdout
+@@ -145,7 +146,7 @@ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+         assert not result.stdout
+     else:
+         assert not result.stderr
+-        if name == "80-known-condition":
++        if name in ("80-known-condition", "82-different-child-control"):
+             observe = runpy.run_path(str(p.parent / "p2177/if_coverage.py"))["observe"]
+             for host in dict.fromkeys((gcc, clang)):
+                 with tempfile.TemporaryDirectory() as observations:
+diff --git a/tests/p1158/run-current.py b/tests/p1158/run-current.py
+index d1f17dfef0b0533aa09b821a7298d61a65406fbb..f68f3b5c73dc7daae91904b21d83ec763b0fd89a 100644
+--- a/tests/p1158/run-current.py
++++ b/tests/p1158/run-current.py
+@@ -134,6 +134,11 @@ for name, expected in oracle["positive"].items():
+                 executable.unlink()
+ 
+ for name, expected in {**layers["controls"], **layers["negative"]}.items():
++    if name == "82-extra-return-control":
++        # The frozen backend refusal remains in oracle.json. A captured,
++        # unchanged Copy product can now survive the scalar loop header.
++        assert (expected["check"], expected["emit"], expected["named"]) == (0, 4, 4)
++        expected = {"check": 0, "emit": 0, "named": 0}
+     source = p / "sources" / (name + ".nl")
+     result = run([compiler, "--check", source], name + "-check")
+     assert result.returncode == expected["check"] and not result.stdout
+@@ -143,7 +148,7 @@ for name, expected in {**layers["controls"], **layers["negative"]}.items():
+         assert not result.stdout
+     else:
+         assert not result.stderr
+-        if name == "80-known-return-control":
++        if name in ("80-known-return-control", "82-extra-return-control"):
+             observe = runpy.run_path(str(p.parent / "p2177/if_coverage.py"))["observe"]
+             for host in dict.fromkeys((gcc, clang)):
+                 with tempfile.TemporaryDirectory() as observations:
+diff --git a/tests/p2177/if_coverage.py b/tests/p2177/if_coverage.py
+index 7d2fe03cfbdc178612cb13cd9c5a6009ebfbd7f4..89e75ee122ff14c21141af49c05140ec94ed9e67 100644
+--- a/tests/p2177/if_coverage.py
++++ b/tests/p2177/if_coverage.py
+@@ -158,9 +158,13 @@ ROWS = {
+     })},
+     "p1152": {
+         "80-known-condition": finish(1, old=66, updated=137, sibling=192, old_copy=66),
++        "82-different-child-control": finish(1, result=14, copied=14, decision=1,
++                                             old=66, updated=137, sibling=192, old_copy=66),
+     },
+     "p1158": {
+         "80-known-return-control": leave(0, **{"original.f0": 83, "original.f1": 151}),
++        "82-extra-return-control": finish(1, result=16, copied=16, decision=0,
++                                          old=109, updated=182, sibling=37, old_copy=109),
+     },
+     "p1169": {
+         "81-existing-return-control": leave(0, **{"original.f0": 83, "original.f1": 151}),
+@@ -221,6 +225,12 @@ OTHER_BRANCH = {
+                                 leave(0, **{"parcel.f0": 57, "parcel.f1": 218})),
+     ("p2106", "unit-outer-write"): ("input_end = usize(146)", "input_end = usize(144)",
+                                    leave(0, **{"tag.f0": 41, "tag.f1": 207})),
++    ("p1152", "82-different-child-control"): (
++        "copied < usize(15)", "copied < usize(14)",
++        finish(1, result=14, copied=14, decision=0, old=192, updated=66, sibling=23, old_copy=192)),
++    ("p1158", "82-extra-return-control"): (
++        "copied < usize(16)", "copied < usize(17)",
++        leave(0, result=16, copied=16, decision=1, **{"original.f0": 37, "original.f1": 109})),
+ }
+ 
+ 
