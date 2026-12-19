@@ -1,0 +1,542 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 5ba7ae8cd1f27737f270d7eecd76d1286cf4a33b..d91989eece2f68232953891a501c699c1df8c66d 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2730,6 +2730,14 @@ include(tests/p1455/CMakeLists.txt)
+             "${p2338_source}" "${CMAKE_CURRENT_BINARY_DIR}/p2338-${p2338_case}.c"
+             "${p2338_fault_mode}")
+     endforeach()
++    add_test(NAME p2343_loan_scalar_control.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2343/run.py"
++        $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    set(p2343_scan "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2343/scan-fault.nl")
++    add_test(NAME p2343_loan_scan_rollback.unit COMMAND p2119_owned rollback
++        "${p2343_scan}")
++    add_test(NAME p2343_loan_scan_named_output.unit COMMAND p694_fault_test
++        "${p2343_scan}" "${CMAKE_CURRENT_BINARY_DIR}/p2343-loan-scan.c" resource)
+     add_executable(packet_fork_test tests/unit/packet_fork_test.c)
+     target_link_libraries(packet_fork_test PRIVATE newlang_semantic newlang_checked_c_node)
+     target_link_options(packet_fork_test PRIVATE -Wl,--wrap=malloc -Wl,--wrap=realloc)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 9323be1fd45f7796cb7eb619cc96977d88f16e92..c253b08ba5d89b03b507bef0e1000795fc308349 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -41,6 +41,7 @@ typedef struct CopyCallFrame {
+     const struct CopyCallFrame *caller;
+     const CopyCallFunction *function;
+     const CopyCallLoan *loan;
++    const CopyCallLoan *loop_loan; /* lexical boundary of the active loop */
+     const NLScalarLoopView *loop;
+     size_t first_local, calls, arms, returns, breaks, continues, loop_returns;
+ } CopyCallFrame;
+@@ -650,7 +651,7 @@ static bool copy_call_loop_exit(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 NLCheckedNodeId id,
+                                 const NLCheckedNodeView *node, size_t depth)
+ {
+-    if (!frame->loop || frame->loan ||
++    if (!frame->loop || frame->loan != frame->loop_loan ||
+         copy_call_iteration(frame->fragment) != frame->loop->body)
+         return false;
+     const bool continuing = node->kind == NL_CHECKED_CONTINUE;
+@@ -1063,6 +1064,7 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .function = frame->function,
+                                 .loan = frame->loan,
+                                 .loop = frame->loop,
++                                .loop_loan = frame->loop_loan,
+                                 .first_local = plan->visible_count};
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+@@ -1084,7 +1086,7 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *f = frame->fragment;
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     NLScalarLoopView loop;
+-    if (!plan->world_sealed || frame->loop || frame->loan ||
++    if (!plan->world_sealed || frame->loop ||
+         !nl_ordinary_loop_result(f->context, node) ||
+         !nl_control_scalar_loop(f, id, &loop) ||
+         loop.count > NL_SEMANTIC_MAX_ENTRIES - plan->visible_count)
+@@ -1109,7 +1111,9 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+     CopyCallFrame iteration = {.fragment = loop.body,
+                                .outer = frame,
+                                .function = frame->function,
++                               .loan = frame->loan,
+                                .loop = &loop,
++                               .loop_loan = frame->loan,
+                                .first_local = plan->visible_count};
+     for (size_t i = 0; i < loop.count; ++i)
+         plan->visible[plan->visible_count++] = loop.parameter + i;
+diff --git a/src/control.c b/src/control.c
+index ddf96304878a68d4e6c09c5313b99d55655e210a..f8011a4364a2b8c94f1df4b74247f920c6f35151 100644
+--- a/src/control.c
++++ b/src/control.c
+@@ -1,4 +1,5 @@
+ #include "control.h"
++#include "copy_body_internal.h"
+ #include "h_origin_internal.h"
+ #include "integer_guard_internal.h"
+ #include "semantic_internal.h"
+@@ -1080,7 +1081,14 @@ NLCheckStatus nl_loop_header_includes(const NLLoopHeader *h,
+         return status;
+     const NLSemanticContext *a = h->entry->context, *b = state->context;
+     const Origin *o = h->entry->origin;
+-    if (state->origin != o || a->type_count != b->type_count)
++    const bool copy_slots_exact_memory = h->wide && !h->wide_memory;
++    if (state->origin != o || a->type_count > b->type_count)
++        return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++    /* An exact-memory iteration may encounter an additional local type, for
++     * example the ref produced by an element projection. It cannot replace
++     * a header type or introduce a new captured package on the backedge. */
++    if (a->type_count != b->type_count &&
++        (!copy_slots_exact_memory || !nl_copy_same_types(a, b)))
+         return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+     for (size_t i = 0; i < count; ++i) {
+         NLSemanticValueView x = a->values[h->slots[i] - 1],
+@@ -1183,8 +1191,15 @@ NLCheckStatus nl_loop_header_includes(const NLLoopHeader *h,
+             if (i >= o->values || i >= a->value_count ||
+                 !same_refs(a->values[i], v))
+                 return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+-        } else if (!flat(b, v.type))
+-            return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++        } else if (!flat(b, v.type)) {
++            /* Exact-memory loops can capture a stable Copy package (e.g. an
++             * Array or a lexical span). It is part of the entry frame, not
++             * a fresh cyclic slot or a newly surviving scoped value. */
++            if (!copy_slots_exact_memory ||
++                !b->types[v.type - 1].view.is_copy || i >= o->values ||
++                i >= a->value_count || !nl_node_value_same(a->values[i], v))
++                return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++        }
+         if (!b->types[v.type - 1].view.is_copy &&
+             (i >= o->values || i >= a->value_count ||
+              a->values[i].type != v.type || a->values[i].carrier != v.carrier ||
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index f097223eb37578a2f1902920040f355c2a66ad41..a1814f4f5986a6936d432b155d37ebd85e94c8ba 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -132,6 +132,7 @@ typedef struct Check {
+     NLCheckedResult
+         returned;      /* compatibility summary, never exit classification */
+     LoopControl *loop; /* synchronous borrowed nearest-loop context */
++    bool loan_in_loop; /* a lexical loan prevents inheriting its outer target */
+     NLControlTarget *function_target; /* borrowed active function identity */
+     size_t arm_floor;
+     bool has_arm_floor, in_match_arm;
+@@ -2893,7 +2894,7 @@ static bool path_qualifies_quantity_narrowing(Check *check, NLCheckedNodeId arg,
+ static bool ordinary_loop_control(const LoopControl *loop)
+ {
+     const Check *entry = loop ? loop->source_entry : NULL;
+-    return entry && !loop->parent && !entry->in_source_loan &&
++    return entry && !loop->parent && !entry->loan_in_loop &&
+            !entry->allocated_slice &&
+            nl_control_ordinary_loop_header(loop->header);
+ }
+@@ -2944,13 +2945,17 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+     }
+     const bool narrow_quantity =
+         source_kind == NL_TYPE_USIZE && target->kind == NL_TYPE_U8;
+-    const bool octet_quantity =
+-        narrow_quantity ||
+-        (source_kind == NL_TYPE_U8 && target->kind == NL_TYPE_USIZE);
++    const bool widen_quantity =
++        source_kind == NL_TYPE_U8 && target->kind == NL_TYPE_USIZE;
++    const bool octet_quantity = narrow_quantity || widen_quantity;
++    /* Widening uses the evaluated, independent integer package in an
++     * ordinary function, including a lexical block or loan in that body. */
++    const bool ordinary_widening =
++        widen_quantity && check->in_function_body && !check->allocated_slice;
+     /* An octet conversion in a selected scalar iteration is an ordinary
+      * value operation. Its range still has to be proved below. Descriptor
+      * selectors retain their separate current-formal contract. */
+-    const bool ordinary = local_scalar_function(check) ||
++    const bool ordinary = local_scalar_function(check) || ordinary_widening ||
+                           (octet_quantity && ordinary_loop_entry(check->loop));
+     const bool descriptor =
+         !ordinary && narrow_quantity && descriptor_selector_invocation(check);
+@@ -9563,9 +9568,13 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
+     NLCheckStatus status =
+         nl_control_state_project(loop->entry, check->context, &post);
+     if (status != NL_CHECK_OK) {
+-        fail(check, status, syntax->span, "P14-ITERATION-ESCAPE",
+-             "iteration-local responsibility/dependency cannot survive this "
+-             "edge");
++        if (status == NL_CHECK_OUT_OF_MEMORY ||
++            status == NL_CHECK_RESOURCE_LIMIT)
++            (void)host(check, status, syntax->span);
++        else
++            fail(check, status, syntax->span, "P14-ITERATION-ESCAPE",
++                 "iteration-local responsibility/dependency cannot survive "
++                 "this edge");
+         return 0;
+     }
+     /* Bind the real Break node before the owned exit is published.
+@@ -11217,7 +11226,7 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+             goto cleanup;
+         }
+     }
+-    if (loop.parent != NULL && continues != 0) {
++    if ((loop.parent || check->loan_in_loop) && continues != 0) {
+         loop_precision(check, syntax->span); /* no nested convergence claim */
+         goto cleanup;
+     }
+@@ -15162,6 +15171,7 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+     const bool saved_arm = check->has_arm_floor;
+     const size_t saved_floor = check->arm_floor;
+     const bool saved_loan = check->in_source_loan;
++    const bool saved_loan_in_loop = check->loan_in_loop;
+     const Array4ReadCheck *saved_array = check->array4_read;
+     const NLTypeId saved_array_member = check->array_read_member;
+     LoopControl *saved_loop = check->loop;
+@@ -15174,12 +15184,14 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+         array_read.loan = id;
+         check->array4_read = &array_read;
+     }
++    check->loan_in_loop |= saved_loop != NULL;
+     check->loop = NULL;
+     const NLCheckedNodeId body =
+         source_block(check, nl_syntax_node_view(s->data.loan.body));
+     check->has_arm_floor = saved_arm;
+     check->arm_floor = saved_floor;
+     check->in_source_loan = saved_loan;
++    check->loan_in_loop = saved_loan_in_loop;
+     check->array4_read = saved_array;
+     check->array_read_member = saved_array_member;
+     check->loop = saved_loop;
+diff --git a/tests/p2300/run.py b/tests/p2300/run.py
+index bd89325ea92a469deaf8acb4c828353ef9182ef6..89d02b54ebd6f8fc4b75a4f65f45656944aa889b 100644
+--- a/tests/p2300/run.py
++++ b/tests/p2300/run.py
+@@ -12,8 +12,16 @@ SUPPORT = runpy.run_path(str(HERE.parent / "p2234" / "run.py"))
+ success = SUPPORT["success"]
+ 
+ 
++def within_loan(source):
++    return source.replace(
++        "    let observed = loop (cursor = usize(8)) {",
++        "    let octet = u8(1);\n    let observed = loan_read(octet) { |scope| loop (cursor = usize(8)) {",
++    ).replace("    };\n    assert", "    } };\n    assert")
++
++
+ def positives(source):
+     yield "division-only", source, 8, 2
++    yield "loop-within-loan", within_loan(source), 8, 2
+     alias = source.replace(
+         "let quotient = usize(24) / cursor;",
+         "let divisor = cursor;\n        let quotient = usize(24) / divisor;",
+@@ -59,11 +67,8 @@ def refusals(source):
+         "continue(usize(3))", "continue(usize(3), unit)"
+     )
+     yield "mixed-unit", mixed, nonzero, 3
+-    loan = source.replace(
+-        "    let observed = loop (cursor = usize(8)) {",
+-        "    let octet = u8(1);\n    let observed = loan_read(octet) { |scope| loop (cursor = usize(8)) {",
+-    ).replace("    };\n    assert", "    } };\n    assert")
+-    yield "loop-within-loan", loan, nonzero, 3
++    yield "loan-continue-zero", within_loan(source).replace("continue(usize(3))", "continue(usize(0))"), (
++        b"P14-CONTINUE-RANGE"), 3
+     sequential = source.replace(
+         "    assert(observed == usize(8));",
+         "    let next = loop (cursor = usize(0)) {\n"
+diff --git a/tests/p2343/nested-through-loan.nl b/tests/p2343/nested-through-loan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b7b368a2a49ec3110ec904c35e21cb7852031648
+--- /dev/null
++++ b/tests/p2343/nested-through-loan.nl
+@@ -0,0 +1,18 @@
++fn count(input: Array<u8,2>, n: usize) -> usize {
++    loop (i = usize(0)) {
++        if (i < n) {
++            let inside = loan_read(input) { |root|
++                loop (j = usize(0)) {
++                    if (j < usize(2)) { continue(j + usize(1)); } else { break j; }
++                }
++            };
++            inside;
++            continue(i + usize(1));
++        } else { break i; }
++    }
++}
++fn main() -> unit {
++    let observed = count(Array<u8,2>{u8(1), u8(2)}, usize(3));
++    assert(observed == usize(3));
++    unit
++}
+diff --git a/tests/p2343/run.py b/tests/p2343/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..edcbe67dbf3dc40e62460f2c3878e0b95984aba5
+--- /dev/null
++++ b/tests/p2343/run.py
+@@ -0,0 +1,148 @@
++"""Check ordinary scalar control and actual Array reads inside lexical loans."""
++
++from pathlib import Path
++import resource
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++sys.path.insert(0, str(HERE.parent / "p2331"))
++from run import native, reject
++
++
++def count_source(mode, integer, extent):
++    limit = "n"
++    if extent:
++        limit = "len(view)" if integer == "usize" else "u32(len(view))"
++    count = 4 if extent else 5
++    zero = 4 if extent else 0
++    return f"""fn count(input: Array<u8,4>, n: {integer}) -> {integer} {{
++    loan_{mode}(input) {{ |root|
++        let view = array_span(root);
++        let limit = {limit};
++        loop (i = {integer}(0)) {{
++            if (i < limit) {{ continue(i + {integer}(1)); }} else {{ break i; }}
++        }}
++    }}
++}}
++fn main() -> unit {{
++    let input = Array<u8,4>{{u8(19), u8(37), u8(73), u8(255)}};
++    let empty = count(input, {integer}(0));
++    let full = count(input, {integer}(5));
++    assert(empty == {integer}({zero}));
++    assert(full == {integer}({count}));
++    unit
++}}
++"""
++
++
++def outer_loop_source(mode):
++    return f"""fn widen(value: u8) -> usize {{ usize(value) }}
++fn count(input: Array<u8,2>, index: usize, limit: usize) -> usize {{
++    let start = widen(loan_{mode}(input) {{ |root|
++        let view = array_span(root);
++        if (index < len(view)) {{ read(element(view, index)) }} else {{ u8(0) }}
++    }});
++    loop (i = start) {{
++        if (i < limit) {{ continue(i + usize(1)); }} else {{ break i; }}
++    }}
++}}
++fn main() -> unit {{
++    let input = Array<u8,2>{{u8(17), u8(255)}};
++    let first = count(input, usize(0), usize(19));
++    let second = count(input, usize(1), usize(19));
++    let end = count(input, usize(2), usize(19));
++    assert(first == usize(19));
++    assert(second == usize(255));
++    assert(end == usize(19));
++    unit
++}}
++"""
++
++
++def cross_loan_exit(terminator):
++    return f"""fn count(input: Array<u8,2>) -> usize {{
++    loop (i = usize(0)) {{
++        loan_read(input) {{ |root| {terminator} }}
++    }}
++}}
++fn main() -> unit {{ unit }}
++"""
++
++
++def main(compiler, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    scan = (HERE / "scan.nl").read_text()
++    with TemporaryDirectory(prefix="p2343-loan-values-") as tmp:
++        root = Path(tmp)
++
++        def case(name):
++            directory = root / name
++            directory.mkdir()
++            return directory
++
++        def source(name, text):
++            path = root / f"{name}.nl"
++            path.write_text(text)
++            return path
++
++        for name in ("scan", "scan-per-iteration-loan", "scan-fault"):
++            native(compiler, host, sanitizer, HERE / f"{name}.nl", case(name))
++
++        for mode in ("read", "write"):
++            for integer in ("usize", "u32"):
++                for extent in (False, True):
++                    name = f"{mode}-{integer}-{'extent' if extent else 'formal'}"
++                    path = source(name, count_source(mode, integer, extent))
++                    native(compiler, host, sanitizer, path, case(name))
++            name = f"{mode}-outer-loop"
++            path = source(name, outer_loop_source(mode))
++            native(compiler, host, sanitizer, path, case(name))
++
++        for name, text in (
++            ("scan-write-loan", scan.replace("loan_read(input)", "loan_write(input)", 1)),
++            ("scan-widened-marker", scan.replace("{ value == u8(73) }", "{ usize(value) == usize(73) }")),
++        ):
++            native(compiler, host, sanitizer, source(name, text), case(name))
++
++        for name, text, diagnostic in (
++            ("wrong-index", scan.replace("element(view, i)", "element(view, start)"), "SPAN-ELEMENT-BOUNDS"),
++            ("inclusive-edge", scan.replace("i < len(view)", "i <= len(view)"), "SPAN-ELEMENT-BOUNDS"),
++            ("fallthrough", scan.replace("else { break i; }", "else { unit }"), "P14-BODY-FALLTHROUGH"),
++            ("break-across-loan", cross_loan_exit("break i;"), "P14-CONTROL-CONTEXT"),
++            ("continue-across-loan", cross_loan_exit("continue(i);"), "P14-CONTROL-CONTEXT"),
++            ("nested-through-loan", (HERE / "nested-through-loan.nl").read_text(), "USIZE-ADDITION-PRECISION"),
++            ("changing-backedge", """fn count(input: Array<u8,2>, n: usize) -> usize {
++    loan_write(input) { |root|
++        let view = array_span(root);
++        loop (i = usize(0)) {
++            if (i < n) {
++                store(element(view, usize(0)), u8(97));
++                continue(i + usize(1));
++            } else { break i; }
++        }
++    }
++}
++fn main() -> unit { unit }
++""", "P14-LOOP-PRECISION"),
++            ("nonrepresentable", """fn main() -> unit {
++    let input = Array<u8,2>{u8(17), u8(23)};
++    let wide = u32(256);
++    loan_read(input) { |root| u8(wide) };
++    unit
++}
++""", "NUMERIC-CONVERSION-RANGE"),
++        ):
++            reject(compiler, source(name, text), case(name), diagnostic)
++
++        for name, diagnostic in (
++            ("array-element-escape", "P8-EXIT-DEPENDENCY"),
++            ("array-read-mode", "P3-WRITE-REF-REQUIRED"),
++        ):
++            path = HERE.parent / "p2338" / f"{name}.nl"
++            reject(compiler, path, case(name), diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2343/scan-fault.nl b/tests/p2343/scan-fault.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8ff07482c51ca98a1e5449ca3f230c444de2d097
+--- /dev/null
++++ b/tests/p2343/scan-fault.nl
+@@ -0,0 +1,17 @@
++fn find(input: Array<u8,2>) -> usize {
++    loan_read(input) { |root|
++        let view = array_span(root);
++        loop (i = usize(0)) {
++            if (i < len(view)) {
++                let value = usize(read(element(view, i)));
++                if (value == usize(73)) { break i; } else { continue(i + usize(1)); }
++            } else { break i; }
++        }
++    }
++}
++
++fn main() -> unit {
++    let found = find(Array<u8,2>{u8(31), u8(73)});
++    assert(found == usize(1));
++    unit
++}
+diff --git a/tests/p2343/scan-per-iteration-loan.nl b/tests/p2343/scan-per-iteration-loan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..fae1c915970415d8bb79d11b24edd1609904b96e
+--- /dev/null
++++ b/tests/p2343/scan-per-iteration-loan.nl
+@@ -0,0 +1,46 @@
++struct Reading { cursor: usize, value: u8 }
++
++fn is_marker(value: u8) -> bool { value == u8(73) }
++
++fn scan(input: Array<u8,4>, start: usize) -> Reading {
++    let position = loop (i = start) {
++        let next = loan_read(input) { |root|
++            let view = array_span(root);
++            if (i < len(view)) {
++                let item = read(element(view, i));
++                if (is_marker(item)) { i } else { i + usize(1) }
++            } else { i }
++        };
++        if (next == i) { break i; } else { continue(next); }
++    };
++    let value = loan_read(input) { |root|
++        let view = array_span(root);
++        if (position < len(view)) { read(element(view, position)) } else { u8(0) }
++    };
++    Reading{cursor: position, value: value}
++}
++
++fn main() -> unit {
++    let input = Array<u8,4>{u8(19), u8(37), u8(73), u8(81)};
++    let found = scan(input, usize(0));
++    let limit = scan(input, usize(4));
++    let absent = scan(input, usize(3));
++    let beyond = scan(input, usize(5));
++    let found_at = found@cursor;
++    let found_value = found@value;
++    let limit_at = limit@cursor;
++    let limit_value = limit@value;
++    let absent_at = absent@cursor;
++    let absent_value = absent@value;
++    let beyond_at = beyond@cursor;
++    let beyond_value = beyond@value;
++    assert(found_at == usize(2));
++    assert(found_value == u8(73));
++    assert(limit_at == usize(4));
++    assert(limit_value == u8(0));
++    assert(absent_at == usize(4));
++    assert(absent_value == u8(0));
++    assert(beyond_at == usize(5));
++    assert(beyond_value == u8(0));
++    unit
++}
+diff --git a/tests/p2343/scan.nl b/tests/p2343/scan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e9d943bb42458e59c1d8f150b981a22b4b49259a
+--- /dev/null
++++ b/tests/p2343/scan.nl
+@@ -0,0 +1,45 @@
++struct Reading { cursor: usize, value: u8 }
++
++fn is_marker(value: u8) -> bool { value == u8(73) }
++
++fn scan(input: Array<u8,4>, start: usize) -> Reading {
++    let position = loan_read(input) { |root|
++        let view = array_span(root);
++        loop (i = start) {
++            if (i < len(view)) {
++                let item = read(element(view, i));
++                if (is_marker(item)) { break i; } else { continue(i + usize(1)); }
++            } else { break i; }
++        }
++    };
++    let value = loan_read(input) { |root|
++        let view = array_span(root);
++        if (position < len(view)) { read(element(view, position)) } else { u8(0) }
++    };
++    Reading{cursor: position, value: value}
++}
++
++fn main() -> unit {
++    let input = Array<u8,4>{u8(19), u8(37), u8(73), u8(81)};
++    let found = scan(input, usize(0));
++    let limit = scan(input, usize(4));
++    let absent = scan(input, usize(3));
++    let beyond = scan(input, usize(5));
++    let found_at = found@cursor;
++    let found_value = found@value;
++    let limit_at = limit@cursor;
++    let limit_value = limit@value;
++    let absent_at = absent@cursor;
++    let absent_value = absent@value;
++    let beyond_at = beyond@cursor;
++    let beyond_value = beyond@value;
++    assert(found_at == usize(2));
++    assert(found_value == u8(73));
++    assert(limit_at == usize(4));
++    assert(limit_value == u8(0));
++    assert(absent_at == usize(4));
++    assert(absent_value == u8(0));
++    assert(beyond_at == usize(5));
++    assert(beyond_value == u8(0));
++    unit
++}
