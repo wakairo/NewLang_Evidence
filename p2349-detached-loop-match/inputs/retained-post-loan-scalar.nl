@@ -1,0 +1,27 @@
+sum Cell { Skip, Octet(u8) }
+fn decode(cells: Array<Cell,2>, start: usize) -> u8 {
+    loop (offset = start) {
+        let token = loan_read(cells) { |root|
+            let window = array_span(root);
+            if (offset < len(window)) {
+                match read(element(window, offset)) {
+                    Skip => { u8(0) },
+                    Octet(value) => { value },
+                }
+            } else { u8(0) }
+        };
+        let byte = token;
+        if (offset < usize(2)) {
+            if (byte == u8(0)) { continue(offset + usize(1)); }
+            else { break byte; }
+        } else { break u8(229); }
+    }
+}
+fn main() -> unit {
+    let cells = Array<Cell,2>{Cell::Skip, Cell::Octet(u8(113))};
+    let value = decode(cells, usize(0));
+    let short = decode(cells, usize(2));
+    assert(value == u8(113));
+    assert(short == u8(229));
+    unit
+}

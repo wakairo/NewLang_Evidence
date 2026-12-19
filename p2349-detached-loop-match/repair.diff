@@ -1,0 +1,186 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 0b29affa0c54330bf12e30620aea1b8e7f8c3aef..ba95cf9ee9bffa173968ec881dd8028a1fdcdd6c 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1235,7 +1235,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     NLTypeId type = input->type;
+     const bool array_value_match = !borrowed && frame->loan;
+     const bool loop_value_match =
+-        array_value_match && frame->loop && frame->loan == frame->loop_loan;
++        !borrowed && frame->loop && frame->loan == frame->loop_loan;
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+             !copy_call_reference(plan, frame, input, &value) ||
+@@ -1245,9 +1245,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         type = mode.target;
+         plan->uses_sum = true;
+-    } else if ((array_value_match &&
+-                (!frame->loan->array_read_loan ||
+-                 match->normal_arms != match->item_count)) ||
++    } else if ((array_value_match && !frame->loan->array_read_loan) ||
++               ((array_value_match || loop_value_match) &&
++                match->normal_arms != match->item_count) ||
+                !copy_call_expression(plan, frame, match->initializer,
+                                      depth + 1) ||
+                !copy_call_package(f->context, type, input->results[0].value, 0,
+@@ -1283,7 +1283,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             seen[root->variant - 1] ||
+             nl_control_exits_count(arm->loop_returns))
+             return false;
+-        if ((borrowed || array_value_match) &&
++        if ((borrowed || array_value_match || loop_value_match) &&
+             (arm->result_match_parent != f || arm->result_match_node != id ||
+              arm->result_match_arm_index != i || root->terminates))
+             return false;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 47a17c97f25ebf1075cad0e3b917e3f374ba52d9..7c558372fece5e5b60fa7ae3c75b34dff3d5a3a4 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -13000,18 +13000,17 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "P6-NESTED-MATCH", "nested match needs an ordinary Copy sum");
+         return 0;
+     }
+-    /* A fixed Array read loan can enclose an ordinary match on a detached
+-     * Copy sum. The actual package and each arm's frame are checked below. */
+-    const bool array_value_match = !check->allocated_slice &&
+-                                   check->array_read_loan &&
+-                                   value.carrier == NL_CARRIER_LOOSE &&
+-                                   nl_ordinary_sum_package(c, type, input);
+-    const bool loop_value_match = result_match && !borrowed &&
+-                                  array_value_match &&
+-                                  ordinary_loop_control(check->loop);
+-    if (result_match && !borrowed &&
+-        ((check->loop && !loop_value_match) ||
+-         (check->in_source_loan && !array_value_match))) {
++    /* A detached Copy sum can rejoin the current ordinary iteration after
++     * the loan that supplied it has closed. An active loan must still be
++     * an eligible fixed Array read loan. */
++    const bool detached_match = result_match && !borrowed;
++    const bool loop_value_match = detached_match && check->loop != NULL;
++    if (detached_match && (check->in_source_loan || loop_value_match) &&
++        ((check->in_source_loan &&
++          (check->allocated_slice || !check->array_read_loan)) ||
++         (loop_value_match && !ordinary_loop_control(check->loop)) ||
++         value.carrier != NL_CARRIER_LOOSE ||
++         !nl_ordinary_sum_package(c, type, input))) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "RESULT-MATCH-PROFILE",
+              "Copy sum match needs an unloaned function body or an eligible "
+@@ -13301,14 +13300,14 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         if (body == 0)
+             goto failure;
+         /* A value match inside the active loop rejoins the current iteration.
+-         * Its forked arms cannot add exits to the enclosing loop. */
++         * Each forked arm must complete normally in that frame. */
+         if (loop_value_match &&
+             (branch.terminated ||
+              nl_control_exits_count(branch.artifact->exits) ||
+              nl_control_exits_count(branch.artifact->loop_returns))) {
+             fail(&branch, NL_CHECK_SEMANTIC_UNSUPPORTED, a->span,
+                  "RESULT-MATCH-PROFILE",
+-                 "Copy sum match in an Array read loop requires normal arms");
++                 "Copy sum match in an ordinary loop requires normal arms");
+             goto failure;
+         }
+         if (borrowed &&
+diff --git a/tests/p2349/loop-match-after-loan.nl b/tests/p2349/loop-match-after-loan.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..c61b4feaf5027dc8d894d572d8e5c070c166acd3
+--- /dev/null
++++ b/tests/p2349/loop-match-after-loan.nl
+@@ -0,0 +1,30 @@
++sum Cell { Skip, Octet(u8) }
++fn decode(cells: Array<Cell,2>, start: usize) -> u8 {
++    loop (offset = start) {
++        let token = loan_read(cells) { |root|
++            let window = array_span(root);
++            if (offset < len(window)) {
++                match read(element(window, offset)) {
++                    Skip => { Option<u8>::None },
++                    Octet(value) => { Option<u8>::Some(value) },
++                }
++            } else { Option<u8>::None }
++        };
++        let byte = match token {
++            None => { u8(0) },
++            Some(present) => { present },
++        };
++        if (offset < usize(2)) {
++            if (byte == u8(0)) { continue(offset + usize(1)); }
++            else { break byte; }
++        } else { break u8(229); }
++    }
++}
++fn main() -> unit {
++    let cells = Array<Cell,2>{Cell::Skip, Cell::Octet(u8(113))};
++    let value = decode(cells, usize(0));
++    let short = decode(cells, usize(2));
++    assert(value == u8(113));
++    assert(short == u8(229));
++    unit
++}
+diff --git a/tests/p2349/run.py b/tests/p2349/run.py
+index b1b33a0cb90649f2fc93a1542ee20c32a901c0a5..58d832b14ebdea6b548ff789ce561580aa22241c 100644
+--- a/tests/p2349/run.py
++++ b/tests/p2349/run.py
+@@ -20,7 +20,7 @@ def replace_once(text, before, after):
+ 
+ def decoder_bounds(code):
+     decoder = re.search(
+-        r"^static nl_type_\d+ nl_fn_\d+\(const nl_type_\d+ (nl_local_\d+), "
++        r"^static (?:nl_type_\d+|uint8_t) nl_fn_\d+\(const nl_type_\d+ (nl_local_\d+), "
+         r"const size_t (nl_local_\d+)\)\n\{\n",
+         code, re.M,
+     )
+@@ -77,7 +77,7 @@ static void finish(void) {{
+     return (observer + code).encode()
+ 
+ 
+-def observe_sum_loop_reads(code):
++def observe_sum_loop_reads(code, end_cursor):
+     code = code.decode()
+     array, cursor, start, end = decoder_bounds(code)
+ 
+@@ -89,10 +89,10 @@ def observe_sum_loop_reads(code):
+     body, sites = re.subn(r"(?m)^( +)const nl_type_\d+ nl_read_\d+ = \*(nl_span_\d+);$",
+                          check_read, code[start:end])
+     assert sites == 1
+-    body, exits = re.subn(r"(?m)^    return nl_local_\d+;$",
++    body, exits = re.subn(r"(?m)^    return nl_(?:local|loop_value)_\d+;$",
+                          lambda m: "    if (reads != expected) abort();\n" + m[0], body)
+     assert exits == 1
+-    begin = (f"    if (++scan_calls > 2 || {cursor} != (scan_calls == 1 ? 0 : 3)) abort();\n"
++    begin = (f"    if (++scan_calls > 2 || {cursor} != (scan_calls == 1 ? 0 : {end_cursor})) abort();\n"
+              "    size_t reads = 0;\n"
+              "    const size_t expected = scan_calls == 1 ? 2 : 0;\n")
+     code = code[:start] + begin + body + code[end:]
+@@ -136,9 +136,27 @@ def main(compiler, host, sanitizer):
+         iteration = case("loop-copy-sum")
+         positive(compiler, host, sanitizer, loop, iteration)
+         code = (iteration / "generated.c").read_bytes()
+-        NATIVE_C(host, sanitizer, iteration, "observed", observe_sum_loop_reads(code), [])
++        NATIVE_C(host, sanitizer, iteration, "observed", observe_sum_loop_reads(code, 3), [])
+         positive(compiler, host, sanitizer, HERE / "loop-call-sum.nl", case("loop-call-sum"))
+ 
++        after_loan = HERE / "loop-match-after-loan.nl"
++        after_loan_output = case(after_loan.stem)
++        positive(compiler, host, sanitizer, after_loan, after_loan_output)
++        generated = (after_loan_output / "generated.c").read_bytes()
++        NATIVE_C(host, sanitizer, after_loan_output, "observed",
++                 observe_sum_loop_reads(generated, 2), [])
++        after_loan_source = after_loan.read_text()
++        copied = replace_once(after_loan_source, "let byte = match token",
++                              "let detached = token;\n        let byte = match detached")
++        positive(compiler, host, sanitizer, source("post-loan-copy", copied), case("post-loan-copy"))
++        for name, original_arm, moved_exit in (
++            ("post-loan-break", "Some(present) => { present }", "Some(present) => { break present; }"),
++            ("post-loan-continue", "None => { u8(0) }", "None => { continue(usize(2)); }"),
++        ):
++            early = replace_once(after_loan_source, original_arm, moved_exit)
++            negative(compiler, source(name, early), case(name), "RESULT-MATCH-PROFILE",
++                     b"requires normal arms")
++
+         fault = (HERE / "loop-fault.nl").read_text()
+         singleton = fault.replace("Array<Option<u8>,2>", "Array<Option<u8>,1>")
+         singleton = replace_once(singleton, "Option<u8>::None, Option<u8>::Some(u8(83))",

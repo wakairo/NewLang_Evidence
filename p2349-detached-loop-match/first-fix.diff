@@ -1,0 +1,86 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 0b29affa0c54330bf12e30620aea1b8e7f8c3aef..ba95cf9ee9bffa173968ec881dd8028a1fdcdd6c 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1235,7 +1235,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     NLTypeId type = input->type;
+     const bool array_value_match = !borrowed && frame->loan;
+     const bool loop_value_match =
+-        array_value_match && frame->loop && frame->loan == frame->loop_loan;
++        !borrowed && frame->loop && frame->loan == frame->loop_loan;
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+             !copy_call_reference(plan, frame, input, &value) ||
+@@ -1245,9 +1245,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         type = mode.target;
+         plan->uses_sum = true;
+-    } else if ((array_value_match &&
+-                (!frame->loan->array_read_loan ||
+-                 match->normal_arms != match->item_count)) ||
++    } else if ((array_value_match && !frame->loan->array_read_loan) ||
++               ((array_value_match || loop_value_match) &&
++                match->normal_arms != match->item_count) ||
+                !copy_call_expression(plan, frame, match->initializer,
+                                      depth + 1) ||
+                !copy_call_package(f->context, type, input->results[0].value, 0,
+@@ -1283,7 +1283,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             seen[root->variant - 1] ||
+             nl_control_exits_count(arm->loop_returns))
+             return false;
+-        if ((borrowed || array_value_match) &&
++        if ((borrowed || array_value_match || loop_value_match) &&
+             (arm->result_match_parent != f || arm->result_match_node != id ||
+              arm->result_match_arm_index != i || root->terminates))
+             return false;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 47a17c97f25ebf1075cad0e3b917e3f374ba52d9..7c558372fece5e5b60fa7ae3c75b34dff3d5a3a4 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -13000,18 +13000,17 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+              "P6-NESTED-MATCH", "nested match needs an ordinary Copy sum");
+         return 0;
+     }
+-    /* A fixed Array read loan can enclose an ordinary match on a detached
+-     * Copy sum. The actual package and each arm's frame are checked below. */
+-    const bool array_value_match = !check->allocated_slice &&
+-                                   check->array_read_loan &&
+-                                   value.carrier == NL_CARRIER_LOOSE &&
+-                                   nl_ordinary_sum_package(c, type, input);
+-    const bool loop_value_match = result_match && !borrowed &&
+-                                  array_value_match &&
+-                                  ordinary_loop_control(check->loop);
+-    if (result_match && !borrowed &&
+-        ((check->loop && !loop_value_match) ||
+-         (check->in_source_loan && !array_value_match))) {
++    /* A detached Copy sum can rejoin the current ordinary iteration after
++     * the loan that supplied it has closed. An active loan must still be
++     * an eligible fixed Array read loan. */
++    const bool detached_match = result_match && !borrowed;
++    const bool loop_value_match = detached_match && check->loop != NULL;
++    if (detached_match && (check->in_source_loan || loop_value_match) &&
++        ((check->in_source_loan &&
++          (check->allocated_slice || !check->array_read_loan)) ||
++         (loop_value_match && !ordinary_loop_control(check->loop)) ||
++         value.carrier != NL_CARRIER_LOOSE ||
++         !nl_ordinary_sum_package(c, type, input))) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "RESULT-MATCH-PROFILE",
+              "Copy sum match needs an unloaned function body or an eligible "
+@@ -13301,14 +13300,14 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         if (body == 0)
+             goto failure;
+         /* A value match inside the active loop rejoins the current iteration.
+-         * Its forked arms cannot add exits to the enclosing loop. */
++         * Each forked arm must complete normally in that frame. */
+         if (loop_value_match &&
+             (branch.terminated ||
+              nl_control_exits_count(branch.artifact->exits) ||
+              nl_control_exits_count(branch.artifact->loop_returns))) {
+             fail(&branch, NL_CHECK_SEMANTIC_UNSUPPORTED, a->span,
+                  "RESULT-MATCH-PROFILE",
+-                 "Copy sum match in an Array read loop requires normal arms");
++                 "Copy sum match in an ordinary loop requires normal arms");
+             goto failure;
+         }
+         if (borrowed &&
