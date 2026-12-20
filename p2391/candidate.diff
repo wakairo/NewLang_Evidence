@@ -1,0 +1,2460 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 44932ea9ae411550025bf8a1671fbd6a71308571..c67e501735194fdb4d7837585258e2862e693b2a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2781,6 +2781,17 @@ include(tests/p1455/CMakeLists.txt)
+         add_test(NAME p2383_${p2383_case}_named_output.unit COMMAND p694_fault_test
+             "${p2383_input}" "${CMAKE_CURRENT_BINARY_DIR}/p2383-${p2383_case}.c" resource)
+     endforeach()
++    add_test(NAME p2391_composed_exact_grants.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2391/run.py"
++        $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2391_two_calls_receipts.unit COMMAND p2383_receipt
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2391/repeat.nl" 2)
++    set(p2391_fault_input "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2391/fault.nl")
++    add_test(NAME p2391_two_resources_rollback.unit COMMAND p2119_owned rollback
++        "${p2391_fault_input}")
++    add_test(NAME p2391_two_resources_named_output.unit COMMAND p694_fault_test
++        "${p2391_fault_input}"
++        "${CMAKE_CURRENT_BINARY_DIR}/p2391-fault.c" resource)
+     add_test(NAME p2353_copy_break.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2353/run.py"
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index fea7f17a53f9f053bf8a8e7d175be2040eefac58..ada33112ffa36bff5b0b5d8d8fdde83b56ff6839 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -16,16 +16,17 @@ typedef struct {
+ 
+ typedef struct {
+     NLSymbolId visible[NL_SEMANTIC_MAX_ENTRIES];
++    bool grant_ref[NL_SEMANTIC_MAX_ENTRIES];
+     size_t visible_count;
+     CopyCallFunction functions[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS];
+     size_t count, entry_function;
+     NLTypeId sum_types[NL_SEMANTIC_MAX_ENTRIES];
+     size_t sum_count;
+     NLTypeId unit, u8, u16, byte, usize, boolean;
+-    GrantEmitter *grant;
++    const NLCheckedFragment *entry;
+     bool uses_usize, uses_product, uses_sum, uses_array, uses_bool_layout;
+     bool world_sealed;
+-    bool uses_assertion, uses_division_trap, range_oom;
++    bool uses_assertion, uses_division_trap, range_oom, uses_grants;
+     bool assume_contracts;
+ } CopyCallPlan;
+ 
+@@ -45,6 +46,7 @@ typedef struct CopyCallFrame {
+     const CopyCallLoan *loop_loan; /* lexical boundary of the active loop */
+     const NLScalarLoopView *loop;
+     size_t first_local, calls, arms, returns, breaks, continues, loop_returns;
++    bool allocated;
+ } CopyCallFrame;
+ 
+ static size_t copy_call_exits(const CopyCallFrame *frame)
+@@ -52,6 +54,32 @@ static size_t copy_call_exits(const CopyCallFrame *frame)
+     return frame->returns + frame->breaks + frame->continues;
+ }
+ 
++static void copy_call_remember(CopyCallPlan *plan, NLSymbolId symbol)
++{
++    plan->grant_ref[plan->visible_count] = false;
++    plan->visible[plan->visible_count++] = symbol;
++}
++
++static bool copy_grant_reference(const CopyCallPlan *plan,
++                                 const CopyCallFrame *frame,
++                                 const NLCheckedNodeView *ref)
++{
++    if (!frame->allocated || !ref)
++        return false;
++    if (ref->kind == NL_CHECKED_REF_FROM_PTR)
++        return true;
++    if (ref->kind != NL_CHECKED_IDENTIFIER)
++        return false;
++    size_t last = plan->visible_count;
++    for (; frame && frame->allocated; frame = frame->outer) {
++        for (size_t i = frame->first_local; i < last; ++i)
++            if (plan->visible[i] == ref->symbol)
++                return plan->grant_ref[i];
++        last = frame->first_local;
++    }
++    return false;
++}
++
+ static bool copy_call_context(const NLSemanticContext *c)
+ {
+     return c && c->functions && c->types &&
+@@ -82,6 +110,50 @@ static bool copy_call_scalar(const CopyCallPlan *plan,
+                     copy_call_integer_type(context, type));
+ }
+ 
++static bool copy_grant_bundle(const NLSemanticContext *c, NLTypeId type)
++{
++    return type && type <= c->type_count &&
++           c->types[type - 1].one_backing_target;
++}
++
++/* Slot and authority values use the real backing handle inside an
++ * authenticated allocation arm. They never become ordinary actuals. */
++static bool copy_grant_handle(const NLSemanticContext *c, NLTypeId type)
++{
++    NLSemanticTypeView t;
++    return nl_semantic_type_view(c, type, &t) &&
++           (t.kind == NL_TYPE_ALLOCATION || t.kind == NL_TYPE_STORAGE ||
++            (t.kind == NL_TYPE_SLOT && nl_allocated_copy_type(c, t.target)));
++}
++
++static bool copy_grant_package(const NLSemanticContext *c,
++                               const NLCheckedNodeView *node,
++                               NLSemanticValueView *value)
++{
++    return node->result_count == 1 && node->results[0].type == node->type &&
++           nl_semantic_value_view(c, node->results[0].value, value) &&
++           value->type == node->type;
++}
++
++/* A checked pointer to an explicit typed root carries the grant handle.
++ * The root's identity remains in the world after its lifetime ends. */
++static bool copy_grant_pointer(const NLCheckedFragment *f,
++                               const NLCheckedNodeView *node)
++{
++    NLSemanticTypeView type;
++    NLSemanticValueView value;
++    NLSemanticPlaceView root;
++    return nl_semantic_type_view(f->context, node->type, &type) &&
++           type.kind == NL_TYPE_PTR &&
++           nl_allocated_copy_type(f->context, type.target) &&
++           copy_grant_package(f->context, node, &value) &&
++           !value.reference_count &&
++           value.reference.provenance == NL_PROVENANCE_VALID &&
++           nl_semantic_place_view(f->context, value.reference.place, &root) &&
++           root.type == type.target && root.independent_root &&
++           !root.implicit_local && !root.parent_aggregate && !root.parent_sum;
++}
++
+ static bool copy_call_layout(const NLSemanticContext *c, NLTypeId type,
+                              NLNominalLayout *layout)
+ {
+@@ -268,6 +340,13 @@ static bool copy_call_value(const CopyCallPlan *plan,
+     NLSemanticValueView view;
+     if (!node || node->terminates)
+         return false;
++    if (frame->allocated &&
++        (copy_grant_bundle(f->context, node->type) ||
++         copy_grant_handle(f->context, node->type) ||
++         copy_grant_pointer(f, node) ||
++         node->type == nl_semantic_domain_type(f->context) ||
++         copy_grant_reference(plan, frame, node)))
++        return copy_grant_package(f->context, node, &view);
+     if (node->type == plan->unit && !node->result_count)
+         return !node->results[0].value;
+     if (node->type == plan->unit)
+@@ -567,7 +646,7 @@ static bool copy_call_receive(CopyCallPlan *plan, const CopyCallFrame *frame,
+         copy_call_visible(plan, frame, symbol) ||
+         !predicate_name(f, receiver->name, binding->name))
+         return false;
+-    plan->visible[plan->visible_count++] = symbol;
++    copy_call_remember(plan, symbol);
+     return true;
+ }
+ 
+@@ -582,9 +661,14 @@ static bool copy_call_binding(CopyCallPlan *plan, const CopyCallFrame *frame,
+         if (item->argument_count != 1 || !receiver || receiver->next_argument ||
+             receiver->symbol != item->symbol)
+             return false;
+-        if (init->result_count == 1)
+-            return copy_call_receive(plan, frame, receiver, init->type,
+-                                     init->results[0].value);
++        if (init->result_count == 1) {
++            const bool ref = copy_grant_reference(plan, frame, init);
++            if (!copy_call_receive(plan, frame, receiver, init->type,
++                                   init->results[0].value))
++                return false;
++            plan->grant_ref[plan->visible_count - 1] = ref;
++            return true;
++        }
+         /* CHECK gives a zero-result unit expression its unit package when
+          * binding it. The receiver still identifies the exact lexical slot. */
+         if (!plan->world_sealed || init->type != plan->unit ||
+@@ -599,8 +683,12 @@ static bool copy_call_binding(CopyCallPlan *plan, const CopyCallFrame *frame,
+                copy_call_receive(plan, frame, receiver, plan->unit, value);
+     }
+     NLSemanticValueView product;
+-    if (!copy_call_product(f->context, init->type, init->results[0].value,
+-                           &product) ||
++    const bool grant =
++        frame->allocated && copy_grant_bundle(f->context, init->type);
++    if (!(grant ? copy_grant_package(f->context, init, &product) &&
++                      product.field_count == 2
++                : copy_call_product(f->context, init->type,
++                                    init->results[0].value, &product)) ||
+         item->argument_count != product.field_count)
+         return false;
+     bool seen[NL_SEMANTIC_MAX_FIELDS] = {false};
+@@ -711,6 +799,8 @@ static bool copy_call_item_input(CopyCallPlan *plan, CopyCallFrame *frame,
+     NLSemanticTypeView type;
+     if (item->kind == NL_CHECKED_BINDING &&
+         copy_call_ref_type(frame->fragment->context, value->type, &type)) {
++        if (copy_grant_reference(plan, frame, value))
++            return copy_call_expression(plan, frame, item->initializer, depth);
+         if (value->kind == NL_CHECKED_SPAN_ELEMENT)
+             return copy_call_span_operation(plan, frame, item->initializer,
+                                             depth);
+@@ -807,6 +897,70 @@ static bool copy_call_block(CopyCallPlan *plan, CopyCallFrame *frame,
+            (terminates || root->tail || root->type == plan->unit);
+ }
+ 
++/* The site owns its two post-worlds even for repeated calls to its source. */
++static bool copy_call_grant_match(CopyCallPlan *plan, CopyCallFrame *frame,
++                                  NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *trial = nl_checked_node_view(f, node->initializer);
++    NLSemanticTypeView allocated;
++    const NLCheckedFragment *arms[2];
++    if (!plan->world_sealed || !trial || !trial->allocation_trial ||
++        node->initializer >= id || node->item_count != 2 ||
++        node->normal_arms != 2 || !node->normal_frame_unchanged ||
++        node->captured_frame_closed ||
++        !nl_allocated_copy_type(f->context, trial->allocation_target) ||
++        !nl_semantic_type_view(f->context, trial->allocation_target,
++                               &allocated) ||
++        allocated.size != trial->allocation_size ||
++        allocated.alignment != trial->allocation_alignment ||
++        !nl_h_origin_copy_arms(plan->entry, f, id, arms))
++        return false;
++
++    plan->uses_grants = true;
++    plan->uses_product |=
++        nl_ordinary_copy_product_type(f->context, trial->allocation_target);
++    plan->uses_usize |= trial->allocation_target == plan->usize;
++    frame->arms += 2;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = arms[i];
++        const NLCheckedNodeView *root = nl_checked_node_view(arm, arm->root);
++        const NLCheckedNodeView *block = nl_checked_node_view(arm, root->tail);
++        if (!block || block->kind != NL_CHECKED_BLOCK || root->terminates ||
++            !root->normal_frame_unchanged || root->type != node->type ||
++            root->type != block->type ||
++            root->result_count != node->result_count ||
++            root->result_count != block->result_count ||
++            !copy_call_same_result(root->results[0], block->results[0]) ||
++            nl_control_exits_count(arm->exits) ||
++            nl_control_exits_count(arm->loop_returns))
++            return false;
++        CopyCallFrame branch = {.fragment = arm,
++                                .outer = frame,
++                                .function = frame->function,
++                                .first_local = plan->visible_count,
++                                .allocated = frame->allocated || i == 1};
++        if (i) {
++            NLSemanticBindingView binding;
++            if (plan->visible_count == NL_SEMANTIC_MAX_ENTRIES ||
++                !nl_semantic_binding_view(arm->context, root->symbol,
++                                          &binding) ||
++                !copy_grant_bundle(arm->context, binding.type))
++                return false;
++            copy_call_remember(plan, root->symbol);
++        } else if (root->symbol) {
++            return false;
++        }
++        if (!copy_call_block(plan, &branch, block, depth + 1) ||
++            branch.calls > arm->body_count || branch.arms > arm->arm_count ||
++            copy_call_exits(&branch))
++            return false;
++        plan->visible_count = branch.first_local;
++    }
++    return true;
++}
++
+ static bool copy_call_body(CopyCallPlan *plan, CopyCallFrame *frame,
+                            CopyCallFunction *fn, const NLCheckedNodeView *call,
+                            size_t depth)
+@@ -921,6 +1075,9 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+         decl->count != decl->body->count ||
+         decl->count > NL_SEMANTIC_MAX_PARAMETERS ||
+         (decl->count && !decl->parameters) || decl->result != call->type ||
++        copy_grant_handle(c, call->type) || copy_grant_bundle(c, call->type) ||
++        call->type == nl_semantic_domain_type(c) ||
++        copy_grant_pointer(f, call) ||
+         nl_ordinary_integer_pointer_type(c, call->type, &pointer) ||
+         decl->caller_effects || decl->hidden_dependencies ||
+         decl->owner_receiver || decl->owner_producer ||
+@@ -936,6 +1093,11 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+         if (!actual || arg == id ||
+             actual->parameter_type != decl->parameters[i] ||
+             actual->type != decl->parameters[i] ||
++            copy_grant_handle(c, actual->type) ||
++            copy_grant_bundle(c, actual->type) ||
++            actual->type == nl_semantic_domain_type(c) ||
++            copy_grant_pointer(f, actual) ||
++            copy_grant_reference(plan, frame, actual) ||
+             nl_ordinary_integer_pointer_type(c, actual->type, &pointer))
+             return false;
+         const bool materialized_unit = actual->type == plan->unit &&
+@@ -989,26 +1151,13 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     CopyCallFrame entered = {
+         .fragment = body, .caller = frame, .first_local = plan->visible_count};
+     for (size_t i = 0; i < decl->count; ++i)
+-        plan->visible[plan->visible_count++] = first + i;
++        copy_call_remember(plan, first + i);
+     CopyCallFunction fn = {.id = call->function,
+                            .body = body,
+                            .declaration = decl,
+                            .first_formal = first};
+     entered.function = &fn;
+-    if (plan->grant && plan->grant->helper.body == body) {
+-        for (size_t i = 0; i < decl->count; ++i) {
+-            const NLTypeId t = decl->parameters[i];
+-            if (t != plan->unit && !nl_ordinary_copy_member_type(c, t) &&
+-                !nl_ordinary_copy_sum_type(c, t))
+-                return false;
+-        }
+-        if (!grant_helper_body(plan->grant, body, call))
+-            return false;
+-        plan->uses_product |= plan->grant->uses_product;
+-        plan->uses_sum |= plan->grant->uses_sum;
+-        plan->uses_assertion |= plan->grant->uses_assertion;
+-        plan->uses_usize = true;
+-    } else if (!copy_call_body(plan, &entered, &fn, call, depth + 1))
++    if (!copy_call_body(plan, &entered, &fn, call, depth + 1))
+         return false;
+     plan->visible_count = entered.first_local;
+     /* All invocations above are checked even though identical registered
+@@ -1079,6 +1228,7 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .loan = frame->loan,
+                                 .loop = frame->loop,
+                                 .loop_loan = frame->loop_loan,
++                                .allocated = frame->allocated,
+                                 .first_local = plan->visible_count};
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+@@ -1143,7 +1293,7 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+                                .loop_loan = frame->loan,
+                                .first_local = plan->visible_count};
+     for (size_t i = 0; i < loop.count; ++i)
+-        plan->visible[plan->visible_count++] = loop.parameter + i;
++        copy_call_remember(plan, loop.parameter + i);
+     const bool valid = copy_call_block(plan, &iteration, root, depth + 1) &&
+                        iteration.arms <= loop.body->arm_count &&
+                        iteration.calls <= loop.body->body_count &&
+@@ -1336,6 +1486,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .loop = loop_value_match ? frame->loop : NULL,
+                                 .loop_loan =
+                                     loop_value_match ? frame->loop_loan : NULL,
++                                .allocated = frame->allocated,
+                                 .first_local = plan->visible_count};
+         /* The implicit payload scope adds a reference without opening a
+          * source loan. Keep the eligibility of the nearest lexical loan. */
+@@ -1358,7 +1509,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                 return false;
+             if (borrowed)
+                 branch.loan = &payload_scope;
+-            plan->visible[plan->visible_count++] = root->symbol;
++            copy_call_remember(plan, root->symbol);
+         }
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+@@ -2111,6 +2262,152 @@ static bool copy_call_byte_producer(CopyCallPlan *plan, CopyCallFrame *frame,
+     return gate_numeric_conversion(f, id, &check);
+ }
+ 
++static bool copy_grant_identifier(const CopyCallPlan *plan,
++                                  const CopyCallFrame *frame,
++                                  const NLCheckedNodeView *node)
++{
++    const NLSemanticContext *c = frame->fragment->context;
++    if (!frame->allocated || !(copy_grant_handle(c, node->type) ||
++                               copy_grant_pointer(frame->fragment, node) ||
++                               copy_grant_bundle(c, node->type) ||
++                               node->type == nl_semantic_domain_type(c) ||
++                               copy_grant_reference(plan, frame, node)))
++        return false;
++    const NLCheckedFragment *owner =
++        copy_call_visible(plan, frame, node->symbol);
++    NLSemanticBindingView actual, declared;
++    return owner && nl_semantic_binding_view(c, node->symbol, &actual) &&
++           nl_semantic_binding_view(owner->context, node->symbol, &declared) &&
++           actual.type == node->type && declared.type == actual.type &&
++           declared.place == actual.place && actual.value == declared.value;
++}
++
++static bool copy_grant_domain_loan(const NLCheckedFragment *f,
++                                   const NLCheckedNodeView *node)
++{
++    NLSemanticBindingView source;
++    return node->loan.domain && !node->loan.from_ptr &&
++           nl_semantic_binding_view(f->context, node->loan.source, &source) &&
++           source.type == nl_semantic_domain_type(f->context);
++}
++
++static bool copy_call_grant_loan(CopyCallPlan *plan, CopyCallFrame *frame,
++                                 const NLCheckedNodeView *node, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLCheckedLoanPlan *loan = &node->loan;
++    const NLCheckedNodeView *body = nl_checked_node_view(f, node->initializer);
++    NLSemanticScopeView scope;
++    if (!frame->allocated || loan->access != NL_ACCESS_READ ||
++        !loan->body_nonescape_proved || !loan->normal_result_forwarded ||
++        !copy_call_visible(plan, frame, loan->source) ||
++        !nl_semantic_scope_view(f->context, loan->scope, &scope) ||
++        scope.active || !body || body->kind != NL_CHECKED_BLOCK ||
++        body->terminates || body->type != node->type ||
++        body->result_count != node->result_count ||
++        !copy_call_same_result(body->results[0], node->results[0]))
++        return false;
++    CopyCallLoan active = {.node = node, .outer = frame->loan};
++    frame->loan = &active;
++    const bool valid = copy_call_nested_block(plan, frame, body, depth);
++    frame->loan = active.outer;
++    return valid;
++}
++
++static bool copy_grant_witness(const CopyCallFrame *frame,
++                               const NLCheckedNodeView *node, bool exclusive)
++{
++    if (!node || node->kind != NL_CHECKED_IDENTIFIER)
++        return false;
++    for (const CopyCallLoan *scope = frame->loan; scope; scope = scope->outer)
++        if (scope->node->kind == NL_CHECKED_LOAN_HEADER &&
++            scope->node->loan.ref_symbol == node->symbol)
++            return scope->node->loan.is_exclusive == exclusive &&
++                   copy_grant_domain_loan(frame->fragment, scope->node);
++    return false;
++}
++
++static bool copy_call_grant_operation(CopyCallPlan *plan, CopyCallFrame *frame,
++                                      NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedFragment *f = frame->fragment;
++    const NLSemanticContext *c = f->context;
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    if (!frame->allocated)
++        return false;
++    if (node->kind == NL_CHECKED_DOMAIN_CREATE)
++        return node->type == nl_semantic_domain_type(c) &&
++               !node->argument_count;
++    const NLCheckedNodeId left = node->first_argument;
++    const NLCheckedNodeView *a = nl_checked_node_view(f, left);
++    const NLCheckedNodeView *b =
++        a ? nl_checked_node_view(f, a->next_argument) : NULL;
++    NLSemanticTypeView from, to;
++    if (!a || left == id || !nl_semantic_type_view(c, a->type, &from) ||
++        !nl_semantic_type_view(c, node->type, &to) ||
++        !copy_call_expression(plan, frame, left, depth + 1))
++        return false;
++    switch (node->kind) {
++    case NL_CHECKED_DOMAIN_FINALIZE:
++        return a->kind == NL_CHECKED_IDENTIFIER && !a->next_argument &&
++               a->type == nl_semantic_domain_type(c) &&
++               node->type == plan->unit;
++    case NL_CHECKED_INTO_SLOT:
++        return !a->next_argument && from.kind == NL_TYPE_STORAGE &&
++               to.kind == NL_TYPE_SLOT && nl_allocated_copy_type(c, to.target);
++    case NL_CHECKED_ERASE_SLOT:
++        return !a->next_argument && from.kind == NL_TYPE_SLOT &&
++               to.kind == NL_TYPE_STORAGE &&
++               nl_allocated_copy_type(c, from.target);
++    case NL_CHECKED_DESTROY:
++    case NL_CHECKED_REF_FROM_PTR: {
++        const bool ending = node->kind == NL_CHECKED_DESTROY;
++        return node->argument_count == 2 && left < a->next_argument &&
++               a->next_argument != id && b && !b->next_argument &&
++               copy_grant_witness(frame, b, ending) &&
++               copy_grant_pointer(f, a) && from.kind == NL_TYPE_PTR &&
++               to.kind == (ending ? NL_TYPE_SLOT : NL_TYPE_REF) &&
++               from.target == to.target &&
++               nl_allocated_copy_type(c, from.target);
++    }
++    case NL_CHECKED_INITIALIZE: {
++        const NLCheckedNodeView *stable =
++            b ? nl_checked_node_view(f, b->next_argument) : NULL;
++        return node->argument_count == 3 && left < a->next_argument && b &&
++               a->next_argument < b->next_argument && b->next_argument != id &&
++               stable && !stable->next_argument &&
++               copy_grant_witness(frame, stable, false) &&
++               copy_grant_pointer(f, node) && from.kind == NL_TYPE_SLOT &&
++               to.kind == NL_TYPE_PTR && from.target == to.target &&
++               b->type == to.target && nl_allocated_copy_type(c, to.target) &&
++               copy_call_expression(plan, frame, a->next_argument, depth + 1);
++    }
++    case NL_CHECKED_DEALLOCATE:
++        return node->argument_count == 2 && left < a->next_argument &&
++               a->next_argument != id && b && !b->next_argument &&
++               from.kind == NL_TYPE_ALLOCATION &&
++               b->type == nl_semantic_core_type(c, NL_TYPE_STORAGE) &&
++               node->type == plan->unit &&
++               copy_call_expression(plan, frame, a->next_argument, depth + 1);
++    case NL_CHECKED_LINK_READ:
++        return !a->next_argument && from.kind == NL_TYPE_REF &&
++               !from.is_exclusive && from.target == node->type &&
++               nl_allocated_copy_type(c, from.target);
++    case NL_CHECKED_REPLACE:
++    case NL_CHECKED_STORE:
++        return node->argument_count == 2 && left < a->next_argument &&
++               a->next_argument != id && b && !b->next_argument &&
++               from.kind == NL_TYPE_REF && !from.is_exclusive &&
++               from.access == NL_ACCESS_WRITE && from.target == b->type &&
++               node->type ==
++                   (node->kind == NL_CHECKED_REPLACE ? b->type : plan->unit) &&
++               nl_allocated_copy_type(c, from.target) &&
++               copy_call_expression(plan, frame, a->next_argument, depth + 1);
++    default:
++        return false;
++    }
++}
++
+ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+                                  NLCheckedNodeId id, size_t depth)
+ {
+@@ -2175,7 +2472,9 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+                copy_call_expression(plan, frame, node->initializer, depth + 1);
+     }
+     case NL_CHECKED_IDENTIFIER:
+-        return node->result_count == 1 && copy_call_copy(plan, frame, node);
++        return node->result_count == 1 &&
++               (copy_grant_identifier(plan, frame, node) ||
++                copy_call_copy(plan, frame, node));
+     case NL_CHECKED_AGGREGATE:
+         return copy_call_construct(plan, frame, node, depth);
+     case NL_CHECKED_FIXED_ARRAY_CONSTRUCTOR:
+@@ -2188,14 +2487,31 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+         plan->uses_product = true;
+         return copy_call_field(plan, frame, node);
+     case NL_CHECKED_LOAN_HEADER:
++        if (copy_grant_domain_loan(f, node))
++            return copy_call_grant_loan(plan, frame, node, depth);
+         return copy_call_loan(plan, frame, node, depth);
+     case NL_CHECKED_PTR_FROM_REF:
+         return copy_call_pointer_from_ref(plan, frame, node);
+     case NL_CHECKED_LINK_READ:
++        if (copy_grant_reference(plan, frame,
++                                 nl_checked_node_view(f, node->first_argument)))
++            return copy_call_grant_operation(plan, frame, id, depth);
+         return copy_call_read(plan, frame, node, depth);
+     case NL_CHECKED_REPLACE:
+     case NL_CHECKED_STORE:
++        if (copy_grant_reference(plan, frame,
++                                 nl_checked_node_view(f, node->first_argument)))
++            return copy_call_grant_operation(plan, frame, id, depth);
+         return copy_call_change(plan, frame, id, depth);
++    case NL_CHECKED_DOMAIN_CREATE:
++    case NL_CHECKED_DOMAIN_FINALIZE:
++    case NL_CHECKED_INTO_SLOT:
++    case NL_CHECKED_ERASE_SLOT:
++    case NL_CHECKED_INITIALIZE:
++    case NL_CHECKED_DESTROY:
++    case NL_CHECKED_REF_FROM_PTR:
++    case NL_CHECKED_DEALLOCATE:
++        return copy_call_grant_operation(plan, frame, id, depth);
+     case NL_CHECKED_INTEGER_LITERAL: {
+         const NLIntegerType *integer =
+             copy_call_integer_type(f->context, node->type);
+@@ -2223,6 +2539,10 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     case NL_CHECKED_SUM_CONSTRUCTOR:
+         return copy_call_sum_constructor(plan, frame, node, depth);
+     case NL_CHECKED_MATCH:
++        if (nl_checked_node_view(f, node->initializer) &&
++            nl_checked_node_view(f, node->initializer)->kind ==
++                NL_CHECKED_TRY_ALLOCATE_ONE)
++            return copy_call_grant_match(plan, frame, id, depth);
+         return copy_call_sum_match(plan, frame, id, depth);
+     case NL_CHECKED_NUMERIC_CONVERSION:
+         if (nl_ordinary_integer_conversion(f, f->context, node)) {
+@@ -2272,6 +2592,14 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     if (node->type == nl_semantic_unit_type(f->context))
+         return fputs("0", stream) >= 0;
++    if (node->kind == NL_CHECKED_DOMAIN_CREATE)
++        return fputs("0", stream) >= 0;
++    if (node->kind == NL_CHECKED_INTO_SLOT ||
++        node->kind == NL_CHECKED_ERASE_SLOT ||
++        node->kind == NL_CHECKED_DESTROY || node->kind == NL_CHECKED_INITIALIZE)
++        return copy_call_emit_value(stream, f, node->first_argument, depth);
++    if (node->kind == NL_CHECKED_REF_FROM_PTR)
++        return fprintf(stream, "nl_grant_ref_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_REGISTERED_CALL)
+         return fprintf(stream, "nl_call_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_IF)
+@@ -2343,7 +2671,8 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+                                 NLTypeId type)
+ {
+     if (nl_ordinary_copy_product_type(c, type) ||
+-        nl_ordinary_copy_sum_type(c, type) || nl_fixed_array_type(c, type))
++        nl_ordinary_copy_sum_type(c, type) || nl_fixed_array_type(c, type) ||
++        copy_grant_bundle(c, type))
+         return fprintf(stream, "nl_type_%zu", type) >= 0;
+     NLSemanticTypeView pointer;
+     if (nl_ordinary_integer_pointer_type(c, type, &pointer)) {
+@@ -2353,6 +2682,10 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+     NLSemanticTypeView scalar;
+     if (!nl_semantic_type_view(c, type, &scalar))
+         return false;
++    if (copy_grant_handle(c, type))
++        return fputs("nl_grant_box *", stream) >= 0;
++    if (type == nl_semantic_domain_type(c))
++        return fputs("uint8_t", stream) >= 0;
+     const NLIntegerType *integer = copy_call_integer_type(c, type);
+     if (integer)
+         return fputs(integer->c_type, stream) >= 0;
+@@ -2370,6 +2703,15 @@ static bool copy_call_emit_type(FILE *stream, const NLSemanticContext *c,
+     }
+ }
+ 
++static bool copy_call_emit_checked_type(FILE *stream,
++                                        const NLCheckedFragment *f,
++                                        const NLCheckedNodeView *node)
++{
++    return copy_grant_pointer(f, node)
++               ? fputs("nl_grant_box *", stream) >= 0
++               : copy_call_emit_type(stream, f->context, node->type);
++}
++
+ static bool copy_call_emit_declaration(FILE *stream, const NLSemanticContext *c,
+                                        NLTypeId type, bool writable)
+ {
+@@ -2382,6 +2724,9 @@ static bool copy_call_emit_declaration(FILE *stream, const NLSemanticContext *c,
+     if (nl_ordinary_integer_pointer_type(c, type, &ref))
+         return copy_call_emit_type(stream, c, type) &&
+                fputs("const", stream) >= 0;
++    if (copy_grant_handle(c, type))
++        return fputs(writable ? "nl_grant_box *" : "nl_grant_box *const",
++                     stream) >= 0;
+     return (writable || fputs("const ", stream) >= 0) &&
+            copy_call_emit_type(stream, c, type);
+ }
+@@ -2442,9 +2787,9 @@ static bool copy_call_emit_pattern(FILE *stream, const NLCheckedFragment *f,
+     for (NLCheckedNodeId r = item->first_argument; r;) {
+         const NLCheckedNodeView *receiver = nl_checked_node_view(f, r);
+         if (!v0_indent(stream, depth) ||
+-            (!copy_call_written(f, receiver->symbol) &&
+-             fputs("const ", stream) < 0) ||
+-            !copy_call_emit_type(stream, f->context, receiver->type) ||
++            !copy_call_emit_declaration(
++                stream, f->context, receiver->type,
++                copy_call_written(f, receiver->symbol)) ||
+             fprintf(stream, " nl_local_%zu = nl_pattern_%zu.f%zu;\n",
+                     receiver->symbol, id, receiver->field_index) < 0 ||
+             !v0_indent(stream, depth) ||
+@@ -2573,7 +2918,7 @@ static bool copy_call_emit_nested_block(FILE *stream,
+     const bool result = !block->terminates && block->type != plan->unit;
+     const size_t inside = depth + 1;
+     return (!result || (v0_indent(stream, depth) &&
+-                        copy_call_emit_type(stream, f->context, block->type) &&
++                        copy_call_emit_checked_type(stream, f, block) &&
+                         fprintf(stream, " nl_block_result_%zu;\n", id) >= 0)) &&
+            v0_indent(stream, depth) && fputs("{\n", stream) >= 0 &&
+            copy_call_emit_block(stream, f, block, inside, plan) &&
+@@ -2607,9 +2952,11 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+             return true;
+         if (item->kind == NL_CHECKED_BINDING && value->type != plan->unit) {
+             if (!v0_indent(stream, depth) ||
+-                !copy_call_emit_declaration(
+-                    stream, f->context, value->type,
+-                    copy_call_written(f, item->symbol)) ||
++                !(copy_grant_pointer(f, value)
++                      ? fputs("nl_grant_box *const", stream) >= 0
++                      : copy_call_emit_declaration(
++                            stream, f->context, value->type,
++                            copy_call_written(f, item->symbol))) ||
+                 fprintf(stream, " nl_local_%zu = ", item->symbol) < 0 ||
+                 !copy_call_emit_value(stream, f, init, depth) ||
+                 fputs(";\n", stream) < 0 || !v0_indent(stream, depth) ||
+@@ -2650,7 +2997,7 @@ static bool copy_call_emit_selection(FILE *stream, const NLCheckedFragment *f,
+     if (!copy_call_emit_expression(stream, f, node->initializer, depth, plan) ||
+         (result &&
+          (!v0_indent(stream, depth) ||
+-          !copy_call_emit_type(stream, f->context, node->type) ||
++          !copy_call_emit_checked_type(stream, f, node) ||
+           fprintf(stream, " nl_if_value_%zu_%zu;\n", depth, id) < 0)) ||
+         !v0_indent(stream, depth) || fputs("if (", stream) < 0 ||
+         !copy_call_emit_value(stream, f, node->initializer, depth) ||
+@@ -3019,9 +3366,13 @@ static bool copy_call_emit_change(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeId incoming = ref->next_argument;
+     const NLTypeId type = nl_checked_node_view(f, incoming)->type;
+     const bool element = ref->kind == NL_CHECKED_SPAN_ELEMENT;
+-    const char *origin = element ? "span" : "local";
+-    const size_t target = element ? node->first_argument : ref->symbol;
++    const bool projected = ref->kind == NL_CHECKED_REF_FROM_PTR;
++    const char *origin = element ? "span" : projected ? "grant_ref" : "local";
++    const size_t target =
++        element || projected ? node->first_argument : ref->symbol;
+     return (!element || copy_call_emit_span(stream, f, target, depth, plan)) &&
++           (!projected ||
++            copy_call_emit_expression(stream, f, target, depth, plan)) &&
+            copy_call_emit_expression(stream, f, incoming, depth, plan) &&
+            v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
+            copy_call_emit_type(stream, f->context, type) &&
+@@ -3093,6 +3444,121 @@ static bool copy_call_emit_span(FILE *stream, const NLCheckedFragment *f,
+            fprintf(stream, "(void)nl_span_%zu;\n", id) >= 0;
+ }
+ 
++/* Source pointer copies keep the address of this automatic box. Only the
++ * checked lifetime operations load its heap address. The box outlives all
++ * of the arm's copies, even when the backing has already been released. */
++static bool copy_call_emit_grant_match(FILE *stream, const NLCheckedFragment *f,
++                                       NLCheckedNodeId id, size_t depth,
++                                       const CopyCallPlan *plan)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeView *trial = nl_checked_node_view(f, node->initializer);
++    const NLSemanticContext *c = f->context;
++    const NLTypeId type = trial->allocation_target;
++    const bool value = node->result_count && node->type != plan->unit;
++    if ((value &&
++         (!v0_indent(stream, depth) ||
++          !copy_call_emit_type(stream, c, node->type) ||
++          fprintf(stream, " nl_match_value_%zu_%zu;\n", depth, id) < 0)) ||
++        !v0_indent(stream, depth) ||
++        fputs("_Static_assert(sizeof(", stream) < 0 ||
++        !copy_call_emit_type(stream, c, type) ||
++        fprintf(stream, ") == %zu && _Alignof(", trial->allocation_size) < 0 ||
++        !copy_call_emit_type(stream, c, type) ||
++        fprintf(
++            stream,
++            ") == %zu && _Alignof(max_align_t) >= %zu, \"grant layout\");\n",
++            trial->allocation_alignment, trial->allocation_alignment) < 0 ||
++        !v0_indent(stream, depth) ||
++        fprintf(stream, "nl_grant_box nl_grant_%zu = {malloc(sizeof(", id) <
++            0 ||
++        !copy_call_emit_type(stream, c, type) || fputs("))};\n", stream) < 0 ||
++        !v0_indent(stream, depth) ||
++        fprintf(stream, "if (!nl_grant_%zu.address) {\n", id) < 0)
++        return false;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(f, id, i);
++        const NLCheckedNodeView *root = nl_checked_node_view(arm, arm->root);
++        const NLCheckedNodeView *block = nl_checked_node_view(arm, root->tail);
++        const size_t inside = depth + 1;
++        if (i) {
++            const NLTypeId bundle =
++                arm->context->bindings[root->symbol - 1].view.type;
++            if (!v0_indent(stream, inside) ||
++                fprintf(stream,
++                        "const nl_type_%zu nl_local_%zu = {&nl_grant_%zu, "
++                        "&nl_grant_%zu};\n",
++                        bundle, root->symbol, id, id) < 0 ||
++                !v0_indent(stream, inside) ||
++                fprintf(stream, "(void)nl_local_%zu;\n", root->symbol) < 0)
++                return false;
++        }
++        if (!copy_call_emit_block(stream, arm, block, inside, plan) ||
++            (value &&
++             (!v0_indent(stream, inside) ||
++              fprintf(stream, "nl_match_value_%zu_%zu = ", depth, id) < 0 ||
++              !copy_call_emit_value(stream, arm, block->tail, inside) ||
++              fputs(";\n", stream) < 0)) ||
++            !v0_indent(stream, depth) ||
++            fputs(i == 0 ? "} else {\n" : "}\n", stream) < 0)
++            return false;
++    }
++    return true;
++}
++
++static bool copy_call_emit_grant_operation(FILE *stream,
++                                           const NLCheckedFragment *f,
++                                           NLCheckedNodeId id, size_t depth,
++                                           const CopyCallPlan *plan)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    if (node->kind == NL_CHECKED_DOMAIN_CREATE ||
++        node->kind == NL_CHECKED_DOMAIN_FINALIZE)
++        return true;
++    const NLCheckedNodeId left = node->first_argument;
++    if (!copy_call_emit_expression(stream, f, left, depth, plan))
++        return false;
++    switch (node->kind) {
++    case NL_CHECKED_INTO_SLOT:
++    case NL_CHECKED_ERASE_SLOT:
++    case NL_CHECKED_DESTROY:
++        return true;
++    case NL_CHECKED_REF_FROM_PTR: {
++        const NLSemanticTypeView ref = f->context->types[node->type - 1].view;
++        return v0_indent(stream, depth) &&
++               copy_call_emit_declaration(stream, f->context, node->type,
++                                          false) &&
++               fprintf(stream, " nl_grant_ref_%zu = (%s", id,
++                       ref.access == NL_ACCESS_WRITE ? "" : "const ") >= 0 &&
++               copy_call_emit_type(stream, f->context, ref.target) &&
++               fputs(" *)", stream) >= 0 &&
++               copy_call_emit_value(stream, f, left, depth) &&
++               fputs("->address;\n", stream) >= 0;
++    }
++    default:
++        break;
++    }
++    const NLCheckedNodeId right = nl_checked_node_view(f, left)->next_argument;
++    if (!copy_call_emit_expression(stream, f, right, depth, plan) ||
++        !v0_indent(stream, depth))
++        return false;
++    if (node->kind == NL_CHECKED_DEALLOCATE)
++        return fputs("free(", stream) >= 0 &&
++               copy_call_emit_value(stream, f, left, depth) &&
++               fputs("->address);\n", stream) >= 0 &&
++               v0_indent(stream, depth) &&
++               copy_call_emit_value(stream, f, left, depth) &&
++               fputs("->address = NULL;\n", stream) >= 0;
++    return fputs("*(", stream) >= 0 &&
++           copy_call_emit_type(stream, f->context,
++                               nl_checked_node_view(f, right)->type) &&
++           fputs(" *)", stream) >= 0 &&
++           copy_call_emit_value(stream, f, left, depth) &&
++           fputs("->address = ", stream) >= 0 &&
++           copy_call_emit_value(stream, f, right, depth) &&
++           fputs(";\n", stream) >= 0;
++}
++
+ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+                                 NLCheckedNodeId id, size_t depth,
+                                 const CopyCallPlan *plan)
+@@ -3100,24 +3566,28 @@ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedNodeView *body = nl_checked_node_view(f, node->initializer);
+     const NLCheckedLoanPlan *loan = &node->loan;
++    const bool domain = copy_grant_domain_loan(f, node);
+     const NLTypeId target = f->context->places[loan->place - 1].type;
+     const bool result = node->result_count && node->type != plan->unit;
+     if (result && (!v0_indent(stream, depth) ||
+-                   !copy_call_emit_type(stream, f->context, node->type) ||
++                   !copy_call_emit_checked_type(stream, f, node) ||
+                    fprintf(stream, " nl_loan_result_%zu;\n", id) < 0))
+         return false;
+-    if (!v0_indent(stream, depth) || fputs("{\n", stream) < 0 ||
+-        !v0_indent(stream, depth + 1) ||
+-        (loan->access == NL_ACCESS_READ && fputs("const ", stream) < 0) ||
+-        !copy_call_emit_type(stream, f->context, target) ||
+-        fprintf(stream, " *const nl_local_%zu = %snl_local_%zu",
+-                loan->ref_symbol, loan->from_ptr ? "" : "&",
+-                loan->source) < 0 ||
+-        (node->field.present &&
+-         fprintf(stream, ".f%zu", node->field.index) < 0) ||
+-        fputs(";\n", stream) < 0 || !v0_indent(stream, depth + 1) ||
+-        fprintf(stream, "(void)nl_local_%zu;\n", loan->ref_symbol) < 0 ||
+-        !copy_call_emit_block(stream, f, body, depth + 1, plan))
++    if (!v0_indent(stream, depth) || fputs("{\n", stream) < 0)
++        return false;
++    if (!domain &&
++        (!v0_indent(stream, depth + 1) ||
++         (loan->access == NL_ACCESS_READ && fputs("const ", stream) < 0) ||
++         !copy_call_emit_type(stream, f->context, target) ||
++         fprintf(stream, " *const nl_local_%zu = %snl_local_%zu",
++                 loan->ref_symbol, loan->from_ptr ? "" : "&",
++                 loan->source) < 0 ||
++         (node->field.present &&
++          fprintf(stream, ".f%zu", node->field.index) < 0) ||
++         fputs(";\n", stream) < 0 || !v0_indent(stream, depth + 1) ||
++         fprintf(stream, "(void)nl_local_%zu;\n", loan->ref_symbol) < 0))
++        return false;
++    if (!copy_call_emit_block(stream, f, body, depth + 1, plan))
+         return false;
+     if (result && (!v0_indent(stream, depth + 1) ||
+                    fprintf(stream, "nl_loan_result_%zu = ", id) < 0 ||
+@@ -3163,9 +3633,22 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+         return copy_call_emit_span(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_LOAN_HEADER)
+         return copy_call_emit_loan(stream, f, id, depth, plan);
++    if (kind == NL_CHECKED_DOMAIN_CREATE ||
++        kind == NL_CHECKED_DOMAIN_FINALIZE || kind == NL_CHECKED_INTO_SLOT ||
++        kind == NL_CHECKED_ERASE_SLOT || kind == NL_CHECKED_INITIALIZE ||
++        kind == NL_CHECKED_DESTROY || kind == NL_CHECKED_REF_FROM_PTR ||
++        kind == NL_CHECKED_DEALLOCATE)
++        return copy_call_emit_grant_operation(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_LINK_READ) {
+         const NLCheckedNodeView *ref =
+             nl_checked_node_view(f, node->first_argument);
++        if (ref->kind == NL_CHECKED_REF_FROM_PTR)
++            return copy_call_emit_expression(stream, f, node->first_argument,
++                                             depth, plan) &&
++                   v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
++                   copy_call_emit_type(stream, f->context, node->type) &&
++                   fprintf(stream, " nl_read_%zu = *nl_grant_ref_%zu;\n", id,
++                           node->first_argument) >= 0;
+         if (ref->kind == NL_CHECKED_SPAN_ELEMENT)
+             return copy_call_emit_span(stream, f, node->first_argument, depth,
+                                        plan) &&
+@@ -3185,7 +3668,10 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+     if (kind == NL_CHECKED_SUM_CONSTRUCTOR)
+         return copy_call_emit_sum(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_MATCH)
+-        return copy_call_emit_match(stream, f, id, depth, plan);
++        return nl_checked_node_view(f, node->initializer)->kind ==
++                       NL_CHECKED_TRY_ALLOCATE_ONE
++                   ? copy_call_emit_grant_match(stream, f, id, depth, plan)
++                   : copy_call_emit_match(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_INTEGER_BINARY)
+         return copy_call_emit_integer_binary(stream, f, id, depth, plan);
+     if (nl_if_field_scalar_operation(kind))
+@@ -3198,8 +3684,6 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+ {
+     const NLCheckedFragment *f = fn->body;
+     const NLFunctionEntry *decl = fn->declaration;
+-    const bool grant = plan->grant && plan->grant->helper.body == f;
+-    const char *formal = grant ? "b" : "nl_local_";
+     if (fputs("static ", stream) < 0 ||
+         (decl->result == plan->unit
+              ? fputs("void", stream) < 0
+@@ -3212,19 +3696,16 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+             !copy_call_emit_declaration(
+                 stream, f->context, decl->parameters[i],
+                 copy_call_written(f, fn->first_formal + i)) ||
+-            fprintf(stream, " %s%zu", formal, fn->first_formal + i) < 0)
++            fprintf(stream, " nl_local_%zu", fn->first_formal + i) < 0)
+             return false;
+     if (!definition)
+         return fputs(");\n", stream) >= 0;
+     if (fputs(")\n{\n", stream) < 0)
+         return false;
+     for (size_t i = 0; i < decl->count; ++i)
+-        if (fprintf(stream, "    (void)%s%zu;\n", formal,
+-                    fn->first_formal + i) < 0)
++        if (fprintf(stream, "    (void)nl_local_%zu;\n", fn->first_formal + i) <
++            0)
+             return false;
+-    if (grant)
+-        return fputs(plan->grant->text, stream) >= 0 &&
+-               fputs("}\n\n", stream) >= 0;
+     const NLCheckedNodeView *root = nl_checked_node_view(f, f->root);
+     if (!copy_call_emit_block(stream, f, root, 1, plan))
+         return false;
+@@ -3321,7 +3802,7 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+     if (fputs("#include <stdint.h>\n\n" NL_C17_U8_TARGET_GUARD, stream) < 0 ||
+         (runtime_assert && fputs("#include <stdio.h>\n", stream) < 0) ||
+         ((runtime_assert || plan->uses_division_trap || plan->uses_sum ||
+-          plan->grant) &&
++          plan->uses_grants) &&
+          fputs("#include <stdlib.h>\n", stream) < 0) ||
+         (plan->uses_usize &&
+          !emit_usize_target(stream, &native,
+@@ -3334,10 +3815,23 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+                  "\"NewLang requires the checked u16 target layout\");\n",
+                  sizeof(uint16_t), _Alignof(uint16_t)) < 0))
+         return false;
+-    if ((plan->uses_product || plan->uses_array || plan->grant ||
++    if ((plan->uses_product || plan->uses_array || plan->uses_grants ||
+          (plan->uses_sum && !plan->uses_usize)) &&
+         fputs("#include <stddef.h>\n", stream) < 0)
+         return false;
++    if (plan->uses_grants) {
++        const NLSemanticContext *c = nl_checked_context(plan->entry);
++        if (fputs("typedef struct { void *address; } nl_grant_box;\n", stream) <
++            0)
++            return false;
++        for (NLTypeId i = 1; i <= c->type_count; ++i)
++            if (copy_grant_bundle(c, i) &&
++                fprintf(
++                    stream,
++                    "typedef struct { nl_grant_box *f0, *f1; } nl_type_%zu;\n",
++                    i) < 0)
++                return false;
++    }
+     if (plan->uses_product) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
+@@ -3434,10 +3928,10 @@ static CopyCallAdmission copy_call_prepare(CopyCallPlan *plan,
+     if (evidence == NL_ENTRY_EVIDENCE_INVALID ||
+         (ordinary_control && evidence != NL_ENTRY_EVIDENCE_WORLD))
+         return COPY_CALL_INVALID;
+-    /* An H site can enter only as the separately authenticated helper BODY. */
+     if (!copy_call_context(c) || nl_h_unchecked_present(entry) ||
+-        (nl_h_origin_has_sites(entry) && !plan->grant))
++        (nl_h_origin_has_sites(entry) && !nl_h_origin_copy_sites(entry)))
+         return COPY_CALL_UNSUPPORTED;
++    plan->entry = entry;
+     plan->unit = nl_semantic_unit_type(c);
+     plan->u8 = nl_semantic_core_type(c, NL_TYPE_U8);
+     plan->u16 = nl_semantic_core_type(c, NL_TYPE_U16);
+@@ -3459,11 +3953,7 @@ static CopyCallAdmission copy_call_prepare(CopyCallPlan *plan,
+     plan->entry_function = root->function;
+     plan->world_sealed = evidence == NL_ENTRY_EVIDENCE_WORLD;
+     if (!copy_call_expression(plan, &frame, id, 0))
+-        return plan->range_oom || (plan->grant && plan->grant->full)
+-                   ? COPY_CALL_RESOURCE
+-                   : COPY_CALL_UNSUPPORTED;
+-    if (plan->grant && !plan->grant->used)
+-        return COPY_CALL_INVALID;
++        return plan->range_oom ? COPY_CALL_RESOURCE : COPY_CALL_UNSUPPORTED;
+     if (plan->uses_array) {
+         for (NLTypeId i = 1; i <= c->type_count; ++i) {
+             if (!nl_fixed_array_type(c, i))
+diff --git a/src/c17_grant_internal.h b/src/c17_grant_internal.h
+index d98d3e7af1a42b388fb017cbe2ef318c553ce1e6..8cada5aba5891dc0446df3958da67e14791d81a0 100644
+--- a/src/c17_grant_internal.h
++++ b/src/c17_grant_internal.h
+@@ -6,8 +6,6 @@
+ #include "h_origin_internal.h"
+ #include "integer_guard_internal.h"
+ #include "numeric_conversion_internal.h"
+-#include "scalar_comparison_internal.h"
+-#include "scalar_view_internal.h"
+ #include <ctype.h>
+ #include <stdarg.h>
+ 
+@@ -17,9 +15,7 @@
+  */
+ typedef struct {
+     const NLCheckedFragment *entry;
+-    NLHCopyGrantView helper;
+-    size_t used, selections;
+-    bool uses_product, uses_sum, uses_assertion;
++    size_t used;
+     bool full;
+     char text[131072];
+ } GrantEmitter;
+@@ -68,16 +64,8 @@ static bool grant_type(GrantEmitter *e, const NLSemanticContext *c, NLTypeId t)
+         return grant_put(e, "_Bool");
+     if (v.kind == NL_TYPE_BYTE || t == nl_semantic_unit_type(c))
+         return grant_put(e, "uint8_t");
+-    if (nl_ordinary_copy_product_type(c, t)) {
+-        if (!e->helper.body)
+-            return grant_put(e, "struct g%zu", t);
+-        e->uses_product = true;
+-        return grant_put(e, "nl_type_%zu", t);
+-    }
+-    if (e->helper.body && nl_ordinary_copy_sum_type(c, t)) {
+-        e->uses_sum = true;
+-        return grant_put(e, "nl_type_%zu", t);
+-    }
++    if (nl_ordinary_copy_product_type(c, t))
++        return grant_put(e, "struct g%zu", t);
+     if (v.kind == NL_TYPE_PTR || v.kind == NL_TYPE_REF ||
+         v.kind == NL_TYPE_SLOT || v.kind == NL_TYPE_ALLOCATION ||
+         v.kind == NL_TYPE_STORAGE || v.kind == NL_TYPE_USIZE ||
+@@ -149,102 +137,15 @@ static bool grant_node(GrantEmitter *, const NLCheckedFragment *,
+ static bool grant_value(GrantEmitter *, const NLCheckedFragment *,
+                         NLCheckedNodeId);
+ 
+-static bool grant_selection(GrantEmitter *e, const NLCheckedFragment *f,
+-                            NLCheckedNodeId id)
+-{
+-    NLCheckedIfParts parts;
+-    if (!e->helper.body || !nl_checked_if_parts(f, id, &parts))
+-        return false;
+-    const NLCheckedNodeView *choice = parts.choice;
+-    const NLSemanticContext *c = f->context;
+-    if (choice->normal_arms != 2 || choice->tail || choice->result_count != 1 ||
+-        !(nl_ordinary_copy_member_type(c, choice->type) ||
+-          nl_ordinary_copy_sum_type(c, choice->type)))
+-        return false;
+-    for (size_t i = 0; i < 2; ++i) {
+-        const NLCheckedIfArmParts *arm = &parts.arms[i];
+-        const NLCheckedResult result = arm->root->results[0];
+-        if (arm->root->type != choice->type || arm->root->result_count != 1 ||
+-            arm->block->result_count != 1 ||
+-            arm->block->results[0].type != result.type ||
+-            arm->block->results[0].value != result.value ||
+-            nl_control_exits_count(arm->fragment->exits) ||
+-            nl_control_exits_count(arm->fragment->loop_returns) ||
+-            !nl_h_custody_normal_if_edge(f, id, i, arm->fragment,
+-                                         arm->fragment->context, result))
+-            return false;
+-    }
+-    /* ARM node IDs are local to their fragments. The join storage must be
+-     * distinct from temporaries in either arm and in any nested selection. */
+-    const size_t selection = ++e->selections;
+-    if (!grant_node(e, f, choice->initializer) ||
+-        !grant_type(e, c, choice->type) ||
+-        !grant_put(e, " selection%zu;\nif (t%zu) {\n", selection,
+-                   choice->initializer))
+-        return false;
+-    for (size_t i = 0; i < 2; ++i) {
+-        const NLCheckedIfArmParts *arm = &parts.arms[i];
+-        const NLCheckedNodeId block = arm->root->initializer;
+-        if (!grant_node(e, arm->fragment, block) ||
+-            !grant_put(e, "selection%zu=", selection) ||
+-            !grant_value(e, arm->fragment, block) ||
+-            !grant_put(e, i == 0 ? ";\n} else {\n" : ";\n}\n"))
+-            return false;
+-    }
+-    return grant_type(e, c, choice->type) &&
+-           grant_put(e, " t%zu=selection%zu; (void)t%zu;\n", id, selection, id);
+-}
+-
+-static bool grant_integer_value(GrantEmitter *e, const NLCheckedFragment *f,
+-                                NLCheckedNodeId id,
+-                                const NLCheckedNodeView *node)
+-{
+-    const NLCheckedNodeId left = node->first_argument;
+-    const NLCheckedNodeView *a = nl_checked_node_view(f, left);
+-    const NLCheckedNodeId right = a ? a->next_argument : 0;
+-    const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+-    if (nl_integer_comparison(op))
+-        return grant_put(e, "t%zu %s t%zu", left, nl_integer_operators[op],
+-                         right);
+-
+-    NLSemanticTypeView view;
+-    NLCheckedUsizeOperands operands;
+-    if (!e->helper.body || node->kind != NL_CHECKED_INTEGER_BINARY ||
+-        !nl_integer_bounded_arithmetic(op) ||
+-        !nl_semantic_type_view(f->context, node->type, &view) ||
+-        !nl_checked_usize_operands(f, id, node, node->type, &operands))
+-        return false;
+-    const NLIntegerType *integer = nl_integer_kind(view.kind);
+-    if (!nl_integer_representation(integer) ||
+-        integer->family == NL_INTEGER_SIGNED)
+-        return false;
+-    /* The sealed CHECK world proves the mathematical range on reached edges.
+-     * Widen to unsigned C before the operation, including for promoted u8
+-     * and u16. The operands are the already evaluated runtime values. */
+-    return grant_put(e, "(%s)((uintmax_t)t%zu %s (uintmax_t)t%zu)",
+-                     integer->c_type, left, nl_integer_operators[op], right);
+-}
+-
+ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+                         NLCheckedNodeId id, const NLCheckedNodeView *n)
+ {
+     const NLCheckedNodeView *trial = nl_checked_node_view(f, n->initializer);
+     const NLSemanticContext *c = f->context;
+-    const bool result = e->helper.body != NULL;
+     if (!trial || trial->kind != NL_CHECKED_TRY_ALLOCATE_ONE ||
+         !nl_allocated_copy_type(c, trial->allocation_target))
+         return false;
+-    if (result) {
+-        if (e->helper.body != f || e->helper.site != id ||
+-            n->normal_arms != 2 || !n->normal_frame_unchanged ||
+-            n->captured_frame_closed || n->terminates || n->result_count != 1 ||
+-            n->results[0].type != n->type ||
+-            (n->type != nl_semantic_core_type(c, NL_TYPE_U8) &&
+-             !nl_ordinary_copy_sum_type(c, n->type)) ||
+-            !grant_type(e, c, n->type) ||
+-            !grant_put(e, " grant_result_%zu;\n", id))
+-            return false;
+-    } else if (n->type != nl_semantic_unit_type(c))
++    if (n->type != nl_semantic_unit_type(c))
+         return false;
+     const NLTypeId t = trial->allocation_target;
+     const NLSemanticTypeView type = f->context->types[t - 1].view;
+@@ -253,7 +154,7 @@ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+         return false;
+     /* Products already have complete size, alignment and offset assertions.
+      * Scalar roots use their actual C object type and malloc alignment. */
+-    if ((result || !type.field_count) &&
++    if (!type.field_count &&
+         (!grant_put(e, "_Static_assert(sizeof(") ||
+          !grant_type(e, f->context, t) ||
+          !grant_put(e, ")==%zu && _Alignof(", type.size) ||
+@@ -268,8 +169,7 @@ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+         return false;
+     for (size_t k = 0; k < 2; k++) {
+         const NLCheckedFragment *arm = nl_checked_match_arm(f, id, k);
+-        if (result ? arm != e->helper.arms[k]
+-                   : !nl_h_origin_edge(e->entry, f, id, k, arm))
++        if (!nl_h_origin_edge(e->entry, f, id, k, arm))
+             return false;
+         const NLCheckedNodeView *a =
+             nl_checked_node_view(arm, nl_checked_root(arm));
+@@ -286,28 +186,10 @@ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+              !grant_put(e, "heap[%zu]=trial%zu; size_t b%zu=%zu; (void)b%zu;\n",
+                         g->backing, id, a->symbol, g->backing, a->symbol)))
+             return false;
+-        /* The arm result is the actual checked block result. Its typed
+-         * value belongs to this arm, and C carries only that value out. */
+-        const NLCheckedNodeView *tail = nl_checked_node_view(arm, a->tail);
+-        if (result && (!tail || a->terminates || !a->normal_frame_unchanged ||
+-                       a->type != n->type || a->result_count != 1 ||
+-                       tail->type != a->type || tail->result_count != 1 ||
+-                       tail->results[0].type != a->results[0].type ||
+-                       tail->results[0].value != a->results[0].value))
+-            return false;
+-        if (!grant_node(e, arm, a->tail) ||
+-            (result &&
+-             (!grant_put(e, "grant_result_%zu=", id) ||
+-              !grant_value(e, arm, a->tail) || !grant_put(e, ";\n"))) ||
+-            !grant_put(e, "}\n"))
++        if (!grant_node(e, arm, a->tail) || !grant_put(e, "}\n"))
+             return false;
+     }
+-    if (!result)
+-        return true;
+-    /* Arm node numbers are local to the arm. Publish the ordinary operand
+-     * name after both arm scopes have ended. */
+-    return grant_type(e, c, n->type) &&
+-           grant_put(e, " t%zu=grant_result_%zu; (void)t%zu;\n", id, id, id);
++    return true;
+ }
+ 
+ /* Expression lowering has already run the effects. Materialize the unique
+@@ -346,8 +228,6 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+             return false;
+     }
+     switch (n->kind) {
+-    case NL_CHECKED_IF:
+-        return grant_selection(e, f, id);
+     case NL_CHECKED_MATCH:
+         return grant_match(e, f, id, n);
+     case NL_CHECKED_STATEMENT:
+@@ -382,7 +262,6 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+         return true;
+     }
+     case NL_CHECKED_ASSERT:
+-        e->uses_assertion = true;
+         return grant_node(e, f, init) &&
+                grant_put(e,
+                          "if(!t%zu){fputs(\"NewLang: assertion "
+@@ -421,10 +300,6 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+             return false;
+         break;
+     }
+-    case NL_CHECKED_SUM_CONSTRUCTOR:
+-        if (!e->helper.body || (init && !grant_node(e, f, init)))
+-            return false;
+-        break;
+     case NL_CHECKED_LINK_READ:
+     case NL_CHECKED_REF_FROM_PTR:
+     case NL_CHECKED_DESTROY:
+@@ -488,29 +363,14 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+                 return false;
+         ok = grant_put(e, "}");
+         break;
+-    case NL_CHECKED_SUM_CONSTRUCTOR: {
+-        const NLTypeEntry *sum = &c->types[n->type - 1];
+-        if (!nl_ordinary_copy_sum_type(c, n->type) || !n->variant ||
+-            n->variant > sum->view.variant_count ||
+-            !grant_put(e, "{.tag=%zu", n->variant))
+-            return false;
+-        const size_t index = n->variant - 1;
+-        const NLCheckedNodeView *payload = nl_checked_node_view(f, init);
+-        if (sum->variant_types[index]) {
+-            char name[64];
+-            if (!payload || payload->type != sum->variant_types[index] ||
+-                !c17_sum_member_name(sum, index, name, sizeof(name)) ||
+-                !grant_put(e, ", .%s=", name) || !grant_value(e, f, init))
+-                return false;
+-        } else if (init)
+-            return false;
+-        ok = grant_put(e, "}");
+-        break;
+-    }
+     case NL_CHECKED_INTEGER_BINARY:
+-    case NL_CHECKED_USIZE_EQUALITY:
+-        ok = grant_integer_value(e, f, id, n);
++    case NL_CHECKED_USIZE_EQUALITY: {
++        const NLIntegerOp op = nl_integer_read_op(f->source, n->name);
++        ok =
++            nl_integer_comparison(op) &&
++            grant_put(e, "t%zu %s t%zu", arg, nl_integer_operators[op], second);
+         break;
++    }
+     case NL_CHECKED_DESTROY:
+     case NL_CHECKED_REF_FROM_PTR:
+     case NL_CHECKED_INTO_SLOT:
+@@ -538,25 +398,6 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+     return ok && grant_put(e, "; (void)t%zu;\n", id);
+ }
+ 
+-/* Stage this checked invocation before the ordinary caller writes any C.
+- * The signature and result transport remain part of the ordinary call plan. */
+-static bool grant_helper_body(GrantEmitter *e, const NLCheckedFragment *body,
+-                              const NLCheckedNodeView *call)
+-{
+-    const NLCheckedNodeId root = nl_checked_root(body);
+-    const NLCheckedNodeView *block = nl_checked_node_view(body, root);
+-    if (e->helper.body != body || e->used || !block ||
+-        block->kind != NL_CHECKED_BLOCK || block->terminates ||
+-        body->body_count || nl_control_exits_count(body->exits) ||
+-        block->type != call->type || block->result_count != 1 ||
+-        call->result_count != 1 || block->results[0].type != call->type ||
+-        block->results[0].value != call->results[0].value)
+-        return false;
+-    return grant_put(e, "void *heap[3]={0}; (void)heap;\n") &&
+-           grant_node(e, body, root) && grant_put(e, "return ") &&
+-           grant_value(e, body, root) && grant_put(e, ";\n");
+-}
+-
+ static int emit_grants(FILE *out, const NLCheckedFragment *entry,
+                        const NLCheckedFragment *body, const char *path)
+ {
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index cda96dc6506f309e5dde23967c083a6995f7ec8d..0dfb63e44d7cb560c6f9d498f4201f2af6e339b0 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -1,4 +1,5 @@
+ #include "h_origin_internal.h"
++#include "allocated_node_internal.h"
+ #include "unchecked_ref_internal.h"
+ #include <stdint.h>
+ #include <stdlib.h>
+@@ -83,7 +84,8 @@ struct NLHOriginOwner {
+     size_t body_slot;
+     NLCheckedNodeView call_view;
+     HSite sites[2];
+-    size_t count;
++    HSite *additional_sites;
++    size_t count, additional_capacity;
+     bool body_owned, closed, aborted, published;
+ };
+ static CustodyParent *custody_parent(const struct NLHOriginOwner *o,
+@@ -880,13 +882,22 @@ bool nl_h_custody_destroy_children(NLCheckedFragment *f, bool continuations)
+     }
+     return true;
+ }
++static HSite *site_at(struct NLHOriginOwner *o, size_t index)
++{
++    const size_t inline_count = sizeof(o->sites) / sizeof(*o->sites);
++    return index < inline_count ? &o->sites[index]
++                                : &o->additional_sites[index - inline_count];
++}
++
+ static HSite *site(struct NLHOriginOwner *o, const NLCheckedFragment *parent,
+                    NLCheckedNodeId match)
+ {
+     if (o)
+-        for (size_t i = 0; i < o->count; ++i)
+-            if (o->sites[i].parent == parent && o->sites[i].match == match)
+-                return &o->sites[i];
++        for (size_t i = 0; i < o->count; ++i) {
++            HSite *p = site_at(o, i);
++            if (p->parent == parent && p->match == match)
++                return p;
++        }
+     return NULL;
+ }
+ NLCheckStatus nl_h_origin_site(NLCheckedFragment *root,
+@@ -909,13 +920,23 @@ NLCheckStatus nl_h_origin_site(NLCheckedFragment *root,
+         o->source = invocation->source;
+         o->call = call;
+     }
+-    /* A non-single-entry composition remains CHECK-valid but cannot produce
+-     * this bounded backend witness. Never import its additional graph. */
+-    if (o->invocation != invocation || o->count == 2) {
++    if (o->invocation != invocation) {
+         o->aborted = true;
+         return NL_CHECK_OK;
+     }
+-    HSite *p = &o->sites[o->count++];
++    const size_t inline_count = sizeof(o->sites) / sizeof(*o->sites);
++    if (o->count == inline_count + o->additional_capacity) {
++        if (o->additional_capacity > SIZE_MAX / sizeof(HSite) / 2)
++            return NL_CHECK_RESOURCE_LIMIT;
++        const size_t capacity =
++            o->additional_capacity ? 2 * o->additional_capacity : inline_count;
++        HSite *sites = realloc(o->additional_sites, capacity * sizeof(*sites));
++        if (!sites)
++            return NL_CHECK_OUT_OF_MEMORY;
++        o->additional_sites = sites;
++        o->additional_capacity = capacity;
++    }
++    HSite *p = site_at(o, o->count++);
+     *p = (HSite){.parent = parent,
+                  .world_owner = parent->context,
+                  .source = parent->source,
+@@ -993,8 +1014,10 @@ void nl_h_origin_close(NLCheckedFragment *root)
+     if (o && o->root == root && o->body_owned && !o->aborted &&
+         root->root == o->call) {
+         bool complete = o->count > 0;
+-        for (size_t i = 0; i < o->count; ++i)
+-            complete &= o->sites[i].complete && !o->sites[i].released;
++        for (size_t i = 0; i < o->count; ++i) {
++            const HSite *p = site_at(o, i);
++            complete &= p->complete && !p->released;
++        }
+         o->closed = complete;
+     }
+ }
+@@ -1009,9 +1032,9 @@ static bool origin_validate(const NLCheckedFragment *root,
+ {
+     const struct NLHOriginOwner *o = root ? root->h_origin : NULL;
+     if (!first_site_owner || !nl_h_custody_validate(root) || !o->closed ||
+-        o->aborted || root->context != o->registration ||
+-        root->root != o->call || !o->body_owned ||
+-        o->body_slot >= root->body_count ||
++        o->count > sizeof(o->sites) / sizeof(*o->sites) || o->aborted ||
++        root->context != o->registration || root->root != o->call ||
++        !o->body_owned || o->body_slot >= root->body_count ||
+         root->bodies[o->body_slot] != o->invocation ||
+         root->body_calls[o->body_slot] != o->call ||
+         !same_node(root, o->call, &o->call_view))
+@@ -1066,37 +1089,99 @@ static bool origin_validate(const NLCheckedFragment *root,
+     }
+     return true;
+ }
+-bool nl_h_origin_validate(const NLCheckedFragment *root)
+-{
+-    return root && root->h_origin &&
+-           origin_validate(root, root->h_origin->invocation);
+-}
+ 
+-bool nl_h_origin_copy_grant(const NLCheckedFragment *root,
+-                            NLHCopyGrantView *out)
++bool nl_h_origin_copy_arms(const NLCheckedFragment *entry,
++                           const NLCheckedFragment *parent, NLCheckedNodeId id,
++                           const NLCheckedFragment *arms[2])
+ {
+-    const struct NLHOriginOwner *o = root ? root->h_origin : NULL;
+-    if (!out || !o || o->count != 1)
++    struct NLHOriginOwner *o = entry ? entry->h_origin : NULL;
++    if (!o || o->root != entry || !o->closed || o->aborted || !parent ||
++        parent->h_origin != o || !nl_h_custody_validate(entry) ||
++        !nl_h_custody_result_world_present(entry, entry->root))
+         return false;
+-    const HSite *site = &o->sites[0];
+-    if (site->parent == o->invocation || site->regions ||
+-        !origin_validate(root, site->parent))
++    const HSite *p = site(o, parent, id);
++    const CustodyParent *owner = custody_parent(o, parent);
++    if (!p || !p->complete || p->released || !owner ||
++        !custody_reaches_root(o, owner) || parent->context != p->world_owner ||
++        parent->source != p->source ||
++        !same_node(parent, p->trial, &p->trial_view) ||
++        !same_node(parent, id, &p->match_view) ||
++        p->match_view.kind != NL_CHECKED_MATCH ||
++        p->match_view.initializer != p->trial ||
++        p->match_view.normal_arms != 2 ||
++        !p->match_view.normal_frame_unchanged ||
++        p->match_view.captured_frame_closed ||
++        p->trial_view.kind != NL_CHECKED_TRY_ALLOCATE_ONE ||
++        !nl_allocated_copy_type(p->world_owner,
++                                p->trial_view.allocation_target))
+         return false;
+-    const CustodyParent *body = custody_parent(o, site->parent);
+-    const CustodyParent *caller = NULL;
+-    if (!body || !body_invocation(o, body, &caller) ||
+-        !custody_reaches_root(o, caller) ||
+-        !nl_h_custody_result_world_present(root, o->call))
++    for (size_t i = 0; i < 2; ++i) {
++        const HEdge *a = &p->edges[i];
++        if (!a->owned || !a->checked || a->slot >= owner->arm_count ||
++            owner->arms[a->slot].artifact != a->child ||
++            owner->arms[a->slot].match != id ||
++            nl_checked_match_arm(parent, id, i) != a->child ||
++            a->child->context != a->world || a->child->source != p->source ||
++            a->child->root != a->root ||
++            !same_node(a->child, a->root, &a->arm_view) ||
++            !same_node(a->child, a->grant, &a->grant_view) ||
++            a->arm_view.kind != NL_CHECKED_MATCH_ARM ||
++            a->arm_view.initializer != a->grant ||
++            a->arm_view.variant != i + 1 ||
++            a->grant_view.kind != NL_CHECKED_TRY_ALLOCATE_ONE ||
++            a->grant_view.allocation_success != (i == 1) ||
++            a->grant_view.allocation_target !=
++                p->trial_view.allocation_target ||
++            a->grant_view.allocation_size != p->trial_view.allocation_size ||
++            a->grant_view.allocation_alignment !=
++                p->trial_view.allocation_alignment ||
++            a->grant_view.backing != (i ? p->regions + 1 : 0))
++            return false;
++        arms[i] = a->child;
++    }
++    return true;
++}
++
++bool nl_h_origin_copy_sites(const NLCheckedFragment *entry)
++{
++    struct NLHOriginOwner *o = entry ? entry->h_origin : NULL;
++    if (!o || o->root != entry || !o->closed || !o->count)
+         return false;
+-    /* These are the same issued origin edges used by the entry grant lane.
+-     * Here their owner is the actual, canonically attached helper BODY. */
+-    *out = (NLHCopyGrantView){
+-        .body = body->fragment,
+-        .site = site->match,
+-        .arms = {site->edges[0].child, site->edges[1].child}};
++    for (size_t i = 0; i < o->count; ++i) {
++        const HSite *p = site_at(o, i);
++        if (!nl_allocated_copy_type(p->world_owner,
++                                    p->trial_view.allocation_target))
++            return false;
++    }
+     return true;
+ }
+ 
++const NLCheckedFragment *nl_h_origin_copy_parent(const NLCheckedFragment *arm,
++                                                 NLCheckedNodeId *id,
++                                                 size_t *index)
++{
++    const struct NLHOriginOwner *o = arm ? arm->h_origin : NULL;
++    const CustodyParent *child = custody_parent(o, arm), *parent = NULL;
++    const CustodyEdge *edge = child ? incoming_edge(child, &parent) : NULL;
++    if (!edge || edge->role != NL_CUSTODY_ARM || edge->state != COMMITTED)
++        return NULL;
++    const NLCheckedFragment *arms[2];
++    if (!nl_h_origin_copy_arms(o->root, parent->fragment, edge->site, arms))
++        return NULL;
++    for (size_t i = 0; i < 2; ++i)
++        if (arms[i] == arm) {
++            *id = edge->site;
++            *index = i;
++            return parent->fragment;
++        }
++    return NULL;
++}
++bool nl_h_origin_validate(const NLCheckedFragment *root)
++{
++    return root && root->h_origin &&
++           origin_validate(root, root->h_origin->invocation);
++}
++
+ bool nl_h_origin_edge(const NLCheckedFragment *root,
+                       const NLCheckedFragment *parent, NLCheckedNodeId match,
+                       size_t ordinal, const NLCheckedFragment *child)
+@@ -1131,11 +1216,14 @@ void nl_h_origin_release_fragment(NLCheckedFragment *f)
+      * earlier local failure cleanup may already have released those objects. */
+     if (f == o->root) {
+         nl_body_release(o->plan);
++        free(o->additional_sites);
+         free(o);
+     } else {
+-        for (size_t i = 0; i < o->count; ++i)
+-            if (o->sites[i].parent == f)
+-                o->sites[i].released = true;
++        for (size_t i = 0; i < o->count; ++i) {
++            HSite *p = site_at(o, i);
++            if (p->parent == f)
++                p->released = true;
++        }
+         o->closed = false;
+         o->aborted = true;
+     }
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index 2a456970716997d4a7dfbf401cf253255eec1a99..ced9dc81723655e62e9a4781fd55982635814c85 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -121,14 +121,14 @@ void nl_h_origin_take_body(NLCheckedFragment *, NLCheckedFragment *,
+                            NLCheckedNodeId, size_t);
+ void nl_h_origin_close(NLCheckedFragment *);
+ bool nl_h_origin_validate(const NLCheckedFragment *);
+-typedef struct {
+-    const NLCheckedFragment *body;
+-    NLCheckedNodeId site;
+-    const NLCheckedFragment *arms[2];
+-} NLHCopyGrantView;
+-
+-/* Borrow the one checked origin inside an ordinary, sealed BODY call. */
+-bool nl_h_origin_copy_grant(const NLCheckedFragment *, NLHCopyGrantView *);
++/* Authenticate a particular allocation MATCH and its two owned arms. */
++bool nl_h_origin_copy_arms(const NLCheckedFragment *entry,
++                           const NLCheckedFragment *parent, NLCheckedNodeId,
++                           const NLCheckedFragment *arms[2]);
++bool nl_h_origin_copy_sites(const NLCheckedFragment *entry);
++const NLCheckedFragment *nl_h_origin_copy_parent(const NLCheckedFragment *arm,
++                                                 NLCheckedNodeId *site,
++                                                 size_t *index);
+ bool nl_h_origin_edge(const NLCheckedFragment *root,
+                       const NLCheckedFragment *parent, NLCheckedNodeId match,
+                       size_t ordinal, const NLCheckedFragment *child);
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 30bc8ee2fe2e7a17e4d1dedb89b1ed8db23e9121..6a383548757b10ff296d1b4b6fb8e524cd7c7c39 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1,4 +1,5 @@
+ #include "control.h"
++#include "h_origin_internal.h"
+ #include "integer_guard_internal.h"
+ #include "ordinary_integer_internal.h"
+ #include "scalar_comparison_internal.h"
+@@ -35,9 +36,10 @@ const NLCheckedFragment *nl_integer_guard_parent(const NLCheckedFragment *arm,
+     parent = arm->result_match_parent;
+     if (!parent) {
+         parent = arm->scalar_loop_owner;
++        if (!parent)
++            return nl_h_origin_copy_parent(arm, site, index);
+         NLScalarLoopView loop;
+-        if (!parent ||
+-            !nl_control_scalar_loop(parent, arm->scalar_loop_site, &loop) ||
++        if (!nl_control_scalar_loop(parent, arm->scalar_loop_site, &loop) ||
+             loop.body != arm)
+             return NULL;
+         *site = loop.site;
+diff --git a/src/main.c b/src/main.c
+index af322a8f21e52f33138bd915c0d1144a8b38b8c9..1fe15487a75f95ea69b20a7d6e7480c4f499715c 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6525,7 +6525,6 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+     NLSyntaxTree *unit = NULL, *entry_tree = NULL;
+     NLSemanticContext *context = NULL;
+     NLCheckedFragment *entry = NULL;
+-    GrantEmitter *helper_grant = NULL;
+     int result = 1;
+ 
+     if (nl_source_load(path, &source) != NL_SOURCE_OK) {
+@@ -6700,7 +6699,7 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+ 
+     if (!export_name && entry_body && root_view &&
+         root_view->type == nl_semantic_unit_type(context) &&
+-        nl_h_origin_has_sites(entry) &&
++        nl_h_origin_has_sites(entry) && nl_h_origin_validate(entry) &&
+         nl_allocated_copy_body(entry_body, entry_body->context)) {
+         if (assume_contracts)
+             goto unsupported_contracts;
+@@ -6793,26 +6792,14 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+         !program.u8_export && root_view && root_view->type == program.unit
+             ? entry_body
+             : NULL;
+-    NLHCopyGrantView grant = {0};
+-    if (body && nl_h_origin_copy_grant(entry, &grant) &&
+-        nl_allocated_copy_body(grant.body, grant.body->context) &&
+-        nl_checked_node_view(grant.body, grant.site)->result_count == 1) {
++    if (body && nl_h_origin_copy_sites(entry)) {
+         if (assume_contracts)
+             goto unsupported_contracts;
+-        helper_grant = calloc(1, sizeof(*helper_grant));
+-        if (!helper_grant) {
+-            result =
+-                report_error("GRANT-C-RESOURCE", "allocation failed", path, 1);
+-            goto cleanup;
+-        }
+-        helper_grant->entry = entry;
+-        helper_grant->helper = grant;
+-        copy_calls.grant = helper_grant;
+         admission = copy_call_prepare(&copy_calls, entry, evidence, true);
+         if (admission == COPY_CALL_RESOURCE) {
+-            result =
+-                report_error("GRANT-C-RESOURCE",
+-                             "helper emission workspace unavailable", path, 1);
++            result = report_error("V0-C-RESOURCE",
++                                  "integer range replay workspace unavailable",
++                                  path, 1);
+             goto cleanup;
+         }
+         if (admission == COPY_CALL_INVALID)
+@@ -7018,7 +7005,6 @@ invalid_evidence:
+     result = report_error("V0-C-EVIDENCE", "invalid checked entry evidence",
+                           path, 1);
+ cleanup:
+-    free(helper_grant);
+     free(export_call);
+     nl_checked_destroy(entry);
+     nl_syntax_tree_destroy(entry_tree);
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 46c6a86fee20c84b4fefcff0daef92e4031ab5a2..2d5164f74cbce96ece9b1ae581d4a892d7e0ae39 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -12615,26 +12615,6 @@ static bool allocated_retained_post_matches(const NLSemanticContext *before,
+     return true;
+ }
+ 
+-/* An ordinary result travels separately from the closed resource frame.
+- * The unit projection verifies that frame without importing arm-local IDs. */
+-static bool allocated_value_post_matches(const NLSemanticContext *expected,
+-                                         const NLSemanticContext *arm,
+-                                         const NLCheckedNodeView *result,
+-                                         bool one_copy_grant)
+-{
+-    const NLCheckedNodeView unit = {.type = 1};
+-    const bool detached_sum = one_copy_grant && !result->terminates &&
+-                              nl_ordinary_copy_sum_type(arm, result->type) &&
+-                              normal_match_value(arm, result);
+-    if ((!detached_sum && !normal_control_result(arm, result)) ||
+-        arm->scope_count < expected->scope_count)
+-        return false;
+-    for (size_t i = expected->scope_count; i < arm->scope_count; ++i)
+-        if (arm->scopes[i].active)
+-            return false;
+-    return nl_allocated_post_matches(expected, arm, &unit);
+-}
+-
+ /* A terminal edge is not a normal arm. Reuse the function-exit kernel on
+  * the ancestor-derived closed-H goal, then compare the actual ended world.
+  * This lane has no caller-visible prefix or result package to transfer. */
+@@ -12965,6 +12945,7 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+         branch.artifact->source = check->source;
+         branch.artifact->context = branch.context;
+         branch.artifact->destroy_context = nl_semantic_destroy;
++        branch.artifact->branch_value_prefix = c->value_count;
+         if (!host(&branch,
+                   nl_h_custody_attach(check->artifact, branch.artifact),
+                   arms[i]->span))
+@@ -13002,10 +12983,19 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+         if (body == 0)
+             goto failure;
+         NLCheckedNodeView result = *view(&branch, body);
++        const bool copy_result =
++            !certified && !branch.terminated && result.type != 1 &&
++            (branch.copy_grant
++                 ? normal_match_value(branch.context, &result)
++                 : normal_control_result(branch.context, &result));
++        /* Verify the exact resource frame independently of the loose Copy
++         * result. No arm-local value ID is installed in the parent world. */
++        const NLCheckedNodeView unit = {.type = 1};
++        const NLCheckedNodeView *frame_result = copy_result ? &unit : &result;
+         const bool retained_arm =
+             ordinary_capture && (!normal || retains_prefix) &&
+             !branch.terminated &&
+-            allocated_retained_post_matches(c, branch.context, &result);
++            allocated_retained_post_matches(c, branch.context, frame_result);
+         if (retained_arm) {
+             if (!host(&branch, nl_raw_validate(branch.context), arms[i]->span))
+                 goto failure;
+@@ -13029,13 +13019,12 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+                 ? retained_arm
+                 : closure_goal && nl_allocated_post_matches(
+                                       expected, branch.context, &result);
+-        const bool one_copy_grant = !check->allocation_depth &&
+-                                    *check->allocation_budget == 1 &&
+-                                    nl_allocated_copy_type(c, h);
+         const bool value_arm =
+-            closure_goal && !certified &&
+-            allocated_value_post_matches(expected, branch.context, &result,
+-                                         one_copy_grant);
++            copy_result &&
++            (retains_prefix
++                 ? retained_arm
++                 : closure_goal && allocated_retained_post_matches(
++                                       expected, branch.context, frame_result));
+         const bool terminal = closure_goal && branch.terminated && i == 0 &&
+                               !certified &&
+                               allocated_unit_return(&branch, expected, body);
+@@ -13215,22 +13204,20 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+     view(check, id)->normal_frame_unchanged =
+         !certificate.captured_frame_closed && !current.present;
+     if (normal_type != 1) {
+-        const NLValueId value = new_value(
+-            check, (NLSemanticValueView){.type = normal_type}, syntax->span);
++        const NLValueId value =
++            unknown_product_member(check, normal_type, syntax->span, 0);
+         if (!value)
+             return 0;
+         view(check, id)->type = normal_type;
+         view(check, id)->result_count = 1;
+         view(check, id)->results[0] =
+             (NLCheckedResult){.type = normal_type, .value = value};
+-        if (normal_type == nl_semantic_core_type(c, NL_TYPE_BOOL) &&
+-            check->result_world)
+-            *check->result_world = true;
+-        if (!check->definition && normal == 2 && !check->allocation_depth &&
+-            *check->allocation_budget == 1 && nl_allocated_copy_type(c, h) &&
+-            view(check, id)->normal_frame_unchanged && check->result_world)
+-            retain_entry_world(check, check->result_world);
+     }
++    /* The invocation shares its caller's world. Seal the final world at
++     * entry, after the caller has consumed the result and closed its locals. */
++    if (!check->definition && check->result_world &&
++        nl_allocated_copy_type(c, h) && view(check, id)->normal_frame_unchanged)
++        retain_entry_world(check, check->result_world);
+     nl_h_origin_finish_site(check->artifact, id);
+     return id;
+ }
+diff --git a/tests/p2383/receipt.c b/tests/p2383/receipt.c
+index fc9b8bff2bb823affbb073fc69f612c762bb70d1..02e00b97274c07b14b18219fbbdddd325431eb43 100644
+--- a/tests/p2383/receipt.c
++++ b/tests/p2383/receipt.c
+@@ -1,17 +1,17 @@
+ #include "../../src/h_origin_internal.h"
+ #include "../support/node_checked.h"
++#include <stdlib.h>
+ 
+-static bool receipts(const TestNode *test)
++static bool receipt(const NLCheckedFragment *entry,
++                    const NLCheckedFragment *body, NLCheckedNodeId site)
+ {
+-    const NLCheckedFragment *entry = test->entry;
+-    NLHCopyGrantView view;
+-    CHECK(nl_h_custody_entry_evidence(entry) == NL_ENTRY_EVIDENCE_WORLD);
+-    CHECK(nl_h_origin_copy_grant(entry, &view));
+-    const NLCheckedNodeView *match = nl_checked_node_view(view.body, view.site);
++    const NLCheckedFragment *arms[2];
++    CHECK(nl_h_origin_copy_arms(entry, body, site, arms));
++    const NLCheckedNodeView *match = nl_checked_node_view(body, site);
+     CHECK(match && match->normal_arms == 2 && match->normal_frame_unchanged &&
+           match->result_count == 1);
+     for (size_t i = 0; i < 2; ++i) {
+-        const NLCheckedFragment *arm = view.arms[i];
++        const NLCheckedFragment *arm = arms[i];
+         const NLCheckedNodeView *result =
+             nl_checked_node_view(arm, nl_checked_root(arm));
+         const NLCheckedNodeView *grant =
+@@ -33,8 +33,9 @@ static bool receipts(const TestNode *test)
+         NLCheckedNodeView *issued = &arm->nodes[nl_checked_root(arm) - 1];
+         const NLValueId saved = issued->results[0].value;
+         issued->results[0].value = 0;
+-        NLHCopyGrantView invalid = {0};
+-        const bool accepted_result = nl_h_origin_copy_grant(entry, &invalid);
++        const NLCheckedFragment *invalid[2];
++        const bool accepted_result =
++            nl_h_origin_copy_arms(entry, body, site, invalid);
+         issued->results[0].value = saved;
+         CHECK(!accepted_result);
+         if (i) {
+@@ -47,22 +48,51 @@ static bool receipts(const TestNode *test)
+                 const NLCheckedNodeId arg = node->first_argument;
+                 node->first_argument = 0;
+                 const bool accepted_release =
+-                    nl_h_origin_copy_grant(entry, &invalid);
++                    nl_h_origin_copy_arms(entry, body, site, invalid);
+                 node->first_argument = arg;
+                 CHECK(!accepted_release);
+             }
+             CHECK(releases == 1);
+         }
+     }
+-    CHECK(nl_h_origin_copy_grant(entry, &view));
++    CHECK(nl_h_origin_copy_arms(entry, body, site, arms));
++    return true;
++}
++
++static bool receipts(const TestNode *test, size_t expected)
++{
++    const NLCheckedFragment *entry = test->entry;
++    CHECK(nl_h_custody_entry_evidence(entry) == NL_ENTRY_EVIDENCE_WORLD);
++    const NLCheckedFragment *main =
++        nl_checked_call_body(entry, nl_checked_root(entry));
++    CHECK(main);
++    size_t count = 0;
++    for (size_t i = 0; i < main->body_count; ++i) {
++        const NLCheckedFragment *body =
++            nl_checked_call_body(main, main->body_calls[i]);
++        CHECK(body);
++        for (NLCheckedNodeId site = 1; site <= nl_checked_node_count(body);
++             ++site) {
++            const NLCheckedNodeView *match = nl_checked_node_view(body, site);
++            const NLCheckedNodeView *trial =
++                nl_checked_node_view(body, match->initializer);
++            if (match->kind == NL_CHECKED_MATCH && trial &&
++                trial->kind == NL_CHECKED_TRY_ALLOCATE_ONE) {
++                CHECK(receipt(entry, body, site));
++                ++count;
++            }
++        }
++    }
++    CHECK(count == expected);
+     return true;
+ }
+ 
+ int main(int argc, char **argv)
+ {
+     TestNode test = {0};
+-    const bool ok =
+-        argc == 2 && node_checked_load(argv[1], &test) && receipts(&test);
++    const bool ok = (argc == 2 || argc == 3) &&
++                    node_checked_load(argv[1], &test) &&
++                    receipts(&test, argc == 2 ? 1 : (size_t)atoi(argv[2]));
+     node_checked_destroy(&test);
+     return ok ? 0 : 1;
+ }
+diff --git a/tests/p2391/after.nl b/tests/p2391/after.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6d8d23de3cd61ebf68596d5bdf1534908e1f6b1
+--- /dev/null
++++ b/tests/p2391/after.nl
+@@ -0,0 +1,106 @@
++struct SetupRequest { channel: u8, route: u8, qos: u8, enabled: bool }
++struct Snapshot { channel: u8, route: u8, qos: u8 }
++struct ChannelDraft { channel: u8 }
++struct RouteDraft { route: u8, qos: u8 }
++struct AppliedConfig { status: u8, current: Snapshot }
++
++sum StageOutcome { Prepared(Snapshot), NoChannel, NoRoute, Withdrawn }
++
++fn inspect_drafts(ch: ChannelDraft, rt: RouteDraft) -> StageOutcome {
++    StageOutcome::Prepared(Snapshot {
++        channel: ch@channel,
++        route: rt@route,
++        qos: rt@qos,
++    })
++}
++
++fn stage_config(request: SetupRequest) -> StageOutcome {
++    match try_allocate_one<ChannelDraft>() {
++        None => { StageOutcome::NoChannel },
++        Some(first_grant) => {
++            let OneBacking { allocation, raw } = first_grant;
++            let first_allocation = allocation;
++            let first_slot = into_slot<ChannelDraft>(raw);
++            let first_life = lifetime_domain();
++            let first_ptr = loan_read(first_life) { |stable|
++                initialize(first_slot, ChannelDraft { channel: request@channel }, stable)
++            };
++
++            let outcome = match try_allocate_one<RouteDraft>() {
++                None => { StageOutcome::NoRoute },
++                Some(second_grant) => {
++                    let OneBacking { allocation, raw } = second_grant;
++                    let second_slot = into_slot<RouteDraft>(raw);
++                    let second_life = lifetime_domain();
++                    let second_ptr = loan_read(second_life) { |stable|
++                        initialize(second_slot, RouteDraft {
++                            route: request@route,
++                            qos: request@qos,
++                        }, stable)
++                    };
++                    let prepared = if (request@enabled) {
++                        let ch = loan_read(first_life) { |stable|
++                            let current = ref_from_ptr(read, first_ptr, stable);
++                            read(current)
++                        };
++                        let rt = loan_read(second_life) { |stable|
++                            let current = ref_from_ptr(read, second_ptr, stable);
++                            read(current)
++                        };
++                        inspect_drafts(ch, rt)
++                    } else {
++                        StageOutcome::Withdrawn
++                    };
++                    let second_empty = loan_exclusive_read(second_life) { |ending|
++                        destroy(second_ptr, ending)
++                    };
++                    let second_raw = erase_slot<RouteDraft>(second_empty);
++                    finalize_domain(second_life);
++                    deallocate(allocation, second_raw);
++                    prepared
++                },
++            };
++
++            let first_empty = loan_exclusive_read(first_life) { |ending|
++                destroy(first_ptr, ending)
++            };
++            let first_raw = erase_slot<ChannelDraft>(first_empty);
++            finalize_domain(first_life);
++            deallocate(first_allocation, first_raw);
++            outcome
++        },
++    }
++}
++
++fn apply_config(request: SetupRequest, previous: Snapshot) -> AppliedConfig {
++    match stage_config(request) {
++        Prepared(candidate) => { AppliedConfig { status: u8(0), current: candidate } },
++        NoChannel => { AppliedConfig { status: u8(1), current: previous } },
++        NoRoute => { AppliedConfig { status: u8(2), current: previous } },
++        Withdrawn => { AppliedConfig { status: u8(3), current: previous } },
++    }
++}
++
++fn verify(request: SetupRequest, expected_status: u8, expected: Snapshot) -> unit {
++    let previous = Snapshot { channel: u8(3), route: u8(8), qos: u8(1) };
++    let observed = apply_config(request, previous);
++    let current = observed@current;
++    assert(observed@status == expected_status);
++    assert(current@channel == expected@channel);
++    assert(current@route == expected@route);
++    assert(current@qos == expected@qos);
++    assert(previous@channel == u8(3));
++    assert(previous@route == u8(8));
++    assert(previous@qos == u8(1));
++}
++
++fn main() -> unit {
++    let request = SetupRequest { channel: u8(46), route: u8(31), qos: u8(2), enabled: true };
++    let previous = Snapshot { channel: u8(3), route: u8(8), qos: u8(1) };
++    let updated = Snapshot { channel: u8(46), route: u8(31), qos: u8(2) };
++    verify(request, u8(1), previous);
++    verify(request, u8(2), previous);
++    verify(request, u8(0), updated);
++    let disabled = SetupRequest { channel: u8(46), route: u8(31), qos: u8(2), enabled: false };
++    verify(disabled, u8(3), previous);
++}
+diff --git a/tests/p2391/allocator_probe.c.txt b/tests/p2391/allocator_probe.c.txt
+new file mode 100644
+index 0000000000000000000000000000000000000000..31181ebe6371423fbe6d89564f132b7636d68363
+--- /dev/null
++++ b/tests/p2391/allocator_probe.c.txt
+@@ -0,0 +1,120 @@
++/*
++ * Linux runner for the contract above. Link with GNU --wrap=main,
++ * --wrap=malloc, --wrap=aligned_alloc, and --wrap=free.
++ * Probe state and logging never allocate during the tested call.
++ */
++#include <assert.h>
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdio.h>
++
++typedef struct {
++    const char *label;
++    size_t minimum_size;
++    size_t origin;
++    bool fail;
++} Event;
++
++/* A nonzero size denotes an allocation attempt. Zero denotes a release. */
++static const Event expected[] = {
++    {"first failure: A failed", 1, 0, true},
++    {"second failure: A granted", 1, 1, false},
++    {"second failure: B failed", 2, 0, true},
++    {"second failure: A freed", 0, 1, false},
++    {"success: A granted", 1, 2, false},
++    {"success: B granted", 2, 3, false},
++    {"success: B freed", 0, 3, false},
++    {"success: A freed", 0, 2, false},
++#ifdef V2379_CHANGED
++    {"withdrawn: A granted", 1, 4, false},
++    {"withdrawn: B granted", 2, 5, false},
++    {"withdrawn: B freed", 0, 5, false},
++    {"withdrawn: A freed", 0, 4, false},
++#endif
++};
++
++static void *live[6];
++static size_t observed;
++static bool measuring;
++
++int __real_main(void);
++void *__real_malloc(size_t size);
++void *__real_aligned_alloc(size_t alignment, size_t size);
++void __real_free(void *pointer);
++
++static const Event *next_event(void)
++{
++    assert(observed < sizeof expected / sizeof expected[0]);
++    return &expected[observed++];
++}
++
++static const Event *observe_request(size_t size)
++{
++    const Event *event = next_event();
++    assert(event->minimum_size != 0);
++    assert(size >= event->minimum_size);
++    return event;
++}
++
++static void *observe_grant(const Event *event, void *pointer)
++{
++    assert(pointer != NULL);
++    for (size_t i = 1; i < sizeof live / sizeof live[0]; ++i) {
++        assert(pointer != live[i]);
++    }
++    assert(live[event->origin] == NULL);
++    live[event->origin] = pointer;
++    return pointer;
++}
++
++void *__wrap_malloc(size_t size)
++{
++    if (!measuring) {
++        return __real_malloc(size);
++    }
++    const Event *event = observe_request(size);
++    if (event->fail) {
++        return NULL;
++    }
++    return observe_grant(event, __real_malloc(size));
++}
++
++void *__wrap_aligned_alloc(size_t alignment, size_t size)
++{
++    if (!measuring) {
++        return __real_aligned_alloc(alignment, size);
++    }
++    const Event *event = observe_request(size);
++    if (event->fail) {
++        return NULL;
++    }
++    return observe_grant(event, __real_aligned_alloc(alignment, size));
++}
++
++void __wrap_free(void *pointer)
++{
++    if (measuring) {
++        const Event *event = next_event();
++        assert(event->minimum_size == 0);
++        assert(pointer != NULL);
++        assert(pointer == live[event->origin]);
++        live[event->origin] = NULL;
++    }
++    __real_free(pointer);
++}
++
++int __wrap_main(void)
++{
++    measuring = true;
++    const int status = __real_main();
++    measuring = false;
++    assert(status == 0);
++    assert(observed == sizeof expected / sizeof expected[0]);
++    for (size_t i = 1; i < sizeof live / sizeof live[0]; ++i) {
++        assert(live[i] == NULL);
++    }
++    for (size_t i = 0; i < observed; ++i) {
++        puts(expected[i].label);
++    }
++    return status;
++}
+diff --git a/tests/p2391/before.nl b/tests/p2391/before.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b425ac391752e23a10bb5e81d7c1bd402be718b2
+--- /dev/null
++++ b/tests/p2391/before.nl
+@@ -0,0 +1,100 @@
++struct SetupRequest { channel: u8, route: u8, qos: u8, enabled: bool }
++struct Snapshot { channel: u8, route: u8, qos: u8 }
++struct ChannelDraft { channel: u8 }
++struct RouteDraft { route: u8, qos: u8 }
++struct AppliedConfig { status: u8, current: Snapshot }
++
++sum StageOutcome { Prepared(Snapshot), NoChannel, NoRoute, Withdrawn }
++
++fn inspect_drafts(ch: ChannelDraft, rt: RouteDraft) -> StageOutcome {
++    StageOutcome::Prepared(Snapshot {
++        channel: ch@channel,
++        route: rt@route,
++        qos: rt@qos,
++    })
++}
++
++fn stage_config(request: SetupRequest) -> StageOutcome {
++    match try_allocate_one<ChannelDraft>() {
++        None => { StageOutcome::NoChannel },
++        Some(first_grant) => {
++            let OneBacking { allocation, raw } = first_grant;
++            let first_allocation = allocation;
++            let first_slot = into_slot<ChannelDraft>(raw);
++            let first_life = lifetime_domain();
++            let first_ptr = loan_read(first_life) { |stable|
++                initialize(first_slot, ChannelDraft { channel: request@channel }, stable)
++            };
++
++            let outcome = match try_allocate_one<RouteDraft>() {
++                None => { StageOutcome::NoRoute },
++                Some(second_grant) => {
++                    let OneBacking { allocation, raw } = second_grant;
++                    let second_slot = into_slot<RouteDraft>(raw);
++                    let second_life = lifetime_domain();
++                    let second_ptr = loan_read(second_life) { |stable|
++                        initialize(second_slot, RouteDraft {
++                            route: request@route,
++                            qos: request@qos,
++                        }, stable)
++                    };
++                    let ch = loan_read(first_life) { |stable|
++                        let current = ref_from_ptr(read, first_ptr, stable);
++                        read(current)
++                    };
++                    let rt = loan_read(second_life) { |stable|
++                        let current = ref_from_ptr(read, second_ptr, stable);
++                        read(current)
++                    };
++                    let prepared = inspect_drafts(ch, rt);
++                    let second_empty = loan_exclusive_read(second_life) { |ending|
++                        destroy(second_ptr, ending)
++                    };
++                    let second_raw = erase_slot<RouteDraft>(second_empty);
++                    finalize_domain(second_life);
++                    deallocate(allocation, second_raw);
++                    prepared
++                },
++            };
++
++            let first_empty = loan_exclusive_read(first_life) { |ending|
++                destroy(first_ptr, ending)
++            };
++            let first_raw = erase_slot<ChannelDraft>(first_empty);
++            finalize_domain(first_life);
++            deallocate(first_allocation, first_raw);
++            outcome
++        },
++    }
++}
++
++fn apply_config(request: SetupRequest, previous: Snapshot) -> AppliedConfig {
++    match stage_config(request) {
++        Prepared(candidate) => { AppliedConfig { status: u8(0), current: candidate } },
++        NoChannel => { AppliedConfig { status: u8(1), current: previous } },
++        NoRoute => { AppliedConfig { status: u8(2), current: previous } },
++        Withdrawn => { AppliedConfig { status: u8(3), current: previous } },
++    }
++}
++
++fn verify(request: SetupRequest, expected_status: u8, expected: Snapshot) -> unit {
++    let previous = Snapshot { channel: u8(3), route: u8(8), qos: u8(1) };
++    let observed = apply_config(request, previous);
++    let current = observed@current;
++    assert(observed@status == expected_status);
++    assert(current@channel == expected@channel);
++    assert(current@route == expected@route);
++    assert(current@qos == expected@qos);
++    assert(previous@channel == u8(3));
++    assert(previous@route == u8(8));
++    assert(previous@qos == u8(1));
++}
++
++fn main() -> unit {
++    let request = SetupRequest { channel: u8(46), route: u8(31), qos: u8(2), enabled: true };
++    let previous = Snapshot { channel: u8(3), route: u8(8), qos: u8(1) };
++    let updated = Snapshot { channel: u8(46), route: u8(31), qos: u8(2) };
++    verify(request, u8(1), previous);
++    verify(request, u8(2), previous);
++    verify(request, u8(0), updated);
++}
+diff --git a/tests/p2391/fault.nl b/tests/p2391/fault.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b9138f0ae10dda4321b9b7cf9fc7a2593ed321a5
+--- /dev/null
++++ b/tests/p2391/fault.nl
+@@ -0,0 +1,38 @@
++fn stage(input: u8) -> u8 {
++    match try_allocate_one<u8>() {
++        None => { u8(0) },
++        Some(first) => {
++            let OneBacking { allocation, raw } = first;
++            let first_allocation = allocation;
++            let cell = into_slot<u8>(raw);
++            let life = lifetime_domain();
++            let p = loan_read(life) { |stable| initialize(cell, input, stable) };
++            let result = match try_allocate_one<u8>() {
++                None => { u8(0) },
++                Some(second) => {
++                    let OneBacking { allocation, raw } = second;
++                    let cell = into_slot<u8>(raw);
++                    let second_life = lifetime_domain();
++                    let q = loan_read(second_life) { |stable| initialize(cell, input, stable) };
++                    let actual = loan_read(second_life) { |stable| read(ref_from_ptr(read, q, stable)) };
++                    let empty = loan_exclusive_read(second_life) { |end| destroy(q, end) };
++                    let full_raw = erase_slot<u8>(empty);
++                    finalize_domain(second_life);
++                    deallocate(allocation, full_raw);
++                    actual
++                },
++            };
++            let first_empty = loan_exclusive_read(life) { |end| destroy(p, end) };
++            let first_raw = erase_slot<u8>(first_empty);
++            finalize_domain(life);
++            deallocate(first_allocation, first_raw);
++            result
++        },
++    }
++}
++
++fn main() -> unit {
++    let a = stage(u8(27));
++    let b = stage(u8(41));
++    unit
++}
+diff --git a/tests/p2391/repeat.nl b/tests/p2391/repeat.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..ce4ca1af36da431f2e4ceb5f75ee31bd22839565
+--- /dev/null
++++ b/tests/p2391/repeat.nl
+@@ -0,0 +1,33 @@
++struct ContrastDraft { value: u8 }
++
++fn stage_contrast(input: u8) -> u8 {
++    match try_allocate_one<ContrastDraft>() {
++        None => { u8(0) },
++        Some(grant) => {
++            let OneBacking { allocation, raw } = grant;
++            let empty = into_slot<ContrastDraft>(raw);
++            let life = lifetime_domain();
++            let p = loan_read(life) { |stable|
++                initialize(empty, ContrastDraft { value: input }, stable)
++            };
++            let actual = loan_read(life) { |stable|
++                let current = ref_from_ptr(read, p, stable);
++                read(current)
++            };
++            let recovered = loan_exclusive_read(life) { |ending|
++                destroy(p, ending)
++            };
++            let full_raw = erase_slot<ContrastDraft>(recovered);
++            finalize_domain(life);
++            deallocate(allocation, full_raw);
++            actual@value
++        },
++    }
++}
++
++fn main() -> unit {
++    let first = stage_contrast(u8(27));
++    let second = stage_contrast(u8(41));
++    assert(first == u8(27));
++    assert(second == u8(41));
++}
+diff --git a/tests/p2391/repeated_probe.c b/tests/p2391/repeated_probe.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..85dfc2233f74d9418a1fa712f2f1d7c80cdc0949
+--- /dev/null
++++ b/tests/p2391/repeated_probe.c
+@@ -0,0 +1,39 @@
++#include <assert.h>
++#include <stdint.h>
++#include <stdlib.h>
++
++static void *live;
++static size_t attempts, releases;
++
++int __real_main(void);
++void *__real_malloc(size_t);
++void __real_free(void *);
++
++void *__wrap_malloc(size_t size)
++{
++    assert(size == sizeof(uint8_t));
++    assert(!live && ++attempts <= ATTEMPTS);
++    if (attempts == FAIL_ATTEMPT)
++        return NULL;
++    live = __real_malloc(size);
++    assert(live);
++    return live;
++}
++
++void __wrap_free(void *pointer)
++{
++    static const uint8_t inputs[] = {27, 41, 61};
++    assert(live && pointer == live);
++    assert(*(uint8_t *)pointer == inputs[attempts - 1]);
++    ++releases;
++    live = NULL;
++    __real_free(pointer);
++}
++
++int __wrap_main(void)
++{
++    assert(__real_main() == 0);
++    assert(attempts == ATTEMPTS && releases + (FAIL_ATTEMPT != 0) == attempts);
++    assert(!live);
++    return 0;
++}
+diff --git a/tests/p2391/run.py b/tests/p2391/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..f6965d7bcb5013a84fea308a766396fc2f0d66d0
+--- /dev/null
++++ b/tests/p2391/run.py
+@@ -0,0 +1,157 @@
++"""Run the same ordinary expressions on both sides of an exact grant."""
++
++from hashlib import sha256
++from pathlib import Path
++import runpy
++import resource
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++ONE = runpy.run_path(str(HERE.parent / "p2383" / "run.py"))
++SUPPORT = ONE["SUPPORT"]
++CHANGE = ONE["change"]
++FROZEN = {
++    "before.nl": "2cd986cfdccf6ca304c43e08b232d2bde719bd5b220fd82bc822a21224cf1060",
++    "after.nl": "dbf64ad3a9a45f89edaaff4465f45ced1f68e7207d68fee6163ce3d1ec855d7a",
++    "allocator_probe.c.txt": "898e49d32823fd3b03141e0aabce2140deeba89b07ade859d26818d32f65e78d",
++}
++
++
++def checked_c(compiler, source, directory):
++    output = directory / "generated.c"
++    assert not SUPPORT["success"](compiler, "--contracts=check", "--check", source)
++    code = SUPPORT["success"](compiler, "--contracts=check", source)
++    assert code
++    output.write_bytes(SUPPORT["PRIOR"])
++    assert not SUPPORT["success"](compiler, "--contracts=check", "--emit-c17-to", output, source)
++    assert output.read_bytes() == code
++    return output
++
++
++def observed_native(compiler, host, sanitizer, directory, source, probe, defines,
++                    expected):
++    directory.mkdir()
++    c_source = checked_c(compiler, source, directory)
++    flags = list(SUPPORT["STRICT"])
++    if sanitizer != "none":
++        flags.extend((f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all",
++                      "-fno-omit-frame-pointer", "-fno-pie", "-no-pie"))
++    executable = directory / "native"
++    for optimization in ("-O0", "-O2"):
++        SUPPORT["success"](host, *flags, optimization, *defines, "-x", "c", c_source,
++                           probe, "-Wl,--wrap=main", "-Wl,--wrap=malloc",
++                           "-Wl,--wrap=aligned_alloc", "-Wl,--wrap=free",
++                           "-o", executable)
++        assert SUPPORT["success"](executable) == expected
++    executable.unlink()
++    print(f"{source.stem}: strict O0/O2, observed allocation and release", flush=True)
++
++
++def verify_val(compiler, host, sanitizer, root, name, source, expected):
++    for fails in (False, True):
++        ONE["observe"](compiler, host, sanitizer, root, source,
++                       f"{name}-{'failure' if fails else 'success'}",
++                       0 if fails else expected, "uint8_t", 41, fails)
++
++
++def main(compiler, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    for name, digest in FROZEN.items():
++        assert sha256((HERE / name).read_bytes()).hexdigest() == digest, name
++    with TemporaryDirectory(prefix="p2391-") as tmp:
++        root = Path(tmp)
++        trace = b"""first failure: A failed
++second failure: A granted
++second failure: B failed
++second failure: A freed
++success: A granted
++success: B granted
++success: B freed
++success: A freed
++"""
++        withdrawal = b"""withdrawn: A granted
++withdrawn: B granted
++withdrawn: B freed
++withdrawn: A freed
++"""
++        probe = HERE / "allocator_probe.c.txt"
++        observed_native(compiler, host, sanitizer, root / "v-before", HERE / "before.nl",
++                        probe, (), trace)
++        observed_native(compiler, host, sanitizer, root / "v-after", HERE / "after.nl",
++                        probe, ("-DV2379_CHANGED",), trace + withdrawal)
++
++        scalar = (HERE.parent / "p2383" / "one_scalar.nl").read_text()
++        tail = "            actual@value\n"
++        helper = scalar[:scalar.index("fn main()")].replace(
++            "stage_contrast()", "stage_contrast(input: u8)").replace("value: u8(41)",
++                                                                     "value: input")
++        for count, failed, wrapper in ((2, 0, False), (2, 1, True),
++                                       (2, 2, True), (3, 2, True)):
++            body = helper
++            if wrapper:
++                body += "fn wrapper(x: u8) -> u8 { stage_contrast(x) }\n"
++            name = "wrapper" if wrapper else "stage_contrast"
++            params = ", ".join(f"r{i}: u8" for i in range(count))
++            args = ", ".join(f"{name}(u8({v}))" for v in (27, 41, 61)[:count])
++            wants = [0 if failed == i + 1 else value
++                     for i, value in enumerate((27, 41, 61)[:count])]
++            checks = "".join(f"    assert(r{i} == u8({value}));\n"
++                             for i, value in enumerate(wants))
++            label = f"calls-{count}-failure-{failed}"
++            source = root / (label + ".nl")
++            source.write_text(body + f"fn verify({params}) -> unit {{\n{checks}}}\n"
++                              f"fn main() -> unit {{ verify({args}); }}\n")
++            observed_native(compiler, host, sanitizer, root / label, source,
++                            HERE / "repeated_probe.c",
++                            (f"-DATTEMPTS={count}", f"-DFAIL_ATTEMPT={failed}",
++                             "-fno-builtin-malloc", "-fno-builtin-free"), b"")
++
++        for name, expression, prefix, expected in (
++            ("typed-division", "actual@value / u8(2)", "", 20),
++            ("wide-division", "u8(u16(actual@value) / u16(2))", "", 20),
++            ("checked-conversion", "u8(usize(40) + usize(2))", "", 42),
++            ("callee", "half(actual@value)", "fn half(x: u8) -> u8 { x / u8(2) }\n", 20),
++            ("match", """match Pick::Present(actual@value) {
++                Missing => { u8(0) }, Present(v) => { v },
++            }""", "sum Pick { Missing, Present(u8) }\n", 41),
++        ):
++            source = prefix + CHANGE(scalar, tail, f"            {expression}\n")
++            verify_val(compiler, host, sanitizer, root, name, source, expected)
++
++        boolean = scalar.replace("fn stage_contrast() -> u8", "fn stage_contrast() -> bool")
++        boolean = CHANGE(boolean, "None => { u8(0) }", "None => { false }")
++        boolean = CHANGE(boolean, tail, "            actual@value == u8(41)\n")
++        boolean = CHANGE(boolean, "let observed = stage_contrast();",
++                         "let observed = if (stage_contrast()) { u8(1) } else { u8(0) };")
++        verify_val(compiler, host, sanitizer, root, "bool-result", boolean, 1)
++
++        expired = CHANGE(scalar, "deallocate(allocation, full_raw);", """\
++deallocate(allocation, full_raw);
++            let expired = p;
++            let copied = expired;""")
++        verify_val(compiler, host, sanitizer, root, "expired-pointer-copy", expired, 41)
++
++        before = (HERE / "before.nl").read_text()
++        for name, source, diagnostic in (
++            ("wrong-origin", CHANGE(before, "deallocate(allocation, second_raw);",
++                                    "deallocate(first_allocation, second_raw);"),
++             "P4-ALLOCATION-MISMATCH"),
++            ("unreleased", CHANGE(before, "deallocate(allocation, second_raw);", ""),
++             "P5-SCOPE-OBLIGATION"),
++            ("wrong-nominal", CHANGE(before, "inspect_drafts(ch, rt)",
++                                     "inspect_drafts(rt, ch)"), "P3-TYPE-MISMATCH"),
++            ("scope-escape", CHANGE(scalar, "read(current)", "current"), "P8-EXIT-DEPENDENCY"),
++            ("out-of-range", CHANGE(scalar, tail, "            u8(usize(255) + usize(1))\n"),
++             "NUMERIC-CONVERSION-RANGE"),
++        ):
++            original = root / (name + ".nl")
++            original.write_text(source)
++            directory = root / name
++            directory.mkdir()
++            SUPPORT["reject"](compiler, original, directory, diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
