@@ -1,0 +1,5 @@
+# C review of Compiler PR #2392 V2
+
+Compiler commit 2aa1f526fa98a1d8b54b44d1aae65ef4ab8aefe0, tree 5c92ebafeb93dcdb59603657153ce142295b435f, single parent 1c02adb354085be050945c25cfb93fe71d7040bc. C independently verified the public Release frontend binary from V's verification build, SHA-256 a16cf1a8e7de31e8b0d63c6890776d305704511dc07941355706c5a202b11831. No private R source or oracle is included.
+
+Ordinary CLI CHECK and named C17 emission passed on block-read, block-direct, first-grant-in-if, false-if and block-replace (including -fail variants). GCC strict C17 with -O0 and -O2, -DATTEMPTS=1, -DFAIL_ATTEMPT=0 or 1, EXPECTED_STORED=41 or 42 for block-replace, link-probe.c and GNU --wrap=main,--wrap=malloc,--wrap=free: 20 runs with exit 0. escape.nl stopped at CHECK with output preserved. outer-witness.nl passed CHECK but stopped at C17 exit 4 with named output preserved. The Copy snapshot comparison passed native O0/O2 with result 41. Both explicit non-unit Return comparisons rejected at CHECK. [C review](https://github.com/wakairo/NewLang_Compiler/pull/2392#issuecomment-7887914103).
