@@ -1,0 +1,1244 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index df66e780081e7fc9ad3a83f62ae3b2d6f2092b52..69153dd1777f3f5ab6de54df730c9301a6187725 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2827,6 +2827,18 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2404_match_input}")
+     add_test(NAME p2404_copy_match_named_output.unit COMMAND p694_fault_test
+         "${p2404_match_input}" "${CMAKE_CURRENT_BINARY_DIR}/p2404-match.c" resource)
++    add_executable(p2410_match_owned tests/p2410/owned.c)
++    target_include_directories(p2410_match_owned PRIVATE src)
++    target_link_libraries(p2410_match_owned PRIVATE newlang_semantic)
++    add_test(NAME p2410_match_exits.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2410/run.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}"
++        "$<TARGET_FILE:p2410_match_owned>")
++    set(p2410_match_input "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2410/mixed-return.nl")
++    add_test(NAME p2410_match_rollback.unit COMMAND p2119_owned rollback
++        "${p2410_match_input}")
++    add_test(NAME p2410_match_named_output.unit COMMAND p694_fault_test
++        "${p2410_match_input}" "${CMAKE_CURRENT_BINARY_DIR}/p2410-match.c" resource)
+     add_test(NAME p2397_caller_exit_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/caller-exit.nl")
+     add_test(NAME p2353_copy_break.integration
+@@ -3223,6 +3235,8 @@ include(tests/p1455/CMakeLists.txt)
+         PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2404_copy_match_rollback.unit
+         p2404_copy_match_named_output.unit PROPERTIES TIMEOUT 180)
++    set_tests_properties(p2410_match_rollback.unit
++        p2410_match_named_output.unit PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2349_copy_sum_iteration_rollback.unit
+         p2349_copy_sum_iteration_named_output.unit PROPERTIES TIMEOUT 180)
+     # The two-producer matrix compiles original and observed C at O0 and O2.
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index d5b484b3f10a6a0ba645f4acec3009b1ae0f8b91..83dd8ff1b08bfe6a6440b076af6a2c811831a09d 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -45,13 +45,34 @@ typedef struct CopyCallFrame {
+     const CopyCallLoan *loan;
+     const CopyCallLoan *loop_loan; /* lexical boundary of the active loop */
+     const NLScalarLoopView *loop;
+-    size_t first_local, calls, arms, returns, breaks, continues, loop_returns;
++    size_t first_local, calls, arms, next_exit, breaks, continues, loop_returns;
+     bool allocated;
+ } CopyCallFrame;
+ 
+-static size_t copy_call_exits(const CopyCallFrame *frame)
++/* Walking an arm verifies its actual terminators and consumes that arm's
++ * complete exit sequence. Advance the parent by the issued projection.
++ * Confined loop and allocation profiles retain their own exit accounting. */
++static bool copy_call_consume_arm(CopyCallFrame *frame,
++                                  const CopyCallFrame *arm,
++                                  NLCheckedNodeId choice, size_t index,
++                                  bool projected)
+ {
+-    return frame->returns + frame->breaks + frame->continues;
++    if (arm->next_exit != nl_control_exits_count(arm->fragment->exits) ||
++        arm->loop_returns !=
++            nl_control_exits_count(arm->fragment->loop_returns))
++        return false;
++    if (projected) {
++        if (arm->next_exit &&
++            !nl_h_custody_consume_arm_exits(frame->fragment, choice, index,
++                                            arm->fragment, &frame->next_exit))
++            return false;
++    } else {
++        frame->next_exit += arm->next_exit;
++    }
++    frame->breaks += arm->breaks;
++    frame->continues += arm->continues;
++    frame->loop_returns += arm->loop_returns;
++    return true;
+ }
+ 
+ static void copy_call_remember(CopyCallPlan *plan, NLSymbolId symbol)
+@@ -796,12 +817,12 @@ static bool copy_call_return(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!value || !frame->function || frame->loan ||
+         value->type != frame->function->declaration->result ||
+         !copy_call_expression(plan, frame, item->initializer, depth) ||
+-        !predicate_return_exit(f, item, value, copy_call_exits(frame),
++        !predicate_return_exit(f, item, value, frame->next_exit,
+                                frame->function->body->function_target))
+         return false;
+ 
+     const NLControlExitView *exit =
+-        nl_control_exit_view(f->exits, copy_call_exits(frame));
++        nl_control_exit_view(f->exits, frame->next_exit);
+     const NLSemanticContext *post =
+         nl_control_state_context((NLControlState *)exit->state);
+     NLSemanticValueView package;
+@@ -809,7 +830,7 @@ static bool copy_call_return(CopyCallPlan *plan, CopyCallFrame *frame,
+                   !copy_call_package(post, value->type, exit->values[0].value,
+                                      0, &package)))
+         return false;
+-    ++frame->returns;
++    ++frame->next_exit;
+     return true;
+ }
+ 
+@@ -827,7 +848,7 @@ static bool copy_call_loop_exit(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *f = frame->fragment;
+     const NLCheckedNodeView *loop =
+         nl_checked_node_view(frame->loop->owner, frame->loop->site);
+-    if (!nl_control_scalar_loop_exit(frame->loop, f, id, copy_call_exits(frame),
++    if (!nl_control_scalar_loop_exit(frame->loop, f, id, frame->next_exit,
+                                      continuing ? NL_EXIT_CONTINUE
+                                                 : NL_EXIT_BREAK))
+         return false;
+@@ -849,6 +870,7 @@ static bool copy_call_loop_exit(CopyCallPlan *plan, CopyCallFrame *frame,
+         ++frame->continues;
+     else
+         ++frame->breaks;
++    ++frame->next_exit;
+     return true;
+ }
+ 
+@@ -1042,9 +1064,9 @@ static bool copy_call_grant_match(CopyCallPlan *plan, CopyCallFrame *frame,
+         }
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+-            branch.breaks || branch.continues || branch.returns != exits)
++            branch.breaks || branch.continues || branch.next_exit != exits)
+             return false;
+-        frame->returns += branch.returns;
++        frame->next_exit += exits;
+         normal += !root->terminates;
+         plan->visible_count = branch.first_local;
+     }
+@@ -1066,15 +1088,15 @@ static bool copy_call_body(CopyCallPlan *plan, CopyCallFrame *frame,
+         f->custody_continuations[0] || f->custody_continuations[1] ||
+         !copy_call_block(plan, frame, root, depth) ||
+         frame->calls > f->body_count || frame->arms > f->arm_count ||
+-        frame->returns != nl_control_exits_count(f->exits) ||
++        frame->next_exit != nl_control_exits_count(f->exits) ||
+         frame->loop_returns != nl_control_exits_count(f->loop_returns) ||
+-        (frame->returns &&
++        (frame->next_exit &&
+          !nl_control_exits_only_return(f->exits, f->function_target)))
+         return false;
+     const bool unit = call->type == plan->unit;
+     if ((!root->terminates && (root->type != call->type ||
+                                root->result_count != call->result_count)) ||
+-        (root->terminates && !frame->returns) ||
++        (root->terminates && !frame->next_exit) ||
+         (!unit && !copy_call_same_result(root->terminates ? root->returned
+                                                           : root->results[0],
+                                          call->results[0])))
+@@ -1329,12 +1351,6 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                              result))
+                 return false;
+         }
+-        if (!frame->loop && nl_control_exits_count(arm->exits)) {
+-            size_t first;
+-            if (!nl_h_custody_arm_exit_projection(f, id, i, arm, &first) ||
+-                first != copy_call_exits(frame))
+-                return false;
+-        }
+         CopyCallFrame branch = {.fragment = arm,
+                                 .outer = frame,
+                                 .function = frame->function,
+@@ -1345,13 +1361,8 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                 .first_local = plan->visible_count};
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+-            copy_call_exits(&branch) != nl_control_exits_count(arm->exits) ||
+-            branch.loop_returns != nl_control_exits_count(arm->loop_returns))
++            !copy_call_consume_arm(frame, &branch, id, i, !frame->loop))
+             return false;
+-        frame->returns += branch.returns;
+-        frame->breaks += branch.breaks;
+-        frame->continues += branch.continues;
+-        frame->loop_returns += branch.loop_returns;
+         plan->visible_count = branch.first_local;
+     }
+     return true;
+@@ -1407,19 +1418,20 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+                                .first_local = plan->visible_count};
+     for (size_t i = 0; i < loop.count; ++i)
+         copy_call_remember(plan, loop.parameter + i);
+-    const bool valid = copy_call_block(plan, &iteration, root, depth + 1) &&
+-                       iteration.arms <= loop.body->arm_count &&
+-                       iteration.calls <= loop.body->body_count &&
+-                       copy_call_exits(&iteration) ==
+-                           nl_control_exits_count(loop.body->exits) &&
+-                       iteration.breaks == node->break_edges &&
+-                       iteration.continues == node->continue_edges &&
+-                       iteration.returns == node->return_edges;
++    const bool valid =
++        copy_call_block(plan, &iteration, root, depth + 1) &&
++        iteration.arms <= loop.body->arm_count &&
++        iteration.calls <= loop.body->body_count &&
++        iteration.next_exit == nl_control_exits_count(loop.body->exits) &&
++        iteration.breaks == node->break_edges &&
++        iteration.continues == node->continue_edges &&
++        iteration.next_exit ==
++            iteration.breaks + iteration.continues + node->return_edges;
+     plan->visible_count = iteration.first_local;
+     if (valid) {
+         ++frame->arms;
+-        frame->returns += iteration.returns;
+-        frame->loop_returns += iteration.returns;
++        frame->next_exit += node->return_edges;
++        frame->loop_returns += node->return_edges;
+     }
+     return valid;
+ }
+@@ -1532,7 +1544,6 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     const bool changed_normal =
+         !match->terminates && !match->normal_frame_unchanged;
+     const bool joined_change = !confined_match && changed_normal &&
+-                               match->normal_arms > 1 &&
+                                nl_h_custody_copy_match_join(f, id);
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+@@ -1561,7 +1572,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLTypeEntry *sum = &f->context->types[type - 1];
+     if (match->item_count != sum->view.variant_count)
+         return false;
+-    if (!borrowed && match->normal_arms == 1) {
++    if (!borrowed && !joined_change && match->normal_arms == 1) {
+         const NLCheckedNodeView *replay = nl_checked_node_view(f, match->tail);
+         if (!replay || replay->kind != NL_CHECKED_BLOCK || replay->terminates ||
+             replay->type != match->type ||
+@@ -1600,13 +1611,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             (!root->terminates && (root->type != match->type ||
+                                    root->result_count != match->result_count)))
+             return false;
+-        if (!confined_match && nl_control_exits_count(arm->exits)) {
+-            size_t first;
+-            if (!nl_h_custody_arm_exit_projection(f, id, i, arm, &first) ||
+-                first != copy_call_exits(frame))
+-                return false;
+-        }
+-        normal += !root->terminates;
++        normal += confined_match && !root->terminates;
+         CopyCallFrame branch = {.fragment = arm,
+                                 .outer = frame,
+                                 .function = frame->function,
+@@ -1641,17 +1646,18 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+         }
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+-            copy_call_exits(&branch) != nl_control_exits_count(arm->exits) ||
+             (!loop_exit_match && (branch.breaks || branch.continues)) ||
+-            (loop_value_match && branch.returns) ||
+-            (root->terminates && !copy_call_exits(&branch)))
++            (loop_value_match &&
++             branch.next_exit != branch.breaks + branch.continues) ||
++            (root->terminates && !branch.next_exit) ||
++            !copy_call_consume_arm(frame, &branch, id, i, !confined_match))
+             return false;
+-        frame->returns += branch.returns;
+-        frame->breaks += branch.breaks;
+-        frame->continues += branch.continues;
+         plan->visible_count = branch.first_local;
+     }
+-    return match->normal_arms == normal && match->terminates == (normal == 0);
++    /* Ordinary match classification comes from the sealed CHECK nodes.
++     * Confined profiles still relate their normal count to the local form. */
++    return !confined_match ||
++           (match->normal_arms == normal && match->terminates == (normal == 0));
+ }
+ 
+ static bool copy_call_integer_binary(CopyCallPlan *, CopyCallFrame *,
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 62dbd02574a4f30c95d5fb860554c7216b32195a..5fe9815dca9b6d79bd5bb97a9cc13e8937338dcc 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -49,7 +49,7 @@ typedef struct CustodyEdge {
+     const NLCheckedNodeView *call_nodes;
+     size_t call_count, call_capacity;
+     size_t first_exit, exit_count;
+-    /* Stored once, on the first incoming arm of a completed Copy join. */
++    /* One receipt per completed choice, stored on its first custody edge. */
+     struct {
+         NLPlaceId target;
+         NLIncarnationId incarnation;
+@@ -881,41 +881,58 @@ NLCheckStatus nl_h_custody_merge_arm_exits(NLCheckedFragment *owner,
+     return status;
+ }
+ 
+-bool nl_h_custody_arm_exit_projection(const NLCheckedFragment *owner,
+-                                      NLCheckedNodeId id, size_t index,
+-                                      const NLCheckedFragment *arm,
+-                                      size_t *first)
++static const CustodyEdge *arm_exit_projection(const NLCheckedFragment *owner,
++                                              NLCheckedNodeId id, size_t index,
++                                              const NLCheckedFragment *arm)
+ {
+     const CustodyParent *p =
+         owner ? custody_parent(owner->h_origin, owner) : NULL;
+     const CustodyEdge *e = custody_arm(p, id, arm);
+-    if (!e || !e->exit_count || !first || owner->source != p->source ||
++    if (!e || !e->exit_count || owner->source != p->source ||
+         arm->source != p->source || arm->context != e->world ||
+         nl_checked_match_arm(owner, id, index) != arm ||
+         !nl_control_exit_projection_valid(owner->exits, e->first_exit,
+                                           arm->exits, e->exit_count))
++        return NULL;
++    return e;
++}
++
++bool nl_h_custody_arm_exit_projection(const NLCheckedFragment *owner,
++                                      NLCheckedNodeId id, size_t index,
++                                      const NLCheckedFragment *arm,
++                                      size_t *first)
++{
++    const CustodyEdge *e = arm_exit_projection(owner, id, index, arm);
++    if (!e || !first)
+         return false;
+     *first = e->first_exit;
+     return true;
+ }
+ 
++bool nl_h_custody_consume_arm_exits(const NLCheckedFragment *owner,
++                                    NLCheckedNodeId id, size_t index,
++                                    const NLCheckedFragment *arm, size_t *next)
++{
++    const CustodyEdge *e = arm_exit_projection(owner, id, index, arm);
++    if (!e || !next || *next != e->first_exit)
++        return false;
++    *next = e->first_exit + e->exit_count;
++    return true;
++}
++
+ NLCheckStatus nl_h_custody_record_copy_match_join(
+     NLCheckedFragment *owner, NLCheckedNodeId id,
+     const NLSemanticContext *world, NLPlaceId target)
+ {
+     CustodyParent *p = owner ? custody_parent(owner->h_origin, owner) : NULL;
+     const NLCheckedNodeView *choice = nl_checked_node_view(owner, id);
+-    const NLCheckedFragment *left = nl_checked_match_arm(owner, id, 0);
+-    const NLCheckedFragment *right = nl_checked_match_arm(owner, id, 1);
+-    CustodyEdge *first = custody_arm(p, id, left);
+-    const CustodyEdge *second = custody_arm(p, id, right);
+-    if (!first || !second || owner->h_origin->published || p->nodes_sealed ||
++    CustodyEdge *first = custody_arm(p, id, nl_checked_match_arm(owner, id, 0));
++    if (!first || owner->h_origin->published || p->nodes_sealed ||
+         first->copy_join.target || !world || !target ||
+         target > world->place_count || !choice ||
+-        choice->kind != NL_CHECKED_MATCH || choice->item_count != 2 ||
+-        choice->normal_arms != 2 || choice->terminates ||
++        choice->kind != NL_CHECKED_MATCH || choice->terminates ||
+         choice->normal_frame_unchanged || choice->tail ||
+-        choice->result_count != 1)
++        choice->result_count != (choice->type != nl_semantic_unit_type(world)))
+         return NL_CHECK_INTERNAL_ERROR;
+     const NLSemanticPlaceView *place = &world->places[target - 1];
+     if (!place->live || !place->current_value || !place->current_fact)
+@@ -924,7 +941,8 @@ NLCheckStatus nl_h_custody_record_copy_match_join(
+     first->copy_join.incarnation = place->incarnation;
+     first->copy_join.current = place->current_value;
+     first->copy_join.fact = place->current_fact;
+-    first->copy_join.result = choice->results[0];
++    first->copy_join.result =
++        (NLCheckedResult){choice->type, choice->results[0].value};
+     return NL_CHECK_OK;
+ }
+ 
+@@ -936,36 +954,24 @@ bool nl_h_custody_copy_match_join(const NLCheckedFragment *owner,
+     if (!p || !o->published || !p->issued_state ||
+         !nl_h_custody_validate(o->root))
+         return false;
+-    const NLCheckedFragment *arms[] = {nl_checked_match_arm(owner, id, 0),
+-                                       nl_checked_match_arm(owner, id, 1)};
+-    const CustodyEdge *e = custody_arm(p, id, arms[0]);
++    /* The sealed graph authenticates the real arms and their worlds. This
++     * receipt belongs to the choice, even when its first arm is a Return. */
++    const CustodyEdge *e =
++        custody_arm(p, id, nl_checked_match_arm(owner, id, 0));
+     const NLCheckedNodeView *choice = nl_checked_node_view(owner, id);
+     const NLSemanticContext *world = owner->context;
+     if (!e || !e->copy_join.target || !choice || !e->copy_join.current ||
+         e->copy_join.target > world->place_count ||
+         e->copy_join.current > world->value_count ||
+         e->copy_join.fact > world->last_value_fact ||
+-        choice->result_count != 1 ||
+-        choice->results[0].type != e->copy_join.result.type ||
++        choice->type != e->copy_join.result.type ||
++        choice->result_count != (e->copy_join.result.value != 0) ||
+         choice->results[0].value != e->copy_join.result.value)
+         return false;
+     const NLSemanticPlaceView *place = &world->places[e->copy_join.target - 1];
+     if (place->incarnation != e->copy_join.incarnation ||
+         world->values[e->copy_join.current - 1].type != place->type)
+         return false;
+-    for (size_t i = 0; i < 2; ++i) {
+-        const CustodyEdge *arm = custody_arm(p, id, arms[i]);
+-        const NLCheckedNodeView *root =
+-            arms[i] ? nl_checked_node_view(arms[i], arms[i]->root) : NULL;
+-        if (!arm || arm->world != arms[i]->context || !root ||
+-            root->kind != NL_CHECKED_MATCH_ARM || root->terminates ||
+-            root->result_count != 1 ||
+-            root->results[0].type != e->copy_join.result.type ||
+-            e->copy_join.target > arm->world->place_count ||
+-            arm->world->places[e->copy_join.target - 1].incarnation !=
+-                e->copy_join.incarnation)
+-            return false;
+-    }
+     return true;
+ }
+ 
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index 36dd934e63262f0dca1977b70728fb63d84d1e17..9a9d8d1b669bba36966f7ee5ff414cefa9134e18 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -105,8 +105,11 @@ NLCheckStatus nl_h_custody_merge_arm_exits(NLCheckedFragment *, NLCheckedNodeId,
+ bool nl_h_custody_arm_exit_projection(const NLCheckedFragment *,
+                                       NLCheckedNodeId, size_t,
+                                       const NLCheckedFragment *, size_t *);
+-/* CHECK has joined the ordinary Copy result and current field from both
+- * canonical normal arms. The receipt lives with their existing custody. */
++bool nl_h_custody_consume_arm_exits(const NLCheckedFragment *, NLCheckedNodeId,
++                                    size_t, const NLCheckedFragment *,
++                                    size_t *);
++/* CHECK joined the ordinary Copy result and current field from the canonical
++ * normal arms. The choice's receipt lives with its existing custody. */
+ NLCheckStatus nl_h_custody_record_copy_match_join(NLCheckedFragment *,
+                                                   NLCheckedNodeId,
+                                                   const NLSemanticContext *,
+diff --git a/src/if_field.c b/src/if_field.c
+index 39fb3e8901b767a078134013e106f5affbe48c38..412ef17951d8484328515ec75f76181a8e90b48e 100644
+--- a/src/if_field.c
++++ b/src/if_field.c
+@@ -552,16 +552,15 @@ NLCheckStatus nl_if_field_plan(NLCheckedFragment *f, NLCheckedNodeId id,
+     if (!nl_copy_state_matches(c, &p->entry_anchor))
+         return NL_CHECK_INTERNAL_ERROR;
+     if (all_return) {
+-        const size_t exits = nl_control_exits_count(f->exits);
+-        if (exits != 2)
+-            return NL_CHECK_OK;
++        size_t next = 0;
+         for (size_t a = 0; a < 2; ++a) {
+-            size_t first;
+-            if (!nl_h_custody_arm_exit_projection(f, id, a, p->arms[a],
+-                                                  &first) ||
+-                first != a)
++            /* The IfField trace holds one explicit Return per source arm. */
++            if (!nl_h_custody_consume_arm_exits(f, id, a, p->arms[a], &next) ||
++                next != a + 1)
+                 return NL_CHECK_OK;
+         }
++        if (next != nl_control_exits_count(f->exits))
++            return NL_CHECK_OK;
+         const NLCheckedNodeView *left =
+             nl_checked_node_view(p->arms[0], p->arms[0]->root);
+         if (!left || !left->returned.type)
+@@ -575,7 +574,7 @@ NLCheckStatus nl_if_field_plan(NLCheckedFragment *f, NLCheckedNodeId id,
+             if (status != NL_CHECK_OK)
+                 return status == INVALID ? NL_CHECK_OK : status;
+         }
+-        p->return_exit_count = exits;
++        p->return_exit_count = next;
+     }
+     p->ready = true;
+     p->all_return = all_return;
+@@ -1295,6 +1294,7 @@ NLCheckStatus nl_checked_if_field_validate(const NLCheckedFragment *f,
+         cond->type != nl_semantic_core_type(f->context, NL_TYPE_BOOL) ||
+         cond->result_count != 1)
+         return INVALID;
++    size_t next_exit = 0;
+     for (size_t a = 0; a < 2; ++a) {
+         if (nl_checked_if_arm(f, id, a) != p->arms[a])
+             return INVALID;
+@@ -1302,9 +1302,9 @@ NLCheckStatus nl_checked_if_field_validate(const NLCheckedFragment *f,
+         if (s != NL_CHECK_OK)
+             return s;
+         if (all_return) {
+-            size_t first;
+-            if (!nl_h_custody_arm_exit_projection(f, id, a, p->arms[a],
+-                                                  &first) ||
++            const size_t first = next_exit;
++            if (!nl_h_custody_consume_arm_exits(f, id, a, p->arms[a],
++                                                &next_exit) ||
+                 !exit_matches(
+                     p, a, nl_control_exit_view(f->exits, first),
+                     nl_checked_node_view(p->arms[a], p->arm_root[a])->returned))
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index f1e4d943dd0e0c7c96a8f542f0907bd908e7ff68..3e36e19f25c5f340cbf6ac33dcaf875d024f96a1 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -8345,28 +8345,39 @@ static bool closed_copy_arm_frame(const NLSemanticContext *,
+ static bool matched_package(const NLSemanticContext *, NLValueId, NLValueId,
+                             NLValueId, bool *, size_t);
+ 
+-/* Both packages have been verified in their own worlds. Assemble an entirely
+- * new package in the continuation, keeping only scalar facts common to them. */
+-static NLValueId join_copy_members(Check *check,
+-                                   const NLSemanticContext *const post[2],
+-                                   NLValueId left, NLValueId right,
+-                                   NLSourceSpan span)
+-{
+-    const NLSemanticValueView *a = &post[0]->values[left - 1],
+-                              *b = &post[1]->values[right - 1];
+-    NLSemanticValueView value = {.type = a->type,
+-                                 .field_count = a->field_count};
++typedef struct {
++    const NLSemanticContext *world;
++    NLValueId value;
++} CopyIncoming;
++
++/* Each package was verified in its own world. Import the facts that all
++ * incoming edges agree on, without carrying branch-local IDs across them. */
++static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
++                                    size_t count, NLSourceSpan span)
++{
++    const NLSemanticValueView *first =
++        &incoming[0].world->values[incoming[0].value - 1];
++    NLSemanticValueView value = {.type = first->type,
++                                 .field_count = first->field_count};
++    CopyIncoming members[NL_SEMANTIC_MAX_VARIANTS];
+     /* A common tag carries the join of its real payloads. Different tags
+      * retain only the ordinary unknown sum, never one arm's private ID. */
+     if (nl_ordinary_copy_sum_type(check->context, value.type)) {
+-        if (a->variant == b->variant) {
+-            value.variant = a->variant;
+-            if (a->sum_payload) {
+-                value.sum_payload = join_copy_members(
+-                    check, post, a->sum_payload, b->sum_payload, span);
+-                if (!value.sum_payload)
+-                    return 0;
++        value.variant = first->variant;
++        for (size_t edge = 0; edge < count; ++edge) {
++            const CopyIncoming in = incoming[edge];
++            const NLSemanticValueView *package =
++                &in.world->values[in.value - 1];
++            if (package->variant != value.variant) {
++                value.variant = 0;
++                break;
+             }
++            members[edge] = (CopyIncoming){in.world, package->sum_payload};
++        }
++        if (value.variant && first->sum_payload) {
++            value.sum_payload = join_copy_packages(check, members, count, span);
++            if (!value.sum_payload)
++                return 0;
+         }
+         NLValueId result = new_value(check, value, span);
+         if (result && value.sum_payload) {
+@@ -8377,24 +8388,39 @@ static NLValueId join_copy_members(Check *check,
+         }
+         return result;
+     }
+-    if (a->scalar_known && b->scalar_known &&
+-        a->scalar_value == b->scalar_value) {
+-        value.scalar_known = true;
+-        value.scalar_value = a->scalar_value;
++    value.scalar_known = first->scalar_known;
++    for (size_t edge = 1; edge < count && value.scalar_known; ++edge) {
++        const CopyIncoming in = incoming[edge];
++        const NLSemanticValueView *package = &in.world->values[in.value - 1];
++        value.scalar_known = package->scalar_known &&
++                             package->scalar_value == first->scalar_value;
+     }
++    if (value.scalar_known)
++        value.scalar_value = first->scalar_value;
+     /* A Return fold can read the destination world. Resolve each member
+      * by ID because a recursive join can resize that world's value table. */
+     for (size_t i = 0; i < value.field_count; ++i) {
+-        const NLValueId left_member = post[0]->values[left - 1].fields[i];
+-        const NLValueId right_member = post[1]->values[right - 1].fields[i];
+-        value.fields[i] =
+-            join_copy_members(check, post, left_member, right_member, span);
++        for (size_t edge = 0; edge < count; ++edge) {
++            const CopyIncoming in = incoming[edge];
++            members[edge] = (CopyIncoming){
++                in.world, in.world->values[in.value - 1].fields[i]};
++        }
++        value.fields[i] = join_copy_packages(check, members, count, span);
+         if (!value.fields[i])
+             return 0;
+     }
+     return receive_aggregate_members(check, value, span);
+ }
+ 
++static NLValueId join_copy_members(Check *check,
++                                   const NLSemanticContext *const post[2],
++                                   NLValueId left, NLValueId right,
++                                   NLSourceSpan span)
++{
++    const CopyIncoming incoming[] = {{post[0], left}, {post[1], right}};
++    return join_copy_packages(check, incoming, 2, span);
++}
++
+ static bool same_current_place(NLSemanticPlaceView before,
+                                NLSemanticPlaceView after)
+ {
+@@ -8571,6 +8597,25 @@ static bool install_joined_scalar(Check *check, size_t index, NLValueId value,
+     return true;
+ }
+ 
++static bool join_copy_place(Check *check, NLPlaceId place,
++                            const CopyIncoming *incoming, size_t count,
++                            NLSourceSpan span)
++{
++    NLSemanticContext *c = check->context;
++    const NLPlaceId parent = c->places[place - 1].parent_aggregate;
++    if (parent && !host(check, nl_fixed_change_dependencies(c, place, 0), span))
++        return false;
++    NLValueId member = join_copy_packages(check, incoming, count, span);
++    if (!member)
++        return false;
++    if (!parent)
++        return install_joined_scalar(check, place - 1, member, span);
++    if (!host(check, nl_fixed_change(c, place, member, true), span))
++        return false;
++    refresh_bindings(check, parent);
++    return true;
++}
++
+ static bool join_copy_changes(Check *check,
+                               const NLSemanticContext *const post[2],
+                               const NLSemanticContext *selected_array_edge,
+@@ -8587,22 +8632,11 @@ static bool join_copy_changes(Check *check,
+                 continue;
+             member_post[0] = member_post[1] = selected_array_edge;
+         }
+-        const NLPlaceId parent = c->places[i].parent_aggregate;
+-        if (parent &&
+-            !host(check, nl_fixed_change_dependencies(c, i + 1, 0), span))
+-            return false;
+-        NLValueId member = join_copy_members(
+-            check, member_post, member_post[0]->places[i].current_value,
+-            member_post[1]->places[i].current_value, span);
+-        if (!member)
+-            return false;
+-        if (parent) {
+-            if (!host(check, nl_fixed_change(c, i + 1, member, true), span))
+-                return false;
+-            refresh_bindings(check, parent);
+-        } else if (!install_joined_scalar(check, i, member, span)) {
++        const CopyIncoming incoming[] = {
++            {member_post[0], member_post[0]->places[i].current_value},
++            {member_post[1], member_post[1]->places[i].current_value}};
++        if (!join_copy_place(check, i + 1, incoming, 2, span))
+             return false;
+-        }
+     }
+     return true;
+ }
+@@ -14203,7 +14237,8 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->packet_fork.post_world = check->artifact->packet_post;
+     }
+     bool borrowed_changed = false, normal_copy_change = false;
+-    NLPlaceId normal_targets[2] = {0, 0};
++    bool common_change = true;
++    NLPlaceId common_target = 0;
+     NLSourceSpan changed_arm = {0};
+     for (size_t i = 0; i < count; ++i) {
+         if (variants[i] == value.variant)
+@@ -14285,6 +14320,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         }
+         const NLCheckedNodeView result = *view(&branch, body);
+         if (result_match && !branch.terminated) {
++            NLPlaceId target = 0;
+             bool frame = complete_copy_arm_frame(
+                 c, branch.context, borrowed ? 0 : input, NULL, borrowed_root);
+             if (!frame && !borrowed && check->in_function_body &&
+@@ -14296,19 +14332,21 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+                 if (frame) {
+                     normal_copy_change = true;
+                     changed_arm = a->span;
+-                    if (count == 2) {
+-                        for (size_t j = 0; j < c->place_count; ++j) {
+-                            if (!updates[j])
+-                                continue;
+-                            if (normal_targets[i]) {
+-                                normal_targets[i] = 0;
+-                                break;
+-                            }
+-                            normal_targets[i] = j + 1;
++                    for (size_t j = 0; j < c->place_count; ++j) {
++                        if (!updates[j])
++                            continue;
++                        if (target) {
++                            target = 0;
++                            break;
+                         }
++                        target = j + 1;
+                     }
+                 }
+             }
++            common_change &=
++                target && (!common_target || target == common_target);
++            if (!common_target)
++                common_target = target;
+             if ((normal_type && normal_type != result.type) || !frame ||
+                 !normal_match_value(branch.context, &result)) {
+                 fail(&branch, NL_CHECK_ANALYSIS_PRECISION_LIMIT, a->span,
+@@ -14471,53 +14509,62 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->terminates = true;
+         return id;
+     }
+-    if (normal_copy_change && normal != 1) {
++    if (normal_copy_change && normal > 1) {
+         /* A scalar write formal starts at a symbolic root. The same arm
+          * proof uses the actual scalar root or fixed child at each call. */
+-        const NLPlaceId target = normal_targets[0];
+-        if (count != 2 || normal != 2 || !target ||
+-            target != normal_targets[1] ||
+-            normal_type == nl_semantic_unit_type(c)) {
++        if (!common_change) {
+             fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, changed_arm,
+                  "RESULT-MATCH-CONTINUATION",
+-                 "multiple normal sum arms with a Change need a common "
+-                 "post-state");
++                 "normal sum arms must update the same single Copy place "
++                 "to prove a common post-state");
+             return 0;
+         }
+-        const NLCheckedFragment *incoming[] = {
+-            nl_checked_match_arm(check->artifact, id, 0),
+-            nl_checked_match_arm(check->artifact, id, 1)};
+-        NLCheckedResult result[2];
+-        const NLSemanticContext *post[2];
+-        for (size_t i = 0; i < 2; ++i) {
+-            /* Both arms were proved against this entry. Narrow to the same
+-             * selected incoming edge for both result and current when known. */
++        const NLCheckedFragment *actual =
++            nl_checked_match_arm(check->artifact, id, actual_index);
++        const bool selected_normal =
++            value.variant &&
++            !nl_checked_node_view(actual, actual->root)->terminates;
++        CopyIncoming incoming[NL_SEMANTIC_MAX_VARIANTS];
++        NLValueId results[NL_SEMANTIC_MAX_VARIANTS];
++        size_t edges = 0;
++        /* A known normal tag chooses one pair. A Return has its own exit
++         * world; the static continuation uses only completing arms. */
++        for (size_t i = 0; i < count; ++i) {
+             const NLCheckedFragment *arm =
+-                incoming[value.variant ? actual_index : i];
++                nl_checked_match_arm(check->artifact, id, i);
+             const NLCheckedNodeView *root =
+                 nl_checked_node_view(arm, arm->root);
+-            post[i] = arm->context;
+-            result[i] = root->results[0];
++            if (root->terminates || (selected_normal && i != actual_index))
++                continue;
++            const NLSemanticContext *world = arm->context;
++            incoming[edges] = (CopyIncoming){
++                world, world->places[common_target - 1].current_value};
++            results[edges++] = root->results[0].value;
+         }
+-        bool updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
+-        updates[target - 1] = true;
+-        if (!join_copy_changes(check, post, NULL, updates, syntax->span))
+-            return 0;
+-        const NLValueId joined = join_copy_members(
+-            check, post, result[0].value, result[1].value, syntax->span);
+-        if (!joined)
++        if (!join_copy_place(check, common_target, incoming, edges,
++                             syntax->span))
+             return 0;
++        NLValueId joined = 0;
++        if (normal_type != nl_semantic_unit_type(c)) {
++            for (size_t i = 0; i < edges; ++i)
++                incoming[i].value = results[i];
++            joined = join_copy_packages(check, incoming, edges, syntax->span);
++            if (!joined)
++                return 0;
++        }
+         end_temporary(check, input);
+         NLCheckedNodeView *match = view(check, id);
+         match->normal_arms = normal;
+         match->type = normal_type;
+-        match->result_count = 1;
+-        match->results[0] = (NLCheckedResult){normal_type, joined};
++        if (joined) {
++            match->result_count = 1;
++            match->results[0] = (NLCheckedResult){normal_type, joined};
++        }
+         if (check->result_world)
+             retain_entry_world(check, check->result_world);
+         return host(check,
+                     nl_h_custody_record_copy_match_join(check->artifact, id, c,
+-                                                        target),
++                                                        common_target),
+                     syntax->span)
+                    ? id
+                    : 0;
+diff --git a/tests/p2410/four-wide.nl b/tests/p2410/four-wide.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..38cbe391647c6dfa6751bba42dfed46a53850628
+--- /dev/null
++++ b/tests/p2410/four-wide.nl
+@@ -0,0 +1,48 @@
++struct Dial { reading: u16, sibling: u16 }
++sum Mode { Preset, Trim, Manual, Default }
++
++fn tune(writer: ref<write,u16>, mode: Mode, low: bool) -> u16 {
++    let observed = match mode {
++        Preset => {
++            let old = replace(writer, u16(451));
++            old
++        },
++        Trim => {
++            let old = replace(writer, u16(563));
++            u16(12)
++        },
++        Manual => {
++            let old = replace(writer, u16(675));
++            u16(13)
++        },
++        Default => {
++            let old = replace(writer, u16(787));
++            u16(14)
++        },
++    };
++    observed
++}
++
++fn main() -> unit {
++    let preset = Dial { reading: u16(523), sibling: u16(627) };
++    let preset_value = loan_write(preset@reading) { |w| tune(w, Mode::Preset, true) };
++    assert(preset_value == u16(523));
++    assert(preset@reading == u16(451));
++    assert(preset@sibling == u16(627));
++    let trim = Dial { reading: u16(523), sibling: u16(627) };
++    let trim_value = loan_write(trim@reading) { |w| tune(w, Mode::Trim, true) };
++    assert(trim_value == u16(12));
++    assert(trim@reading == u16(563));
++    assert(trim@sibling == u16(627));
++    let manual = Dial { reading: u16(523), sibling: u16(627) };
++    let manual_value = loan_write(manual@reading) { |w| tune(w, Mode::Manual, true) };
++    assert(manual_value == u16(13));
++    assert(manual@reading == u16(675));
++    assert(manual@sibling == u16(627));
++    let default = Dial { reading: u16(523), sibling: u16(627) };
++    let default_value = loan_write(default@reading) { |w| tune(w, Mode::Default, true) };
++    assert(default_value == u16(14));
++    assert(default@reading == u16(787));
++    assert(default@sibling == u16(627));
++    unit
++}
+diff --git a/tests/p2410/mixed-return.nl b/tests/p2410/mixed-return.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..a5541271753e7b9d843116530548b211681e3ea4
+--- /dev/null
++++ b/tests/p2410/mixed-return.nl
+@@ -0,0 +1,36 @@
++struct Dial { reading: u8, sibling: u8 }
++sum Mode { Preset, Trim, Manual }
++
++fn tune(writer: ref<write,u8>, mode: Mode, low: bool) -> u8 {
++    let observed = match mode {
++        Preset => {
++            let old = replace(writer, u8(51));
++            old
++        },
++        Trim => { return u8(39); },
++        Manual => {
++            let old = replace(writer, u8(75));
++            u8(13)
++        },
++    };
++    observed
++}
++
++fn main() -> unit {
++    let preset = Dial { reading: u8(23), sibling: u8(27) };
++    let preset_value = loan_write(preset@reading) { |w| tune(w, Mode::Preset, true) };
++    assert(preset_value == u8(23));
++    assert(preset@reading == u8(51));
++    assert(preset@sibling == u8(27));
++    let trim = Dial { reading: u8(23), sibling: u8(27) };
++    let trim_value = loan_write(trim@reading) { |w| tune(w, Mode::Trim, true) };
++    assert(trim_value == u8(39));
++    assert(trim@reading == u8(23));
++    assert(trim@sibling == u8(27));
++    let manual = Dial { reading: u8(23), sibling: u8(27) };
++    let manual_value = loan_write(manual@reading) { |w| tune(w, Mode::Manual, true) };
++    assert(manual_value == u8(13));
++    assert(manual@reading == u8(75));
++    assert(manual@sibling == u8(27));
++    unit
++}
+diff --git a/tests/p2410/nested-if.nl b/tests/p2410/nested-if.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..b468c9436f62342d23bfe70efa1612d8cbd3484e
+--- /dev/null
++++ b/tests/p2410/nested-if.nl
+@@ -0,0 +1,49 @@
++struct Dial { reading: u8, sibling: u8 }
++sum Mode { Preset, Trim, Manual }
++
++fn tune(writer: ref<write,u8>, mode: Mode, low: bool) -> u8 {
++    let observed = match mode {
++        Preset => {
++            let old = replace(writer, u8(51));
++            old
++        },
++        Trim => {
++            if (low) {
++                let old = replace(writer, u8(63));
++                u8(12)
++            } else {
++                let old = replace(writer, u8(64));
++                u8(22)
++            }
++        },
++        Manual => {
++            let old = replace(writer, u8(75));
++            u8(13)
++        },
++    };
++    observed
++}
++
++fn main() -> unit {
++    let preset = Dial { reading: u8(23), sibling: u8(27) };
++    let preset_value = loan_write(preset@reading) { |w| tune(w, Mode::Preset, true) };
++    assert(preset_value == u8(23));
++    assert(preset@reading == u8(51));
++    assert(preset@sibling == u8(27));
++    let trim = Dial { reading: u8(23), sibling: u8(27) };
++    let trim_value = loan_write(trim@reading) { |w| tune(w, Mode::Trim, true) };
++    assert(trim_value == u8(12));
++    assert(trim@reading == u8(63));
++    assert(trim@sibling == u8(27));
++    let trim_high = Dial { reading: u8(23), sibling: u8(27) };
++    let trim_high_value = loan_write(trim_high@reading) { |w| tune(w, Mode::Trim, false) };
++    assert(trim_high_value == u8(22));
++    assert(trim_high@reading == u8(64));
++    assert(trim_high@sibling == u8(27));
++    let manual = Dial { reading: u8(23), sibling: u8(27) };
++    let manual_value = loan_write(manual@reading) { |w| tune(w, Mode::Manual, true) };
++    assert(manual_value == u8(13));
++    assert(manual@reading == u8(75));
++    assert(manual@sibling == u8(27));
++    unit
++}
+diff --git a/tests/p2410/owned.c b/tests/p2410/owned.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..514221e70870b437e463147dc8b7a3fb586c4525
+--- /dev/null
++++ b/tests/p2410/owned.c
+@@ -0,0 +1,109 @@
++#include "../support/node_checked.h"
++#include "h_origin_internal.h"
++
++#include <stdlib.h>
++
++static bool same_copy_facts(const NLSemanticContext *world, NLValueId value,
++                            const NLSemanticContext *arm, NLValueId incoming)
++{
++    NLSemanticValueView a, b;
++    CHECK(nl_semantic_value_view(world, value, &a) &&
++          nl_semantic_value_view(arm, incoming, &b) && a.type == b.type &&
++          a.scalar_known == b.scalar_known &&
++          (!a.scalar_known || a.scalar_value == b.scalar_value) &&
++          a.field_count == b.field_count);
++    for (size_t i = 0; i < a.field_count; ++i)
++        CHECK(same_copy_facts(world, a.fields[i], arm, b.fields[i]));
++    return true;
++}
++
++static bool check_match(const NLCheckedFragment *body, NLCheckedNodeId choice,
++                        NLPlaceId target, const NLCheckedNodeView *current)
++{
++    const NLSemanticContext *world = nl_checked_context(body);
++    const NLCheckedNodeView *match = nl_checked_node_view(body, choice);
++    const NLCheckedNodeView *input =
++        nl_checked_node_view(body, match->initializer);
++    NLSemanticValueView tag;
++    CHECK(input &&
++          nl_semantic_value_view(world, input->results[0].value, &tag) &&
++          tag.variant && nl_h_custody_copy_match_join(body, choice));
++    const NLControlExits *exits = nl_checked_control_exits(body);
++    size_t next = 0, normal = 0;
++    for (size_t i = 0; i < match->item_count; ++i) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(body, choice, i);
++        const NLCheckedNodeView *root =
++            nl_checked_node_view(arm, nl_checked_root(arm));
++        CHECK(root);
++        const size_t count =
++            nl_control_exits_count(nl_checked_control_exits(arm));
++        if (count) {
++            size_t wrong = next + 1;
++            CHECK(
++                !nl_h_custody_consume_arm_exits(body, choice, i, arm, &wrong));
++            CHECK(!nl_h_custody_consume_arm_exits(
++                body, choice, (i + 1) % match->item_count, arm, &next));
++            const size_t first = next;
++            CHECK(nl_h_custody_consume_arm_exits(body, choice, i, arm, &next) &&
++                  next == first + count);
++        }
++        if (root->terminates)
++            continue;
++        ++normal;
++        if (root->variant != tag.variant)
++            continue;
++        const NLSemanticContext *post = nl_checked_context(arm);
++        NLSemanticPlaceView written;
++        CHECK(current && nl_semantic_place_view(post, target, &written) &&
++              same_copy_facts(world, match->results[0].value, post,
++                              root->results[0].value) &&
++              same_copy_facts(world, current->results[0].value, post,
++                              written.current_value));
++    }
++    CHECK(normal == match->normal_arms &&
++          next == nl_control_exits_count(exits));
++    return !next || nl_control_exits_only_return(exits, body->function_target);
++}
++
++static bool check_unit(const TestNode *unit)
++{
++    CHECK(nl_h_custody_validate(unit->entry));
++    const NLCheckedFragment *main_body =
++        nl_checked_call_body(unit->entry, nl_checked_root(unit->entry));
++    CHECK(main_body);
++    size_t calls = 0;
++    for (NLCheckedNodeId i = 1; i <= nl_checked_node_count(main_body); ++i) {
++        const NLCheckedFragment *body = nl_checked_call_body(main_body, i);
++        if (!body)
++            continue;
++        const NLSemanticContext *world = nl_checked_context(body);
++        const NLSymbolId writer = nl_h_custody_exact_formals(main_body, i);
++        NLSemanticBindingView formal;
++        NLSemanticValueView ref;
++        CHECK(nl_semantic_binding_view(world, writer, &formal) &&
++              nl_semantic_value_view(world, formal.value, &ref) &&
++              ref.reference.place);
++        NLCheckedNodeId join = 0;
++        const NLCheckedNodeView *current = NULL;
++        for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(body); ++id) {
++            const NLCheckedNodeView *item = nl_checked_node_view(body, id);
++            if (item->kind == NL_CHECKED_MATCH)
++                join = id;
++            if (item->kind == NL_CHECKED_LINK_READ)
++                current = item;
++        }
++        CHECK(join && check_match(body, join, ref.reference.place, current));
++        ++calls;
++    }
++    return calls >= 3;
++}
++
++int main(int argc, char **argv)
++{
++    if (argc != 2)
++        return EXIT_FAILURE;
++    TestNode unit = {0};
++    const bool ok = node_checked_load(argv[1], &unit) && check_unit(&unit);
++    node_checked_destroy(&unit);
++    return ok ? EXIT_SUCCESS : EXIT_FAILURE;
++}
+diff --git a/tests/p2410/run.py b/tests/p2410/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3e607a1bb0614d7ba0999970e1e9e357651506de
+--- /dev/null
++++ b/tests/p2410/run.py
+@@ -0,0 +1,148 @@
++"""Check normal MATCH joins and the actual Return edges alongside them."""
++
++from pathlib import Path
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++SUPPORT = runpy.run_path(str(HERE.parent / "p2331" / "run.py"))
++PRESET = """        Preset => {
++            let old = replace(writer, u8(51));
++            old
++        },
++"""
++TRIM_RETURN = "        Trim => { return u8(39); },\n"
++EXTRA_DEVICE = "    let extra = Dial { reading: u8(23), sibling: u8(27) };\n"
++
++
++def substitute(source, old, new):
++    assert source.count(old) == 1, old
++    return source.replace(old, new)
++
++
++def main(compiler, host, sanitizer, owned):
++    normal = (HERE / "three-normal.nl").read_text()
++    mixed = (HERE / "mixed-return.nl").read_text()
++    with TemporaryDirectory(prefix="p2410-") as tmp:
++        def case(name, program):
++            directory = Path(tmp) / name
++            directory.mkdir()
++            source = directory / (name + ".nl")
++            source.write_text(program)
++            return source, directory
++
++        def native(name, program, inspect=True):
++            if inspect:
++                program = substitute(program, "    observed\n}", "    read(writer);\n    observed\n}")
++            source, directory = case(name, program)
++            if inspect:
++                assert not SUPPORT["success"](owned, source)
++            SUPPORT["native"](compiler, host, sanitizer, source, directory)
++
++        for name in ("three-normal", "mixed-return", "nested-if", "four-wide"):
++            native(name, (HERE / (name + ".nl")).read_text())
++
++        product = "struct Reading { value: u8, marker: u8 }\n" + substitute(
++            normal, "low: bool) -> u8", "low: bool) -> Reading")
++        for result in ("old", "u8(12)", "u8(13)"):
++            product = substitute(product, f"            {result}\n",
++                                 f"            Reading {{ value: {result}, marker: u8(8) }}\n")
++        for device, expected in (("preset", 23), ("trim", 12), ("manual", 13)):
++            product = substitute(product, f"    assert({device}_value == u8({expected}));",
++                                 f"    assert({device}_value@value == u8({expected}));\n"
++                                 f"    assert({device}_value@marker == u8(8));")
++        native("product-result", product)
++
++        # The receipt belongs to the whole choice. Its first source arm can
++        # terminate and its arm order can differ from variant declaration order.
++        native("return-first", substitute(mixed, PRESET + TRIM_RETURN, TRIM_RETURN + PRESET))
++        changed = substitute(normal, "            let old = replace(writer, u8(63));",
++                              "            store(writer, u8(62));\n"
++                              "            let old = replace(writer, u8(63));\n"
++                              "            assert(old == u8(62));")
++        native("store-then-replace", changed)
++
++        # A mixed IF can exit from an otherwise normal MATCH arm.
++        nested_exit = substitute(normal, "            let old = replace(writer, u8(63));",
++                                  """            if (low) {
++                if (read(writer) == u8(23)) { return u8(71); } else { return u8(72); }
++            } else { unit };
++            let old = replace(writer, u8(63));""")
++        nested_exit = substitute(nested_exit, "assert(trim_value == u8(12))",
++                                  "assert(trim_value == u8(71))")
++        nested_exit = substitute(nested_exit, "assert(trim@reading == u8(63))",
++                                  "assert(trim@reading == u8(23))")
++        nested_exit = substitute(nested_exit, "    unit\n}", EXTRA_DEVICE + """    let extra_value = loan_write(extra@reading) { |w| tune(w, Mode::Trim, false) };
++    assert(extra_value == u8(12));
++    assert(extra@reading == u8(63));
++    assert(extra@sibling == u8(27));
++    let spare = Dial { reading: u8(24), sibling: u8(27) };
++    let spare_value = loan_write(spare@reading) { |w| tune(w, Mode::Trim, true) };
++    assert(spare_value == u8(72));
++    assert(spare@reading == u8(24));
++    assert(spare@sibling == u8(27));
++    unit
++}""")
++        native("normal-arm-with-return", nested_exit)
++
++        nested_match = substitute(normal, "    let observed = match mode {",
++                                  "    let observed = if (low) {\n        match mode {")
++        nested_match = substitute(nested_match, "    };\n    observed", """        }
++    } else {
++        let old = replace(writer, u8(44));
++        u8(60)
++    };
++    observed""")
++        nested_match = substitute(nested_match, "    unit\n}", EXTRA_DEVICE + """    let extra_value = loan_write(extra@reading) { |w| tune(w, Mode::Preset, false) };
++    assert(extra_value == u8(60));
++    assert(extra@reading == u8(44));
++    assert(extra@sibling == u8(27));
++    unit
++}""")
++        native("match-inside-if", nested_match, inspect=False)
++
++        prefix = substitute(mixed, "    let observed = match mode {",
++                            "    if (low) { return u8(90); } else { unit };\n"
++                            "    let observed = match mode {")
++        prefix = prefix.replace(", true) }", ", false) }")
++        prefix = substitute(prefix, "    unit\n}", EXTRA_DEVICE + """    let extra_value = loan_write(extra@reading) { |w| tune(w, Mode::Preset, true) };
++    assert(extra_value == u8(90));
++    assert(extra@reading == u8(23));
++    assert(extra@sibling == u8(27));
++    unit
++}""")
++        native("prior-return", prefix, inspect=False)
++
++        unit = normal.replace("-> u8", "-> unit").replace("let observed = match", "match")
++        for result in ("old", "u8(12)", "u8(13)"):
++            unit = substitute(unit, f"            {result}\n", "            unit\n")
++        unit = substitute(unit, "    observed\n}", "    unit\n}")
++        unit = "".join(line for line in unit.splitlines(keepends=True) if "_value ==" not in line)
++        native("unit-join", unit, inspect=False)
++
++        different = normal.replace("ref<write,u8>", "ref<write,Dial>")
++        for value in (51, 63, 75):
++            child = "sibling" if value == 63 else "reading"
++            different = substitute(different, f"replace(writer, u8({value}))",
++                                   f"replace(writer@{child}, u8({value}))")
++        for var in ("preset", "trim", "manual"):
++            different = substitute(different, f"loan_write({var}@reading)", f"loan_write({var})")
++        wrong_mode = substitute(normal, "loan_write(preset@reading)", "loan_read(preset@reading)")
++        escape = substitute(normal,
++                            "loan_write(preset@reading) { |w| tune(w, Mode::Preset, true) }",
++                            "tune(loan_write(preset@reading) { |w| w }, Mode::Preset, true)")
++        for name, program, diagnostic in (
++            ("different-child", different, "RESULT-MATCH-CONTINUATION"),
++            ("read-mode", wrong_mode, "P3-TYPE-MISMATCH"),
++            ("scope-escape", escape, "P8-EXIT-DEPENDENCY"),
++        ):
++            source, directory = case(name, program)
++            outputs = directory / "outputs"
++            outputs.mkdir()
++            SUPPORT["reject"](compiler, source, outputs, diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+diff --git a/tests/p2410/three-normal.nl b/tests/p2410/three-normal.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..2614ca7a4c9f39fd9742d7d6c730347bf877e96e
+--- /dev/null
++++ b/tests/p2410/three-normal.nl
+@@ -0,0 +1,39 @@
++struct Dial { reading: u8, sibling: u8 }
++sum Mode { Preset, Trim, Manual }
++
++fn tune(writer: ref<write,u8>, mode: Mode, low: bool) -> u8 {
++    let observed = match mode {
++        Preset => {
++            let old = replace(writer, u8(51));
++            old
++        },
++        Trim => {
++            let old = replace(writer, u8(63));
++            u8(12)
++        },
++        Manual => {
++            let old = replace(writer, u8(75));
++            u8(13)
++        },
++    };
++    observed
++}
++
++fn main() -> unit {
++    let preset = Dial { reading: u8(23), sibling: u8(27) };
++    let preset_value = loan_write(preset@reading) { |w| tune(w, Mode::Preset, true) };
++    assert(preset_value == u8(23));
++    assert(preset@reading == u8(51));
++    assert(preset@sibling == u8(27));
++    let trim = Dial { reading: u8(23), sibling: u8(27) };
++    let trim_value = loan_write(trim@reading) { |w| tune(w, Mode::Trim, true) };
++    assert(trim_value == u8(12));
++    assert(trim@reading == u8(63));
++    assert(trim@sibling == u8(27));
++    let manual = Dial { reading: u8(23), sibling: u8(27) };
++    let manual_value = loan_write(manual@reading) { |w| tune(w, Mode::Manual, true) };
++    assert(manual_value == u8(13));
++    assert(manual@reading == u8(75));
++    assert(manual@sibling == u8(27));
++    unit
++}
