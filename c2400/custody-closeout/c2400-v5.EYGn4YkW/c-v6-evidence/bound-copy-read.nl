@@ -1,0 +1,38 @@
+struct PortState { mode: u8, sibling: usize, tag: u8 }
+
+fn choose_mode(destination: ref<write,u8>, branch: bool) -> u8 {
+    if (branch) {
+        let old = replace(destination, u8(79));
+        return old;
+    } else {
+        let current = read(destination);
+        let copied = current;
+        return copied;
+    }
+}
+
+fn main() -> unit {
+    let port = PortState { mode: u8(12), sibling: usize(95), tag: u8(7) };
+    let small = usize(1);
+    let large = usize(4);
+    let take_then = small < large;
+    let take_else = large < small;
+    let first = loan_write(port@mode) { |writer|
+        choose_mode(writer, take_then)
+    };
+    let after_first = port@mode;
+    let preserved_first = port@sibling;
+    let second = loan_write(port@mode) { |writer|
+        choose_mode(writer, take_else)
+    };
+    let after_second = port@mode;
+    let preserved_second = port@sibling;
+    assert(first == u8(12));
+    assert(after_first == u8(79));
+    assert(preserved_first == usize(95));
+    assert(second == u8(79));
+    assert(after_second == u8(79));
+    assert(preserved_second == usize(95));
+    assert(port@tag == u8(7));
+    unit
+}
