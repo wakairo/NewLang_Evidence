@@ -1,0 +1,5 @@
+# #2410 adopted-main baseline and #2402 fixed positive source comparison
+
+Compiler target a892bbded8399ab0087a992fce49a988185fdc71, tree da0cb0062ed9b3b8dd6d5477c010eeb8a0b91e91. Production-only sparse checkout, strict GCC 14.2 C17 frontend build.
+compiler-baseline contains the public proposal MATCH, the Return sibling, two-arm control, and ordinary unused sum and Array read formal checks. For the control C17 emission and strict native GCC O0/O2 were eligible and executed.
+v-positive contains the exact four previously published positive inputs from #2379 comment 7881989915 as verified against its frozen source hashes. GCC flags common to the three C analyzer invocations were -std=c17 -Wall -Wextra -Wpedantic -fanalyzer -Wanalyzer-too-complex -O0 -fdiagnostics-color=never -c. The per-program-point trial set analyzer-max-enodes-per-program-point=512. The both-parameters trial additionally set analyzer-bb-explosion-factor=50. The Pank commands used --contracts=check and normal CHECK and C17 emission. This measurement did not run native fixtures or measure human work.
