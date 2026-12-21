@@ -1,5 +1,29 @@
 # Track P メモ
 
+## #2404／#2406・#2407 の振り返り（2026-12-21 採用）
+
+退出・合流の #2407 と、商・剰余の結果値域の #2406 を同じ基点から別々に実装し、公開後に各1巡修復した。最終 HEAD は `0320b46` と `52b9d85`。C が統合 #2408 の必須 CI 8/8 を確認し、同じ tree を main `a892bbd` に採用した。ACTUAL から約2時間14分、最後の P HANDOFF から約1時間04分。 [ACTUAL](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905189275) · [C PASS](https://github.com/wakairo/NewLang_Compiler/pull/2408#issuecomment-7908247568) · [採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7908298725)
+
+### 退出の対応は、参照先の集合と同じ寿命を持つ
+
+#2397 の再分析で、退出集合の共通発行だけで直接防げたと見積もれたのは、差し戻し6件のうち V6 の1件。IfField の発行資格と実腕の再生資格も揃えると V4・V5 を含む3件に広がる。先行元の閉鎖、参照引数の入口資格、正常辺の合流はそれぞれ別の理由で止まった。今回の初版は実腕を親へ集約する時に対応を記録し、IfField validator と C17 が同じ発行済み対応を使うようにした。 [P FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905224662) · [B の見積り](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905312512) · [初版 HANDOFF](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905796315)
+
+初版では、唯一の正常腕を親の値 ID 空間で再検査する間も、同じ fragment の一時退出集合に対する対応を custody に記録できた。元の集合を復元すると対応だけが残った。入れ子 IF の CHECK・C17・native は成功し、C が owned 証拠を観測して差を見つけた。修復は再検査中の親の一時集計と、実腕の対応発行を分けた。新しい子は自身の実退出を記録し、封印時に発行済みの対応を完成した親子の集合に照合する。封印での照合だけを加えた中間版では、IF→IF、IF→MATCH、MATCH→IF の全形が同じ不整合で止まった。修復版では三形それぞれの実 Return `61`／`73` が親に各1件、正常経路だけが元の `23` を返して current を `99` に更新した。 [C の初回観測](https://github.com/wakairo/NewLang_Compiler/pull/2407#issuecomment-7905975707) · [再検査と集約](https://github.com/wakairo/NewLang_Compiler/blob/0320b46aae37204a154e92813f595b2c5e80da2c/src/semantic_check.c#L9084-L9116) · [封印](https://github.com/wakairo/NewLang_Compiler/blob/0320b46aae37204a154e92813f595b2c5e80da2c/src/h_origin_internal.c#L368-L380) · [修復実測](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7906710795)
+
+次に発行を共通化するときは、**何がいつ置き換わり、どの元の状態がどの出口と一緒に残るか**まで発行契約に含める。今回なら一時集合への差替え・復元が境界であり、最小の判別対照は、その中に同じ発行処理をもう一度通す入れ子だった。正常二腕 MATCH は、同じ一つの実位置を更新し、同型の Copy 値を返す範囲で合流させた。同じ初期値 `23` から返却値／current が `23/33` と `41/37` に分かれ、sibling が `27` を保つ対照で、結果と状態が同じ実腕に由来することを観測できた。R の凍結 valid は修復 HEAD で全段通過。凍結 invalid は `ALLOCATED-SOURCE-PROFILE` で止まり、責務辺は P の公開対照が `P5-SCOPE-OBLIGATION` と出力保全まで観測した。 [C 再審査](https://github.com/wakairo/NewLang_Compiler/pull/2407#issuecomment-7906868188) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2401#issuecomment-7906848836)
+
+### 値域の変更は、その値を使う既存演算まで届く
+
+#2406 の初版は狭い結果の変換、Copy、ゼロ・符号境界を重点検証した。商・剰余に付いた値域は後続の加算にも使われ、初版 Required の GCC／Clang で P1549・P1554・P1579 の旧拒否3件が CHECK 0 になった。上限を `M = SIZE_MAX` とすると、元の3式の上限はそれぞれ `floor(M/7)+1`、`11`、`floor(M/3)+2` に収まる。原本と旧 oracle を保存し、現行試験では3原本を実行して、観測用の兄弟形で実値 `3・1・32` を確認した。真の overflow、未証明の加算やゼロ除数を含む9件は拒否と出力保全を確認した。 [初回 Required RED](https://github.com/wakairo/NewLang_Compiler/pull/2406#issuecomment-7906042554) · [修復と旧原ログ](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7906503369)
+
+影響範囲は、改修の目的だった変換先から逆算すると狭く見えた。値域を発行する箇所から、Copy 経由で届く既存の算術・変換と、それらが未証明時に出す診断をたどれば、公開前の重点検査に旧3行を選べた。旧拒否が通ったときは、その式が要求する数学的な上限と除数の条件を明示すると、能力向上を実値で資格化し、失効や範囲外を示す近接負例も選べる。参照引数の調査でも入口を単独で測ると、具象 sum／Option の直接 read・replace と固定 Array の直接 read は通り、helper 抽出と未使用 formal はいずれも登録時の `P8-SIGNATURE-PRECISION` までと分かった。署名の資格を調べる次の対照を、操作や生成の追加と切り分けられる。 [#2406 再審査](https://github.com/wakairo/NewLang_Compiler/pull/2406#issuecomment-7906869533) · [署名の対照](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905796315)
+
+### 変更の独立性を審査と実行順にも使う
+
+差分を独立させたことで、証拠発行の修復と、旧拒否を実行対照へ移すテスト修復を別々に判定できた。C はレビュー済みの二つの固定 HEAD を自動統合し、同じ base の統合 CI が #2406 の最後の必須ジョブ完了まで34分26秒並走した。ローカルの重点試験と、採用する統合 tree の Required 全件をそれぞれ活用できた。 [統合起動](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7907058221) · [C の時刻と採用](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7908297522)
+
+ローカルでは P2175 と P990 の一時ファイル作成で inode が尽き、再実行を生んだ。同じ修復版で作業域を整理した後、両方とも通過した。次回は、出力を多く作る runner と複製・保全作業のピークを重ねる前に、前回の実測から必要な空きを見積もる。完了済みの複製は復元を照合して早めに片付ける。今回の FIRST・RED・再実行と固定採用記録は後から独立に復元できる。 [初回と再実行の証拠](https://github.com/wakairo/NewLang_Evidence/tree/3b70e4fa10e195e51a3e6e3fabe741b371f4d320) · [整理後の復元先](https://github.com/wakairo/NewLang_Evidence/tree/b9016809c0d7841faddb1b349b68f021fca05fe6)
+
 ## #2397／#2400 の振り返り（2026-12-21 採用）
 
 名義型の scoped ref を通常関数に渡す経路と、確保腕で責務を閉じて明示 Return する経路を実装した。公開7版、修復6巡。ACTUAL から採用まで6時間02分、Draft 公開から採用まで5時間20分。採用版 V7 は独立 R の固定正例2件と負例3件、F の審査、必須 CI 8件がそろった。R は P の HANDOFF 後に自分の原本で再測定した。 [P ACTUAL](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7897777719) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7903968727) · [R V7 FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2390#issuecomment-7903468801) · [Joji の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7904960586)
