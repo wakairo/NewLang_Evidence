@@ -1,0 +1,515 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index c664898fe57b29ee6bd16ef01b2f3053504cfff4..1f987d49bf99730eb78085a5c571f3e0bcb77bf4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2704,6 +2704,11 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2412_scoped_sum_named_output.unit COMMAND p694_fault_test
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2412/sum-helper.nl"
+         "${CMAKE_CURRENT_BINARY_DIR}/p2412-scoped-sum.c" resource)
++    set(p2412_borrowed_match "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2412/borrowed-match-helper.nl")
++    add_test(NAME p2412_borrowed_match_rollback.unit COMMAND p2119_owned rollback
++        "${p2412_borrowed_match}")
++    add_test(NAME p2412_borrowed_match_named_output.unit COMMAND p694_fault_test
++        "${p2412_borrowed_match}" "${CMAKE_CURRENT_BINARY_DIR}/p2412-borrowed-match.c" resource)
+     add_test(NAME p2331_integer_loops_and_ranges.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2331/run.py"
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -3229,7 +3234,8 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2338_other_length_rollback.unit PROPERTIES TIMEOUT 240)
+     set_tests_properties(p2338_other_length_named_output.unit PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2412_scoped_array_rollback.unit
+-        p2412_scoped_sum_named_output.unit PROPERTIES TIMEOUT 180)
++        p2412_scoped_sum_named_output.unit p2412_borrowed_match_rollback.unit
++        p2412_borrowed_match_named_output.unit PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2397_closed_return_rollback.unit
+         p2397_closed_return_named_output.unit p2397_caller_exit_rollback.unit
+         p2397_closed-prefix_repair.integration p2397_caller-exit_repair.integration
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 0e59206ed02210bd24e0575ca23206b84bcc0a88..f518a72cd62338ab179d32aee43fe124e7799e64 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -747,6 +747,8 @@ static bool qualified_active(const Check *check)
+ }
+ 
+ static NLPlaceId array_child_root(const NLSemanticContext *, NLPlaceId);
++static NLPlaceId ordinary_sum_loan_root(const Check *, NLReferenceFacts,
++                                        NLAccessSyntax);
+ 
+ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                                    NLSourceSpan span, NLSourceSpan name)
+@@ -1718,9 +1720,10 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+              (check->in_source_loan && array_child_root(c, place) &&
+               nl_ordinary_copy_product_type(c, old.type)));
+         const bool ordinary_payload =
+-            kind != NL_CHECKED_SWAP && check->in_source_loan &&
+-            old.parent_sum && nl_ordinary_copy_product_type(c, old.type) &&
+-            nl_ordinary_sum_loan_root(c, c->values[first - 1].reference);
++            kind != NL_CHECKED_SWAP && old.parent_sum &&
++            nl_ordinary_copy_product_type(c, old.type) &&
++            ordinary_sum_loan_root(check, c->values[first - 1].reference,
++                                   NL_ACCESS_WRITE);
+         const bool allocated_copy = allocated_copy_root(check, old);
+         const bool ordinary_product = ordinary_product_place(c, old);
+         if (!copy_child && !ordinary_payload && !allocated_copy &&
+@@ -4319,6 +4322,23 @@ static bool aggregate_formal_loan(const Check *check, NLTypeId target,
+     return false;
+ }
+ 
++static NLPlaceId ordinary_sum_loan_root(const Check *check,
++                                        NLReferenceFacts ref,
++                                        NLAccessSyntax access)
++{
++    const NLSemanticContext *c = check->context;
++    NLReferenceFacts origin;
++    if (!nl_ordinary_sum_loan_origin(c, ref, &origin))
++        return 0;
++    const NLSemanticPlaceView root = c->places[origin.place - 1];
++    if (root.implicit_local && check->in_source_loan)
++        return origin.place;
++    return (root.implicit_local || check->definition) &&
++                   aggregate_formal_loan(check, root.type, access, origin)
++               ? origin.place
++               : 0;
++}
++
+ static bool symbolic_scalar_writer(const Check *check, NLPlaceId place)
+ {
+     const NLSemanticContext *c = check->context;
+@@ -4408,11 +4428,7 @@ static NLCheckedNodeId ordinary_copy_read(Check *check, const NLSyntaxView *s)
+             return 0;
+         }
+     }
+-    const bool sum_loan =
+-        (check->in_source_loan && nl_ordinary_sum_loan_root(c, reference)) ||
+-        (unplaced_independent_root(place) &&
+-         nl_ordinary_copy_sum_type(c, place.type) &&
+-         aggregate_formal_loan(check, place.type, type.access, reference));
++    const bool sum_loan = ordinary_sum_loan_root(check, reference, type.access);
+     if (!array_root && !sum_loan && !allocated_copy && !ordinary_product &&
+         !lexical_integer_root(c, place) &&
+         !(unplaced_independent_root(place) &&
+@@ -13972,7 +13988,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         mode.kind == NL_TYPE_REF && nl_ordinary_copy_sum_type(c, mode.target);
+     NLPlaceId place = 0, borrowed_root = 0;
+     if (borrowed) {
+-        if (mode.is_exclusive || !check->in_source_loan) {
++        if (mode.is_exclusive) {
+             fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+                  "SUM-BORROWED-MATCH-PROFILE",
+                  "borrowed Copy sum match requires an ordinary lexical loan");
+@@ -13982,7 +13998,8 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             !reference_live(check, input, syntax->span))
+             return 0;
+         place = scrutinee.reference.place;
+-        borrowed_root = nl_ordinary_sum_loan_root(c, scrutinee.reference);
++        borrowed_root =
++            ordinary_sum_loan_root(check, scrutinee.reference, mode.access);
+         if (!borrowed_root) {
+             fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+                  "SUM-BORROWED-MATCH-PROFILE",
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 7eca81d2d3a44100492fd52a45a8bacc85ca1812..6f77b230eeab9d5fa99bf29317ef7cf47e7074a6 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -430,8 +430,8 @@ void nl_sum_detach(NLSemanticContext *, NLPlaceId);
+ NLCheckStatus nl_sum_payload_changed(NLSemanticContext *, NLPlaceId);
+ bool nl_sum_authority(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_copy_sum_type(const NLSemanticContext *, NLTypeId);
+-NLPlaceId nl_ordinary_sum_loan_root(const NLSemanticContext *,
+-                                    NLReferenceFacts);
++bool nl_ordinary_sum_loan_origin(const NLSemanticContext *, NLReferenceFacts,
++                                 NLReferenceFacts *);
+ bool nl_ordinary_sum_package(const NLSemanticContext *, NLTypeId, NLValueId);
+ bool nl_ordinary_sum_layout(const NLSemanticContext *, const NLTypeId *, size_t,
+                             NLSumLayout *);
+diff --git a/src/sum.c b/src/sum.c
+index e7f0166e52bee794ac1df4374b7d3282d0767235..79959ccb5dd5eb058d417ab45be8c953c69c22f2 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -124,42 +124,52 @@ bool nl_ordinary_sum_package(const NLSemanticContext *c, NLTypeId type,
+            ordinary_transport_package(c, type, id, 0);
+ }
+ 
+-/* A nested payload borrow follows the actual installed chain back to the
+- * lexical sum. The reference itself records the last occurrence and its
+- * child scope. Earlier occurrences are checked through the live places. */
+-NLPlaceId nl_ordinary_sum_loan_root(const NLSemanticContext *c,
+-                                    NLReferenceFacts ref)
++/* Follow the installed payload chain and its ordinary child scopes together.
++ * The caller relates the resulting root to its lexical loan or scoped formal.
++ */
++bool nl_ordinary_sum_loan_origin(const NLSemanticContext *c,
++                                 NLReferenceFacts ref, NLReferenceFacts *origin)
+ {
+     NLPlaceId place = ref.place;
++    NLScopeId scope = ref.scope;
+     for (size_t depth = 0; depth < NL_SEMANTIC_MAX_DEPTH; ++depth) {
+-        if (!place || place > c->place_count)
+-            return 0;
++        NLSemanticScopeView current;
++        if (!place || place > c->place_count ||
++            !nl_semantic_scope_view(c, scope, &current) || !current.active)
++            return false;
+         const NLSemanticPlaceView p = c->places[place - 1];
+         if (!p.live || p.parent_aggregate || p.governing_domain ||
+             p.placement.region ||
+             (depth == 0 && p.incarnation != ref.incarnation))
+-            return 0;
+-        if (!p.parent_sum)
+-            return p.implicit_local && p.independent_root &&
+-                           nl_ordinary_copy_sum_type(c, p.type) &&
+-                           (depth || !ref.occurrence_dependency)
+-                       ? place
+-                       : 0;
+-        if (p.parent_sum > c->place_count)
+-            return 0;
++            return false;
++        if (!p.parent_sum) {
++            if (!p.independent_root || !nl_ordinary_copy_sum_type(c, p.type) ||
++                (!depth && ref.occurrence_dependency))
++                return false;
++            *origin = ref;
++            origin->place = place;
++            origin->incarnation = p.incarnation;
++            origin->scope = scope;
++            origin->occurrence_dependency = 0;
++            return true;
++        }
++        if (p.parent_sum > c->place_count || !current.parent ||
++            current.parent_authority)
++            return false;
+         const NLSemanticPlaceView parent = c->places[p.parent_sum - 1];
+         const NLOccurrenceId id = parent.payload_occurrence;
+         if (!nl_ordinary_copy_sum_type(c, parent.type) || !id ||
+             id > c->occurrence_count ||
+             (depth == 0 && id != ref.occurrence_dependency))
+-            return 0;
++            return false;
+         const NLSemanticOccurrenceView occurrence = c->occurrences[id - 1];
+         if (!occurrence.live || occurrence.root != p.parent_sum ||
+             occurrence.payload_place != place)
+-            return 0;
++            return false;
+         place = p.parent_sum;
++        scope = current.parent;
+     }
+-    return 0;
++    return false;
+ }
+ 
+ bool nl_sum_unknown_node_option(const NLSemanticContext *c,
+diff --git a/tests/p2412/borrowed-match-conflict.nl b/tests/p2412/borrowed-match-conflict.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..4afa694953fcd98a88a6c61e3cdc4fe544e9bad2
+--- /dev/null
++++ b/tests/p2412/borrowed-match-conflict.nl
+@@ -0,0 +1,18 @@
++sum Signal { Idle, Reading(u8) }
++
++fn update(w: ref<write,Signal>) -> u8 {
++    match w {
++        Reading(payload) => {
++            let old = replace(w, Signal::Idle);
++            read(payload)
++        },
++        Idle => { u8(7) },
++    }
++}
++
++fn main() -> unit {
++    let first = Signal::Reading(u8(23));
++    let result = loan_write(first) { |w| update(w) };
++    assert(result == u8(23));
++    unit
++}
+diff --git a/tests/p2412/borrowed-match-direct.nl b/tests/p2412/borrowed-match-direct.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8307dd352d97725dc65149eaec7415915f082fe0
+--- /dev/null
++++ b/tests/p2412/borrowed-match-direct.nl
+@@ -0,0 +1,2 @@
++sum Signal { Idle, Reading(u8) }
++fn main()->unit { let a = Signal::Reading(u8(23)); let b = loan_read(a) { |r| match r { Idle => { u8(0) }, Reading(p) => { read(p) } } }; assert(b == u8(23)); unit }
+diff --git a/tests/p2412/borrowed-match-helper.nl b/tests/p2412/borrowed-match-helper.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..7406dc3e366833b991e3b127f2f3714ee732cb04
+--- /dev/null
++++ b/tests/p2412/borrowed-match-helper.nl
+@@ -0,0 +1,3 @@
++sum Signal { Idle, Reading(u8) }
++fn observe(r: ref<read,Signal>)->u8 { match r { Idle => { u8(0) }, Reading(p) => { read(p) } } }
++fn main()->unit { let a = Signal::Reading(u8(23)); let b = loan_read(a) { |r| observe(r) }; assert(b == u8(23)); unit }
+diff --git a/tests/p2412/borrowed-match-modes.nl b/tests/p2412/borrowed-match-modes.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..56e62b9993d43bffc96c52e2ade8c45c312b6581
+--- /dev/null
++++ b/tests/p2412/borrowed-match-modes.nl
+@@ -0,0 +1,34 @@
++sum Signal { Idle, Reading(u8) }
++
++fn observe(r: ref<read,Signal>) -> u8 {
++    match r {
++        Reading(payload) => { read(payload) },
++        Idle => { u8(7) },
++    }
++}
++
++fn revise(w: ref<write,Signal>, next: u8) -> u8 {
++    match w {
++        Idle => { u8(5) },
++        Reading(payload) => { replace(payload, next) },
++    }
++}
++
++fn main() -> unit {
++    let first = Signal::Reading(u8(23));
++    let other = Signal::Reading(u8(61));
++    let absent = Signal::Idle;
++    let seen = loan_write(first) { |r| observe(r) };
++    let skipped = loan_write(absent) { |w| revise(w, u8(99)) };
++    let old = loan_write(first) { |w| revise(w, u8(53)) };
++    let current = loan_read(first) { |r| observe(r) };
++    let untouched = loan_read(other) { |r| observe(r) };
++    let empty = loan_read(absent) { |r| observe(r) };
++    assert(seen == u8(23));
++    assert(skipped == u8(5));
++    assert(old == u8(23));
++    assert(current == u8(53));
++    assert(untouched == u8(61));
++    assert(empty == u8(7));
++    unit
++}
+diff --git a/tests/p2412/borrowed-match-nested.nl b/tests/p2412/borrowed-match-nested.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..658f24473efc6abb510b31e39946c06f00f02162
+--- /dev/null
++++ b/tests/p2412/borrowed-match-nested.nl
+@@ -0,0 +1,28 @@
++sum Signal { Idle, Reading(u16) }
++sum Report { Empty, Actual(Signal) }
++
++fn observe(r: ref<read,Report>) -> u16 {
++    let saved = r;
++    match saved {
++        Empty => { u16(7) },
++        Actual(inner) => {
++            match inner {
++                Idle => { u16(11) },
++                Reading(payload) => { read(payload) },
++            }
++        },
++    }
++}
++
++fn main() -> unit {
++    let report = Report::Actual(Signal::Reading(u16(503)));
++    let idle = Report::Actual(Signal::Idle);
++    let empty = Report::Empty;
++    let actual = loan_read(report) { |r| observe(r) };
++    let other = loan_read(idle) { |r| observe(r) };
++    let absent = loan_read(empty) { |r| observe(r) };
++    assert(actual == u16(503));
++    assert(other == u16(11));
++    assert(absent == u16(7));
++    unit
++}
+diff --git a/tests/p2412/borrowed-match-scope.nl b/tests/p2412/borrowed-match-scope.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3fde5acf33d0ce73cdd8a85e27285fcf343edda1
+--- /dev/null
++++ b/tests/p2412/borrowed-match-scope.nl
+@@ -0,0 +1,11 @@
++sum Signal { Idle, Reading(u8) }
++
++fn use_read(r: ref<read,Signal>, fallback: ref<read,u8>) -> u8 {
++    let escaped = match r {
++        Reading(payload) => { payload },
++        Idle => { fallback },
++    };
++    read(escaped)
++}
++
++fn main() -> unit { unit }
+diff --git a/tests/p2412/borrowed-match-write-read-formal.nl b/tests/p2412/borrowed-match-write-read-formal.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..e055427ce1a5cbe60b0587172f72e389ba3b4767
+--- /dev/null
++++ b/tests/p2412/borrowed-match-write-read-formal.nl
+@@ -0,0 +1,10 @@
++sum Signal { Idle, Reading(u8) }
++
++fn use_read(r: ref<read,Signal>) -> u8 {
++    match r {
++        Reading(payload) => { replace(payload, u8(41)) },
++        Idle => { u8(7) },
++    }
++}
++
++fn main() -> unit { unit }
+diff --git a/tests/p2412/owned.c b/tests/p2412/owned.c
+index dea3fbbd909bd3b5e3a011d999502d4e313a3bd9..8ec45985aff57198d2750c0a7e03973ffdf63794 100644
+--- a/tests/p2412/owned.c
++++ b/tests/p2412/owned.c
+@@ -1,6 +1,7 @@
+ #include "../support/node_checked.h"
+ 
+ #include <stdlib.h>
++#include <string.h>
+ 
+ static bool from_loan(NLReferenceFacts ref, const NLCheckedLoanPlan *loan)
+ {
+@@ -64,7 +65,87 @@ static bool check_call(const NLCheckedFragment *main_body,
+                        op->field.child_fact != op->field.child_post_fact);
+ }
+ 
+-static bool check_unit(const TestNode *unit)
++static bool check_payload(const NLCheckedFragment *arm,
++                          const NLCheckedNodeView *pattern,
++                          const NLCheckedLoanPlan *loan)
++{
++    const NLSemanticContext *world = nl_checked_context(arm);
++    const NLCheckedNodeView *block =
++        nl_checked_node_view(arm, pattern->initializer);
++    const NLCheckedNodeView *read =
++        block ? nl_checked_node_view(arm, block->tail) : NULL;
++    const NLCheckedNodeView *target =
++        read ? nl_checked_node_view(arm, read->first_argument) : NULL;
++    NLSemanticValueView payload;
++    CHECK(read && read->kind == NL_CHECKED_LINK_READ && target &&
++          target->symbol == pattern->symbol && target->result_count == 1 &&
++          nl_semantic_value_view(world, target->results[0].value, &payload) &&
++          !payload.reference_count);
++    const NLReferenceFacts ref = payload.reference;
++    NLSemanticScopeView scope;
++    NLSemanticPlaceView root, child;
++    NLSemanticOccurrenceView occurrence;
++    return ref.provenance == NL_PROVENANCE_VALID && ref.readable &&
++           ref.writable == (loan->access == NL_ACCESS_WRITE) &&
++           nl_semantic_scope_view(world, ref.scope, &scope) && !scope.active &&
++           scope.parent == loan->scope && !scope.parent_authority &&
++           nl_semantic_place_view(world, loan->place, &root) &&
++           root.incarnation == loan->incarnation &&
++           root.payload_occurrence == ref.occurrence_dependency &&
++           nl_semantic_occurrence_view(world, ref.occurrence_dependency,
++                                       &occurrence) &&
++           occurrence.live && occurrence.root == loan->place &&
++           occurrence.variant == pattern->variant &&
++           occurrence.payload_place == ref.place &&
++           nl_semantic_place_view(world, ref.place, &child) &&
++           child.parent_sum == loan->place &&
++           child.incarnation == ref.incarnation;
++}
++
++static bool check_match_call(const NLCheckedFragment *main_body,
++                             const NLCheckedNodeView *node, NLCheckedNodeId id)
++{
++    const NLCheckedFragment *body = nl_checked_call_body(main_body, id);
++    const NLSemanticContext *world = nl_checked_context(main_body);
++    const NLCheckedNodeView *block =
++        body ? nl_checked_node_view(body, nl_checked_root(body)) : NULL;
++    const NLCheckedNodeView *match =
++        block ? nl_checked_node_view(body, block->tail) : NULL;
++    const NLCheckedNodeView *ref =
++        match ? nl_checked_node_view(body, match->initializer) : NULL;
++    const NLCheckedNodeView *call = nl_checked_node_view(main_body, id);
++    NLSemanticScopeView scope;
++    NLSemanticValueView formal, result;
++    CHECK(body && nl_checked_context(body) == world && match &&
++          match->kind == NL_CHECKED_MATCH && match->borrowed_match && ref &&
++          ref->result_count == 1 && node->loan.normal_result_forwarded &&
++          node->loan.body_nonescape_proved &&
++          nl_semantic_scope_view(world, node->loan.scope, &scope) &&
++          !scope.active &&
++          nl_semantic_value_view(world, ref->results[0].value, &formal) &&
++          from_loan(formal.reference, &node->loan) &&
++          match->result_count == 1 && call->result_count == 1 &&
++          node->result_count == 1 &&
++          match->results[0].value == call->results[0].value &&
++          call->results[0].value == node->results[0].value &&
++          nl_semantic_value_view(world, match->results[0].value, &result) &&
++          result.scalar_known && result.scalar_value == 23);
++    size_t payloads = 0;
++    for (size_t i = 0; i < match->item_count; ++i) {
++        const NLCheckedFragment *arm =
++            nl_checked_match_arm(body, block->tail, i);
++        const NLCheckedNodeView *pattern =
++            arm ? nl_checked_node_view(arm, nl_checked_root(arm)) : NULL;
++        CHECK(pattern);
++        if (pattern->symbol) {
++            CHECK(check_payload(arm, pattern, &node->loan));
++            ++payloads;
++        }
++    }
++    return payloads == 1;
++}
++
++static bool check_unit(const TestNode *unit, bool borrowed_match)
+ {
+     CHECK(nl_checked_proof_class(unit->entry) == NL_CHECKED_MACHINE_PROVED);
+     const NLCheckedFragment *main_body =
+@@ -81,19 +162,23 @@ static bool check_unit(const TestNode *unit)
+             block ? nl_checked_node_view(main_body, block->tail) : NULL;
+         if (!call || call->kind != NL_CHECKED_REGISTERED_CALL)
+             continue;
+-        CHECK(check_call(main_body, node, block->tail));
++        CHECK(borrowed_match ? check_match_call(main_body, node, block->tail)
++                             : check_call(main_body, node, block->tail));
+         reads += node->loan.access == NL_ACCESS_READ;
+         writes += node->loan.access == NL_ACCESS_WRITE;
+     }
+-    return reads == 2 && writes == 1;
++    return borrowed_match ? reads == 1 && writes == 0
++                          : reads == 2 && writes == 1;
+ }
+ 
+ int main(int argc, char **argv)
+ {
+-    if (argc != 2)
++    const bool borrowed_match = argc == 3 && !strcmp(argv[2], "borrowed-match");
++    if (argc != 2 && !borrowed_match)
+         return EXIT_FAILURE;
+     TestNode unit = {0};
+-    const bool ok = node_checked_load(argv[1], &unit) && check_unit(&unit);
++    const bool ok =
++        node_checked_load(argv[1], &unit) && check_unit(&unit, borrowed_match);
+     node_checked_destroy(&unit);
+     return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+ }
+diff --git a/tests/p2412/run.py b/tests/p2412/run.py
+index c52fed404347e812fd3adace1c4d01cd207f3187..028cdaa2ae59699e895718801ec9224869be041e 100644
+--- a/tests/p2412/run.py
++++ b/tests/p2412/run.py
+@@ -26,6 +26,19 @@ def main(compiler, host, sanitizer, owned):
+             assert not SUPPORT["success"](owned, helper)
+             native(family + "-helper", helper)
+ 
++        helper_match = HERE / "borrowed-match-helper.nl"
++        assert not SUPPORT["success"](owned, helper_match, "borrowed-match")
++        for name in ("direct", "helper", "modes", "nested"):
++            program = "borrowed-match-" + name
++            native(program, HERE / (program + ".nl"))
++        for name, diagnostic in (
++            ("write-read-formal", "P3-TYPE-MISMATCH"),
++            ("scope", "SUM-PAYLOAD-SCOPE"),
++            ("conflict", "P6-OCCURRENCE-CONFLICT"),
++        ):
++            program = "borrowed-match-" + name
++            SUPPORT["reject"](compiler, HERE / (program + ".nl"), case(program), diagnostic)
++
+         original = (HERE / "sum-helper.nl").read_text()
+         array = (HERE / "array-helper.nl").read_text()
+         sum_relay = original.replace("fn main() -> unit", """fn relay(input: ref<read,Signal>) -> Signal {
+@@ -91,6 +104,13 @@ fn main() -> unit""").replace("loan_read(input) { |r| observe(r) }",
+                                            "replace(element(array_span(output), usize(3))"),
+              "SPAN-ELEMENT-BOUNDS"),
+             ("live-payload", live_payload, "P6-OCCURRENCE-CONFLICT"),
++            ("borrowed-match-closed-actual", helper_match.read_text().replace(
++                "loan_read(a) { |r| observe(r) }", "observe(loan_read(a) { |r| r })"),
++             "P8-EXIT-DEPENDENCY"),
++            ("borrowed-match-read-actual", (HERE / "borrowed-match-modes.nl").read_text().replace(
++                "loan_write(first) { |w| revise(w, u8(53)) }",
++                "loan_read(first) { |w| revise(w, u8(53)) }"),
++             "P3-TYPE-MISMATCH"),
+         ):
+             source = Path(tmp) / (name + ".nl")
+             source.write_text(program)
