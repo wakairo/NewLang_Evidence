@@ -1,5 +1,33 @@
 # Track P メモ
 
+## #2397／#2400 の振り返り（2026-12-21 採用）
+
+名義型の scoped ref を通常関数に渡す経路と、確保腕で責務を閉じて明示 Return する経路を実装した。公開7版、修復6巡。ACTUAL から採用まで6時間02分、Draft 公開から採用まで5時間20分。採用版 V7 は独立 R の固定正例2件と負例3件、F の審査、必須 CI 8件がそろった。R は P の HANDOFF 後に自分の原本で再測定した。 [P ACTUAL](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7897777719) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7903968727) · [R V7 FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2390#issuecomment-7903468801) · [Joji の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7904960586)
+
+### 確保の成否を決める前から、生きている責務が違っていた
+
+V1・V2 で R の二資源正例は同じ `ALLOCATED-RETURN-PRECISION` で停止した。P の V2 の修復は、先行資源を解放済みの状態で後続確保に入る自作例には効いた。R の正例では、先行元の全範囲と解放責務が生きたまま後続確保へ入り、失敗した腕で初めて先行元を閉じる。同じ診断でも入口の状態が異なり、先行元が live の場合の閉鎖と退出は未解決だった。V3 は C が共有したこの意味条件を対照にし、同じ元の Allocation と全範囲 Storage の対応から閉鎖を扱った。 [P V2](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7899274594) · [C の判別](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7899374963) · [P V3](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7899794292)
+
+既存メモには、同じ停止が続いたときに旧 HEAD で原因を判別する方針があった。今回補うべきなのは、最初の対照を**実資源が生きる区間と、各出口で消える責務**から作る考え方。二資源なら、後続確保に入る時点で先行元が live／終了済みの違いを作り、それぞれの成功・失敗でどの元を閉じ、どの値と状態を返すかを先に説明する。独立原本と P の対照が同じ実状態を試しているかは、C が共有できる意味条件で照合する。
+
+### IF の腕と関数全体では退出の範囲が異なる
+
+V3 の残件には、固定子の read／write と通常 MATCH・IF の合成もあった。その修復後、V4 は実 Return と caller の結果を保った一方で、P2175 の公開 IF 結果と IfField view を失った。V5 は view を戻したが、腕の結果を実際の `read` に替えると CLI CHECK／C17 が成功しても validator が拒否した。V6 は腕の再生を共有したが、先行する早期 Return があると、発行側が照合した後段 IF の2出口と、validator が要求した関数全体の出口（実際は3件）が食い違った。V7 は発行前に対象出口との一致を確かめ、3出口の形では既存の通常 Return 経路で実結果と状態を検証した。凍結元の真正な IfField view は発行・検証とも成功した。 [V3 の差し戻し](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7899864531) · [V4 の CI 回帰](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7901079727) · [V5 の read 対照](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7901643549) · [V6 の早期 Return 対照](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7902340759) · [C の V7 実測](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7903468979)
+
+同じ意味判断を、腕の再生・証拠発行・公開 validator のそれぞれが異なる範囲で持ったことが後半3巡の共通点。V7 は `exit_matches` を共有したが、出口集合の件数判定は発行側と validator に残る。P2175 の既存単体で V4 の後退は早く発見できた。V5・V6 のようなズレを減らすには、個別の条件をそろえるたびに、両者がどの範囲のどの出口を照合しているかまで構造として揃える必要がある。 [CHECK の出口集約](https://github.com/wakairo/NewLang_Compiler/blob/2721f63487ad01466793e5e97ce4502b5092b0ce/src/semantic_check.c#L9244) · [発行](https://github.com/wakairo/NewLang_Compiler/blob/2721f63487ad01466793e5e97ce4502b5092b0ce/src/if_field.c#L552) · [再検証](https://github.com/wakairo/NewLang_Compiler/blob/2721f63487ad01466793e5e97ce4502b5092b0ce/src/if_field.c#L1252)
+
+### 退出の意味を CHECK の一つの発行元に置く
+
+次の設計調査では既存の `NLControlExits` から始める。CHECK が実際に到達する辺ごとに、退出先、評価済みの結果、caller に残る状態と閉じた責務を対応づけて確定する。各 IF／MATCH が扱う腕の出口は、その実記録への対応として表す。局所の正常合流は正常辺だけを使い、関数境界では明示 Return と通常完了の双方について責務を確認する。証拠の発行資格は CHECK で一度決め、validator は発行元・所有関数・元の辺・結果と状態の対応を独立に検証する。C17 は確認済みの記録を lowering に使い、生成先の格納・評価・出力条件を検査する。検証で独立した再生が必要なら、何を反証するための再生か示し、同じ意味判断を重ねている箇所と区別する。 [Minus 0.7 §§18.7–8](https://github.com/wakairo/NewLang_Compiler/blob/f3976f1e7a819fc07d6cb24a9126f1f01847b093/docs/reference/NewLang_v0_spec.md#L4566-L4622) · [§27.9](https://github.com/wakairo/NewLang_Compiler/blob/f3976f1e7a819fc07d6cb24a9126f1f01847b093/docs/reference/NewLang_v0_spec.md#L7678) · [C17 の IfField 消費](https://github.com/wakairo/NewLang_Compiler/blob/2721f63487ad01466793e5e97ce4502b5092b0ce/src/checked_c_copy_field_if_internal.h#L52)
+
+最初の比較は、全腕 Return の凍結元、先行 Return を一つ足した兄弟形、同じ実状態を保てる最小の MATCH 正常合流で行う。意味上の変更はどの実出口が増え、どの状態が合流するかに絞る。旧版の観測を追って、P2175 の契約喪失、read を含む腕の発行資格、局所と関数全体の範囲差のどれを共通機構で防げるか見積もる。案Aを行う場合は、この出口の対応と独立検証の責務を先に読んでもらう。方式の採否は、既存の証拠・実値と拒否を維持しつつ、重複する判定を実際に退役できるかで判断する。二つの正常 MATCH 腕が別々に更新する場合の一般化は、合流後の状態を証明できる範囲を別に見積もる。
+
+### 型の列挙と、残る不足の切り分け
+
+通常 ref の資格にも同じ設計上の課題がある。完成した対象型、実 root／projection、scope・mode・incarnation と、callee が実際に行う操作の条件を調べる。提言の sum／固定 Array は引数を使わない本体でも署名で止まっており、型の列挙と操作の証明を分けるための対照になる。既選択の struct／scalar と同じ根拠を sum・Array・Option に使える範囲を §§18.1a、18.1c と照合する。外側貸出を後続確保で使う #2394、非 Copy grant の値渡し #2398 S02、商・剰余の値域 #2399、三資源の本体と分割代入の改名は、それぞれ最初の停止が違う。次の投資を選ぶときは実用上止めている責務を比較し、未達のまま計上する。 [固定仕様](https://github.com/wakairo/NewLang_Compiler/blob/f3976f1e7a819fc07d6cb24a9126f1f01847b093/docs/reference/NewLang_v0_spec.md#L4369) · [S02 の測定](https://github.com/wakairo/NewLang_Compiler/issues/2398#issuecomment-7899525098) · [採用後の公開対照](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7904960586)
+
+診断は、実際に未解放の元を特定できた場合と、コンパイラが終了状態を証明できなかった場合で意味が違う。確保の元・問題の出口・残った責務を同じ記録から示せるなら、利用者がコードを直すべきか、未対応を回避する必要があるかを判別しやすい。Issue の引き継ぎも停止層・原因・範囲を先に書き、固定 pin と復元の情報は根拠へつなぐ。今回の Evidence 保留分には C が承認後に復元を確認した記録がある。 [診断への提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7904960586) · [V3 Evidence 復元](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7904821555)
+
 ## #2338／#2342 の振り返り（2026-12-19 採用）
 
 固定 Copy Array の値渡しと字句 span を接続した。公開6版・修復5巡。独立 R の `x9d` は初版の CHECK P6 を越えた後、後続 call の P7 が4版連続し、最初の観測後に3回再発した。P の対照に入れた別 span の長さや追加の上限で添字を一つに絞れても、普通の複数要素 span では保持する腕に誤った証明義務が残った。失効と別 extent の修復には効果があったが、同じ停止を解く試験として使い切れなかった。最終 `0add76f` は独立の正例2件が strict C17/native で各4値一致、範囲の負例は期待どおり。Required 8/8、採用 main `2b76722`。初回公開から採用は4時間06分49秒、最終 HANDOFF から採用は51分20秒。 [P の5巡の分類](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7865347970) · [R FINAL](https://github.com/wakairo/NewLang_Compiler/issues/2339#issuecomment-7863782065) · [C 採用](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7864393832)
