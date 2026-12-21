@@ -1,0 +1,7 @@
+# P2397 repair evidence
+
+Draft #2400 moved from `b49b4150d895b7378dcf1c39aa8f2714518b0d33` to `1b7eebe093235c73bd424c3fe047bcbc2dba856a` on Pank Minus 0.7 base `752265db8e59a3c141dfe39c3fd8da65a892dd62`. The installed tree is `0b28f9c802eedb46f46275fb7e8ff25f83de0a90`. The synthetic PR merge has that same tree. [Draft PR](https://github.com/wakairo/NewLang_Compiler/pull/2400)
+
+The archive contains P-authored sources, first compiler diagnostics and differential logs, pre-repair PR details, scoped native observations and OOM rollback counts, focused CTest logs, and the hosted publication receipt. `ctest-112-success.tsv` records the successful measurement of each distinct CTest. Failure logs retain the first changed diagnostics, missing local target, inode exhaustion, and the early u16 test-oracle mistake. The recorded results include the reconciled expectations, recovered test environment, and corrected fixture. The independent R inputs and oracle are held by R. [C changes required](https://github.com/wakairo/NewLang_Compiler/issues/2397#issuecomment-7898636823) · [F code-first](https://github.com/wakairo/NewLang_Compiler/issues/2396#issuecomment-7898626992) · [V1 P evidence](https://github.com/wakairo/NewLang_Evidence/tree/937771116749adf5d81a82ef3c2cee1a48b1b4c2)
+
+`repair.diff` compares V1 with V2. `candidate.diff` compares the protected base with V2. Both use full-index binary diff with external diff disabled. `SHA256SUMS` verifies the archive files.

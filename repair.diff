@@ -1,0 +1,961 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 09887233732a6b75e775d0b15af2b8bb4c60a445..505f90be40e3725952845c6d0f396f502619e0b9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -491,7 +491,7 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p572_three_node_fault.unit COMMAND p572_fault_test "${CMAKE_CURRENT_SOURCE_DIR}/tests/p572/three_originals.nl")
+     add_test(NAME p572_source_oom.unit COMMAND p534_semantic_gate oom "${CMAKE_CURRENT_SOURCE_DIR}/tests/p572/three_originals.nl")
+     add_test(NAME p572_three_node_native.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p572/native_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/legacy_loan_current.py" p572
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p572_public_probe>"
+         "$<TARGET_FILE:p534_semantic_gate>" "${CMAKE_C_COMPILER}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p572" "${NEWLANG_SANITIZER}")
+@@ -627,7 +627,7 @@ include(tests/p1455/CMakeLists.txt)
+     target_link_libraries(p628_public_probe PRIVATE newlang_semantic)
+ 
+     add_test(NAME p628_cli_pair_if.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p628/native_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/legacy_loan_current.py" p628
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p628_public_probe>"
+         "$<TARGET_FILE:p517_gate_test>" "$<TARGET_FILE:p626_comparison_gate>"
+         "$<TARGET_FILE:p514_gate_test>" "${CMAKE_C_COMPILER}"
+@@ -832,7 +832,7 @@ include(tests/p1455/CMakeLists.txt)
+             "${CMAKE_CURRENT_SOURCE_DIR}/tests/p514/compose_true.nl")
+     endforeach()
+     add_test(NAME p514_composition_native.integration
+-        COMMAND "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/p514/native_test.py"
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/legacy_loan_current.py" p514
+         "$<TARGET_FILE:newlangc>" "$<TARGET_FILE:p514_public_probe>"
+         "$<TARGET_FILE:p514_gate_test>" "${CMAKE_C_COMPILER}"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p514" "${NEWLANG_SANITIZER}")
+@@ -2800,6 +2800,13 @@ include(tests/p1455/CMakeLists.txt)
+         "${p2397_grant_input}")
+     add_test(NAME p2397_closed_return_named_output.unit COMMAND p694_fault_test
+         "${p2397_grant_input}" "${CMAKE_CURRENT_BINARY_DIR}/p2397-grant.c" resource)
++    foreach(p2397_case IN ITEMS closed-prefix caller-exit)
++        add_test(NAME p2397_${p2397_case}_repair.integration
++            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/repair.py"
++            "${p2397_case}" "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    endforeach()
++    add_test(NAME p2397_caller_exit_rollback.unit COMMAND p2119_owned rollback
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/caller-exit.nl")
+     add_test(NAME p2353_copy_break.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2353/run.py"
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -3189,7 +3196,9 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2338_other_length_rollback.unit PROPERTIES TIMEOUT 240)
+     set_tests_properties(p2338_other_length_named_output.unit PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2397_closed_return_rollback.unit
+-        p2397_closed_return_named_output.unit PROPERTIES TIMEOUT 180)
++        p2397_closed_return_named_output.unit p2397_caller_exit_rollback.unit
++        p2397_closed-prefix_repair.integration p2397_caller-exit_repair.integration
++        PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2349_copy_sum_iteration_rollback.unit
+         p2349_copy_sum_iteration_named_output.unit PROPERTIES TIMEOUT 180)
+     # The two-producer matrix compiles original and observed C at O0 and O2.
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index ee006b2df5821f7a6b3331b45e3d5a6a71f2245c..0d2e6bbed73a723d0bfc9e09adc436f2028b6afc 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2342,8 +2342,7 @@ static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (field->present) {
+         if (loan->from_ptr || !copy_call_field_place(plan, frame, field) ||
+             !nl_ordinary_copy_member_type(f->context, field->type) ||
+-            loan->access != NL_ACCESS_WRITE ||
+-            field->access != NL_ACCESS_WRITE || field->base != loan->source ||
++            field->access != loan->access || field->base != loan->source ||
+             field->child != loan->place ||
+             field->child_incarnation != loan->incarnation)
+             return false;
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index eea1518e5aa2ea341615c20622f70a74a6c7ce99..59ef5891c0cab579813476e011a876cccf2c7673 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -155,13 +155,13 @@ static inline NLCheckStatus nl_control_profile_tree(
+             result_match || nl_ordinary_copy_sum_type(world, node->type);
+         profile->predicate_call |=
+             predicate_body && nl_checked_usize_comparison_kind(node->kind);
+-        profile->scoped_loan |=
+-            node->kind == NL_CHECKED_LOAN_HEADER &&
+-            node->loan.access == NL_ACCESS_WRITE && node->loan.implicit_local &&
+-            node->field.present &&
+-            nl_ordinary_copy_product_type(world, node->field.nominal);
+         if (node->kind == NL_CHECKED_LOAN_HEADER) {
+             const NLCheckedLoanPlan *loan = &node->loan;
++            const bool product_field =
++                node->field.present && loan->implicit_local &&
++                !loan->from_ptr && !loan->is_exclusive &&
++                nl_ordinary_copy_product_type(world, node->field.nominal);
++            profile->scoped_loan |= product_field;
+             if (!node->field.present) {
+                 profile->root_loan = true;
+                 NLSemanticPlaceView place;
+@@ -181,7 +181,7 @@ static inline NLCheckStatus nl_control_profile_tree(
+                     (!integer && !sum && !array && !product) ||
+                     (loan->from_ptr && loan->access != NL_ACCESS_READ);
+                 profile->integer_pointer |= integer && loan->from_ptr;
+-            } else if (loan->access != NL_ACCESS_WRITE) {
++            } else if (loan->access != NL_ACCESS_WRITE && !product_field) {
+                 profile->retained_loan = true;
+             }
+         }
+diff --git a/src/parser.c b/src/parser.c
+index e16eac317239922327da6aa52b4c67b4f343b103..15ac5cbad43c0713b06c9480802da62c67cde815 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -926,8 +926,7 @@ static NLSyntaxNode *source_block(NLParser *parser)
+     return source_block_contents(parser, start);
+ }
+ 
+-/* Provisional §13.8 simple-name local profiles. No general loan operand
+- * grammar or ordinary lexical keyword reservation is introduced. */
++/* §13.8 local loans name a lexical root or one fixed field. */
+ static NLSyntaxNode *source_local_loan(NLParser *parser, NLSourceSpan start,
+                                        bool from_ptr, NLAccessSyntax access)
+ {
+@@ -941,7 +940,7 @@ static NLSyntaxNode *source_local_loan(NLParser *parser, NLSourceSpan start,
+     NLSyntaxNode *operand = source_name(parser, NL_SYNTAX_EXPR_NAME, false);
+     if (operand == NULL)
+         return NULL;
+-    if (access == NL_ACCESS_WRITE && !from_ptr && punct(parser, '@')) {
++    if (!from_ptr && punct(parser, '@')) {
+         consume(parser);
+         NLSyntaxNode *field = source_name(parser, NL_SYNTAX_RECEIVER, false);
+         if (field == NULL)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index aa60f182f40477d6794115af3feae8bd8779a587..6156f0395d4cbe12f51dfa2a913e0f7faf8edf0a 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -868,6 +868,19 @@ static bool ordinary_product_ref(const NLSemanticContext *c, NLTypeId type)
+            !ref.is_exclusive && nl_ordinary_copy_product_type(c, ref.target);
+ }
+ 
++static bool ordinary_integer_ref(const NLSemanticContext *c, NLTypeId type)
++{
++    NLSemanticTypeView ref;
++    return nl_semantic_type_view(c, type, &ref) && ref.kind == NL_TYPE_REF &&
++           !ref.is_exclusive && nl_ordinary_integer_loan_type(c, ref.target);
++}
++
++static bool copy_call_aggregate_type(const NLSemanticContext *c, NLTypeId type)
++{
++    return nl_ordinary_copy_product_type(c, type) ||
++           nl_fixed_array_type(c, type) || nl_ordinary_copy_sum_type(c, type);
++}
++
+ static bool ordinary_product_ref_field(Check *check, const NLSyntaxView *field)
+ {
+     if (!field || field->kind != NL_SYNTAX_FIELD_DESIGNATOR)
+@@ -7232,6 +7245,31 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     const size_t binding_floor = c->binding_count, scope_floor = c->scope_count,
+                  place_floor = c->place_count;
+     const NLSourceSpan call_span = view(caller, call_id)->span;
++    bool structured = copy_call_aggregate_type(c, function->result);
++    for (size_t i = 0; i < function->count; ++i)
++        structured |= copy_call_aggregate_type(c, function->parameters[i]);
++    if (structured) {
++        for (size_t i = 0; i < function->count; ++i) {
++            if (!ordinary_integer_ref(c, function->parameters[i]))
++                continue;
++            const NLCheckedNodeView *actual = view(caller, arguments[i]);
++            const NLValueId id = actual->results[0].value;
++            if (!concrete_ref(caller, id, actual->span) ||
++                !reference_live(caller, id, actual->span))
++                return false;
++            const NLReferenceFacts ref = c->values[id - 1].reference;
++            const NLSemanticPlaceView place = c->places[ref.place - 1];
++            if ((!place.parent_aggregate || !ordinary_product_place(c, place) ||
++                 !nl_fixed_live(c, ref.place)) &&
++                !integer_read_formal(caller, actual->type, ref)) {
++                fail(caller, NL_CHECK_ANALYSIS_PRECISION_LIMIT, actual->span,
++                     "P8-FIXED-CHILD-ACTUAL",
++                     "an integer ref beside a Copy aggregate requires a live "
++                     "fixed child");
++                return false;
++            }
++        }
++    }
+     const bool five_tail_writer = nl_five_tail_writer_signature(
+         c, function->parameters, function->count, function->result);
+     if (five_tail_writer &&
+@@ -7409,7 +7447,8 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+                 retain_entry_world(caller, &result_world);
+         }
+         if (!body.definition &&
+-            ordinary_product_ref(c, function->parameters[i]))
++            (ordinary_product_ref(c, function->parameters[i]) ||
++             (structured && ordinary_integer_ref(c, function->parameters[i]))))
+             retain_entry_world(caller, &result_world);
+         if (i < 2)
+             copy_parameters[i] = symbol;
+@@ -9437,6 +9476,102 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     return id;
+ }
+ 
++/* On a function exit, compare a Copy aggregate through its installed
++ * packages in both worlds. Join only the affected direct children so the
++ * fixed-place Change kernel rebuilds the parent and preserves siblings. */
++static bool record_product_exit_fields(const Check *check,
++                                       const NLSemanticContext *post,
++                                       NLPlaceId place, size_t prefix,
++                                       NLValueFactId facts, bool *fields)
++{
++    const NLSemanticContext *c = check->context;
++    NLPlaceId root = place;
++    while (c->places[root - 1].parent_aggregate)
++        root = c->places[root - 1].parent_aggregate;
++    const NLSemanticPlaceView a = c->places[root - 1],
++                              b = post->places[root - 1];
++    if (!a.live || !a.independent_root || a.parent_sum ||
++        !nl_ordinary_copy_product_type(c, a.type) || !same_place_frame(a, b) ||
++        nl_if_call_effect_place(check->artifact, root) ||
++        !nl_ordinary_copy_package(c, a.type, a.current_value, root, 0) ||
++        !nl_ordinary_copy_package(post, b.type, b.current_value, root, 0))
++        return false;
++    bool changed = false;
++    for (size_t i = 0; i < a.fixed_field_count; ++i) {
++        const NLPlaceId child = a.fixed_fields[i];
++        if (!child || child > check->function_place_floor)
++            return false;
++        const NLSemanticPlaceView x = c->places[child - 1],
++                                  y = post->places[child - 1];
++        if (!same_place_frame(x, y))
++            return false;
++        if (!same_current_place(x, y) || x.current_value > prefix ||
++            x.current_fact > facts) {
++            fields[child - 1] = true;
++            changed = true;
++        }
++    }
++    return changed;
++}
++
++static bool check_function_return_effect(const Check *check,
++                                         const NLSemanticContext *post,
++                                         NLCheckedResult final,
++                                         NLCheckedResult returned,
++                                         size_t prefix, NLValueFactId facts,
++                                         bool *changed, bool *fields)
++{
++    const NLSemanticContext *c = check->context;
++    if (!post || final.type != returned.type ||
++        c->region_count != post->region_count ||
++        c->domain_count != post->domain_count ||
++        post->scope_count < check->function_scope_floor ||
++        post->place_count < check->function_place_floor)
++        return false;
++    const bool product = nl_ordinary_copy_product_type(c, final.type);
++    if (!product && !flat_copy(c, final.type) &&
++        !nl_ordinary_copy_sum_type(c, final.type) &&
++        (final.value == 0 || final.value != returned.value ||
++         final.value > prefix))
++        return false;
++    if (product
++            ? !nl_ordinary_copy_loose_product(post, final.type, returned.value)
++            : (returned.value &&
++               post->values[returned.value - 1].dependencies !=
++                   NL_DEPENDENCY_FREE))
++        return false;
++    for (size_t j = 0; j < c->domain_count; ++j)
++        if (c->domains[j].live != post->domains[j].live)
++            return false;
++    for (size_t j = 0; j < check->function_scope_floor; ++j)
++        if (!same_scope(c->scopes[j], post->scopes[j]))
++            return false;
++    bool fixed_validated = false;
++    for (size_t j = 0; j < check->function_place_floor; ++j) {
++        const NLSemanticPlaceView a = c->places[j], b = post->places[j];
++        if (!same_place_frame(a, b))
++            return false;
++        /* IDs assigned on opposite sides of a fork do not identify one fact. */
++        if (same_current_place(a, b) && a.current_value <= prefix &&
++            a.current_fact <= facts)
++            continue;
++        if (nl_if_call_effect_place(check->artifact, j + 1))
++            continue;
++        if (flat_copy(c, a.type) && !a.parent_aggregate) {
++            changed[j] = true;
++        } else {
++            if ((!fixed_validated &&
++                 (nl_fixed_validate(c) != NL_CHECK_OK ||
++                  nl_fixed_validate(post) != NL_CHECK_OK)) ||
++                !record_product_exit_fields(check, post, j + 1, prefix, facts,
++                                            fields))
++                return false;
++            fixed_validated = true;
++        }
++    }
++    return true;
++}
++
+ /* Return edges bypass the local normal join, but still contribute to the
+  * enclosing function's result and caller-visible effects. Ordinary Result
+  * matches use the same exit rule as IF. P9 retains its concrete-variant path.
+@@ -9445,7 +9580,7 @@ static bool branch_exit_evidence(Check *check,
+                                  const NLCheckedFragment *artifact,
+                                  NLCheckedResult final, size_t prefix,
+                                  NLValueFactId fact_prefix, bool *found,
+-                                 bool changed[NL_SEMANTIC_MAX_ENTRIES])
++                                 bool *changed, bool *fields)
+ {
+     NLSemanticContext *c = check->context;
+     for (size_t i = 0; i < artifact->arm_count; ++i) {
+@@ -9512,66 +9647,22 @@ static bool branch_exit_evidence(Check *check,
+         if (!result->terminates || !result->returned.type ||
+             !nl_control_exits_only_return(arm->exits, check->function_target)) {
+             if (!branch_exit_evidence(check, arm, final, arm_prefix, arm_facts,
+-                                      found, changed))
++                                      found, changed, fields))
+                 return false;
+             continue;
+         }
+         *found = true;
+-        const NLSemanticContext *b = arm->context;
+-        if (final.type != result->returned.type) {
+-            if_precision(check, parent->span);
+-            return false;
+-        }
+-        const bool product = nl_ordinary_copy_product_type(c, final.type);
+-        if (!product && !flat_copy(c, final.type) &&
+-            !nl_ordinary_copy_sum_type(c, final.type) &&
+-            (final.value == 0 || final.value != result->returned.value ||
+-             final.value > arm_prefix)) {
+-            if_precision(check, parent->span);
+-            return false;
+-        }
+-        if (product ? !nl_ordinary_copy_loose_product(b, final.type,
+-                                                      result->returned.value)
+-                    : (result->returned.value != 0 &&
+-                       b->values[result->returned.value - 1].dependencies !=
+-                           NL_DEPENDENCY_FREE)) {
+-            if_precision(check, parent->span);
+-            return false;
+-        }
+-        /* Only caller prefix sites/scopes survive this function boundary. */
+-        if (c->region_count != b->region_count ||
+-            c->domain_count != b->domain_count) {
+-            if_precision(check, parent->span);
+-            return false;
+-        }
+-        for (size_t j = 0; j < c->domain_count; ++j)
+-            if (c->domains[j].live != b->domains[j].live) {
+-                if_precision(check, parent->span);
+-                return false;
+-            }
+-        for (size_t j = 0; j < check->function_scope_floor; ++j)
+-            if (!same_scope(c->scopes[j], b->scopes[j])) {
+-                if_precision(check, parent->span);
+-                return false;
+-            }
+-        for (size_t j = 0; j < check->function_place_floor; ++j) {
+-            const NLSemanticPlaceView a = c->places[j], other = b->places[j];
+-            if (!same_place_frame(a, other)) {
++        for (size_t k = 0; k < nl_control_exits_count(arm->exits); ++k) {
++            const NLControlExitView *edge = nl_control_exit_view(arm->exits, k);
++            const NLSemanticContext *post =
++                nl_control_state_context((NLControlState *)edge->state);
++            if (edge->count != 1 ||
++                !check_function_return_effect(check, post, final,
++                                              edge->values[0], arm_prefix,
++                                              arm_facts, changed, fields)) {
+                 if_precision(check, parent->span);
+                 return false;
+             }
+-            /* Equal numbers allocated AFTER a fork are not equal facts. A
+-             * common value/current-fact must originate in the shared prefix. */
+-            if (a.current_value != other.current_value ||
+-                a.current_fact != other.current_fact ||
+-                a.current_value > arm_prefix || a.current_fact > arm_facts) {
+-                if (!flat_copy(c, a.type) &&
+-                    !nl_if_call_effect_place(check->artifact, j + 1)) {
+-                    if_precision(check, parent->span);
+-                    return false;
+-                }
+-                changed[j] = true;
+-            }
+         }
+     }
+     return true;
+@@ -9585,10 +9676,11 @@ static bool join_if_function_exits(Check *check)
+                                 ? (NLCheckedResult){.type = root.type}
+                                 : root.results[0];
+     bool found = false, changed[NL_SEMANTIC_MAX_ENTRIES] = {false};
++    bool fields[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     NLPlaceId call_root = nl_if_call_root(check->artifact);
+-    if (!branch_exit_evidence(check, check->artifact, final,
+-                              check->context->value_count,
+-                              check->context->last_value_fact, &found, changed))
++    if (!branch_exit_evidence(
++            check, check->artifact, final, check->context->value_count,
++            check->context->last_value_fact, &found, changed, fields))
+         return false;
+     for (size_t i = 0;
+          i < nl_control_exits_count(check->artifact->loop_returns); ++i) {
+@@ -9628,6 +9720,38 @@ static bool join_if_function_exits(Check *check)
+         for (size_t i = 0; i < nl_if_call_target_count(check->artifact); ++i)
+             refresh_bindings(check, nl_if_call_root_at(check->artifact, i));
+     }
++    bool joins_fields = false;
++    for (size_t i = 0; i < check->function_place_floor; ++i)
++        joins_fields |= fields[i];
++    const NLControlExits *exits = check->artifact->exits;
++    for (size_t i = 0; joins_fields && i < nl_control_exits_count(exits); ++i) {
++        const NLControlExitView *exit = nl_control_exit_view(exits, i);
++        const NLSemanticContext *edge =
++            nl_control_state_context((NLControlState *)exit->state);
++        const NLSemanticContext *c = check->context;
++        if (!edge || edge->place_count < check->function_place_floor ||
++            nl_fixed_validate(edge) != NL_CHECK_OK) {
++            if_precision(check, root.span);
++            return false;
++        }
++        for (size_t j = 0; j < check->function_place_floor; ++j) {
++            if (!fields[j])
++                continue;
++            const NLPlaceId owner = c->places[j].parent_aggregate;
++            const NLSemanticPlaceView a = c->places[owner - 1];
++            const NLSemanticPlaceView b = edge->places[owner - 1];
++            if (!same_place_frame(c->places[j], edge->places[j]) ||
++                !same_place_frame(a, b) ||
++                !nl_ordinary_copy_package(edge, b.type, b.current_value, owner,
++                                          0)) {
++                if_precision(check, root.span);
++                return false;
++            }
++        }
++        const NLSemanticContext *post[2] = {check->context, edge};
++        if (!join_copy_changes(check, post, NULL, fields, root.span))
++            return false;
++    }
+     if (nl_ordinary_copy_product_type(check->context, final.type)) {
+         NLSemanticContext *c = check->context;
+         for (size_t i = 0; i < nl_control_exits_count(check->artifact->exits);
+@@ -12847,7 +12971,15 @@ static bool allocated_copy_returns(Check *check, Check *branch, NLTypeId h,
+     NLSemanticContext *closed = NULL;
+     NLCheckedNodeView certificate = {0};
+     bool raw_capture = false;
+-    if (captured) {
++    /* A prior trial can already have ended both its backing and lifetime.
++     * Keep that real ended prefix as the goal. Only a live captured
++     * responsibility needs the separately derived closure. */
++    bool live_capture = false;
++    for (size_t i = 0; i < check->context->region_count; ++i)
++        live_capture |= check->context->regions[i].view.live;
++    for (size_t i = 0; i < check->context->domain_count; ++i)
++        live_capture |= check->context->domains[i].live;
++    if (captured && live_capture) {
+         const NLCheckStatus status = allocated_closed_goal(
+             check, h, span, &closed, &certificate, &raw_capture);
+         if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT)
+@@ -15670,12 +15802,21 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+     NLSemanticContext *c = check->context;
+     const NLSyntaxView *operand_node = nl_syntax_node_view(s->data.loan.source);
+     const bool field = operand_node->kind == NL_SYNTAX_FIELD_DESIGNATOR;
++    const bool write = s->data.loan.access == NL_ACCESS_WRITE;
+     const NLSourceSpan operand =
+         field ? operand_node->data.field_designator.base : operand_node->span;
+     NLCheckedField field_evidence = {0};
+-    if (field &&
+-        !fixed_selection(check, operand_node, NL_ACCESS_WRITE, &field_evidence))
++    if (field && !fixed_selection(check, operand_node, s->data.loan.access,
++                                  &field_evidence))
+         return 0;
++    if (field && !write &&
++        (!nl_ordinary_copy_product_type(c, field_evidence.nominal) ||
++         !nl_ordinary_copy_member_type(c, field_evidence.type))) {
++        fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, operand,
++             "LOCAL-LOAN-PROFILE",
++             "a fixed-child read loan requires an ordinary Copy product");
++        return 0;
++    }
+     const NLSymbolId source = available(check, operand);
+     if (source == 0)
+         return 0;
+@@ -15683,7 +15824,6 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+         return allocated_domain_loan(check, s);
+     const NLSemanticBindingView binding = c->bindings[source - 1].view;
+     const NLSemanticTypeView type = c->types[binding.type - 1].view;
+-    const bool write = s->data.loan.access == NL_ACCESS_WRITE;
+     NLPlaceId place = field ? field_evidence.child : binding.place;
+     if (write && s->data.loan.from_ptr) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, operand,
+@@ -17008,23 +17148,20 @@ static bool body_signature(const NLSemanticContext *c,
+ {
+     if (!body_signature_type(c, result, false))
+         return false;
+-    bool structured = nl_ordinary_copy_product_type(c, result) ||
+-                      nl_fixed_array_type(c, result) ||
+-                      nl_ordinary_copy_sum_type(c, result);
++    bool structured = copy_call_aggregate_type(c, result);
+     bool by_value = structured || nl_ordinary_copy_member_type(c, result);
+     for (size_t i = 0; i < count; ++i) {
+         const NLTypeId type = parameters[i];
+         if (!body_signature_type(c, type, true))
+             return false;
+-        const bool product = nl_ordinary_copy_product_type(c, type) ||
+-                             nl_fixed_array_type(c, type);
+-        const bool sum = nl_ordinary_copy_sum_type(c, type);
+-        structured |= product || sum;
+-        by_value &= product || sum || nl_ordinary_copy_member_type(c, type) ||
+-                    ordinary_product_ref(c, type);
+-    }
+-    /* With product/sum values, only checked ordinary product references
+-     * participate in the same finite actual-body protocol. */
++        const bool aggregate = copy_call_aggregate_type(c, type);
++        structured |= aggregate;
++        by_value &= aggregate || nl_ordinary_copy_member_type(c, type) ||
++                    ordinary_product_ref(c, type) ||
++                    ordinary_integer_ref(c, type);
++    }
++    /* The definition checks the operation on a symbolic formal. A mixed
++     * integer ref must resolve to a real fixed child at invocation. */
+     return !structured || by_value;
+ }
+ 
+diff --git a/tests/p2155/run.py b/tests/p2155/run.py
+index 0663aa973a4593c31839c2dd50c9d697e9a0f21b..bcde1460a230a8a8fe56379c1b4d21d6bb00737b 100644
+--- a/tests/p2155/run.py
++++ b/tests/p2155/run.py
+@@ -107,8 +107,8 @@ def main(compiler, owned, host, sanitizer):
+                 {"before": 1, "after": 0, "copy_before": 1, "copy_after": 0},
+                 hosts=(host,), sanitizer=sanitizer)
+ 
+-        for name in ("unused-library", "byte-library",
+-                     "ptr-selected", "ref-selected"):
++        for name in ("unused-library", "byte-library", "ptr-selected", "ref-selected",
++                     "product-ref", "product-applied-ref"):
+             path = here / "source" / f"{name}.nl"
+             check = invoke(compiler, "--check", path)
+             assert check.returncode == 0 and not (check.stdout or check.stderr), check
+@@ -121,8 +121,6 @@ def main(compiler, owned, host, sanitizer):
+             ("escaping-loan", "P8-EXIT-DEPENDENCY"),
+             ("unused-cycle", "PRODUCT-CONTAINMENT-CYCLE"),
+             ("authority-member", "PRODUCT-MEMBER-TYPE"),
+-            ("product-ref", "P8-SIGNATURE-PRECISION"),
+-            ("product-applied-ref", "P8-SIGNATURE-PRECISION"),
+             ("product-addr", "P8-SIGNATURE-PRECISION"),
+             ("product-ptr-result", "P8-SIGNATURE-PRECISION"),
+             ("product-ptr-return", "P8-SIGNATURE-PRECISION"),
+diff --git a/tests/p2397/caller-exit.nl b/tests/p2397/caller-exit.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..3dfab75cd094170f8865fdb2c1ab77860f5dc921
+--- /dev/null
++++ b/tests/p2397/caller-exit.nl
+@@ -0,0 +1,36 @@
++struct Dial { reading: u8, sibling: u8 }
++sum Path { Early, Later }
++
++fn relay(source: ref<read,Dial>, dest: ref<write,Dial>, which: Path, incoming: Dial) -> Dial {
++    let initial = read(source@reading);
++    let old = match which {
++        Early => {
++            let displaced = replace(dest@reading, incoming@reading);
++            return Dial { reading: displaced, sibling: initial };
++        },
++        Later => { read(dest@reading) },
++    };
++    store(dest@reading, incoming@sibling);
++    Dial { reading: old, sibling: incoming@sibling }
++}
++
++fn main() -> unit {
++    let source = Dial { reading: u8(13), sibling: u8(15) };
++    let dest = Dial { reading: u8(23), sibling: u8(27) };
++    let incoming = Dial { reading: u8(33), sibling: u8(37) };
++    let first = loan_read(source) { |r|
++        loan_write(dest) { |w| relay(r, w, Path::Early, incoming) }
++    };
++    assert(first@reading == u8(23));
++    assert(first@sibling == u8(13));
++    assert(dest@reading == u8(33));
++    assert(dest@sibling == u8(27));
++    let second = loan_read(source) { |r|
++        loan_write(dest) { |w| relay(r, w, Path::Later, incoming) }
++    };
++    assert(second@reading == u8(33));
++    assert(second@sibling == u8(37));
++    assert(dest@reading == u8(37));
++    assert(dest@sibling == u8(27));
++    unit
++}
+diff --git a/tests/p2397/closed-prefix.nl b/tests/p2397/closed-prefix.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..8aa19fc1ebf2d43d9af671a94ebf583e5436d65d
+--- /dev/null
++++ b/tests/p2397/closed-prefix.nl
+@@ -0,0 +1,52 @@
++struct Header { sequence: u8 }
++struct Payload { datum: u16, quality: u8 }
++
++fn collect() -> u16 {
++    match try_allocate_one<Header>() {
++        None => { return u16(0); },
++        Some(first) => {
++            let OneBacking { allocation, raw } = first;
++            let first_owner = allocation;
++            let cell = into_slot<Header>(raw);
++            let first_life = lifetime_domain();
++            let first_ptr = loan_read(first_life) { |w|
++                initialize(cell, Header { sequence: u8(29) }, w)
++            };
++            let header = loan_read(first_life) { |w| read(ref_from_ptr(read, first_ptr, w)) };
++            let sequence = u16(header@sequence);
++            let empty = loan_exclusive_read(first_life) { |w| destroy(first_ptr, w) };
++            let backing = erase_slot<Header>(empty);
++            finalize_domain(first_life);
++            deallocate(first_owner, backing);
++            let payload = match try_allocate_one<Payload>() {
++                None => { return sequence; },
++                Some(second) => {
++                    let OneBacking { allocation, raw } = second;
++                    let cell = into_slot<Payload>(raw);
++                    let life = lifetime_domain();
++                    let ptr = loan_read(life) { |w|
++                        initialize(cell, Payload { datum: u16(417), quality: u8(71) }, w)
++                    };
++                    let saved = loan_read(life) { |w| read(ref_from_ptr(read, ptr, w)) };
++                    let empty = loan_exclusive_read(life) { |w| destroy(ptr, w) };
++                    let backing = erase_slot<Payload>(empty);
++                    finalize_domain(life);
++                    deallocate(allocation, backing);
++                    assert(saved@quality == u8(71));
++                    saved@datum
++                },
++            };
++            payload
++        },
++    }
++}
++
++fn verify(want: u16) -> unit {
++    let actual = collect();
++    assert(actual == want);
++}
++fn main() -> unit {
++    verify(u16(0));
++    verify(u16(29));
++    verify(u16(417));
++}
+diff --git a/tests/p2397/closed_prefix_probe.c b/tests/p2397/closed_prefix_probe.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..392e5286053046ef430824195cda00df3a60bae6
+--- /dev/null
++++ b/tests/p2397/closed_prefix_probe.c
+@@ -0,0 +1,63 @@
++#include <assert.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <stdlib.h>
++#include <string.h>
++
++typedef struct {
++    size_t size;
++    bool fail;
++} Attempt;
++
++typedef struct {
++    uint16_t datum;
++    uint8_t quality;
++} Payload;
++
++static const Attempt expected[] = {
++    {sizeof(uint8_t), true},  {sizeof(uint8_t), false}, {sizeof(Payload), true},
++    {sizeof(uint8_t), false}, {sizeof(Payload), false},
++};
++
++static size_t attempts, releases;
++static void *current;
++
++int __real_main(void);
++void *__real_malloc(size_t);
++void __real_free(void *);
++
++void *__wrap_malloc(size_t size)
++{
++    assert(!current && attempts < sizeof expected / sizeof expected[0]);
++    const Attempt step = expected[attempts++];
++    assert(size == step.size);
++    if (step.fail)
++        return NULL;
++    current = __real_malloc(size);
++    assert(current);
++    return current;
++}
++
++void __wrap_free(void *pointer)
++{
++    assert(current && pointer == current);
++    const unsigned char *bytes = pointer;
++    if (expected[attempts - 1].size == sizeof(uint8_t)) {
++        assert(bytes[0] == 29);
++    } else {
++        uint16_t datum;
++        memcpy(&datum, bytes, sizeof datum);
++        assert(datum == 417 && bytes[sizeof datum] == 71);
++    }
++    current = NULL;
++    ++releases;
++    __real_free(pointer);
++}
++
++int __wrap_main(void)
++{
++    assert(__real_main() == 0);
++    assert(attempts == sizeof expected / sizeof expected[0]);
++    assert(!current && releases == 3);
++    return 0;
++}
+diff --git a/tests/p2397/legacy_loan_current.py b/tests/p2397/legacy_loan_current.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..3189d96c1a34f7f6a1664f5ead79c4e184a4849b
+--- /dev/null
++++ b/tests/p2397/legacy_loan_current.py
+@@ -0,0 +1,41 @@
++"""Run the frozen tests with the current field-loan refusal expectations."""
++
++from pathlib import Path
++import sys
++
++
++TESTS = Path(__file__).resolve().parents[1]
++CHANGES = {
++    "p514": (
++        ("'ref_escape.nl': ('unsupported', 'LOCAL-LOAN-PROFILE')",
++         "'ref_escape.nl': ('semantic', 'P8-EXIT-DEPENDENCY')"),
++        ("('semantic=NOT_ENTERED' in rollback.stdout if name == 'ref_escape.nl' else 'rollback=PASS' in rollback.stdout)",
++         "'rollback=PASS' in rollback.stdout"),
++    ),
++    "p572": (
++        ("'read_authority':('LOCAL-LOAN-PROFILE','parser')",
++         "'read_authority':('LOCAL-LOAN-PROFILE','registration')"),
++    ),
++    "p628": (
++        ("else ('unsupported', 'LOCAL-LOAN-PROFILE')",
++         "else ('semantic', 'P3-TYPE-MISMATCH')"),
++        ("'rollback=PASS artifact=NULL' if name == 'wrong_quantity.nl' else 'state=UNCHANGED semantic=NOT_ENTERED artifact=NULL'",
++         "'rollback=PASS artifact=NULL'"),
++    ),
++}
++
++
++def main():
++    family = sys.argv.pop(1)
++    runner = TESTS / family / "native_test.py"
++    source = runner.read_text()
++    for old, new in CHANGES[family]:
++        assert source.count(old) == 1, (runner, old)
++        source = source.replace(old, new)
++    sys.argv[0] = str(runner)
++    exec(compile(source, str(runner), "exec"),
++         {"__file__": str(runner), "__name__": "__main__"})
++
++
++if __name__ == "__main__":
++    main()
+diff --git a/tests/p2397/repair.py b/tests/p2397/repair.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..595b7fabc0b6b0a1b7700e2d01574c6677eebd72
+--- /dev/null
++++ b/tests/p2397/repair.py
+@@ -0,0 +1,97 @@
++"""Check allocation exit edges and fixed-child calls at their ordinary entry points."""
++
++from pathlib import Path
++import resource
++import runpy
++import sys
++from tempfile import TemporaryDirectory
++
++
++HERE = Path(__file__).resolve().parent
++GRANTS = runpy.run_path(str(HERE.parent / "p2391" / "run.py"))
++SUPPORT = GRANTS["SUPPORT"]
++change = GRANTS["CHANGE"]
++
++
++def exercise(tool, source, root, name):
++    path = root / (name + ".nl")
++    path.write_text(source)
++    directory = root / name
++    directory.mkdir()
++    SUPPORT["native"](*tool, path, directory)
++
++
++def reject(tool, source, root, name, diagnostic):
++    path = root / (name + ".nl")
++    path.write_text(source)
++    directory = root / name
++    directory.mkdir()
++    SUPPORT["reject"](tool[0], path, directory, diagnostic)
++
++
++def closed_prefix(tool, root):
++    first = (HERE / "closed-prefix.nl").read_text()
++    tail = change(first, "return sequence;", "sequence")
++    success = change(tail, "saved@datum\n", "return saved@datum;\n")
++    terminal = change(first, "saved@datum\n", "return saved@datum;\n")
++    terminal = change(terminal, "let payload = match", "match")
++    terminal = change(terminal, "            };\n            payload\n", "            }\n")
++    for label, program in (("closed-before-tail", tail), ("closed-before-none-return", first),
++                           ("closed-before-some-return", success), ("closed-before-both-return", terminal)):
++        source = root / (label + ".nl")
++        source.write_text(program)
++        GRANTS["observed_native"](*tool, root / label, source, HERE / "closed_prefix_probe.c",
++                                  (), b"")
++    reject(tool, change(success, "                    deallocate(allocation, backing);\n", ""),
++           root, "unreleased-later-grant", "P5-SCOPE-OBLIGATION")
++
++
++def caller_exit(tool, root):
++    match = (HERE / "caller-exit.nl").read_text()
++    conditional = change(match, "sum Path { Early, Later }\n", "")
++    conditional = change(conditional, "which: Path", "which: bool")
++    conditional = change(conditional, "let old = match which {\n        Early => {",
++                         "let old = if (which) {")
++    conditional = change(conditional, "        },\n        Later => { read(dest@reading) },\n    };",
++                         "    } else { read(dest@reading) };")
++    conditional = conditional.replace("Path::Early", "true").replace("Path::Later", "false")
++    exercise(tool, match, root, "match-return")
++    exercise(tool, conditional, root, "if-return")
++    sibling = change(match, "store(dest@reading, incoming@sibling)",
++                     "store(dest@sibling, incoming@sibling)")
++    sibling = change(sibling, "assert(dest@reading == u8(37));\n    assert(dest@sibling == u8(27));",
++                     "assert(dest@reading == u8(33));\n    assert(dest@sibling == u8(37));")
++    exercise(tool, sibling, root, "different-fields-across-exits")
++
++    scalar = (HERE / "scalar-child.nl").read_text()
++    exercise(tool, scalar, root, "direct-write-child")
++    projected = change(scalar, "loan_write(dest@reading) { |w| tune(w, next) }",
++                       "loan_write(dest) { |w| tune(w@reading, next) }")
++    exercise(tool, projected, root, "projected-write-child")
++    wide = change(scalar, "struct Dial { reading: u8,", "struct Dial { reading: u16,")
++    wide = change(wide, "ref<write,u8>", "ref<write,u16>")
++    wide = wide.replace("u8(23)", "u16(523)").replace("u8(33)", "u16(633)")
++    exercise(tool, wide, root, "wide-write-child")
++
++    fused = match.replace("ref<read,Dial>", "ref<read,u8>").replace("ref<write,Dial>", "ref<write,u8>")
++    fused = change(fused, "read(source@reading)", "read(source)")
++    fused = fused.replace("dest@reading,", "dest,").replace("read(dest@reading)", "read(dest)")
++    fused = fused.replace("loan_read(source)", "loan_read(source@reading)")
++    fused = fused.replace("loan_write(dest)", "loan_write(dest@reading)")
++    exercise(tool, fused, root, "direct-read-write-and-return")
++
++    reject(tool, change(scalar, "loan_write(dest@reading)", "loan_read(dest@reading)"),
++           root, "field-read-cannot-write", "P3-TYPE-MISMATCH")
++    unrelated = change(scalar, "let result = loan_write(dest@reading)",
++                       "let independent = u8(23); let result = loan_write(independent)")
++    reject(tool, unrelated, root, "unrelated-scalar-ref", "P8-FIXED-CHILD-ACTUAL")
++    escaped = change(scalar, "let result = loan_write(dest@reading) { |w| tune(w, next) };",
++                     "let r = loan_read(dest@reading) { |r| r }; let result = tune(r, next);")
++    reject(tool, escaped, root, "field-read-scope-escape", "P8-EXIT-DEPENDENCY")
++
++
++if __name__ == "__main__":
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    lane, *tool = sys.argv[1:]
++    with TemporaryDirectory(prefix="p2397-repair-") as tmp:
++        {"closed-prefix": closed_prefix, "caller-exit": caller_exit}[lane](tool, Path(tmp))
+diff --git a/tests/p2397/scalar-child.nl b/tests/p2397/scalar-child.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..f860e1174de62918f0b34256a81035924ee49f2a
+--- /dev/null
++++ b/tests/p2397/scalar-child.nl
+@@ -0,0 +1,16 @@
++struct Dial { reading: u8, sibling: u8 }
++
++fn tune(dest: ref<write,u8>, next: Dial) -> Dial {
++    let previous = replace(dest, next@reading);
++    Dial { reading: previous, sibling: next@sibling }
++}
++fn main() -> unit {
++    let dest = Dial { reading: u8(23), sibling: u8(27) };
++    let next = Dial { reading: u8(33), sibling: u8(37) };
++    let result = loan_write(dest@reading) { |w| tune(w, next) };
++    assert(result@reading == u8(23));
++    assert(result@sibling == u8(37));
++    assert(dest@reading == u8(33));
++    assert(dest@sibling == u8(27));
++    unit
++}
+diff --git a/tests/p701/native.py b/tests/p701/native.py
+index 896e0cebddd823f1c46d72c476761aca52bdd57f..e7005f26c333839e93e7330f21082edee8c59bb4 100644
+--- a/tests/p701/native.py
++++ b/tests/p701/native.py
+@@ -142,6 +142,8 @@ def exercise(compiler, probe, cc, sanitizer, folder, *mode):
+             require(hashlib.sha256(source.read_bytes()).hexdigest() == contract['sha256'], 'negative freeze')
+             if current and current("p701", source, root, compiler, cc, sanitizer):
+                 continue
++            if name == 'read_only':
++                contract = dict(contract, code='P3-TYPE-MISMATCH', category='semantic')
+             for mode, arguments in [('check', ['--check']), ('emit', [])]:
+                 result = run([compiler] + arguments + [source])
+                 require(result.returncode == contract[mode] and not result.stdout, result)
+diff --git a/tests/p706/native.py b/tests/p706/native.py
+index b7c177921edefebb0aa68a709b6b9c8b552d8c04..89cf1dff00da9d121bb0e3ae3f26eee03733a37c 100644
+--- a/tests/p706/native.py
++++ b/tests/p706/native.py
+@@ -183,6 +183,8 @@ def exercise(compiler, probe, cc, sanitizer, folder):
+             source = folder / name
+             require(hashlib.sha256(source.read_bytes()).hexdigest() == sha[name], 'negative source freeze')
+             diagnostic = contract['check']['diagnostic'].split('error(', 1)[1].split(':', 1)[0]
++            if name == 'read_authority.nl':
++                diagnostic = 'semantic)[P3-TYPE-MISMATCH]'
+             for arguments in [['--check'], []]:
+                 result = run([compiler] + arguments + [source])
+                 require(result.returncode == 3 and not result.stdout and diagnostic.encode() in result.stderr, result)
+diff --git a/tests/p722/native.py b/tests/p722/native.py
+index c06794cd24f46465f8356f8399594f63c813fb68..15057a65ab2f9b61d90fda9615ce6eee3b246ca2 100644
+--- a/tests/p722/native.py
++++ b/tests/p722/native.py
+@@ -166,6 +166,8 @@ def main():
+         for o in json.loads((root/'negative-expectations.json').read_text()):
+             source = root/o['source']
+             require(hashlib.sha256(source.read_bytes()).hexdigest() == o['sha256'], 'negative freeze')
++            if source.name == 'bad_read_actual.nl':
++                o = dict(o, diagnostic='P3-TYPE-MISMATCH', classification='semantic')
+             for args in ([compiler,'--check',source],[compiler,source]):
+                 rejected = run(args)
+                 require(rejected.returncode==3 and not rejected.stdout and o['diagnostic'].encode() in rejected.stderr, rejected.stderr)
+diff --git a/tests/p728/native.py b/tests/p728/native.py
+index 2e7a921ed5e9276666533ef04a033bb77e8d7798..c686628e7cb066ae27416c0b8989f207a5d2888d 100644
+--- a/tests/p728/native.py
++++ b/tests/p728/native.py
+@@ -173,6 +173,8 @@ def main():
+             require(hashlib.sha256(source.read_bytes()).hexdigest() == o['sha256'], 'negative freeze')
+             if current and current("p728", source, tmp, compiler, cc, sanitizer):
+                 continue
++            if source.name == 'read_ref.nl':
++                o = dict(o, diagnostic='P3-TYPE-MISMATCH', classification='semantic')
+             for mode, args in [('check',[compiler,'--check',source]),('emit',[compiler,source])]:
+                 rejected = run(args)
+                 require(rejected.returncode==o[mode] and not rejected.stdout and (not rejected.stderr if o[mode]==0 else o['diagnostic'].encode() in rejected.stderr), rejected.stderr)
+diff --git a/tests/p752/cli.py b/tests/p752/cli.py
+index 2e80d61c858b6c2b30ddb8e6a998fa47c83fb142..9a929187a3bb905096ee5b7d80cd0f59a5306f45 100644
+--- a/tests/p752/cli.py
++++ b/tests/p752/cli.py
+@@ -17,7 +17,7 @@ expected = {
+     'negative_fn_collision': 'P11-DUPLICATE-FUNCTION',
+     'negative_h_fn_collision': 'P11-DUPLICATE-FUNCTION',
+     'negative_late_definition': 'P8-BODY-RESULT',
+-    'negative_read_only': 'LOCAL-LOAN-PROFILE',
++    'negative_read_only': 'P3-TYPE-MISMATCH',
+     'negative_real_read_ref': 'P3-TYPE-MISMATCH',
+     'negative_reversed_h': 'AVS-DECL-PROFILE',
+     'negative_same_nominal': 'REC-DECL-DUPLICATE',
+diff --git a/tests/p817/cli.py b/tests/p817/cli.py
+index 7f4291294bcd067475625d98821ade57514e8bdd..563d973a9eee245a59a71a34d73bed57daaa3335 100644
+--- a/tests/p817/cli.py
++++ b/tests/p817/cli.py
+@@ -49,9 +49,9 @@ with tempfile.TemporaryDirectory(prefix='p817-cli-') as directory:
+                        ('escape', b'P8-EXIT-DEPENDENCY')]:
+         negative.append((root / 'tests/p813/sources' / (name + '.nl'),
+                          b'error(semantic)[' + code + b']'))
+-    # Historical mismatch is preserved and explicitly NOT a semantic type proof.
++    # The field loan reaches the helper's write-parameter check.
+     negative.append((root / 'tests/p813/sources/read_only.nl',
+-                     b'error(unsupported)[LOCAL-LOAN-PROFILE]'))
++                     b'error(semantic)[P3-TYPE-MISMATCH]'))
+     for source, diagnostic in negative:
+         checked = run('--check', source)
+         emitted = run(source)
