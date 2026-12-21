@@ -1,0 +1,2 @@
+# C review, #2411 V1
+Candidate and base identities are in head.txt. GCC 14.2 built fixed production source with strict C17 and -O0. The p2410 owned test and previous p2397 IfField owned test link the same production objects except main.c. The p2410 and p2404 runners both used gcc undefined for the emitted programs at O0 and O2. The all-return supplemental positive input keeps the candidate three-arm input's result/current/sibling assertions and expresses every arm's result as an explicit Return. It passed CHECK, emission, and GCC UBSan native at both optimization levels.
