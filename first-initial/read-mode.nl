@@ -1,0 +1,24 @@
+sum Signal { Idle, Reading(u8) }
+
+fn sample(value: Signal) -> u8 {
+    match value {
+        Reading(payload) => { payload },
+        Idle => { u8(47) },
+    }
+}
+
+fn observe(input: ref<read,Signal>) -> Signal { read(input) }
+fn revise(output: ref<write,Signal>, value: Signal) -> Signal { replace(output, value) }
+
+fn main() -> unit {
+    let input = Signal::Reading(u8(23));
+    let independent = Signal::Reading(u8(23));
+    let seen = loan_read(input) { |r| observe(r) };
+    let old = loan_read(input) { |w| revise(w, Signal::Idle) };
+    let current = loan_read(input) { |r| observe(r) };
+    assert(sample(seen) == u8(23));
+    assert(sample(old) == u8(23));
+    assert(sample(current) == u8(47));
+    assert(sample(independent) == u8(23));
+    unit
+}
