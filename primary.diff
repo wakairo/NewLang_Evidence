@@ -1,0 +1,720 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eb9752d75ab89f089a1e35f5cd93e309b5bddb68..9e6afb1e709ff9c6e82679215efda010be9edc36 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2808,10 +2808,16 @@ include(tests/p1455/CMakeLists.txt)
+     add_executable(p2397_if_field_replay tests/p2397/if_field_replay.c)
+     target_include_directories(p2397_if_field_replay PRIVATE src)
+     target_link_libraries(p2397_if_field_replay PRIVATE newlang_semantic)
++    set(p2404_match_input "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2404/two-normal-match.nl")
+     add_test(NAME p2397_if_field_replay_owned.unit COMMAND p2397_if_field_replay
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2175/all-return-unchanged-arm.nl"
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/all-return-read-arm.nl"
+-        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/all-return-early-sibling.nl")
++        "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/all-return-early-sibling.nl"
++        "${p2404_match_input}")
++    add_test(NAME p2404_copy_match_rollback.unit COMMAND p2119_owned rollback
++        "${p2404_match_input}")
++    add_test(NAME p2404_copy_match_named_output.unit COMMAND p694_fault_test
++        "${p2404_match_input}" "${CMAKE_CURRENT_BINARY_DIR}/p2404-match.c" resource)
+     add_test(NAME p2397_caller_exit_rollback.unit COMMAND p2119_owned rollback
+         "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2397/caller-exit.nl")
+     add_test(NAME p2353_copy_break.integration
+@@ -3206,6 +3212,8 @@ include(tests/p1455/CMakeLists.txt)
+         p2397_closed_return_named_output.unit p2397_caller_exit_rollback.unit
+         p2397_closed-prefix_repair.integration p2397_caller-exit_repair.integration
+         PROPERTIES TIMEOUT 180)
++    set_tests_properties(p2404_copy_match_rollback.unit
++        p2404_copy_match_named_output.unit PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2349_copy_sum_iteration_rollback.unit
+         p2349_copy_sum_iteration_named_output.unit PROPERTIES TIMEOUT 180)
+     # The two-producer matrix compiles original and observed C at O0 and O2.
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 7656842e452cef8e660c4a0710198a703b911f7d..d5b484b3f10a6a0ba645f4acec3009b1ae0f8b91 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1329,6 +1329,12 @@ static bool copy_call_selection(CopyCallPlan *plan, CopyCallFrame *frame,
+                                              result))
+                 return false;
+         }
++        if (!frame->loop && nl_control_exits_count(arm->exits)) {
++            size_t first;
++            if (!nl_h_custody_arm_exit_projection(f, id, i, arm, &first) ||
++                first != copy_call_exits(frame))
++                return false;
++        }
+         CopyCallFrame branch = {.fragment = arm,
+                                 .outer = frame,
+                                 .function = frame->function,
+@@ -1525,6 +1531,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+         borrowed || array_value_match || loop_value_match;
+     const bool changed_normal =
+         !match->terminates && !match->normal_frame_unchanged;
++    const bool joined_change = !confined_match && changed_normal &&
++                               match->normal_arms > 1 &&
++                               nl_h_custody_copy_match_join(f, id);
+     if (borrowed) {
+         if (!copy_call_ref_type(f->context, input->type, &mode) ||
+             !copy_call_reference(plan, frame, input, &value) ||
+@@ -1541,9 +1550,10 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                                      depth + 1) ||
+                !copy_call_package(f->context, type, input->results[0].value, 0,
+                                   &value) ||
+-               (match->terminates ? (match->type || match->result_count)
+-                                  : (!match->normal_frame_unchanged &&
+-                                     match->normal_arms != 1))) {
++               (match->terminates
++                    ? (match->type || match->result_count)
++                    : (!match->normal_frame_unchanged &&
++                       match->normal_arms != 1 && !joined_change))) {
+         return false;
+     }
+     if (!nl_ordinary_copy_sum_type(f->context, type))
+@@ -1590,6 +1600,12 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+             (!root->terminates && (root->type != match->type ||
+                                    root->result_count != match->result_count)))
+             return false;
++        if (!confined_match && nl_control_exits_count(arm->exits)) {
++            size_t first;
++            if (!nl_h_custody_arm_exit_projection(f, id, i, arm, &first) ||
++                first != copy_call_exits(frame))
++                return false;
++        }
+         normal += !root->terminates;
+         CopyCallFrame branch = {.fragment = arm,
+                                 .outer = frame,
+diff --git a/src/control.c b/src/control.c
+index 05b7f7a2ca4be75f5a8335b8e1dc09b4196143d7..f84979bbd467636f70dcba91baa0c8fed574ca74 100644
+--- a/src/control.c
++++ b/src/control.c
+@@ -248,6 +248,33 @@ static bool exit_binding_valid(const Exit *record)
+     }
+     return true;
+ }
++
++bool nl_control_exit_projection_valid(const NLControlExits *parent,
++                                      size_t first, const NLControlExits *arm,
++                                      size_t count)
++{
++    const size_t total = nl_control_exits_count(parent);
++    if (first > total || count > total - first ||
++        count != nl_control_exits_count(arm))
++        return false;
++    for (size_t i = 0; i < count; ++i) {
++        const Exit *outer = &parent->edges[first + i], *inner = &arm->edges[i];
++        const NLControlExitView *a = &outer->view, *b = &inner->view;
++        if (!exit_binding_valid(outer) || !exit_binding_valid(inner) ||
++            a->kind != b->kind || a->target != b->target ||
++            outer->state->origin != inner->state->origin ||
++            a->source_owner != b->source_owner ||
++            a->source_node != b->source_node || a->count != b->count ||
++            a->count > NL_CONTROL_MAX_SLOTS)
++            return false;
++        for (size_t j = 0; j < a->count; ++j)
++            if (a->values[j].type != b->values[j].type ||
++                a->values[j].value != b->values[j].value)
++                return false;
++    }
++    return true;
++}
++
+ const NLControlExitView *nl_control_exit_view(const NLControlExits *s, size_t i)
+ {
+     return s == NULL || i >= s->count ? NULL : &s->edges[i].view;
+diff --git a/src/control.h b/src/control.h
+index 38df16a1d9d372182aac7ce2f84597a962e639b7..282e898d724e4f3c7a1ac9b30d26bd8357c6d1c1 100644
+--- a/src/control.h
++++ b/src/control.h
+@@ -82,6 +82,11 @@ nl_control_source_break_append(NLControlExits **, NLControlTarget *,
+ bool nl_control_source_break_body_valid(const NLCheckedFragment *,
+                                         const NLControlTarget *);
+ NLCheckStatus nl_control_exits_union(NLControlExits **, const NLControlExits *);
++/* A projection compares the ordered records retained by union. It confirms
++ * lineage and the issued result; the owning consumer authenticates the world.
++ */
++bool nl_control_exit_projection_valid(const NLControlExits *, size_t,
++                                      const NLControlExits *, size_t);
+ size_t nl_control_exits_count(const NLControlExits *);
+ const NLControlExitView *nl_control_exit_view(const NLControlExits *, size_t);
+ void nl_control_exits_destroy(NLControlExits *);
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 2d511d3a53c1449eb6e9b4da146a531ba0852d30..fa7d97c1a0184a0bff2741965b8f682b9bcdda5c 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -48,6 +48,15 @@ typedef struct CustodyEdge {
+     bool result_sealed;
+     const NLCheckedNodeView *call_nodes;
+     size_t call_count, call_capacity;
++    size_t first_exit, exit_count;
++    /* Stored once, on the first incoming arm of a completed Copy join. */
++    struct {
++        NLPlaceId target;
++        NLIncarnationId incarnation;
++        NLValueId current;
++        NLValueFactId fact;
++        NLCheckedResult result;
++    } copy_join;
+ } CustodyEdge;
+ typedef struct CustodyParent {
+     struct CustodyParent *next;
+@@ -834,6 +843,128 @@ bool nl_h_custody_normal_if_edge(const NLCheckedFragment *owner,
+            package.type == result.type;
+ }
+ 
++static CustodyEdge *custody_arm(const CustodyParent *p, NLCheckedNodeId id,
++                                const NLCheckedFragment *arm)
++{
++    for (CustodyEdge *e = p ? p->edges : NULL; e; e = e->next)
++        if (e->child == arm && e->role == NL_CUSTODY_ARM && e->site == id &&
++            e->state == COMMITTED && e->slot < p->arm_count &&
++            p->arms[e->slot].artifact == arm && p->arms[e->slot].match == id &&
++            p->arms[e->slot].context_origin == e->world)
++            return e;
++    return NULL;
++}
++
++NLCheckStatus nl_h_custody_merge_arm_exits(NLCheckedFragment *owner,
++                                           NLCheckedNodeId id,
++                                           const NLCheckedFragment *arm)
++{
++    CustodyParent *p = owner ? custody_parent(owner->h_origin, owner) : NULL;
++    CustodyEdge *e = custody_arm(p, id, arm);
++    if (!e || owner->h_origin->published || p->nodes_sealed || e->exit_count ||
++        arm->source != p->source || arm->context != e->world)
++        return NL_CHECK_INTERNAL_ERROR;
++    const size_t count = nl_control_exits_count(arm->exits);
++    if (!count)
++        return NL_CHECK_OK;
++    const size_t first = nl_control_exits_count(owner->exits);
++    const NLCheckStatus status =
++        nl_control_exits_union(&owner->exits, arm->exits);
++    if (status == NL_CHECK_OK) {
++        e->first_exit = first;
++        e->exit_count = count;
++    }
++    return status;
++}
++
++bool nl_h_custody_arm_exit_projection(const NLCheckedFragment *owner,
++                                      NLCheckedNodeId id, size_t index,
++                                      const NLCheckedFragment *arm,
++                                      size_t *first)
++{
++    const CustodyParent *p =
++        owner ? custody_parent(owner->h_origin, owner) : NULL;
++    const CustodyEdge *e = custody_arm(p, id, arm);
++    if (!e || !e->exit_count || !first || owner->source != p->source ||
++        arm->source != p->source || arm->context != e->world ||
++        nl_checked_match_arm(owner, id, index) != arm ||
++        !nl_control_exit_projection_valid(owner->exits, e->first_exit,
++                                          arm->exits, e->exit_count))
++        return false;
++    *first = e->first_exit;
++    return true;
++}
++
++NLCheckStatus nl_h_custody_record_copy_match_join(
++    NLCheckedFragment *owner, NLCheckedNodeId id,
++    const NLSemanticContext *world, NLPlaceId target)
++{
++    CustodyParent *p = owner ? custody_parent(owner->h_origin, owner) : NULL;
++    const NLCheckedNodeView *choice = nl_checked_node_view(owner, id);
++    const NLCheckedFragment *left = nl_checked_match_arm(owner, id, 0);
++    const NLCheckedFragment *right = nl_checked_match_arm(owner, id, 1);
++    CustodyEdge *first = custody_arm(p, id, left);
++    const CustodyEdge *second = custody_arm(p, id, right);
++    if (!first || !second || owner->h_origin->published || p->nodes_sealed ||
++        first->copy_join.target || !world || !target ||
++        target > world->place_count || !choice ||
++        choice->kind != NL_CHECKED_MATCH || choice->item_count != 2 ||
++        choice->normal_arms != 2 || choice->terminates ||
++        choice->normal_frame_unchanged || choice->tail ||
++        choice->result_count != 1)
++        return NL_CHECK_INTERNAL_ERROR;
++    const NLSemanticPlaceView *place = &world->places[target - 1];
++    if (!place->live || !place->current_value || !place->current_fact)
++        return NL_CHECK_INTERNAL_ERROR;
++    first->copy_join.target = target;
++    first->copy_join.incarnation = place->incarnation;
++    first->copy_join.current = place->current_value;
++    first->copy_join.fact = place->current_fact;
++    first->copy_join.result = choice->results[0];
++    return NL_CHECK_OK;
++}
++
++bool nl_h_custody_copy_match_join(const NLCheckedFragment *owner,
++                                  NLCheckedNodeId id)
++{
++    const struct NLHOriginOwner *o = owner ? owner->h_origin : NULL;
++    const CustodyParent *p = custody_parent(o, owner);
++    if (!p || !o->published || !p->issued_state ||
++        !nl_h_custody_validate(o->root))
++        return false;
++    const NLCheckedFragment *arms[] = {nl_checked_match_arm(owner, id, 0),
++                                       nl_checked_match_arm(owner, id, 1)};
++    const CustodyEdge *e = custody_arm(p, id, arms[0]);
++    const NLCheckedNodeView *choice = nl_checked_node_view(owner, id);
++    const NLSemanticContext *world = owner->context;
++    if (!e || !e->copy_join.target || !choice || !e->copy_join.current ||
++        e->copy_join.target > world->place_count ||
++        e->copy_join.current > world->value_count ||
++        e->copy_join.fact > world->last_value_fact ||
++        choice->result_count != 1 ||
++        choice->results[0].type != e->copy_join.result.type ||
++        choice->results[0].value != e->copy_join.result.value)
++        return false;
++    const NLSemanticPlaceView *place = &world->places[e->copy_join.target - 1];
++    if (place->incarnation != e->copy_join.incarnation ||
++        world->values[e->copy_join.current - 1].type != place->type)
++        return false;
++    for (size_t i = 0; i < 2; ++i) {
++        const CustodyEdge *arm = custody_arm(p, id, arms[i]);
++        const NLCheckedNodeView *root =
++            arms[i] ? nl_checked_node_view(arms[i], arms[i]->root) : NULL;
++        if (!arm || arm->world != arms[i]->context || !root ||
++            root->kind != NL_CHECKED_MATCH_ARM || root->terminates ||
++            root->result_count != 1 ||
++            root->results[0].type != e->copy_join.result.type ||
++            e->copy_join.target > arm->world->place_count ||
++            arm->world->places[e->copy_join.target - 1].incarnation !=
++                e->copy_join.incarnation)
++            return false;
++    }
++    return true;
++}
++
+ bool nl_h_origin_has_sites(const NLCheckedFragment *root)
+ {
+     return root && root->h_origin && root->h_origin->count != 0;
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index ced9dc81723655e62e9a4781fd55982635814c85..36dd934e63262f0dca1977b70728fb63d84d1e17 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -97,6 +97,21 @@ nl_h_custody_if_body(const NLCheckedFragment *arm,
+ bool nl_h_custody_normal_if_edge(const NLCheckedFragment *, NLCheckedNodeId,
+                                  size_t, const NLCheckedFragment *,
+                                  const NLSemanticContext *, NLCheckedResult);
++/* CHECK appends the canonical arm's exits and records their parent positions.
++ * Consumers check the same projection without independently counting exits
++ * in the enclosing function to decide what belongs to this arm. */
++NLCheckStatus nl_h_custody_merge_arm_exits(NLCheckedFragment *, NLCheckedNodeId,
++                                           const NLCheckedFragment *);
++bool nl_h_custody_arm_exit_projection(const NLCheckedFragment *,
++                                      NLCheckedNodeId, size_t,
++                                      const NLCheckedFragment *, size_t *);
++/* CHECK has joined the ordinary Copy result and current field from both
++ * canonical normal arms. The receipt lives with their existing custody. */
++NLCheckStatus nl_h_custody_record_copy_match_join(NLCheckedFragment *,
++                                                  NLCheckedNodeId,
++                                                  const NLSemanticContext *,
++                                                  NLPlaceId);
++bool nl_h_custody_copy_match_join(const NLCheckedFragment *, NLCheckedNodeId);
+ /* Borrowed structural views only; never an owner/source-authority receipt. */
+ bool nl_h_custody_borrow_valid(const NLCheckedFragment *fragment);
+ bool nl_h_origin_has_sites(const NLCheckedFragment *root);
+diff --git a/src/if_field.c b/src/if_field.c
+index e71cc1cfcd66cf820a9d66d5969174e20d8b794c..39fb3e8901b767a078134013e106f5affbe48c38 100644
+--- a/src/if_field.c
++++ b/src/if_field.c
+@@ -552,14 +552,14 @@ NLCheckStatus nl_if_field_plan(NLCheckedFragment *f, NLCheckedNodeId id,
+     if (!nl_copy_state_matches(c, &p->entry_anchor))
+         return NL_CHECK_INTERNAL_ERROR;
+     if (all_return) {
+-        if (nl_control_exits_count(f->exits) != 2 ||
+-            !nl_control_exits_only_return(f->exits, f->function_target))
++        const size_t exits = nl_control_exits_count(f->exits);
++        if (exits != 2)
+             return NL_CHECK_OK;
+         for (size_t a = 0; a < 2; ++a) {
+-            const NLCheckedNodeView *arm =
+-                nl_checked_node_view(p->arms[a], p->arms[a]->root);
+-            if (!arm || !exit_matches(p, a, nl_control_exit_view(f->exits, a),
+-                                      arm->returned))
++            size_t first;
++            if (!nl_h_custody_arm_exit_projection(f, id, a, p->arms[a],
++                                                  &first) ||
++                first != a)
+                 return NL_CHECK_OK;
+         }
+         const NLCheckedNodeView *left =
+@@ -575,6 +575,7 @@ NLCheckStatus nl_if_field_plan(NLCheckedFragment *f, NLCheckedNodeId id,
+             if (status != NL_CHECK_OK)
+                 return status == INVALID ? NL_CHECK_OK : status;
+         }
++        p->return_exit_count = exits;
+     }
+     p->ready = true;
+     p->all_return = all_return;
+@@ -1284,8 +1285,7 @@ NLCheckStatus nl_checked_if_field_validate(const NLCheckedFragment *f,
+                 choice->result_count ||
+                 choice->returned.type != p->view.result.type ||
+                 choice->returned.value != p->view.result.value ||
+-                nl_control_exits_count(f->exits) != 2 ||
+-                !nl_control_exits_only_return(f->exits, f->function_target))
++                nl_control_exits_count(f->exits) != p->return_exit_count)
+              : (choice->normal_arms != 2 || choice->terminates ||
+                 choice->type != p->view.result.type ||
+                 choice->result_count != (p->view.result.value ? 1U : 0U) ||
+@@ -1301,11 +1301,15 @@ NLCheckStatus nl_checked_if_field_validate(const NLCheckedFragment *f,
+         NLCheckStatus s = validate_arm(p, a);
+         if (s != NL_CHECK_OK)
+             return s;
+-        if (all_return &&
+-            !exit_matches(
+-                p, a, nl_control_exit_view(f->exits, a),
+-                nl_checked_node_view(p->arms[a], p->arm_root[a])->returned))
+-            return INVALID;
++        if (all_return) {
++            size_t first;
++            if (!nl_h_custody_arm_exit_projection(f, id, a, p->arms[a],
++                                                  &first) ||
++                !exit_matches(
++                    p, a, nl_control_exit_view(f->exits, first),
++                    nl_checked_node_view(p->arms[a], p->arm_root[a])->returned))
++                return INVALID;
++        }
+     }
+     if ((!p->view.arms[0].change_count && !p->view.arms[1].change_count) ||
+         !readback(p))
+diff --git a/src/if_field_internal.h b/src/if_field_internal.h
+index e69cf01e3a3652e91ac36988a48201e1fa747912..33a8a722865e49bdaa45eda6cd937c8afb822809 100644
+--- a/src/if_field_internal.h
++++ b/src/if_field_internal.h
+@@ -44,7 +44,8 @@ typedef struct NLIfFieldProof {
+     NLIfReturnView return_view, return_issued;
+     NLIfFieldArm replay;
+     NLIfFieldExit exits[2];
+-    size_t binding_floor, place_floor, scope_floor, return_arm;
++    size_t binding_floor, place_floor, scope_floor, return_arm,
++        return_exit_count;
+     NLIfFieldTarget *targets;
+     size_t target_count, target_capacity;
+     bool ready, complete, sealed;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 723abda4a281f1485fed1a8a4319d37f5aa3cda7..fc538cc9144b7270367251388990aa4825c0617c 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -9242,10 +9242,10 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         }
+     }
+     for (size_t i = 0; i < 2; ++i)
+-        if (!host(check,
+-                  nl_control_exits_union(&check->artifact->exits,
+-                                         evidence[i]->exits),
+-                  syntax->span))
++        if (!host(
++                check,
++                nl_h_custody_merge_arm_exits(check->artifact, id, evidence[i]),
++                syntax->span))
+             return 0;
+     for (size_t i = 0; i < 2; ++i)
+         if (!host(check,
+@@ -14190,6 +14190,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->packet_fork.post_world = check->artifact->packet_post;
+     }
+     bool borrowed_changed = false, normal_copy_change = false;
++    NLPlaceId normal_targets[2] = {0, 0};
+     NLSourceSpan changed_arm = {0};
+     for (size_t i = 0; i < count; ++i) {
+         if (variants[i] == value.variant)
+@@ -14282,6 +14283,17 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+                 if (frame) {
+                     normal_copy_change = true;
+                     changed_arm = a->span;
++                    if (count == 2) {
++                        for (size_t j = 0; j < c->place_count; ++j) {
++                            if (!updates[j])
++                                continue;
++                            if (normal_targets[i]) {
++                                normal_targets[i] = 0;
++                                break;
++                            }
++                            normal_targets[i] = j + 1;
++                        }
++                    }
+                 }
+             }
+             if ((normal_type && normal_type != result.type) || !frame ||
+@@ -14364,7 +14376,9 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             view(&branch, branch.artifact->root)->packet_origin.packet =
+                 view(check, id)->packet_fork.packet;
+         }
+-        if (!host(check,
++        const bool projects_exits = result_match && !borrowed;
++        if (!projects_exits &&
++            !host(check,
+                   nl_control_exits_union(&check->artifact->exits,
+                                          branch.artifact->exits),
+                   a->span))
+@@ -14380,6 +14394,12 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             !host(&branch, nl_copy_body_seal_calls(branch.artifact), a->span) ||
+             !save_arm(check, id, branch.artifact, a->span))
+             goto failure;
++        /* After save_arm the enclosing artifact owns the arm on failure. */
++        if (projects_exits && !host(check,
++                                    nl_h_custody_merge_arm_exits(
++                                        check->artifact, id, branch.artifact),
++                                    a->span))
++            return 0;
+         continue;
+     failure:
+         if (branch.status != NL_CHECK_OK) {
+@@ -14441,10 +14461,55 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         return id;
+     }
+     if (normal_copy_change && normal != 1) {
+-        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, changed_arm,
+-             "RESULT-MATCH-CONTINUATION",
+-             "multiple normal sum arms with a Change need a common post-state");
+-        return 0;
++        /* A scalar write formal starts at a symbolic root. The same arm
++         * proof uses the actual scalar root or fixed child at each call. */
++        const NLPlaceId target = normal_targets[0];
++        if (count != 2 || normal != 2 || !target ||
++            target != normal_targets[1] ||
++            normal_type == nl_semantic_unit_type(c)) {
++            fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, changed_arm,
++                 "RESULT-MATCH-CONTINUATION",
++                 "multiple normal sum arms with a Change need a common "
++                 "post-state");
++            return 0;
++        }
++        const NLCheckedFragment *incoming[] = {
++            nl_checked_match_arm(check->artifact, id, 0),
++            nl_checked_match_arm(check->artifact, id, 1)};
++        NLCheckedResult result[2];
++        const NLSemanticContext *post[2];
++        for (size_t i = 0; i < 2; ++i) {
++            /* Both arms were proved against this entry. Narrow to the same
++             * selected incoming edge for both result and current when known. */
++            const NLCheckedFragment *arm =
++                incoming[value.variant ? actual_index : i];
++            const NLCheckedNodeView *root =
++                nl_checked_node_view(arm, arm->root);
++            post[i] = arm->context;
++            result[i] = root->results[0];
++        }
++        bool updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
++        updates[target - 1] = true;
++        if (!join_copy_changes(check, post, NULL, updates, syntax->span))
++            return 0;
++        const NLValueId joined = join_copy_members(
++            check, post, result[0].value, result[1].value, syntax->span);
++        if (!joined)
++            return 0;
++        end_temporary(check, input);
++        NLCheckedNodeView *match = view(check, id);
++        match->normal_arms = normal;
++        match->type = normal_type;
++        match->result_count = 1;
++        match->results[0] = (NLCheckedResult){normal_type, joined};
++        if (check->result_world)
++            retain_entry_world(check, check->result_world);
++        return host(check,
++                    nl_h_custody_record_copy_match_join(check->artifact, id, c,
++                                                        target),
++                    syntax->span)
++                   ? id
++                   : 0;
+     }
+     if (normal > 1 && !array_update) {
+         if (result_match) {
+diff --git a/tests/p2397/if_field_replay.c b/tests/p2397/if_field_replay.c
+index 10a1bd21b42fc996965b692317673cc380039dd7..296eb7e76652dce7659d2f265f15d357d8048c97 100644
+--- a/tests/p2397/if_field_replay.c
++++ b/tests/p2397/if_field_replay.c
+@@ -14,6 +14,20 @@ static bool scalar_is(const NLSemanticContext *world, NLValueId id,
+            value.dependencies == NL_DEPENDENCY_FREE;
+ }
+ 
++static bool projected_returns(const NLCheckedFragment *body,
++                              NLCheckedNodeId choice, size_t first)
++{
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = nl_checked_if_arm(body, choice, i);
++        size_t index;
++        CHECK(nl_h_custody_arm_exit_projection(body, choice, i, arm, &index) &&
++              index == first + i);
++        CHECK(!nl_h_custody_arm_exit_projection(body, choice, 1 - i, arm,
++                                                &index));
++    }
++    return true;
++}
++
+ static bool read_exit(const NLCheckedFragment *body, NLCheckedNodeId choice)
+ {
+     const NLCheckedFragment *arm = nl_checked_if_arm(body, choice, 1);
+@@ -95,7 +109,8 @@ static bool check_calls(const TestNode *program, bool has_read)
+             CHECK(choice->terminates && !choice->normal_arms &&
+                   !choice->result_count && call->result_count == 1 &&
+                   nl_control_exits_count(exits) == 2 &&
+-                  nl_control_exits_only_return(exits, body->function_target));
++                  nl_control_exits_only_return(exits, body->function_target) &&
++                  projected_returns(body, id, 0));
+             NLIfFieldView proof;
+             const bool issued = nl_checked_if_field_view(body, id, &proof);
+             CHECK(has_read || issued);
+@@ -133,7 +148,8 @@ static bool check_early_exit(const TestNode *program)
+                   nl_control_exits_count(nl_checked_control_exits(right)) ==
+                       1 &&
+                   nl_control_exits_only_return(exits, body->function_target) &&
+-                  !nl_checked_if_field_view(body, id, &proof));
++                  !nl_checked_if_field_view(body, id, &proof) &&
++                  projected_returns(body, id, 1));
+             const size_t expected[] = {63, 12, 61};
+             for (size_t edge = 0; edge < 3; ++edge) {
+                 const NLControlExitView *actual =
+@@ -159,16 +175,77 @@ static bool check_early_exit(const TestNode *program)
+     return calls == 2;
+ }
+ 
++static bool check_normal_match(const TestNode *program)
++{
++    CHECK(nl_h_custody_validate(program->entry));
++    const NLCheckedFragment *main_body =
++        nl_checked_call_body(program->entry, nl_checked_root(program->entry));
++    CHECK(main_body);
++    size_t calls = 0;
++    for (NLCheckedNodeId call = 1; call <= nl_checked_node_count(main_body);
++         ++call) {
++        const NLCheckedFragment *body = nl_checked_call_body(main_body, call);
++        for (NLCheckedNodeId id = 1; id <= nl_checked_node_count(body); ++id) {
++            const NLCheckedNodeView *match = nl_checked_node_view(body, id);
++            if (match->kind != NL_CHECKED_MATCH)
++                continue;
++            CHECK(calls < 2 && nl_h_custody_copy_match_join(body, id) &&
++                  nl_control_exits_count(nl_checked_control_exits(body)) == 0 &&
++                  match->result_count == 1 &&
++                  scalar_is(body->context, match->results[0].value,
++                            calls ? 33 : 23));
++            NLPlaceId target = 0;
++            for (size_t i = 0; i < 2; ++i) {
++                const NLCheckedFragment *arm =
++                    nl_checked_match_arm(body, id, i);
++                const NLCheckedNodeView *root =
++                    nl_checked_node_view(arm, nl_checked_root(arm));
++                CHECK(root && !root->terminates && root->result_count == 1);
++                const NLCheckedField *field = NULL;
++                for (NLCheckedNodeId n = 1; n <= nl_checked_node_count(arm);
++                     ++n) {
++                    const NLCheckedNodeView *item =
++                        nl_checked_node_view(arm, n);
++                    if (item->kind != NL_CHECKED_REPLACE)
++                        continue;
++                    CHECK(!field && item->field.present);
++                    field = &item->field;
++                }
++                CHECK(field && (!target || target == field->child));
++                target = field->child;
++                const NLSemanticContext *world = arm->context;
++                NLSemanticPlaceView changed, parent, sibling;
++                CHECK(
++                    nl_semantic_place_view(world, target, &changed) &&
++                    changed.incarnation == field->child_incarnation &&
++                    changed.current_fact == field->child_post_fact &&
++                    scalar_is(world, changed.current_value, i ? 37 : 33) &&
++                    nl_semantic_place_view(world, field->parent, &parent) &&
++                    parent.fixed_field_count == 2 &&
++                    nl_semantic_place_view(world, parent.fixed_fields[1],
++                                           &sibling) &&
++                    scalar_is(world, sibling.current_value, 27) &&
++                    scalar_is(world, root->results[0].value, calls ? 33 : 23));
++            }
++            ++calls;
++        }
++    }
++    return calls == 2;
++}
++
+ int main(int argc, char **argv)
+ {
+-    if (argc != 4)
++    if (argc != 5)
+         return EXIT_FAILURE;
+-    TestNode original = {0}, sibling = {0}, early = {0};
++    TestNode original = {0}, sibling = {0}, early = {0}, joined = {0};
+     const bool ok = node_checked_load(argv[1], &original) &&
+                     node_checked_load(argv[2], &sibling) &&
+                     node_checked_load(argv[3], &early) &&
++                    node_checked_load(argv[4], &joined) &&
+                     check_calls(&original, false) &&
+-                    check_calls(&sibling, true) && check_early_exit(&early);
++                    check_calls(&sibling, true) && check_early_exit(&early) &&
++                    check_normal_match(&joined);
++    node_checked_destroy(&joined);
+     node_checked_destroy(&early);
+     node_checked_destroy(&sibling);
+     node_checked_destroy(&original);
+diff --git a/tests/p2397/repair.py b/tests/p2397/repair.py
+index 120d146a4a456961d96f3403a0b00173306677ad..56cd24caf4dfccae201a4268399785a32d3a51d5 100644
+--- a/tests/p2397/repair.py
++++ b/tests/p2397/repair.py
+@@ -162,7 +162,22 @@ def scoped_call_exits(tool, root):
+     exercise(tool, wide, root, "u16-child-match")
+ 
+     both_normal = change(match, "return Dial { reading: displaced, sibling: initial };", "displaced")
+-    reject(tool, both_normal, root, "match-with-two-normal-writes", "RESULT-MATCH-CONTINUATION")
++    both_normal = change(both_normal, "assert(first@sibling == u8(13));",
++                         "assert(first@sibling == u8(37));")
++    exercise(tool, both_normal, root, "match-with-two-normal-writes")
++    joined = (HERE.parent / "p2404" / "two-normal-match.nl").read_text()
++    exercise(tool, joined, root, "same-field-match-replace-copy")
++    arm_start = joined.index("        Early =>")
++    arm_split = joined.index("        Later =>")
++    arm_end = joined.index("    };", arm_split)
++    reversed_arms = (joined[:arm_start] + joined[arm_split:arm_end]
++                     + joined[arm_start:arm_split] + joined[arm_end:])
++    exercise(tool, reversed_arms, root, "same-field-match-reversed")
++    exercise(tool, joined.replace("u8", "u16"), root, "same-field-match-u16")
++    reject(tool, change(joined, "dest: ref<write,u8>", "dest: ref<read,u8>"),
++           root, "same-field-match-read-mode", "P3-TYPE-MISMATCH")
++    reject(tool, change(joined, "            saved\n", "            usize(saved)\n"),
++           root, "match-incompatible-normal-result", "RESULT-MATCH-CONTINUATION")
+ 
+     both_places = (HERE / "scalar-root-and-field.nl").read_text()
+     exercise(tool, both_places, root, "if-with-lexical-root-and-field-changes")
+diff --git a/tests/p2404/two-normal-match.nl b/tests/p2404/two-normal-match.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..12cd9b7c0dedaeebba7be3d6b824fdcc493e0420
+--- /dev/null
++++ b/tests/p2404/two-normal-match.nl
+@@ -0,0 +1,39 @@
++struct Dial { reading: u8, sibling: u8 }
++sum Path { Early, Later }
++
++fn relay(source: ref<read,u8>, dest: ref<write,u8>, which: Path, incoming: Dial) -> Dial {
++    let initial = read(source);
++    let old = match which {
++        Early => {
++            let displaced = replace(dest, incoming@reading);
++            displaced
++        },
++        Later => {
++            let displaced = replace(dest, incoming@sibling);
++            let saved = displaced;
++            saved
++        },
++    };
++    Dial { reading: old, sibling: initial }
++}
++
++fn main() -> unit {
++    let source = Dial { reading: u8(13), sibling: u8(15) };
++    let dest = Dial { reading: u8(23), sibling: u8(27) };
++    let incoming = Dial { reading: u8(33), sibling: u8(37) };
++    let first = loan_read(source@reading) { |r|
++        loan_write(dest@reading) { |w| relay(r, w, Path::Early, incoming) }
++    };
++    assert(first@reading == u8(23));
++    assert(first@sibling == u8(13));
++    assert(dest@reading == u8(33));
++    assert(dest@sibling == u8(27));
++    let second = loan_read(source@reading) { |r|
++        loan_write(dest@reading) { |w| relay(r, w, Path::Later, incoming) }
++    };
++    assert(second@reading == u8(33));
++    assert(second@sibling == u8(13));
++    assert(dest@reading == u8(37));
++    assert(dest@sibling == u8(27));
++    unit
++}

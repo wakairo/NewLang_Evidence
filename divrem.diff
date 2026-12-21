@@ -1,0 +1,208 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index eb9752d75ab89f089a1e35f5cd93e309b5bddb68..b3b9dc2c955bfdba8d1f96361ccd8ed3bdc4706f 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2696,6 +2696,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2331_integer_loops_and_ranges.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2331/run.py"
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2399_integer_divrem_result_ranges.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2399/run.py"
++        $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2344_bool_and_array_diagnostics.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2344/run.py"
+         $<TARGET_FILE:newlangc> "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 6a383548757b10ff296d1b4b6fb8e524cd7c7c39..08df5b90d7a64a77bbaccc8656eac6303ef9ee83 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1286,7 +1286,7 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+                                    const NLIntegerType *type)
+ {
+     const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+-    if (!nl_integer_bounded_arithmetic(op))
++    if (!nl_integer_arithmetic(op))
+         return NL_INTEGER_INVALID;
+     if (node->kind == NL_CHECKED_INTEGER_BINARY)
+         return op;
+@@ -1294,7 +1294,9 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+         ((node->kind == NL_CHECKED_USIZE_ADDITION && op == NL_INTEGER_ADD) ||
+          (node->kind == NL_CHECKED_USIZE_SUBTRACTION && op == NL_INTEGER_SUB) ||
+          (node->kind == NL_CHECKED_USIZE_MULTIPLICATION &&
+-          op == NL_INTEGER_MUL)))
++          op == NL_INTEGER_MUL) ||
++         (node->kind == NL_CHECKED_USIZE_DIVISION && op == NL_INTEGER_DIV) ||
++         (node->kind == NL_CHECKED_USIZE_REMAINDER && op == NL_INTEGER_REM)))
+         return op;
+     return NL_INTEGER_INVALID;
+ }
+diff --git a/src/ordinary_integer_internal.h b/src/ordinary_integer_internal.h
+index b8943b596daaed57522f7c7fcf50791d43e8b8fc..15b2d355e82cf9630d63e3f4b507e35a3ac1db78 100644
+--- a/src/ordinary_integer_internal.h
++++ b/src/ordinary_integer_internal.h
+@@ -362,9 +362,10 @@ static inline NLIntegerEvaluation nl_integer_eval(const NLIntegerType *type,
+     return NL_INTEGER_PROVEN;
+ }
+ 
+-/* Addition, subtraction and multiplication reach their extrema at the
+- * corners of the two operand intervals. Evaluate those corners with the
+- * same overflow checks as concrete operands. */
++/* Addition, subtraction, multiplication and division by a sign-definite
++ * interval reach their extrema at the corners. Remainder instead has the
++ * dividend's sign and is bounded by its magnitude and the divisor magnitude
++ * minus one. Use the same ordered coordinates as the other range facts. */
+ static inline bool nl_integer_range_result(const NLIntegerType *type,
+                                            NLIntegerOp op, NLIntegerRange lhs,
+                                            NLIntegerRange rhs,
+@@ -372,11 +373,25 @@ static inline bool nl_integer_range_result(const NLIntegerType *type,
+ {
+     /* An empty interval does not witness a representable value. Unentered
+      * expressions are handled by the existing control-flow proof. */
+-    if (!nl_integer_bounded_arithmetic(op) ||
++    if (!nl_integer_arithmetic(op) || !nl_integer_representation(type) ||
+         type->family == NL_INTEGER_MODULAR || nl_integer_range_empty(lhs) ||
+-        nl_integer_range_empty(rhs))
++        nl_integer_range_empty(rhs) || lhs.upper > nl_integer_mask(type) ||
++        rhs.upper > nl_integer_mask(type))
+         return false;
+     const uint64_t sign = nl_integer_sign(type);
++    if (nl_integer_divrem(op) && rhs.lower <= sign && sign <= rhs.upper)
++        return false;
++    if (op == NL_INTEGER_REM) {
++        const uint64_t divisor =
++            rhs.upper < sign ? sign - rhs.lower : rhs.upper - sign;
++        const uint64_t below = lhs.lower < sign ? sign - lhs.lower : 0;
++        const uint64_t above = lhs.upper > sign ? lhs.upper - sign : 0;
++        const uint64_t limit = divisor - 1;
++        if (result)
++            *result = (NLIntegerRange){sign - (below < limit ? below : limit),
++                                       sign + (above < limit ? above : limit)};
++        return true;
++    }
+     const uint64_t left[] = {lhs.lower ^ sign, lhs.upper ^ sign};
+     const uint64_t right[] = {rhs.lower ^ sign, rhs.upper ^ sign};
+     NLIntegerRange bounds = {UINT64_MAX, 0};
+@@ -407,7 +422,9 @@ static inline bool nl_integer_range_fits(const NLIntegerType *type,
+                                          NLIntegerOp op, NLIntegerRange lhs,
+                                          NLIntegerRange rhs)
+ {
+-    return nl_integer_range_result(type, op, lhs, rhs, NULL);
++    /* Divisor and signed-quotient admission keep their own proof path. */
++    return nl_integer_bounded_arithmetic(op) &&
++           nl_integer_range_result(type, op, lhs, rhs, NULL);
+ }
+ 
+ #endif
+diff --git a/tests/p2399/result-ranges.nl b/tests/p2399/result-ranges.nl
+new file mode 100644
+index 0000000000000000000000000000000000000000..766ad4db9ebb40992c4225edef2fd8f46263711e
+--- /dev/null
++++ b/tests/p2399/result-ranges.nl
+@@ -0,0 +1,61 @@
++fn half(a: u8) -> u8 {
++    u8(u16(a) / u16(2))
++}
++
++fn page(a: u16) -> u8 {
++    u8(a / u16(256))
++}
++
++fn remainder(a: u8) -> u8 {
++    u8(u32(a) % u32(7))
++}
++
++fn copied_remainder(a: u8) -> u8 {
++    let wide = u32(a) % u32(7);
++    let carried = wide;
++    u8(carried)
++}
++
++fn position(a: usize) -> u8 {
++    u8(a % usize(7))
++}
++
++fn octet(a: u16) -> u8 {
++    u8(a % u16(256))
++}
++
++fn signed_half(a: i8) -> i8 {
++    i8(i16(a) / i16(-2))
++}
++
++fn signed_remainder(a: i32) -> i8 {
++    i8(a % i32(-7))
++}
++
++fn signed_unit_remainder(a: i32) -> i8 {
++    i8(a % i32(-1))
++}
++
++fn main() -> unit {
++    let q = half(u8(255));
++    let high = page(u16(65535));
++    let r = remainder(u8(9));
++    let r_last = copied_remainder(u8(255));
++    let pos = position(usize(257));
++    let top = octet(u16(65535));
++    let signed_q = signed_half(i8(-127));
++    let negative = signed_remainder(i32(-15));
++    let positive = signed_remainder(i32(15));
++    let min_r = signed_unit_remainder(i32(-2147483648));
++    assert(q == u8(127));
++    assert(high == u8(255));
++    assert(r == u8(2));
++    assert(r_last == u8(3));
++    assert(pos == u8(5));
++    assert(top == u8(255));
++    assert(signed_q == i8(63));
++    assert(negative == i8(-1));
++    assert(positive == i8(1));
++    assert(min_r == i8(0));
++    unit
++}
+diff --git a/tests/p2399/run.py b/tests/p2399/run.py
+new file mode 100644
+index 0000000000000000000000000000000000000000..4b5ae6b7d97ef4d415862c87dee676b565ea0244
+--- /dev/null
++++ b/tests/p2399/run.py
+@@ -0,0 +1,40 @@
++"""Check result range propagation through ordinary division and remainder."""
++
++from pathlib import Path
++from tempfile import TemporaryDirectory
++import runpy
++import sys
++
++
++HERE = Path(__file__).resolve().parent
++SUPPORT = runpy.run_path(str(HERE.parent / "p2331" / "run.py"))
++NEGATIVE = (
++    ("wide-quotient", "fn run(x: u16) -> u8 { u8(x / u16(2)) }",
++     "NUMERIC-CONVERSION-PRECISION"),
++    ("wide-remainder", "fn run(x: u16) -> u8 { u8(x % u16(257)) }",
++     "NUMERIC-CONVERSION-PRECISION"),
++    ("signed-wide-remainder", "fn run(x: i32) -> i8 { i8(x % i32(129)) }",
++     "NUMERIC-CONVERSION-PRECISION"),
++    ("zero-possible", "fn run(x: u32, d: u32) -> u8 { u8(x % d) }",
++     "INTEGER-ARITHMETIC-PRECISION"),
++    ("constant-zero", "fn run(x: u32) -> u8 { u8(x / u32(0)) }",
++     "INTEGER-DIVISOR-ZERO"),
++    ("signed-overflow", "fn run() -> i8 { i8(i32(-2147483648) / i32(-1)) }",
++     "INTEGER-ARITHMETIC-RANGE"),
++)
++
++
++def main(compiler, host, sanitizer):
++    with TemporaryDirectory(prefix="p2399-") as directory:
++        root = Path(directory)
++        SUPPORT["native"](compiler, host, sanitizer, HERE / "result-ranges.nl", root)
++        for name, function, diagnostic in NEGATIVE:
++            source = root / (name + ".nl")
++            source.write_text(function + "\nfn main() -> unit { unit }\n")
++            output_dir = root / name
++            output_dir.mkdir()
++            SUPPORT["reject"](compiler, source, output_dir, diagnostic)
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
