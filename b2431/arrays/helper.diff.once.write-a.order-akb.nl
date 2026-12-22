@@ -1,0 +1,2 @@
+fn h(a: ref<write,Array<u8,2>>, k: u8, b: ref<write,Array<u8,3>>) -> unit { let old = replace(element(array_span(a), usize(1)), u8(9)); unit }
+fn main() -> unit { let x = Array<u8,2>{u8(1),u8(2)}; let y = Array<u8,3>{u8(1),u8(2),u8(3)}; loan_write(x) { |p| loan_write(y) { |q| h(p, u8(0), q) } }; let ex = loan_read(x) { |q| read(element(array_span(q), usize(1))) }; assert(ex == u8(9));let ey = loan_read(y) { |q| read(element(array_span(q), usize(1))) }; assert(ey == u8(2)); unit }
