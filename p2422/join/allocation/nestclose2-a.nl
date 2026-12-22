@@ -1,0 +1,2 @@
+fn run(w: ref<write,u8>) -> u8 { match try_allocate_one<u8>() { None => { u8(0) }, Some(g) => { let q = match try_allocate_one<u8>() { None => { { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); unit }; u8(7) }, Some(h) => { { let OneBacking { allocation, raw } = h; deallocate(allocation, raw); unit }; { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); unit }; u8(4) }, }; store(w, q); q }, } }
+fn main() -> unit { let x = u8(1); let a = loan_write(x) { |w| run(w) }; assert(a == u8(4)); let q = x; assert(q == u8(4)); unit }
