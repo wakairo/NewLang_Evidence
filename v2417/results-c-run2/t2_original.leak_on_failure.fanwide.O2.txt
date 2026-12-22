@@ -1,0 +1,122 @@
+gcc -std=c17 -O2 -c -Dmain=use_list -Wall -Wextra -fanalyzer -Wanalyzer-too-complex --param=analyzer-bb-explosion-factor=200 --param=analyzer-max-enodes-per-program-point=200 --param=analyzer-max-recursion-depth=4 -I c/../shim -DBUG_LEAK_ON_FAILURE c/t2_original.c -o /dev/null
+In file included from c/t2_original.c:8:
+c/t2_life.h: In function ‘use_list’:
+c/t2_life.h:19:9: warning: leak of ‘a’ [CWE-401] [-Wanalyzer-malloc-leak]
+   19 |         free(b);
+      |         ^~~~~~~
+  ‘use_list’: event 1
+    |
+    |<command-line>:
+c/t2_life.h:11:5: note: in expansion of macro ‘main’
+    |   11 | int main(void)
+    |      |     ^~~~
+    |
+  ‘use_list’: event 2
+    |
+    |   13 |     NODE *a = node_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (2) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 3-7
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (3) entry to ‘node_new’
+           |    6 | {
+           |    7 |     NODE *n = malloc(sizeof *n);
+           |      |               ~~~~~~~~~~~~~~~~~
+           |      |               |
+           |      |               (4) allocated here
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (7) ...to here
+           |      |        (5) assuming ‘n’ is non-NULL
+           |      |        (6) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 8-11
+    |
+    |   13 |     NODE *a = node_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (8) returning to ‘use_list’ from ‘node_new’
+    |   14 |     if (!a) return 0;
+    |      |        ~       
+    |      |        |
+    |      |        (9) following ‘false’ branch (when ‘a’ is non-NULL)...
+    |   15 |     NODE *b = node_new(2);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (10) ...to here
+    |      |               (11) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 12-14
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (12) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (14) ...to here
+           |      |        (13) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 15-18
+    |
+    |   15 |     NODE *b = node_new(2);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (15) returning to ‘use_list’ from ‘node_new’
+    |   16 |     if (!b) { free(a); return 0; }
+    |      |        ~       
+    |      |        |
+    |      |        (16) following ‘false’ branch (when ‘b’ is non-NULL)...
+    |   17 |     NODE *c = node_new(3);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (17) ...to here
+    |      |               (18) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 19-21
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (19) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~      
+           |      |        |
+           |      |        (20) following ‘false’ branch (when ‘n’ is NULL)...
+           |    9 |     return n;
+           |      |            ~  
+           |      |            |
+           |      |            (21) ...to here
+           |
+    <------+
+    |
+  ‘use_list’: events 22-25
+    |
+    |   17 |     NODE *c = node_new(3);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (22) returning to ‘use_list’ from ‘node_new’
+    |   18 |     if (!c) {
+    |      |        ~       
+    |      |        |
+    |      |        (23) following ‘true’ branch (when ‘c’ is NULL)...
+    |   19 |         free(b);
+    |      |         ~~~~~~~
+    |      |         |
+    |      |         (24) ...to here
+    |      |         (25) ‘a’ leaks here; was allocated at (4)
+    |
+exit=0

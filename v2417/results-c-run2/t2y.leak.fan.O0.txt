@@ -1,0 +1,119 @@
+gcc -std=c17 -O0 -c -Dmain=use_list -Wall -Wextra -fanalyzer -Wanalyzer-too-complex -I c/../shim -DBUG_LEAK c/t2y.c -o /dev/null
+c/t2y.c: In function ‘use_list’:
+c/t2y.c:42:12: warning: leak of ‘b’ [CWE-401] [-Wanalyzer-malloc-leak]
+   42 |     return 0;
+      |            ^
+  ‘use_list’: event 1
+    |
+    |<command-line>:
+c/t2y.c:11:5: note: in expansion of macro ‘main’
+    |   11 | int main(void)
+    |      |     ^~~~
+    |
+  ‘use_list’: event 2
+    |
+    |   13 |     Item *a = item_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (2) calling ‘item_new’ from ‘use_list’
+    |
+    +--> ‘item_new’: events 3-5
+           |
+           |    5 | static Item *item_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (3) entry to ‘item_new’
+           |......
+           |    8 |     if (n) *n = (Item){.next = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (5) ...to here
+           |      |        (4) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 6-9
+    |
+    |   13 |     Item *a = item_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (6) returning to ‘use_list’ from ‘item_new’
+    |   14 |     if (!a) return 0;
+    |      |        ~       
+    |      |        |
+    |      |        (7) following ‘false’ branch (when ‘a’ is non-NULL)...
+    |   15 |     Item *b = item_new(2);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (8) ...to here
+    |      |               (9) calling ‘item_new’ from ‘use_list’
+    |
+    +--> ‘item_new’: events 10-14
+           |
+           |    5 | static Item *item_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (10) entry to ‘item_new’
+           |    6 | {
+           |    7 |     Item *n = malloc(sizeof *n);
+           |      |               ~~~~~~~~~~~~~~~~~
+           |      |               |
+           |      |               (11) allocated here
+           |    8 |     if (n) *n = (Item){.next = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (14) ...to here
+           |      |        (12) assuming ‘n’ is non-NULL
+           |      |        (13) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 15-17
+    |
+    |   15 |     Item *b = item_new(2);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (15) returning to ‘use_list’ from ‘item_new’
+    |   16 |     if (!b) {
+    |      |        ~       
+    |      |        |
+    |      |        (16) following ‘false’ branch (when ‘b’ is non-NULL)...
+    |......
+    |   22 |     a->next = b;
+    |      |     ~~~~~~~~~~~
+    |      |             |
+    |      |             (17) ...to here
+    |
+  ‘use_list’: event 18
+    |
+    |   23 |     assert(a->next->next == NULL);
+    |      |     ^~~~~~
+    |      |     |
+    |      |     (18) following ‘false’ branch...
+    |
+  ‘use_list’: event 19
+    |
+    |   25 |     a->next = NULL;
+    |      |             ^
+    |      |             |
+    |      |             (19) ...to here
+    |
+  ‘use_list’: event 20
+    |
+    |   39 |     assert(a->next == NULL);
+    |      |     ^~~~~~
+    |      |     |
+    |      |     (20) following ‘false’ branch...
+    |
+  ‘use_list’: events 21-22
+    |
+    |   41 |     free(a);
+    |      |     ^~~~~~~
+    |      |     |
+    |      |     (21) ...to here
+    |   42 |     return 0;
+    |      |            ~
+    |      |            |
+    |      |            (22) ‘b’ leaks here; was allocated at (11)
+    |
+exit=0

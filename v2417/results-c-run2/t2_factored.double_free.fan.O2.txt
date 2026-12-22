@@ -1,0 +1,225 @@
+gcc -std=c17 -O2 -c -Dmain=use_list -Wall -Wextra -fanalyzer -Wanalyzer-too-complex -I c/../shim -DBUG_DOUBLE_FREE c/t2_factored.c -o /dev/null
+In file included from c/t2_factored.c:26:
+c/t2_life.h: In function ‘use_list’:
+c/t2_life.h:36:5: warning: pointer ‘b’ used after ‘free’ [-Wuse-after-free]
+   36 |     free(b);
+      |     ^~~~~~~
+c/t2_life.h:33:5: note: call to ‘free’ here
+   33 |     free(b);
+      |     ^~~~~~~
+c/t2_life.h:36:5: warning: double-‘free’ of ‘b’ [CWE-415] [-Wanalyzer-double-free]
+   36 |     free(b);
+      |     ^~~~~~~
+  ‘use_list’: event 1
+    |
+    |<command-line>:
+c/t2_life.h:11:5: note: in expansion of macro ‘main’
+    |   11 | int main(void)
+    |      |     ^~~~
+    |
+  ‘use_list’: event 2
+    |
+    |   13 |     NODE *a = node_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (2) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 3-5
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (3) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (5) ...to here
+           |      |        (4) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 6-9
+    |
+    |   13 |     NODE *a = node_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (6) returning to ‘use_list’ from ‘node_new’
+    |   14 |     if (!a) return 0;
+    |      |        ~       
+    |      |        |
+    |      |        (7) following ‘false’ branch (when ‘a’ is non-NULL)...
+    |   15 |     NODE *b = node_new(2);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (8) ...to here
+    |      |               (9) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 10-14
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (10) entry to ‘node_new’
+           |    6 | {
+           |    7 |     NODE *n = malloc(sizeof *n);
+           |      |               ~~~~~~~~~~~~~~~~~
+           |      |               |
+           |      |               (11) allocated here
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (14) ...to here
+           |      |        (12) assuming ‘n’ is non-NULL
+           |      |        (13) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 15-18
+    |
+    |   15 |     NODE *b = node_new(2);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (15) returning to ‘use_list’ from ‘node_new’
+    |   16 |     if (!b) { free(a); return 0; }
+    |      |        ~       
+    |      |        |
+    |      |        (16) following ‘false’ branch (when ‘b’ is non-NULL)...
+    |   17 |     NODE *c = node_new(3);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (17) ...to here
+    |      |               (18) calling ‘node_new’ from ‘use_list’
+    |
+    +--> ‘node_new’: events 19-21
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (19) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (21) ...to here
+           |      |        (20) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘use_list’: events 22-23
+    |
+    |   17 |     NODE *c = node_new(3);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (22) returning to ‘use_list’ from ‘node_new’
+    |   18 |     if (!c) {
+    |      |        ~       
+    |      |        |
+    |      |        (23) following ‘false’ branch (when ‘c’ is non-NULL)...
+    |
+  ‘use_list’: event 24
+    |
+    |c/t2_factored.c:24:16:
+    |   24 | #define INSERT insert_after
+    |      |                ^~~~~~~~~~~~
+    |      |                |
+    |      |                (24) inlined call to ‘insert_after’ from ‘use_list’
+c/t2_life.h:25:5: note: in expansion of macro ‘INSERT’
+    |   25 |     INSERT(a, NULL);
+    |      |     ^~~~~~
+    |
+    +--> ‘insert_after’: event 25
+           |
+           |c/t2_factored.c:12:5:
+           |   12 |     join(p, e);
+           |      |     ^
+           |      |     |
+           |      |     (25) inlined call to ‘join’ from ‘insert_after’
+           |
+           +--> ‘join’: event 26
+                  |
+                  |    7 |     if (right) right->prev = left;
+                  |      |                ~~~~~~~~~~~~^~~~~~
+                  |      |                            |
+                  |      |                            (26) ...to here
+                  |
+    <-------------+
+    |
+  ‘use_list’: event 27
+    |
+    |   24 | #define INSERT insert_after
+    |      |                ^~~~~~~~~~~~
+    |      |                |
+    |      |                (27) inlined call to ‘insert_after’ from ‘use_list’
+c/t2_life.h:27:5: note: in expansion of macro ‘INSERT’
+    |   27 |     INSERT(b, a);
+    |      |     ^~~~~~
+    |
+    +--> ‘insert_after’: event 28
+           |
+           |c/t2_factored.c:13:5:
+           |   13 |     join(e, after);
+           |      |     ^
+           |      |     |
+           |      |     (28) inlined call to ‘join’ from ‘insert_after’
+           |
+           +--> ‘join’: events 29-30
+                  |
+                  |    7 |     if (right) right->prev = left;
+                  |      |        ^       ~~~~~~~~~~~~~~~~~~
+                  |      |        |                   |
+                  |      |        |                   (30) ...to here
+                  |      |        (29) following ‘true’ branch...
+                  |
+    <-------------+
+    |
+  ‘use_list’: event 31
+    |
+    |c/t2_life.h:28:5:
+    |   28 |     assert(a->next == b && b->next == c && c->prev == b && b->prev == a);
+    |      |     ^~~~~~
+    |      |     |
+    |      |     (31) following ‘false’ branch...
+    |
+    +--> ‘use_list’: event 32
+           |
+           |c/t2_factored.c:25:16:
+           |   25 | #define REMOVE unlink_item
+           |      |                ^~~~~~~~~~~
+           |      |                |
+           |      |                (32) inlined call to ‘unlink_item’ from ‘use_list’
+c/t2_life.h:30:5: note: in expansion of macro ‘REMOVE’
+           |   30 |     REMOVE(b);
+           |      |     ^~~~~~
+           |
+           +--> ‘unlink_item’: event 33
+                  |
+                  |c/t2_factored.c:20:5:
+                  |   20 |     join(e->prev, e->next);
+                  |      |     ^
+                  |      |     |
+                  |      |     (33) inlined call to ‘join’ from ‘unlink_item’
+                  |
+                  +--> ‘join’: event 34
+                         |
+                         |    6 |     if (left) left->next = right;
+                         |      |               ~~~~~~~~~~~^~~~~~~
+                         |      |                          |
+                         |      |                          (34) ...to here
+                         |
+    <--------------------+
+    |
+  ‘use_list’: events 35-36
+    |
+    |c/t2_life.h:33:5:
+    |   33 |     free(b);
+    |      |     ^~~~~~~
+    |      |     |
+    |      |     (35) first ‘free’ here
+    |......
+    |   36 |     free(b);
+    |      |     ~~~~~~~
+    |      |     |
+    |      |     (36) second ‘free’ here; first ‘free’ was at (35)
+    |
+exit=0

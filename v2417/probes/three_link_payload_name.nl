@@ -1,0 +1,2 @@
+struct Node { next: Option<ptr<Node>>, prev: Option<ptr<Node>>, child: Option<ptr<Node>>, tag: u8 }
+fn main() -> unit { unit }

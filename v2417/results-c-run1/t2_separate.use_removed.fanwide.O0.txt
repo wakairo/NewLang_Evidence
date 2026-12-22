@@ -1,0 +1,148 @@
+gcc -std=c17 -O0 -c -Wall -Wextra -fanalyzer -Wanalyzer-too-complex --param=analyzer-bb-explosion-factor=200 --param=analyzer-max-enodes-per-program-point=200 --param=analyzer-max-recursion-depth=4 -I c/../shim -DBUG_USE_REMOVED c/t2_separate.c -o /dev/null
+In file included from c/t2_life.h:1,
+                 from c/t2_separate.c:10:
+c/t2_life.h: In function ‘main’:
+c/t2_life.h:39:13: warning: pointer ‘b’ used after ‘free’ [-Wuse-after-free]
+   39 |     assert(b->payload == 2);
+      |            ~^~~~~~~~~
+c/t2_life.h:33:5: note: call to ‘free’ here
+   33 |     free(b);
+      |     ^~~~~~~
+c/t2_life.h:39:13: warning: use of uninitialized value ‘*b.payload’ [CWE-457] [-Wanalyzer-use-of-uninitialized-value]
+   39 |     assert(b->payload == 2);
+      |            ~^~~~~~~~~
+  ‘main’: events 1-2
+    |
+    |   11 | int main(void)
+    |      |     ^~~~
+    |      |     |
+    |      |     (1) entry to ‘main’
+    |   12 | {
+    |   13 |     NODE *a = node_new(1);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (2) calling ‘node_new’ from ‘main’
+    |
+    +--> ‘node_new’: events 3-5
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (3) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (5) ...to here
+           |      |        (4) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘main’: events 6-9
+    |
+    |   13 |     NODE *a = node_new(1);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (6) returning to ‘main’ from ‘node_new’
+    |   14 |     if (!a) return 0;
+    |      |        ~       
+    |      |        |
+    |      |        (7) following ‘false’ branch (when ‘a’ is non-NULL)...
+    |   15 |     NODE *b = node_new(2);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (8) ...to here
+    |      |               (9) calling ‘node_new’ from ‘main’
+    |
+    +--> ‘node_new’: events 10-13
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (10) entry to ‘node_new’
+           |    6 | {
+           |    7 |     NODE *n = malloc(sizeof *n);
+           |      |               ~~~~~~~~~~~~~~~~~
+           |      |               |
+           |      |               (11) region created on heap here
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (13) ...to here
+           |      |        (12) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘main’: events 14-17
+    |
+    |   15 |     NODE *b = node_new(2);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (14) returning to ‘main’ from ‘node_new’
+    |   16 |     if (!b) { free(a); return 0; }
+    |      |        ~       
+    |      |        |
+    |      |        (15) following ‘false’ branch (when ‘b’ is non-NULL)...
+    |   17 |     NODE *c = node_new(3);
+    |      |               ~~~~~~~~~~~
+    |      |               |
+    |      |               (16) ...to here
+    |      |               (17) calling ‘node_new’ from ‘main’
+    |
+    +--> ‘node_new’: events 18-20
+           |
+           |    5 | static NODE *node_new(unsigned char payload)
+           |      |              ^~~~~~~~
+           |      |              |
+           |      |              (18) entry to ‘node_new’
+           |......
+           |    8 |     if (n) *n = (NODE){.next = NULL, .prev = NULL, .payload = payload};
+           |      |        ~   ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+           |      |        |      |
+           |      |        |      (20) ...to here
+           |      |        (19) following ‘true’ branch (when ‘n’ is non-NULL)...
+           |
+    <------+
+    |
+  ‘main’: events 21-22
+    |
+    |   17 |     NODE *c = node_new(3);
+    |      |               ^~~~~~~~~~~
+    |      |               |
+    |      |               (21) returning to ‘main’ from ‘node_new’
+    |   18 |     if (!c) {
+    |      |        ~       
+    |      |        |
+    |      |        (22) following ‘false’ branch (when ‘c’ is non-NULL)...
+    |
+  ‘main’: event 23
+    |
+    |c/t2_separate.c:8:16:
+    |    8 | #define INSERT insque
+c/t2_life.h:25:5: note: in expansion of macro ‘INSERT’
+    |   25 |     INSERT(a, NULL);
+    |      |     ^~~~~~
+    |
+  ‘main’: event 24
+    |
+    |   28 |     assert(a->next == b && b->next == c && c->prev == b && b->prev == a);
+    |      |     ^~~~~~
+    |      |     |
+    |      |     (24) following ‘false’ branch...
+    |
+  ‘main’: event 25
+    |
+    |c/t2_separate.c:9:16:
+    |    9 | #define REMOVE remque
+c/t2_life.h:30:5: note: in expansion of macro ‘REMOVE’
+    |   30 |     REMOVE(b);
+    |      |     ^~~~~~
+    |
+  ‘main’: event 26
+    |
+    |   39 |     assert(b->payload == 2);
+    |      |            ~^~~~~~~~~
+    |      |             |
+    |      |             (26) use of uninitialized value ‘*b.payload’ here
+    |
+exit=0
