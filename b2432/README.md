@@ -15,7 +15,8 @@ Nothing here was pushed to NewLang_Compiler. No result counts as reached support
 - `results/status.tsv`: base, core and core+probes for each input. `results/native.txt`: native runs.
   `results/corpus.txt`: all 2365 `tests/**/*.nl`, default switches, exit/stdout/stderr equal to the base.
   `results/one-link-all.txt`: existing self-referential inputs forced through the new route.
-- `copy-join.txt`: the same join limit for an ordinary Copy pair.
+- `results/copy-join.txt`: control for `j_*.nl`. An ordinary Copy pair changed inside the arm passes the join
+  on the base too, so that stop concerns values with links only.
 
 Build: `cmake -S . -B DIR -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=OFF && cmake --build DIR --target newlangc`.
 The scripts use the paths `/tmp/q`, `/tmp/b0` (base), `/tmp/b2` (both patches), `/tmp/p2432` (source).
