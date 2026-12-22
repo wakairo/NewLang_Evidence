@@ -1,0 +1,1 @@
+fn main() -> unit { let total = u8(0); let q = loop (i = usize(0)) { if (i < usize(3)) { let u = loan_write(total) { |r| store(r, u8(1)) }; continue(i + usize(1)); } else { break unit; } }; assert(total == u8(1)); unit }

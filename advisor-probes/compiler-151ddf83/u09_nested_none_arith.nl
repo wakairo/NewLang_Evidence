@@ -1,0 +1,1 @@
+fn main() -> unit { let n = loop (i = usize(0)) { if (i < usize(3)) { let ii = i + usize(1); let k = loop (j = usize(0)) { if (j < usize(2)) { let jj = j + usize(1); continue(jj); } else { break j; } }; continue(ii); } else { break i; } }; unit }

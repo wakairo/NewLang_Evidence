@@ -1,0 +1,1 @@
+fn main() -> unit { let n = loop (i = usize(0), t = u8(0)) { if (i < usize(3)) { let k = loop (j = usize(0)) { if (j < usize(2)) { continue(j + usize(1)); } else { break j; } }; continue(i + usize(1), u8(k)); } else { break t; } }; assert(n == u8(2)); unit }
