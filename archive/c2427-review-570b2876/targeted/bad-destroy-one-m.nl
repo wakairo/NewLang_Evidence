@@ -1,0 +1,3 @@
+sum K { A, B }
+fn f(c: bool, s: K) -> u8 { match try_allocate_one<u8>() { None => { u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let e = into_slot<u8>(raw); let life = lifetime_domain(); let p = loan_read(life) { |z| initialize(e, u8(2), z) }; match s { A => { let kk = loan_exclusive_read(life) { |z| destroy(p, z) }; let fz = erase_slot<u8>(kk); let e3 = into_slot<u8>(fz); let p3 = loan_read(life) { |z| initialize(e3, u8(3), z) }; unit }, B => { unit }, }; let v = loan_read(life) { |z| read(ref_from_ptr(read, p, z)) }; let kk = loan_exclusive_read(life) { |z| destroy(p, z) }; let fz = erase_slot<u8>(kk); finalize_domain(life); deallocate(allocation, fz); u8(1) }, } }
+fn main() -> unit { let a = f(true, K::A); let b = f(false, K::B); unit }
