@@ -1,0 +1,2 @@
+fn run(c: bool) -> u8 { match try_allocate_one<u8>() { None => { u8(0) }, Some(grant) => { let OneBacking { allocation, raw } = grant; if (c) { deallocate(allocation, raw); u8(1) } else { deallocate(allocation, raw); u8(2) } }, } }
+fn main() -> unit { let a = run(true); let b = run(false); assert(a == u8(1)); assert(b == u8(2)); unit }

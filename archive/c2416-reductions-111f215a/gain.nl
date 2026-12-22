@@ -1,0 +1,1 @@
+fn main() -> unit { match try_allocate_one<u8>() { None => { unit }, Some(grant) => { let OneBacking { allocation, raw } = grant; if (true) { unit } else { unit }; deallocate(allocation, raw) }, } }
