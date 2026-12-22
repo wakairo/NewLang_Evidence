@@ -1,0 +1,1 @@
+fn main() -> unit { let a = Array<u8,1>{u8(0)}; let u = loan_write(a) { |w| loop (i = u8(0)) { if (i < u8(5)) { store(element(array_span(w), usize(0)), i); continue(i + u8(1)); } else { break unit; } } }; let z = loan_read(a) { |r| read(element(array_span(r), usize(0))) }; assert(z == u8(4)); unit }
