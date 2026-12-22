@@ -1,0 +1,9 @@
+struct P { a: usize, b: usize }
+struct Q { p: P, c: usize }
+sum S { A, B(usize) }
+fn same(x: usize) -> usize { x }
+fn konst() -> usize { usize(9) }
+fn clamp(x: usize) -> usize { if (x >= usize(1) && x < usize(9)) { x } else { usize(9) } }
+fn small(x: usize) -> bool { x >= usize(1) && x < usize(9) }
+fn f(x: usize, y: usize) -> usize { let p = P { a: usize(9), b: x }; let v = p@a; usize(18) / v }
+fn main() -> unit { let r0 = f(usize(1), usize(200)); assert(r0 == usize(2)); let r1 = f(usize(3), usize(200)); assert(r1 == usize(2)); let r2 = f(usize(8), usize(200)); assert(r2 == usize(2)); let r3 = f(usize(9), usize(200)); assert(r3 == usize(2)); let r4 = f(usize(200), usize(200)); assert(r4 == usize(2)); unit }

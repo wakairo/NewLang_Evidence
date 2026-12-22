@@ -1,0 +1,9 @@
+struct P { a: u8, b: u8 }
+struct Q { p: P, c: u8 }
+sum S { A, B(u8) }
+fn same(x: u8) -> u8 { x }
+fn konst() -> u8 { u8(9) }
+fn clamp(x: u8) -> u8 { if (x < u8(9)) { x } else { u8(9) } }
+fn small(x: u8) -> bool { x < u8(9) }
+fn f(x: u8, y: u8) -> u8 { let c = if (x < u8(9)) { S::B(x) } else { S::A }; match c { A => { u8(0) }, B(q) => { let v = x; u8(9) - v } } }
+fn main() -> unit { let r0 = f(u8(0), u8(200)); assert(r0 == u8(9)); let r1 = f(u8(3), u8(200)); assert(r1 == u8(6)); let r2 = f(u8(8), u8(200)); assert(r2 == u8(1)); let r3 = f(u8(9), u8(200)); assert(r3 == u8(0)); let r4 = f(u8(200), u8(200)); assert(r4 == u8(0)); unit }
