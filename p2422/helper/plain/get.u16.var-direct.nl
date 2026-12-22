@@ -1,0 +1,7 @@
+struct P { v: u8, n: u8 }
+sum L { E, F(u8) }
+struct W { a: u16, b: u8 }
+sum S { N, Y(u16) }
+sum K { A, B }
+fn run(c: bool, k: K) -> unit { let x = u16(300); let got = loan_read(x) { |r| read(r) }; assert(got == u16(300)); assert(x == u16(300)); unit }
+fn main() -> unit { run(true, K::A) }

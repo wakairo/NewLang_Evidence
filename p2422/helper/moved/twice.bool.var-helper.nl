@@ -1,0 +1,8 @@
+struct P { v: u8, n: u8 }
+sum L { E, F(u8) }
+struct W { a: bool, b: u8 }
+sum S { N, Y(bool) }
+sum K { A, B }
+fn h(q: ref<write,bool>, c: bool, k: K) -> bool { let o = replace(q, true); store(q, o); read(q) }
+fn run(c: bool, k: K) -> unit { let x = false; let got = loan_write(x) { |r| h(r, c, k) }; let e_got = if (got) { u8(1) } else { u8(0) }; assert(e_got == u8(0));  let e_x = if (x) { u8(1) } else { u8(0) }; assert(e_x == u8(0));  unit }
+fn main() -> unit { run(true, K::A) }
