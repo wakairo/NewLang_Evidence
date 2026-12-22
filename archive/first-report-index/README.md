@@ -30,7 +30,7 @@
 |---|---|
 | 初期仮説 | 双方向リストで最も不確かなのは、生成するCでのリンクの表現 |
 | 固定した版 | main `e39871c649e3e5f8b8540242664f070107b38fd9` への使い捨てのpatch（採用していない） |
-| 原証拠 | [試作の報告](https://github.com/wakairo/NewLang_Compiler/issues/2432#issuecomment-7945366828)、[組み替えの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2429#issuecomment-7949800213) |
+| 原証拠 | [試作の受理。報告は同じIssue](https://github.com/wakairo/NewLang_Compiler/issues/2432#issuecomment-7945366828)、[組み替えの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2429#issuecomment-7949800213) |
 | 結果 | 直線の挿入、削除、解放がnativeまで通り、表現の不確かさは解消した。難所は、リンクの合流の検査だと分かった |
 | 判断の変更 | 6段階の計画を、上限の撤廃、直線の操作の縦の1本、合流、の3つに組み替えた。合流の安全性条件の調査を先行させている（#2441） |
 | 測っていないこと | 試作は到達の実績ではない。採用した版では、`insque`／`remque` は型の宣言で止まったまま。関数境界と、全試験は確かめていない |
