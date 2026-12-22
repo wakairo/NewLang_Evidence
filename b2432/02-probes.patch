@@ -1,0 +1,95 @@
+diff --git a/src/c17_grant_internal.h b/src/c17_grant_internal.h
+index 2f2d551..19650fe 100644
+--- a/src/c17_grant_internal.h
++++ b/src/c17_grant_internal.h
+@@ -134,16 +134,24 @@ static bool grant_node_layout(GrantEmitter *e, const NLSemanticContext *c,
+                               NLTypeId t)
+ {
+     const NLTypeEntry *type = &c->types[t - 1];
+-    return grant_put(e, "struct g%zu {\n", t) &&
+-           grant_type(e, c, type->field_types[0]) && grant_put(e, " f0;\n") &&
+-           grant_type(e, c, type->field_types[1]) && grant_put(e, " f1;\n") &&
+-           grant_type(e, c, type->field_types[2]) &&
+-           grant_put(e,
+-                     " f2;\n};\n_Static_assert(sizeof(struct g%zu)==%zu && "
+-                     "_Alignof(struct g%zu)==%zu && offsetof(struct g%zu, "
+-                     "f1)==16 && offsetof(struct g%zu, f2)==32, "
+-                     "\"node layout\");\n",
+-                     t, type->view.size, t, type->view.alignment, t, t);
++    if (!grant_put(e, "struct g%zu {\n", t))
++        return false;
++    for (size_t i = 0; i < type->view.field_count; i++)
++        if (!grant_type(e, c, type->field_types[i]) ||
++            !grant_put(e, " f%zu;\n", i))
++            return false;
++    if (!grant_put(e,
++                   "};\n_Static_assert(sizeof(struct g%zu)==%zu && "
++                   "_Alignof(struct g%zu)==%zu, \"node layout\");\n",
++                   t, type->view.size, t, type->view.alignment))
++        return false;
++    for (size_t i = 0; i < type->view.field_count; i++)
++        if (!grant_put(e,
++                       "_Static_assert(offsetof(struct g%zu, f%zu)==%zu, "
++                       "\"node offset\");\n",
++                       t, i, 16 * i))
++            return false;
++    return true;
+ }
+ 
+ static bool grant_access(GrantEmitter *e, const NLSemanticContext *c,
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 8a9dd16..6d71c95 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -2,6 +2,7 @@
+ #include "ordinary_integer_internal.h"
+ #include "semantic_internal.h"
+ #include <stdint.h>
++#include <stdlib.h>
+ #include <string.h>
+ 
+ /* Exactly the completed §16.3 shape, selected by nominal metadata, not its
+@@ -41,7 +42,8 @@ bool nl_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+ bool nl_proto_link2(const NLSemanticContext *c, NLTypeId type)
+ {
+     return nl_recursive_local_type(c, type) &&
+-           c->types[type - 1].view.field_count == 3;
++           (c->types[type - 1].view.field_count == 3 ||
++            getenv("NL_PROTO_ALL"));
+ }
+ 
+ bool nl_semantic_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 7d422dd..49c963b 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4098,8 +4098,8 @@ static bool ref_field_selection(Check *check, const NLSyntaxView *s,
+     if (!product && index == p.fixed_field_count && scalar_read &&
+         t.access == NL_ACCESS_READ && nl_proto_link2(c, t.target) &&
+         equal_name(check, s->data.field_designator.field,
+-                   c->types[t.target - 1].field_names[2]))
+-        index = 2;
++                   c->types[t.target - 1].field_names[selectable]))
++        index = selectable;
+     if (index == p.fixed_field_count) {
+         if (product) {
+             fail(check, NL_CHECK_SEMANTIC_ERROR, s->span, "FIELD-UNKNOWN",
+@@ -13874,10 +13874,14 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+                            (nl_recursive_local_type(check->context, h) &&
+                             check->context->types[h - 1].view.field_count == 4);
+     /* PROTO #2432 bypass: grants of a two-link node nest up to three. */
+-    const bool link2 = nl_proto_link2(check->context, h);
+-    const size_t limit = certified ? 5 : link2 ? 3 : 2;
+-    if (check->loop != NULL || *check->allocation_budget >= limit ||
+-        (*check->allocation_budget != 0 &&
++    const bool link2 = nl_proto_link2(check->context, h) ||
++                       (!certified && getenv("NL_PROTO_MANY"));
++    const size_t limit = certified ? 5 : link2 ? 16 : 2;
++    /* PROTO #2432 probe: also try loop bodies and trials in sequence. */
++    const bool probe = !certified && getenv("NL_PROTO_LOOP");
++    if ((check->loop != NULL && !probe) ||
++        *check->allocation_budget >= limit ||
++        (*check->allocation_budget != 0 && !probe &&
+          ((!check->allocation_some_path) ||
+           (certified || link2 ? check->allocation_depth == 0
+                      : check->allocation_depth != 1) ||

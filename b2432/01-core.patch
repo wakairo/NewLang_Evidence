@@ -1,0 +1,468 @@
+diff --git a/src/allocated_node.c b/src/allocated_node.c
+index ab0c768..5d77902 100644
+--- a/src/allocated_node.c
++++ b/src/allocated_node.c
+@@ -8,7 +8,8 @@ bool nl_allocated_copy_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     NLSemanticTypeView view;
+     return nl_semantic_type_view(c, type, &view) && view.layout_known &&
+-           view.size && view.alignment && nl_ordinary_copy_member_type(c, type);
++           view.size && view.alignment &&
++           (nl_ordinary_copy_member_type(c, type) || nl_proto_link2(c, type));
+ }
+ 
+ bool nl_allocated_type(const NLSemanticContext *c, NLTypeId type)
+@@ -102,7 +103,7 @@ NLCheckStatus nl_allocated_prepare_layout(NLSemanticContext *c, NLTypeId h)
+                                             : NL_CHECK_SEMANTIC_UNSUPPORTED;
+     }
+ #if defined(__linux__) && defined(__x86_64__)
+-    const size_t size = c->types[h - 1].view.field_count == 4 ? 56 : 24;
++    const size_t size = 16 * (c->types[h - 1].view.field_count - 1) + 8;
+     if (c->types[h - 1].view.layout_known &&
+         (c->types[h - 1].view.size != size ||
+          c->types[h - 1].view.alignment != 8))
+diff --git a/src/c17_grant_internal.h b/src/c17_grant_internal.h
+index 895b370..2f2d551 100644
+--- a/src/c17_grant_internal.h
++++ b/src/c17_grant_internal.h
+@@ -17,6 +17,8 @@ typedef struct {
+     const NLCheckedFragment *entry;
+     size_t used;
+     bool full;
++    /* PROTO #2432: 0 = grant number, 1 = uintptr_t address, 2 = C pointer */
++    int repr;
+     char text[131072];
+ } GrantEmitter;
+ 
+@@ -52,6 +54,20 @@ static bool c17_sum_member_name(const NLTypeEntry *sum, size_t index,
+     return size >= 0 && (size_t)size < capacity;
+ }
+ 
++static const char *grant_locator(const GrantEmitter *e)
++{
++    return e->repr == 0 ? "size_t" : e->repr == 1 ? "uintptr_t" : "void *";
++}
++
++/* PROTO #2432: Option<ptr<H>> of a two-link node. */
++static bool grant_link_type(const NLSemanticContext *c, NLTypeId t)
++{
++    const NLTypeId ptr =
++        t && t <= c->type_count ? c->types[t - 1].option_target : 0;
++    return ptr && c->types[ptr - 1].view.kind == NL_TYPE_PTR &&
++           nl_proto_link2(c, c->types[ptr - 1].view.target);
++}
++
+ static bool grant_type(GrantEmitter *e, const NLSemanticContext *c, NLTypeId t)
+ {
+     NLSemanticTypeView v;
+@@ -64,12 +80,14 @@ static bool grant_type(GrantEmitter *e, const NLSemanticContext *c, NLTypeId t)
+         return grant_put(e, "_Bool");
+     if (v.kind == NL_TYPE_BYTE || t == nl_semantic_unit_type(c))
+         return grant_put(e, "uint8_t");
+-    if (nl_ordinary_copy_product_type(c, t))
++    if (nl_ordinary_copy_product_type(c, t) || nl_proto_link2(c, t) ||
++        grant_link_type(c, t))
+         return grant_put(e, "struct g%zu", t);
+     if (v.kind == NL_TYPE_PTR || v.kind == NL_TYPE_REF ||
+         v.kind == NL_TYPE_SLOT || v.kind == NL_TYPE_ALLOCATION ||
+-        v.kind == NL_TYPE_STORAGE || v.kind == NL_TYPE_USIZE ||
+-        t == nl_semantic_domain_type(c) || c->types[t - 1].one_backing_target)
++        v.kind == NL_TYPE_STORAGE || c->types[t - 1].one_backing_target)
++        return grant_put(e, "%s", grant_locator(e));
++    if (v.kind == NL_TYPE_USIZE || t == nl_semantic_domain_type(c))
+         return grant_put(e, "size_t");
+     return false;
+ }
+@@ -103,6 +121,31 @@ static bool grant_layout(GrantEmitter *e, const NLSemanticContext *c,
+     return true;
+ }
+ 
++static bool grant_link_layout(GrantEmitter *e, NLTypeId t)
++{
++    return grant_put(e,
++                     "struct g%zu { unsigned tag; %s ptr; };\n"
++                     "_Static_assert(sizeof(struct g%zu)==16 && "
++                     "_Alignof(struct g%zu)==8, \"link layout\");\n",
++                     t, grant_locator(e), t, t);
++}
++
++static bool grant_node_layout(GrantEmitter *e, const NLSemanticContext *c,
++                              NLTypeId t)
++{
++    const NLTypeEntry *type = &c->types[t - 1];
++    return grant_put(e, "struct g%zu {\n", t) &&
++           grant_type(e, c, type->field_types[0]) && grant_put(e, " f0;\n") &&
++           grant_type(e, c, type->field_types[1]) && grant_put(e, " f1;\n") &&
++           grant_type(e, c, type->field_types[2]) &&
++           grant_put(e,
++                     " f2;\n};\n_Static_assert(sizeof(struct g%zu)==%zu && "
++                     "_Alignof(struct g%zu)==%zu && offsetof(struct g%zu, "
++                     "f1)==16 && offsetof(struct g%zu, f2)==32, "
++                     "\"node layout\");\n",
++                     t, type->view.size, t, type->view.alignment, t, t);
++}
++
+ static bool grant_access(GrantEmitter *e, const NLSemanticContext *c,
+                          const NLCheckedNodeView *operand, NLCheckedNodeId id,
+                          NLTypeId type, NLSemanticTypeKind operand_kind,
+@@ -113,8 +156,10 @@ static bool grant_access(GrantEmitter *e, const NLSemanticContext *c,
+            address.kind == operand_kind && address.target == type &&
+            !address.is_exclusive &&
+            (access == NL_ACCESS_READ || address.access == NL_ACCESS_WRITE) &&
+-           nl_allocated_copy_type(c, type) && grant_put(e, "*(") &&
+-           grant_type(e, c, type) && grant_put(e, " *)heap[t%zu]", id);
++           (nl_allocated_copy_type(c, type) || grant_link_type(c, type)) &&
++           grant_put(e, "*(") && grant_type(e, c, type) &&
++           (e->repr ? grant_put(e, " *)(void *)t%zu", id)
++                    : grant_put(e, " *)heap[t%zu]", id));
+ }
+ 
+ static bool grant_literal(GrantEmitter *e, const NLSemanticContext *c,
+@@ -137,11 +182,44 @@ static bool grant_node(GrantEmitter *, const NLCheckedFragment *,
+ static bool grant_value(GrantEmitter *, const NLCheckedFragment *,
+                         NLCheckedNodeId);
+ 
++/* PROTO #2432: a runtime choice on one link. Both arms are lowered. */
++static bool grant_link_match(GrantEmitter *e, const NLCheckedFragment *f,
++                             NLCheckedNodeId id, const NLCheckedNodeView *n)
++{
++    const NLSemanticContext *c = f->context;
++    const NLCheckedNodeView *input = nl_checked_node_view(f, n->initializer);
++    if (!e->repr || !input || !grant_link_type(c, input->type) ||
++        n->terminates || n->borrowed_match || n->item_count != 2 ||
++        n->first_item || !grant_node(e, f, n->initializer) ||
++        !grant_type(e, c, n->type) || !grant_put(e, " t%zu;\n", id))
++        return false;
++    for (size_t k = 0; k < 2; k++) {
++        const NLCheckedFragment *arm = nl_checked_match_arm(f, id, k);
++        const NLCheckedNodeView *a =
++            arm ? nl_checked_node_view(arm, nl_checked_root(arm)) : NULL;
++        if (!a || a->kind != NL_CHECKED_MATCH_ARM || a->terminates ||
++            a->variant < 1 || a->variant > 2 ||
++            !grant_put(e, "if(t%zu.tag==%zuu){\n", n->initializer,
++                       a->variant - 1) ||
++            (a->variant == 2 &&
++             (!a->symbol || !grant_put(e, "%s b%zu=t%zu.ptr; (void)b%zu;\n",
++                                       grant_locator(e), a->symbol,
++                                       n->initializer, a->symbol))) ||
++            !grant_node(e, arm, a->initializer) ||
++            !grant_put(e, "t%zu=", id) || !grant_value(e, arm, a->initializer) ||
++            !grant_put(e, ";\n}\n"))
++            return false;
++    }
++    return grant_put(e, "(void)t%zu;\n", id);
++}
++
+ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+                         NLCheckedNodeId id, const NLCheckedNodeView *n)
+ {
+     const NLCheckedNodeView *trial = nl_checked_node_view(f, n->initializer);
+     const NLSemanticContext *c = f->context;
++    if (trial && trial->kind != NL_CHECKED_TRY_ALLOCATE_ONE)
++        return grant_link_match(e, f, id, n);
+     if (!trial || trial->kind != NL_CHECKED_TRY_ALLOCATE_ONE ||
+         !nl_allocated_copy_type(c, trial->allocation_target))
+         return false;
+@@ -182,9 +260,17 @@ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+             !grant_put(e, k ? "else {\n" : "if(!trial%zu){\n", id))
+             return false;
+         if (k &&
+-            (!g->backing || g->backing > 2 || !a->symbol ||
+-             !grant_put(e, "heap[%zu]=trial%zu; size_t b%zu=%zu; (void)b%zu;\n",
+-                        g->backing, id, a->symbol, g->backing, a->symbol)))
++            (!g->backing || !a->symbol ||
++             !(e->repr
++                   ? grant_put(e, "%s b%zu=(%s)trial%zu; (void)b%zu;\n",
++                               grant_locator(e), a->symbol, grant_locator(e),
++                               id, a->symbol)
++                   : g->backing <= 2 &&
++                         grant_put(e,
++                                   "heap[%zu]=trial%zu; size_t b%zu=%zu; "
++                                   "(void)b%zu;\n",
++                                   g->backing, id, a->symbol, g->backing,
++                                   a->symbol))))
+             return false;
+         if (!grant_node(e, arm, a->tail) || !grant_put(e, "}\n"))
+             return false;
+@@ -256,8 +342,8 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+             !grant_node(e, f, init))
+             return false;
+         for (; a; a = nl_checked_node_view(f, a->next_argument))
+-            if (!grant_put(e, "size_t b%zu=t%zu; (void)b%zu;\n", a->symbol,
+-                           init, a->symbol))
++            if (!grant_put(e, "%s b%zu=t%zu; (void)b%zu;\n", grant_locator(e),
++                           a->symbol, init, a->symbol))
+                 return false;
+         return true;
+     }
+@@ -271,7 +357,9 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+         return a && a->kind == NL_CHECKED_IDENTIFIER;
+     case NL_CHECKED_DEALLOCATE:
+         return a && b && grant_node(e, f, arg) && grant_node(e, f, second) &&
+-               grant_put(e, "free(heap[t%zu]);\n", arg);
++               grant_put(e, e->repr ? "free((void *)t%zu);\n"
++                                    : "free(heap[t%zu]);\n",
++                         arg);
+     case NL_CHECKED_LOAN_HEADER:
+         /* This emitter's refs are grant handles. A lexical ref is a C
+          * pointer and belongs to the ordinary Copy plan. */
+@@ -304,6 +392,16 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+             return false;
+         break;
+     }
++    case NL_CHECKED_SUM_CONSTRUCTOR:
++        if (!e->repr || !grant_link_type(c, n->type) || n->variant < 1 ||
++            n->variant > 2 || (n->variant == 2 && !grant_node(e, f, init)))
++            return false;
++        break;
++    case NL_CHECKED_FIELD_REF:
++        if (!e->repr || !a || !nl_proto_link2(c, n->field.nominal) ||
++            !grant_node(e, f, arg))
++            return false;
++        break;
+     case NL_CHECKED_LINK_READ:
+     case NL_CHECKED_REF_FROM_PTR:
+     case NL_CHECKED_DESTROY:
+@@ -343,6 +441,17 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+     case NL_CHECKED_IDENTIFIER:
+         ok = grant_put(e, "b%zu", n->symbol);
+         break;
++    case NL_CHECKED_SUM_CONSTRUCTOR:
++        ok = n->variant == 1
++                 ? grant_put(e, "(struct g%zu){0u,0}", n->type)
++                 : grant_put(e, "(struct g%zu){1u,", n->type) &&
++                       grant_value(e, f, init) && grant_put(e, "}");
++        break;
++    case NL_CHECKED_FIELD_REF:
++        /* Projected while the node is alive, through the member itself. */
++        ok = grant_put(e, "(%s)(void *)&((struct g%zu *)(void *)t%zu)->f%zu",
++                       grant_locator(e), n->field.nominal, arg, n->field.index);
++        break;
+     case NL_CHECKED_FIELD_READ:
+         ok = grant_put(e, "b%zu.f%zu", n->field.base, n->field.index);
+         break;
+@@ -358,7 +467,9 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+         ok = grant_literal(e, c, n);
+         break;
+     case NL_CHECKED_AGGREGATE:
+-        if (!nl_ordinary_copy_product_type(c, n->type) || !grant_put(e, "(") ||
++        if (!(nl_ordinary_copy_product_type(c, n->type) ||
++              nl_proto_link2(c, n->type)) ||
++            !grant_put(e, "(") ||
+             !grant_type(e, c, n->type) || !grant_put(e, "){"))
+             return false;
+         for (; a; a = nl_checked_node_view(f, a->next_argument))
+@@ -425,12 +536,22 @@ static bool emit_grants(FILE *out, const NLCheckedFragment *entry,
+                         "sizeof(size_t)==%zu && _Alignof(size_t)==%zu,"
+                         " \"usize layout\");\n",
+                         native.maximum, native.size, native.alignment);
++    const char *repr = getenv("NL_PROTO_REPR"); /* PROTO #2432 switch */
++    e->repr = repr ? *repr == 'u' ? 1 : *repr == 'p' ? 2 : 0 : 0;
++    for (size_t i = 1; ok && i <= c->type_count; i++)
++        if (grant_link_type(c, i))
++            ok = grant_link_layout(e, i);
++    for (size_t i = 1; ok && i <= c->type_count; i++)
++        if (nl_proto_link2(c, i) && c->types[i - 1].view.layout_known)
++            ok = grant_node_layout(e, c, i);
+     for (size_t i = 1; ok && i <= c->type_count; i++)
+         if (nl_ordinary_copy_product_type(c, i) &&
+             c->types[i - 1].view.layout_known)
+             ok = grant_layout(e, c, i);
+     ok = ok &&
+-         grant_put(e, "int main(void){void *heap[3]={0}; (void)heap;\n") &&
++         grant_put(e, e->repr ? "int main(void){\n"
++                              : "int main(void){void *heap[3]={0}; "
++                                "(void)heap;\n") &&
+          grant_node(e, body, nl_checked_root(body)) &&
+          grant_put(e, "return 0;}\n");
+     const bool lowered = ok || e->full;
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index fd56fcc..8a9dd16 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -13,7 +13,7 @@ bool nl_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+     const NLTypeEntry *t = &c->types[type - 1];
+     if (!t->recursive_header || t->incomplete ||
+         t->view.kind != NL_TYPE_NOMINAL ||
+-        (t->view.field_count != 2 && t->view.field_count != 4) ||
++        t->view.field_count < 2 || t->view.field_count > 4 ||
+         !t->view.is_copy || !t->view.is_discardable)
+         return false;
+     const char *const labels[] = {"next", "prev", "child", "payload"};
+@@ -37,6 +37,13 @@ bool nl_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+            nl_semantic_core_type(c, NL_TYPE_U8);
+ }
+ 
++/* PROTO #2432: the two-link node, routed to the ordinary Copy grant. */
++bool nl_proto_link2(const NLSemanticContext *c, NLTypeId type)
++{
++    return nl_recursive_local_type(c, type) &&
++           c->types[type - 1].view.field_count == 3;
++}
++
+ bool nl_semantic_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     return c != NULL && nl_recursive_local_type(c, type);
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 71614bf..7d3b77e 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -1181,9 +1181,9 @@ static bool same_node(const NLCheckedFragment *f, NLCheckedNodeId id,
+ static bool origin_validate(const NLCheckedFragment *root,
+                             const NLCheckedFragment *first_site_owner)
+ {
+-    const struct NLHOriginOwner *o = root ? root->h_origin : NULL;
++    struct NLHOriginOwner *o = root ? root->h_origin : NULL;
+     if (!first_site_owner || !nl_h_custody_validate(root) || !o->closed ||
+-        o->count > sizeof(o->sites) / sizeof(*o->sites) || o->aborted ||
++        o->aborted || /* PROTO #2432: any straight chain of Some arms */
+         root->context != o->registration || root->root != o->call ||
+         !o->body_owned || o->body_slot >= root->body_count ||
+         root->bodies[o->body_slot] != o->invocation ||
+@@ -1193,9 +1193,9 @@ static bool origin_validate(const NLCheckedFragment *root,
+     /* Authenticate the whole expected ancestry first, before dereferencing
+      * any child endpoint selected by the mutable view. */
+     for (size_t i = 0; i < o->count; ++i) {
+-        const HSite *p = &o->sites[i];
++        const HSite *p = site_at(o, i);
+         const NLCheckedFragment *expected =
+-            i == 0 ? first_site_owner : o->sites[0].edges[1].child;
++            i == 0 ? first_site_owner : site_at(o, i - 1)->edges[1].child;
+         if (!p->complete || p->released || p->parent != expected)
+             return false;
+         for (size_t j = 0; j < 2; ++j) {
+@@ -1215,7 +1215,7 @@ static bool origin_validate(const NLCheckedFragment *root,
+         first_site_owner->source != first_site_owner->body_owner->source)
+         return false;
+     for (size_t i = 0; i < o->count; ++i) {
+-        const HSite *p = &o->sites[i];
++        const HSite *p = site_at(o, i);
+         if (p->parent->context != p->world_owner ||
+             p->parent->source != p->source ||
+             p->source != first_site_owner->source ||
+diff --git a/src/parser.c b/src/parser.c
+index 15ac5cb..86c1c2f 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -2122,7 +2122,8 @@ static NLSyntaxNode *avs_struct(NLParser *parser)
+         return NULL;
+     decl->view.data.avs_struct.name = name->view.data.name;
+     NLSyntaxNode *head = NULL, *tail = NULL;
+-    bool three_links = false;
++    size_t links = 0; /* PROTO #2432: count the leading links */
++    bool closed = false;
+     for (size_t i = 0;; ++i) {
+         NLSyntaxNode *label = source_name(parser, NL_SYNTAX_RECEIVER, false);
+         if (label == NULL || !expect_punct(parser, ':', "AVS-DECL-COLON",
+@@ -2134,12 +2135,12 @@ static NLSyntaxNode *avs_struct(NLParser *parser)
+             return NULL;
+         const bool recursive = decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT;
+         const bool link = type->view.kind == NL_SYNTAX_OPTION_PTR;
+-        if (link &&
+-            (i == 0 || (recursive && (i == 1 || (i == 2 && three_links))))) {
++        if (link && (i == 0 || (recursive && !closed && links < 3))) {
+             decl->view.kind = NL_SYNTAX_RECURSIVE_STRUCT;
+-            three_links |= i == 1;
+-        } else if (link ||
+-                   (recursive && (!is_u8 || i != (three_links ? 3u : 1u)))) {
++            ++links;
++        } else if (recursive && is_u8 && !closed) {
++            closed = true;
++        } else if (link || recursive) {
+             fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, type->view.span,
+                  "AVS-DECL-PROFILE",
+                  "expected a field of the exact recursive profile");
+@@ -2162,15 +2163,14 @@ static NLSyntaxNode *avs_struct(NLParser *parser)
+             return NULL;
+         }
+         if (punct(parser, '}') ||
+-            (decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT &&
+-             i == (three_links ? 3u : 1u)))
++            closed)
+             break;
+     }
+     if (punct(parser, ','))
+         consume(parser);
+     if (!punct(parser, '}') ||
+         (decl->view.kind == NL_SYNTAX_RECURSIVE_STRUCT &&
+-         decl->view.data.avs_struct.count != (three_links ? 4u : 2u))) {
++         !closed)) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
+              "AVS-DECL-PROFILE",
+              "bounded declaration requires two fields or three recursive "
+diff --git a/src/recursive_type.c b/src/recursive_type.c
+index e56ae23..71a1e50 100644
+--- a/src/recursive_type.c
++++ b/src/recursive_type.c
+@@ -111,7 +111,7 @@ NLCheckStatus nl_recursive_complete(NLSemanticContext *c, NLTypeId header,
+         !c->types[header - 1].incomplete)
+         return NL_CHECK_SEMANTIC_ERROR; /* duplicate/inconsistent never
+                                            idempotent */
+-    if (count != 2 && count != 4)
++    if (count < 2 || count > 4)
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     for (size_t i = 0; i < count; ++i)
+         if (fields[i].name == NULL || fields[i].name[0] == 0 ||
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d5edcec..7d422dd 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4094,6 +4094,12 @@ static bool ref_field_selection(Check *check, const NLSyntaxView *s,
+         equal_name(check, s->data.field_designator.field,
+                    c->types[t.target - 1].field_names[1]))
+         index = 1;
++    /* PROTO #2432: the payload of a two-link node reads as in the H+T unit. */
++    if (!product && index == p.fixed_field_count && scalar_read &&
++        t.access == NL_ACCESS_READ && nl_proto_link2(c, t.target) &&
++        equal_name(check, s->data.field_designator.field,
++                   c->types[t.target - 1].field_names[2]))
++        index = 2;
+     if (index == p.fixed_field_count) {
+         if (product) {
+             fail(check, NL_CHECK_SEMANTIC_ERROR, s->span, "FIELD-UNKNOWN",
+@@ -13867,11 +13873,13 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax)
+     const bool certified = check->closure_probe ||
+                            (nl_recursive_local_type(check->context, h) &&
+                             check->context->types[h - 1].view.field_count == 4);
+-    const size_t limit = certified ? 5 : 2;
++    /* PROTO #2432 bypass: grants of a two-link node nest up to three. */
++    const bool link2 = nl_proto_link2(check->context, h);
++    const size_t limit = certified ? 5 : link2 ? 3 : 2;
+     if (check->loop != NULL || *check->allocation_budget >= limit ||
+         (*check->allocation_budget != 0 &&
+          ((!check->allocation_some_path) ||
+-          (certified ? check->allocation_depth == 0
++          (certified || link2 ? check->allocation_depth == 0
+                      : check->allocation_depth != 1) ||
+           !check->allocated_slice)) ||
+         check->allocation_depth >= limit ||
+@@ -14710,7 +14718,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+     bool scalar_copy_join =
+         (array_copy && !array_update) ||
+         (node_unit_join && check->allocated_slice && !check->closure_probe &&
+-         c->types[c->types[ptr - 1].view.target - 1].view.field_count == 2);
++         c->types[c->types[ptr - 1].view.target - 1].view.field_count <= 3);
+     NLTypeId normal_type = 0;
+     bool captured_packet = false;
+     if (check->artifact->producer_call != 0) {
+@@ -18908,7 +18916,7 @@ static bool register_recursive(Check *check, const NLSyntaxView *s,
+         if (!check->context->bindings[i].hidden &&
+             strcmp(name, check->context->bindings[i].name) == 0)
+             goto collision;
+-    if (count != 2 && count != 4) {
++    if (count < 2 || count > 4) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, s->span, "REC-DECL-PROFILE",
+              "H requires one link or exact three links");
+         goto cleanup;
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 6f77b23..0a59013 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -377,6 +377,7 @@ bool nl_nominal_layout(const NLSemanticContext *, const NLTypeId *, size_t,
+                        NLNominalLayout *);
+ bool nl_fixed_type(const NLSemanticContext *, NLTypeId);
+ bool nl_recursive_local_type(const NLSemanticContext *, NLTypeId);
++bool nl_proto_link2(const NLSemanticContext *, NLTypeId);
+ /* Read-only write-admission predicate, not a mint/seed operation. Caller still
+  * checks explicit domain stability, dependencies and scope/conflicts. */
+ NLCheckStatus nl_allocated_write_access(const NLSemanticContext *, NLValueId);
