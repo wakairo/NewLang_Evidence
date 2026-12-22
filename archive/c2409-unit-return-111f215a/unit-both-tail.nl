@@ -1,0 +1,2 @@
+fn f(c: bool) -> unit { match try_allocate_one<u8>() { None => { unit }, Some(b) => { let OneBacking { allocation, raw } = b; deallocate(allocation, raw); if (c) { unit } else { unit } }, } }
+fn main() -> unit { f(true); f(false) }

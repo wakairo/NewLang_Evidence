@@ -1,0 +1,1 @@
+fn main() -> unit { if (true) { return unit; } else { unit } }
