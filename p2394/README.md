@@ -13,6 +13,7 @@ Base: `7b43313a926706ce50f52ac7cdbc8d28785eebeb`. These are P's own inputs. No i
 | `results/probes-*.txt` | Every probe on unmodified main and on the candidate. `run=` lists exit codes for O0, O2 and ASan+UBSan. `CC!` means that the generated C did not compile |
 | `results/rewrite-*.txt` | Mechanical rewrites of accepted repository tests. Lists every program that cannot be rewritten and every right side that does not pass |
 | `results/first-full-ctest-failures.txt` | First full CTest run of the candidate, before any test was changed |
+| `results/final-test-summaries.txt` | Outcome of the final full CTest run and the local sanitizer runs |
 | `results/asan-finding.txt` | Out-of-bounds read that ASan found in the first candidate. Fixed before publication |
 
 `rewrite-recursive-nodes-check-relaxed.txt` is an experiment that is not in the candidate. It drops the Copy condition from the
