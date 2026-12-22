@@ -13,5 +13,5 @@
 | `loan-self-read/`, `copy-chain/` | `store(r, v)` を `loan_write(v)` の中で使う形だけがC17で止まることの切り分け（mainも同じ） |
 | `usize-less-than-zero.nl` | 生成Cが `-Wtype-limits` に触れる最小例（mainも同じ） |
 | `perf/` | 400段の代入と算術。候補はCHECK 0.1〜0.6秒 |
-| `definition-vs-call.py`, `.txt` | 危険な定義31形を、呼ばない・安全な値で呼ぶ・別関数から呼ぶ・2回呼ぶ形で検査。受理は0件 |
+| `definition-vs-call.py`, `.txt` | 危険な定義32形を、呼ばない・安全な値で呼ぶ・別関数から呼ぶ・2回呼ぶ形で検査。受理は0件 |
 | `pi.py` | `P3-INTERNAL` の縮小 |
