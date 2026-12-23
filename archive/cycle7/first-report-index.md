@@ -1,0 +1,18 @@
+# 第7回の第一報に使う証拠
+
+## 原本を先に固定したことで見えたこと
+
+- #2448 の同じ18例は、基線の1例、段階Aの5例、段階Bなどを採用した後の17例が結果まで一致した。段階Aで確保個数による早い停止が減った時点でも、17例が動いたわけではない。 [1→5の採否](https://github.com/wakairo/NewLang_Compiler/issues/2448#issuecomment-7985918924) · [17/18の到達表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)
+- 5〜6回目を含む同値対の集計は16から33/35になった。正例が値まで一致した数と、仕様上拒否すべき操作が目的の検査に到達した数を、各原本で読めるようにする。 [到達表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)
+- #2453 の既知対照は4/4だった。別に固定した18件では10/18で、検査の選び方の見直しにつながった。変更後は事前に定めた最初の20件で19件、Fullが検出した全40件では35件。Fullでも検出できなかった4件と、見逃し事例の追加後に起こる選択の変化を個別に記録する。 [初回の独立評価](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-7992911746) · [再評価と採用](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-7997581368)
+- #2456 では、リンクを合流させる試作の比較で、名前付き19件がすべて揃っていても、特定の分類誤りはそのうち3件しか見つけなかった。試料の種類で何を観測できるかが分かり、合流後に候補全体を確かめる実装単位を選んだ。 [B の試作結果](https://github.com/wakairo/NewLang_Compiler/issues/2456#issuecomment-7987662700)
+
+## 第7回の基線
+
+- [既知の実用例の基線](c-baseline/README.md)では、直接形とヘルパー形が成功時・確保失敗時の実行まで達し、関数の原形が署名で止まった。
+- #2416 の公開縮小例は R1 が確保結果の束縛、R4 が sum の宣言で停止。M は選択済みの仕様内と確認し、N4 は目的の検査に達していないと裁定した。 [公開縮小例](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-7934709071) · [M の照合](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+- 独立 R の初回は試料の凍結前に入力隔離の逸脱を検知して停止。新しいセッションは、ビルド手順を含めた専用 Issue の本文と固定仕様を入力にする。 [元の停止記録](https://github.com/wakairo/NewLang_Compiler/issues/2462#issuecomment-8008939804) · [後継 ISSUE](https://github.com/wakairo/NewLang_Compiler/issues/2466)
+- 後継 R は候補の公開前に8入力と予測を凍結した。固定 main の初回では R-F01 が CHECK の `PRODUCT-MEMBER-TYPE` で停止した。C は元の予測と結果を保全し、同じ対象で未測定の7件を続けると裁定した。 [FIRST](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009229141) · [最初の基線観測](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009590655) · [続行裁定](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009757864)
+- B の再構築集合では4,000行を固定し、原本のある3,837件を照合した。固定 main の正例 native 到達は670件、拒否期待1,199件のうち目的診断は137件。以前の C と拒否期待に40件の差があり、元の集合との行別一致は未確認。 [段階Cの比較基線](b-join-baseline/README.md)
+- T が旧見逃しに対応する5登録を現行 GCC Debug で実行し、正常版で5/5を確認した。現行 GCC の選択にも5登録が入る。旧不具合が Full で検出された記録は採用前のもので、今回の正常版計測とは観測条件が異なる。 [採用前の固定記録](https://github.com/wakairo/NewLang_Evidence/tree/8b915455241cffc2908f542c306b257127c23ff3/archive/cycle6-ci-hidden-2) · [現行の選択監査](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)
+- F は通常関数の候補公開前に、実引数・元の責務・実操作・正常と失敗の各出口が同じ source と実状態に対応する条件を記録した。候補差分での実装確認は後続。 [F の固定基線](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8009519753)
