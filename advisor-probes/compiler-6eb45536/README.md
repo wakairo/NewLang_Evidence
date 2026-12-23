@@ -18,3 +18,7 @@ stopping layer, or the native exit status with -O2 and with ASan/UBSan.
 With the experiment, `--check` of the 2,369 `.nl` files under tests and examples
 differs for two: p2338/array-other-length-ambiguous is accepted, and
 p2338/guarded-replace stops at a later check (ASSERT-CONDITION-PROFILE).
+
+The accepted p2338 file aborts at run time because its last two assertions expect
+83 where the program writes 103. `experiment/other-length-corrected.nl` expects
+103 and passes natively, with and without sanitizers.
