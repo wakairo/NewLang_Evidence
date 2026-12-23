@@ -6,8 +6,9 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - main は [`103c058d`](https://github.com/wakairo/NewLang_Compiler/commit/103c058dc362e74732f79d1f86017387973bcdb5)（[#2461](https://github.com/wakairo/NewLang_Compiler/pull/2461)、必須CIの切替え）。言語実装は `0702ea79`（[#2460](https://github.com/wakairo/NewLang_Compiler/pull/2460)）のまま。
 - `103c058d` のFullは必須8件・全16 jobが成功（attempt 1）。経過36分15秒、合計runner時間4時間42分21秒。[Tの確認](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)。
-- 第7回は [Cの開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8008776421) で着手。モデル設定切替えのため、2026-12-23 21:21 UTCに一時停止を依頼し、PのSTOP ACKを確認済み。再開時は各Issueの更新とローカル保全物を確認する。第6回までの指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
+- 第7回は [Cの開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8008776421) で着手。モデル切替えに合わせた停止と P の STOP ACK を経て、[2026-12-23 21:24 UTCに再開](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8009432770)。P は #2463 の全件回帰と #2468 の private 作業を継続。第6回までの指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
 - [第7回の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8007929420) は採用済み。P #2463（通常関数）、M #2464（仕様照合）、B #2465（助言・既知集合）、独立R #2466、独立F #2467、P #2468（#2416）で追跡する。
+- 独立 R #2466 は [8入力と期待値の FIRST 固定](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009229141) を確認し、[固定 main の基線計測](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009434767) を依頼済み。候補の完全SHAは公開後にR/Fへ指定する。
 - 必須CIの宿題：次の「`.github/` を変えない普通のPR」で、必須側の所要時間を測り、[#2453](https://github.com/wakairo/NewLang_Compiler/issues/2453) に書く。試行は6構成で5分26秒だった。
 
 ## オーナーの決定（変えるときはオーナーに戻す）
