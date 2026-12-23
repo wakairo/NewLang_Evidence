@@ -62,6 +62,12 @@
 
 [前半の台帳](https://github.com/wakairo/NewLang_Compiler/issues/2431#issuecomment-7945114132) · [分類と助言](https://github.com/wakairo/NewLang_Compiler/issues/2431#issuecomment-7945430674) · [入力と生成器](https://github.com/wakairo/NewLang_Evidence/tree/555e4b68736e835e5af45f1b8ec312662f2f36e2/b2431)
 
+## #2465 再構築集合の固定 main 基線（第7回）
+
+公開生成器の blob と seed 70000〜73999 の順序、原本のある3,837行のサイズと SHA-256 を照合した。固定 main `103c058d` の通常 CLI では、正例2,638件中670が C17・GCC 14.2 O0・native に到達し、1,968が CHECK の精度診断で停止。拒否期待1,199件は CHECK で137が目的診断、1,062が手前の診断。oracle 上限163行は原本なし。元の B 記録と段階別に差分0。 [台帳・行別結果](https://github.com/wakairo/NewLang_Evidence/tree/82866f5257be505ab76801de422431f0ab9525e6/archive/cycle7/b-join-baseline)
+
+以前の C 記録と拒否期待の分母に40件の差があり、旧 C の行別分類は未照合。段階C #2469 の測定は、固定した行順・原本・期待診断で現 main と候補を比較する。 [C が受理した範囲](https://github.com/wakairo/NewLang_Compiler/issues/2465#issuecomment-8009759199)
+
 ## 仕事の進め方
 
 - 試作は NewLang_Evidence にpatchと入力だけを置き、Compilerにはpushしない。途中で止まった場所も結果になる。
