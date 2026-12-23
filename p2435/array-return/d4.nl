@@ -1,0 +1,2 @@
+fn h(a: ref<write, Array<u8, 3>>, x: u8) -> unit { let s = array_span(a); if (x == u8(5)) { store(element(s, usize(0)), x); return unit; } else { return unit; } }
+fn main() -> unit { let p = Array<u8, 3>{u8(1), u8(2), u8(3)}; loan_write(p) { |a| h(a, u8(5)) }; let y = loan_read(p) { |a| read(element(array_span(a), usize(0))) }; assert(y == u8(5)); let k = loan_read(p) { |a| read(element(array_span(a), usize(2))) }; let q = u8(9) / k; assert(q == u8(3)); unit }
