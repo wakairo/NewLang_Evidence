@@ -2,14 +2,22 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
-## 現在地（2026-12-23）
+## 現在地（第7回）
 
-- 問い4件すべてに回答した。`STOP C`（仕様の変更が要る）は0件。未回答の問いは無い。
-- 次に来そうな問い：[#2416](https://github.com/wakairo/NewLang_Compiler/issues/2416) のR1・R4・N4を直せない場合、v0の対象外とする根拠があるか。
-- 仕様が決めていない点が3つある。必須にしたいときは、文面の変更としてオーナーの判断に戻す。
+- 第7回の3問に回答した。R1 と R4 は選択済みの実装残件。N4 は同じ適格な sum の入口を通った先で責務の破棄を拒否する。通常関数と追加の一段の直接 helper にも、既存の契約を保つ経路がある。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+- 文面の確認が要る場合を3つ残している。必須にする場合はオーナーの判断に戻す。
   1. 関数の**戻り値の数値の範囲**を呼出し側へ引き継ぐこと。凍結0.7では追加の解析精度として扱い、受理を広げる実装は健全ならしてよい。
   2. **write配列を仮引数で受けるhelper**。§18.1a の「rootの実ref」か、§25.2b・§34.6 の「一般のref／span formalはDeferred」か、文面から決められない。
-  3. 安全な合流を**どこまで必ず受理すべきか**。これはBの #2441 の指摘で、安全性の条件のほうは決まっている。
+  3. 段階Cで、すべて安全だが元の異なる `Some` の候補や、別束縛の bool と実元の相関を追う形を、どこまで必ず受理すべきか。使用時の安全条件と、有限な選択済み分岐で共通に保てる事実の下限は決まっている。 [段階Cの既存裁定](https://github.com/wakairo/NewLang_Compiler/issues/2441#issuecomment-7970818260) · [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+
+## 第7回の引き継ぎ
+
+基点は main `103c058dc362e74732f79d1f86017387973bcdb5` の Pank Minus 0.7。条文と履歴による判定。コンパイラの実行・実装確認は未実施。独立Rの原本と期待値は参照せず、#2416 の公開要約と縮小例を用いた。 [仕様](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/reference/NewLang_v0_spec.md)
+
+- **通常関数を一段分ける。** Copy の実 ptr は provenance を保つ。read／write は実 ref か、実 ptr と同じ Domain の範囲内の ordinary read loan を使う。write の実 access は別に照合する。元の Allocation と Domain を値で渡すと責務が移り、Domain に依存する live loan はその移動と競合する。終端側で実 Domain の排他貸出、実 root の EndRoot、空 slot から回収した元の全 raw 範囲と Allocation、各正常出口の責務を照合する。§13.5c の推移的な実引数への代入と §§18.1a、34.8 が、既知の有限・非循環な一段追加を支える。旧 Draft17.27 の forwarding 制限は当時の三引数終端 profile に結び付いていた。戻り値の適格性と scope、一般 ref formal、任意の所有権推論は別途条文を確認する。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+- **R1。** §34.3 の「actual Option success binder から」だけでは手前の局所移転が明記されていない。§26.2 の具体 `Option<OneBacking>`、§27.1 の受取り、§§34.1／4／8 の実 scrutinee・affine の元・有限の実 current package を合わせると、一度確保した Option を `let` で受けて exhaustive MATCH に運ぶ公開縮小例は下限内。None には新しい責務がなく、Some では同じ元の全体を一度処理する。直後に書かれた `match` の形だけ通しても ordinary value flow の合格には足りない。 [R1 公開縮小](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-7934709071) · [§§34.3–4](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/reference/NewLang_v0_spec.md#L8216-L8234)
+- **R4 と N4。** §26.1 が concrete authority の payload として LifetimeDomain を選び、§34.4 がその流通・match を扱う。N4 の意図した拒否は、適格な宣言と構築・移転を通った consuming `Held(_)` で初めて確かめられる。§26.13 は Discardable を要する。消費する `Held(original)` で元の責務を処理する正例と、借用の `Held(_)`（§26.15）を区別する。公開測定の `SUM-PAYLOAD-PROFILE` は宣言での停止。R1 と R4／N4 で最初の停止点は二つあり、N4 の破棄検査は未観測。第6回 C の分母維持を支持する。 [公開測定](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-7941570098) · [第6回 C §②](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7987149104)
+- **段階C。** live な link field の Copy は参照先の生存を要求しない。checked read／write は使用時にすべての実到達 `Some` で現在の元、live backing／incarnation、正確な Domain、access と scope を確認する。既知の None だけがその操作から外れる。合流で正常辺の non-Copy 可用性と、各辺の現在値・依存の対応を保つ。健全な may-set を許し、証明できなければ再貸出を拒否する。有限な選択済み分岐で同じ実元と有効な共通事実を保つことは §§34.1／3／5／8 の範囲。異なるがすべて live な候補や、別束縛に運んだ条件までの受理精度は上記の確認事項。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
 
 ## 回答の要点
 
