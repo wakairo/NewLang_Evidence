@@ -5,9 +5,9 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ## 現在地（2026-12-23）
 
 - main は [`103c058d`](https://github.com/wakairo/NewLang_Compiler/commit/103c058dc362e74732f79d1f86017387973bcdb5)（[#2461](https://github.com/wakairo/NewLang_Compiler/pull/2461)、必須CIの切替え）。言語実装は `0702ea79`（[#2460](https://github.com/wakairo/NewLang_Compiler/pull/2460)）のまま。
-- **最初にすること：`103c058d` のFull（必須8件）の結果を読む。** 書いた時点では実行中で、失敗は無かった。落ちていたら、次のmergeを止めて直すか戻す。
-- 6回目のサイクルまで完了。7回目はオーナーの指示で始める。達成・未達・次の順序は [6回目の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7993781736)、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
-- **未回答の提言が1件ある**：[7回目へのCへの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8007929420)。中間関数をもう1段挟む対、#2416 の決着、#2456 の4,000件の再測定、旧専用経路の削除、CIの測り方。次のRELEASEで採否を書く。
+- `103c058d` のFullは必須8件・全16 jobが成功（attempt 1）。経過36分15秒、合計runner時間4時間42分21秒。[Tの確認](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)。
+- 第7回は [Cの開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8008776421) で着手。モデル設定切替えのため、2026-12-23 21:21 UTCに一時停止を依頼。再開時は担当者のSTOP ACKと各Issueの更新を確認する。第6回までの指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
+- [第7回の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8007929420) は採用済み。P #2463（通常関数）、M #2464（仕様照合）、B #2465（助言・既知集合）、独立R #2466、独立F #2467、P #2468（#2416）で追跡する。
 - 必須CIの宿題：次の「`.github/` を変えない普通のPR」で、必須側の所要時間を測り、[#2453](https://github.com/wakairo/NewLang_Compiler/issues/2453) に書く。試行は6構成で5分26秒だった。
 
 ## オーナーの決定（変えるときはオーナーに戻す）
@@ -64,3 +64,13 @@ RELEASE（合格条件、基線、終わりの条件）→ Rが原本を固定 �
 - 失敗したjobの再実行は、原因を見てから1回まで。「たまたま」を原因として書かない。
 - `gh api` で投稿すると、リンクの `)` の直後に全角文字が続くときリンクが崩れる。半角の空白を入れ、投稿後に本文を取り直して比べる。
 - 第一報の索引は、「何を知る前に試料を固定したか」を残す場所。最新は [archive/cycle6-20261223](https://github.com/wakairo/NewLang_Evidence/tree/archive/cycle6-20261223/archive/first-report-index)。
+
+## 第7回の一時停止時の引き継ぎ（2026-12-23）
+
+- P #2463 の非公開候補は `7fda7b82b317a1f53311123f6a1629488ec9b545`、tree `4105a2bd938f9590e56613b1ea4cc44ccd70c065`。ローカル `/workspace/scratch/cycle7-p`、branch `cycle7/p-call-resource`。元の `t2_fn.nl` ともう1段の中間関数がCHECKからstrict C17/nativeまで達した。Cは固定treeを別にビルドし、4形×O0/O2×7条件の56件を照合済み。通常のDomain借用の転送が候補の中心で、Domain/Allocationの値移転・解放は未実装。Pの全件回帰と最終支持範囲を確認してから公開裁定する。
+- 独立R #2462 はFIRST前にREADMEの許可外部分を読んでSTOPした。元の記録を保全し、本文にビルド手順を収めた #2466 を新規環境に依頼済み。FIRSTは確認待ち。Pの公開前に確認する。
+- 独立F #2467 は仕様から不変条件を整理する依頼。候補の完全SHAと入手可能な公開対象は、別途指定が必要。
+- M #2464 は通常関数の有限な転送、R1/R4/N4のv0範囲を確認済み。B #2465 はR1/R4と段階Cの再利用先を記録済み。各自のメモにも引き継ぎがある。
+- 初回Bワーカーは認証エラーで停止した。復元した生成器の4,000件では、以前の公開集計と負例・上限超過の分類に40件の差があると途中報告。元の集計と同一集合と呼ぶための照合は未完了。別Bのソースレビューは完了済み。
+- T #2453 は旧見逃し5件の登録が現行GCCの通常PR選択に含まれると確認済み。検出の再実行は未実施。19/20と35/40は当時の数字のまま。最初の通常実装PRの必須CI計時が残る。
+- 2026-12-23 21:21 UTC、Cはモデル切替え前に通常CLIのCHECK→C17→strict GCC O2/nativeと解放列を再確認した。今回の検証は完走。継続中のサイクルは未完了で、mainへの採用も未実施。
