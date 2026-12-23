@@ -16,3 +16,10 @@
 - B の再構築集合では4,000行を固定し、原本のある3,837件を照合した。固定 main の正例 native 到達は670件、拒否期待1,199件のうち目的診断は137件。以前の C と拒否期待に40件の差があり、元の集合との行別一致は未確認。 [段階Cの比較基線](b-join-baseline/README.md)
 - T が旧見逃しに対応する5登録を現行 GCC Debug で実行し、正常版で5/5を確認した。現行 GCC の選択にも5登録が入る。旧不具合が Full で検出された記録は採用前のもので、今回の正常版計測とは観測条件が異なる。 [採用前の固定記録](https://github.com/wakairo/NewLang_Evidence/tree/8b915455241cffc2908f542c306b257127c23ff3/archive/cycle6-ci-hidden-2) · [現行の選択監査](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)
 - F は通常関数の候補公開前に、実引数・元の責務・実操作・正常と失敗の各出口が同じ source と実状態に対応する条件を記録した。候補差分での実装確認は後続。 [F の固定基線](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8009519753)
+
+## 追加で切り分けた差
+
+- B は旧審査と同じ段階Bの固定頭でも、現存する再構築集合を再測定した。現 main と4,000行全20列が一致し、旧審査との拒否期待40件差と目的診断3件差をコンパイラ頭の差では説明できなかった。 [段階Bの再測定](b-stage-b-replay/README.md)
+- 独立 R の基線8件は CHECK まで実測し、受理期待6件の C17・native と、拒否期待2件の目的診断は未到達。FIRST と同じ入力・期待値を候補の測定にも使う。 [8件の独立観測](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8009899146)
+- T の旧見逃し12は、現行版で確保失敗時の診断、receipt の未発行、状態の保全、再試行の成功を確認した。旧故障版での資源状態は未計測で、影響と重大度は未確定。 [T の見逃し調査](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)
+- C の公開縮小 R1–R5 は候補で全件 native に到達した。R1 の移転間に別評価がある形、R4 の `Ticket` の関数移転と借用 match などに実装残件がある。独立原本15例の結果は候補を指定して測定する。 [公開縮小例と仕様例の照合](https://github.com/wakairo/NewLang_Compiler/issues/2468#issuecomment-8010959105)
