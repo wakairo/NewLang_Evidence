@@ -1,0 +1,1 @@
+ fn f(n: usize) -> unit { let d = lifetime_domain(); loop (i = usize(0)) { if (i < n) {  continue(i + usize(1)); } else { break unit; } }; finalize_domain(d); unit } fn main() -> unit { f(usize(0)); f(usize(1)); f(usize(3)); unit }

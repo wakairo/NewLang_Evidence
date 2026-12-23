@@ -1,0 +1,2 @@
+fn work(x: u8) -> u8 { match try_allocate_one<u8>() { None => { u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let s = into_slot<u8>(raw); let d = lifetime_domain(); let p = loan_read(d) { |z| initialize(s, x, z) }; let v = loan_read(d) { |z| let r = ref_from_ptr(read, p, z); read(r) }; let e = loan_exclusive_read(d) { |z| destroy(p, z) }; let k = erase_slot<u8>(e); finalize_domain(d); deallocate(allocation, k); v }, } }
+fn main() -> unit { let v = work(u8(4)); assert(v == u8(4)); unit }

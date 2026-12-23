@@ -1,0 +1,2 @@
+fn get(r: ref<read,u8>) -> u8 { read(r) }
+fn main() -> unit { match try_allocate_one<u8>() { None => { unit }, Some(g) => { let OneBacking { allocation, raw } = g; let s = into_slot<u8>(raw); let d = lifetime_domain(); let p = loan_read(d) { |z| initialize(s, u8(4), z) }; let v = loan_read(d) { |z| let r = ref_from_ptr(read, p, z); get(r) }; assert(v == u8(4)); let e = loan_exclusive_read(d) { |z| destroy(p, z) }; let k = erase_slot<u8>(e); finalize_domain(d); deallocate(allocation, k); unit }, }; unit }

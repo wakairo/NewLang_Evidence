@@ -1,0 +1,1 @@
+ fn f(n: usize) -> u8 { let acc = u8(0); loop (i = usize(0)) { if (i < n) { let d0 = lifetime_domain(); finalize_domain(d0); continue(i + usize(1)); } else { break unit; } }; acc } fn main() -> unit { let a = f(usize(0)); let b = f(usize(1)); let c = f(usize(3)); assert(a == u8(0)); unit }

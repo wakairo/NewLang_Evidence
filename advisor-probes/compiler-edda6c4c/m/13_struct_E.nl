@@ -1,0 +1,1 @@
+struct N { a: u8, b: u8 } fn f(n: usize) -> unit { let q = N { a: u8(1), b: u8(2) }; loop (i = usize(0)) { if (i < n) {  continue(i + usize(1)); } else { break unit; } }; unit } fn main() -> unit { f(usize(0)); f(usize(1)); f(usize(3)); unit }

@@ -1,0 +1,1 @@
+ fn f(n: usize) -> unit { let q = Array<u8, 3>{u8(1), u8(2), u8(3)}; loop (i = usize(0)) { if (i < n) { match try_allocate_one<u8>() { None => { unit }, Some(g) => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); unit }, }; continue(i + usize(1)); } else { break unit; } }; unit } fn main() -> unit { f(usize(0)); f(usize(1)); f(usize(3)); unit }
