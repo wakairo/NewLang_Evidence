@@ -1,0 +1,32 @@
+# Track V メモ
+
+実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
+
+## 現在地（2026-12-23）
+
+- 測定は1回（[#2417](https://github.com/wakairo/NewLang_Compiler/issues/2417#issuecomment-7932712320)、2026-12-22）。Cが受理して閉じた。結果から「自己参照型の一般化」がPの仕事になり、5〜6回目の本線（#2429）になった。
+- その後の到達（Cの測定、main `0702ea79`）：muslの `insque`／`remque` は、**直接書いた形ならnativeまで通る。関数にした原形は `P8-SIGNATURE-PRECISION` で止まる。** 原本は関数なので、原形の達成とはまだ数えない。 [6段階の表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)
+- 次に測る価値があるのは、関数の原形が通った後の「関数分割後の保証」と「保守の再監査」。どちらも未測定。
+- Product GO #624 は PAUSED、H1 #268 は HOLD のまま。
+
+## #2417 で分かったこと
+
+| 対象（musl） | 当時の結果 |
+| --- | --- |
+| `pthread_attr_setstacksize` | 式を `let` に分けるとnativeまで通った |
+| `insque`／`remque` | 自己参照リンクが2本の型を宣言できず、構文で停止 |
+
+- **検出数では差が付かなかった。** 縮小版の漏れ、二重解放、解放後参照など5件を、PankのCHECKもGCCの `-fanalyzer` も全部見つけた。「見つけた数」をPankの売りにしない。
+- **差が出うるのは「何も言われなかったとき」の意味。** Pankの受理には、解放と参照の確認が含まれる。GCCの沈黙は証明ではなく、関数の本文が別の翻訳単位にあると漏れを1件見逃した。ただし当時のPankの根拠は縮小版のCHECKまで。
+- **両方とも見つけない誤りがある。** 「失敗したら対象を変えない」に違反した例は、どちらも通した。
+- 限界：2組の関数とGCC 1版だけ。人の作業時間、利用者の需要、他の解析ツールは測っていない。
+
+## 比べるときの注意
+
+- **契約、予測、ソースを、測定の前にcommitする。** 契約を削った縮小版は別の行にし、同等とは数えない。最初の停止を見てから作った縮小版は、そう書く。
+- **C側を不利な条件で測らない。** `-fanalyzer` は `main` の終わりの漏れを報告しない。利用者のコードは `main` 以外の関数に置く。最初の測定はこれで間違え、測り直して両方を残した。
+- **上流のビルド設定を先に確かめる。** `void*` を読み替えるコードを利用者と同じ翻訳単位に入れると、型の別名規則で `-O2` の動作が変わる。musl は `-fno-strict-aliasing` を指定しているので、上流の不具合ではない。
+- Pankだけ引数が1つ増える（`remque(e, s)`）。「契約を保つ」と数えるかを、表に明示する。
+- 当時の環境では、他のOSSのGitHubリポジトリは読めず、配布元（musl-libc.org、kernel.org、sqlite.org、curl.se、zlib.net）からは取得できた。
+
+証拠：[RESULTS.md](https://github.com/wakairo/NewLang_Evidence/blob/288391f281fcb652e9f3cf9bbb40ad6b6624cb73/v2417/RESULTS.md)（契約と予測の固定は [`dab54bc`](https://github.com/wakairo/NewLang_Evidence/tree/dab54bc9d115d93fec0663bf4a03b83ec0af67f1/v2417)）
