@@ -1,0 +1,2 @@
+fn f(n: usize) -> usize { loop (i = usize(0)) { if (i < n) { match try_allocate_one<u8>() { None => {  unit }, Some(g0) => { let OneBacking { allocation, raw } = g0; let al0 = allocation; let rw0 = raw; deallocate(al0, rw0); unit }, }; continue(i + usize(1)); } else { break i; } } }
+fn main() -> unit { let r = f(usize(3)); assert(r == usize(3)); unit }
