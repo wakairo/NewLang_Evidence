@@ -17,6 +17,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - P #2468 の追補 `2e01b04bde624316fb5e8e370da8e0f76659594b` で、実 Held を使う仕様の `pass_ticket(Ticket)->Ticket` と borrowed `Held(_)` がCHECK/C17/native。実 Vacant が仮の Held 腕で `P3-DEAD-DOMAIN` になる形は残る。R1 の別試作は独立した確保を間に置き、実成功・各失敗・終了順を GCC/Clang の40観測で確認し、永続登録を準備中。独立原本15例は別に測る。 [Cの公開縮小結果](https://github.com/wakairo/NewLang_Compiler/issues/2468#issuecomment-8010959105) · [Pの固定メモ](https://github.com/wakairo/NewLang_Evidence/commit/5541c1f8614bbc0d2550428e5b446cd64536e457)
 - 段階Cの先行 `6f14dd4909cad6e5012e33bc302265f38728cc52` は固定4,000行で native 670→805、目的診断137→187、誤受理0/1,199。公開前全件で既存の正常な p2429 random seed 1017 が CHECK `P14-LOOP-PRECISION`。Copyの収納位置の差を出所の差として判定した原因を切り分け、順序付きの全ref factsを保つ `6894efe9` で既存random/shapes/rulesとp2469が通過。 [先行比較](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8011432020)
 - 現在の私有統合 `9a483d431f39f4a5675724f19b1f47f875be832e`（tree `00b323a063e6bbb7e70a0659cbdf1a2ed89ff0a3`、`/workspace/scratch/cycle7-p-integrated-return-loop`）は `ead13eef` にループと明示Returnの修復を合わせた。GCC/LLVM重点20件、CのASan重点4件と追跡2,399件、明示Returnを含む正常4形のC17/native80観測に成功。Cの4,000行は段階C単独とTSV全列で一致。GCC Debug 1,710登録は初回のPATH不足ログを保全し、正しいSDKで再開する。公開は全件完走後。 [第7回の統合状況](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8011982381)
+- Cは段階Cの現存凍結入力3,837と一致する非空ログ3,032本を保存し、GitHubから6,869ファイルの全パス・サイズ・SHA-256を照合。不要なCの復元clone、重複ログ、旧ビルドを整理した。Pも別branchで79件を復元後、旧3ビルドを整理。C/Pの対象合計は4,821,803,008 bytes。 [Cの復元と削除](https://github.com/wakairo/NewLang_Evidence/tree/0e042d714592c67e5f5beda1646ad512d76739f5/archive/cycle7) · [Pの復元](https://github.com/wakairo/NewLang_Evidence/blob/629ec4d4475b8faefc98e09d8d8cf472160dc2cc/cycle7/track-p/https-restore-before-cleanup.log)
 
 ## オーナーの決定（変えるときはオーナーに戻す）
 
@@ -26,7 +27,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - サポートするGCCは14.2以降。生成Cに回避策を入れず、版を定める。
 - PRがそろったら、1つずつではなく統合版を先に用意して1回でmergeする。
 - 合格条件は、数や形ではなく、同じ意味の書き方で結果が同じになること（同値関係）で書く。
-- 保全が要るファイルは NewLang_Evidence へ移し、GitHubから復元できる不要なファイルは消す。後回しにしない。
+- 必要な証拠は作業中にも NewLang_Evidence へ適宜保存する。GitHubからの独立復元と記録を済ませて、次に使わない復元可能なコピーを片付ける。
 
 ## 1〜6回目のサイクルから（2026-12-22〜23）
 
