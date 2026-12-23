@@ -1,0 +1,1 @@
+fn main() -> unit { let t = Array<u8,2>{u8(5),u8(6)}; let x = usize(1); let y = usize(7); loan_write(x) { |a| loan_write(y) { |b| swap(a, b) } }; let v = loan_read(t) { |r| read(element(array_span(r), x)) }; assert(v == u8(6)); unit }
