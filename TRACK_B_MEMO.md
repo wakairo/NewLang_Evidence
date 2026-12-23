@@ -68,6 +68,8 @@
 
 以前の C 記録と拒否期待の分母に40件の差があり、旧 C の行別分類は未照合。段階C #2469 の測定は、固定した行順・原本・期待診断で現 main と候補を比較する。 [C が受理した範囲](https://github.com/wakairo/NewLang_Compiler/issues/2465#issuecomment-8009759199)
 
+固定の段階B `f96893d29f792e4d2ddd8089e0e8b0a0f0b9ca0a` でも、現存集合で再実行した4,000行全20列は現 main と一致した。旧報告の拒否期待40件差、目的診断3件差は、同じ現存入力を使ったコンパイラ頭の差では説明できない。旧行別台帳か集計条件の確認が残る。 [段階Bの再測定](https://github.com/wakairo/NewLang_Evidence/tree/199333f667439bc52f6c4f46d79d174b97971c24/archive/cycle7/b-stage-b-replay)
+
 ## 仕事の進め方
 
 - 試作は NewLang_Evidence にpatchと入力だけを置き、Compilerにはpushしない。途中で止まった場所も結果になる。
