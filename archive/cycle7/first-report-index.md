@@ -25,3 +25,5 @@
 - C の公開縮小 R1–R5 は候補で全件 native に到達した。R1 の移転間に別評価がある形、R4 の `Ticket` の関数移転と借用 match などに実装残件がある。独立原本15例の結果は候補を指定して測定する。 [公開縮小例と仕様例の照合](https://github.com/wakairo/NewLang_Compiler/issues/2468#issuecomment-8010959105)
 - 固定の通常関数候補では、元の関数形、直接形、helper 形、中間形の4ソースで実値・解放列の56観測が一致した。全件回帰で専用の所有者引き継ぎを検出して修復し、1,706件と別構成2件が成功した候補で独立測定へ進んだ。Domain 借用の明示引数と中間関数の定義数も記録した。 [通常関数の証拠](c-call-5377f2/README.md) · [借用の計数](c-call-6ff274a/README.md)
 - 最初の通常PR #2470 では必須8件・実16 job がすべて通り、経過6分44秒・runner合計32分45秒だった。直前の main Full は経過36分15秒・runner合計4時間42分21秒。 [PR の固定計測](t-first-pr/README.md) · [main Full の計測](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)
+- 独立Fは、公開された資源解放例の末尾式を等価な明示 Return にすると、固定候補で CHECK の後に C17 生成が止まると確認した。C が同じ2形を再現し、#2470 の採用を保留した。 [F の所見](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8012322998) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/pull/2470#issuecomment-8012368270)
+- 独立Rの固定候補8件は、基線と同じ場所で CHECK に停止した。公開原本による動作確認と、別著者のプログラムが実際に到達した層を別々に記録する。 [固定候補の独立実測](https://github.com/wakairo/NewLang_Compiler/issues/2466#issuecomment-8011975725)

@@ -11,3 +11,5 @@
 | `restore-t-f0ab466` | `f0ab466ff9c3f653c7040366540d0d8e137b27b4` | `4238af2ec723bb17d2832652e7d4e38e032b8462` | 2,936,832 | 104 |
 
 削除予定の合計は9,732,096 bytes・388 paths。保存時の独立復元では、Cの基線4ファイル、Bの現main基線7ファイルと旧頭再測定3ファイル、通常関数の28ファイルと4チェックサム表・索引、Tの通常PR計測2ファイルを照合済み。 [Cの基線](c-baseline/README.md) · [Bの基線](b-join-baseline/README.md) · [Bの旧頭再測定](b-stage-b-replay/README.md) · [通常関数](c-call-5377f2/README.md) · [Tの計測](t-first-pr/README.md)
+
+23:38:45 UTC に5つの一時cloneを削除して不在を確認した。実行直前と直後の空きは11,951,566,848→11,961,294,848 bytes、空き inode は1,554,948→1,555,341。 [削除記録](restore-clone-cleanup.json)
