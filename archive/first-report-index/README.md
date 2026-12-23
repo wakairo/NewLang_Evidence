@@ -35,6 +35,41 @@
 | 判断の変更 | 6段階の計画を、上限の撤廃、直線の操作の縦の1本、合流、の3つに組み替えた。合流の安全性条件の調査を先行させている（#2441） |
 | 測っていないこと | 試作は到達の実績ではない。採用した版では、`insque`／`remque` は型の宣言で止まったまま。関数境界と、全試験は確かめていない |
 
+## 4. 事前に原因で分けたので、1つの機構の修復で効いた（loopでの更新）
+
+2026-12-23 追加。
+
+| 項目 | 内容 |
+|---|---|
+| 初期仮説 | 別々に見える未達の多くは、loopの本体が外側の値を更新できないという1つの原因から来る |
+| 固定した版 | 前：main `151ddf83937110e6eea45694643f671508b76bc8`。後：候補 `3a7df794c4e9dcbba042d9d2f9eeb08287ba65dc` と `f782274a0f2c6ec60069e75c2302f09d52a6bee6`。merge後のmain `6eb45536020b3d93cd18de361227b57c2a517622` でも同じ結果 |
+| 原証拠 | 修復の前の[原因別の分類（B）](https://github.com/wakairo/NewLang_Compiler/issues/2431#issuecomment-7945430674)、[修復の結果（P）](https://github.com/wakairo/NewLang_Compiler/issues/2437#issuecomment-7975042837)。独立R：[固定](https://github.com/wakairo/NewLang_Compiler/issues/2440#issuecomment-7970822882)、[基線](https://github.com/wakairo/NewLang_Compiler/issues/2440#issuecomment-7970896138)、[候補](https://github.com/wakairo/NewLang_Compiler/issues/2440#issuecomment-7977768188)、[mainとGCC 14.2.0での再測定](https://github.com/wakairo/NewLang_Compiler/issues/2448#issuecomment-7981584886)。集計は[到達表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7980257953) |
+| 結果 | 同じ試料99件のうち未達が 86 から 11（P測定）。独立Rの正常系の受理が 1/12 から 11/12、対の一致が 0/6 から 5/6、危険な側だけが止まる組が 1/6 から 5/6。負例の誤受理は 0/6 のまま |
+| 判断の変更 | 「危険な側が拒否された」だけでは安全の証拠にしない。安全な側が通って初めて区別と数える。以前は両方が止まっていた |
+| 測っていないこと | 試料は作った例で、実在のコードでの頻度ではない。IF→MATCHの片側停止は同じ期間に 463 から 481 へ増えた（通過も 356 から 371）。理由は2と同じ |
+
+不一致は、同じ試料IDで次の4つに分けて報告する。#2440 での当てはめは上の到達表にある。
+
+1. 既知の不一致が解消
+2. 既知の成功が退行
+3. 新しく比較可能
+4. 3のうち、新しい不一致
+
+## 5. どの条件が一致すれば、過去の保証結果を再利用できるか
+
+2026-12-23 追加。同じ問いに、逆向きの2つの事例がある。
+
+| 項目 | GCCの誤最適化 | 同じtreeでのCIの二重実行 |
+|---|---|---|
+| 初期仮説 | 生成したCが同じなら、確かめた結果はどのGCCでも成り立つ | tree が同じなら、PRで合格した結果をmainでも使える |
+| 固定した版 | 生成Cは同じ。GCC 12.3、12.4、13.1〜13.3、14.1 で誤り、11.5、12.5、13.4、13.5、14.2、15.3、16.2 で正しい | 過去のmain 89件 |
+| 原証拠 | [Issue](https://github.com/wakairo/NewLang_Compiler/issues/2443)、NewLang_Evidence の branch `claude/project-thread-cbpr6d` の `gcc-pr114207` | [Tの報告](https://github.com/wakairo/NewLang_Compiler/issues/2449#issuecomment-7983518484) |
+| 結果 | 仮説は誤り。sourceが同じでも、compilerの版が違えば値が変わった | treeは89件とも同じ。環境まで照合すると、継承できるのは84件、できないのが4件、判定不能が1件 |
+| 判断の変更 | 生成Cに回避策を入れず、サポートするGCCを14.2以降と定めた。測定にはGCCの実際の版を必ず添える | 省略はせず、判定だけを試す。終える条件は[先に決めた](https://github.com/wakairo/NewLang_Compiler/issues/2449#issuecomment-7983528539) |
+| 測っていないこと | 挙げた版だけの結果。ほかの誤最適化がないとは言えない | 判定は過去のログへの当てはめ。省略してもPRの採否までの時間は縮まない |
+
+共通の答え：source（tree）だけでは足りない。道具の版、設定、検査の集合、実行した環境まで一致し、元の結果までたどれるときに限って再利用できる。
+
 ## 設計例：値の事実の一生（#2430）
 
 次に借用や生存の検査を作るときの型として使う。
