@@ -1,0 +1,2 @@
+fn s(a: ref<write, Array<u8, 3>>, i: usize, x: u8) -> u8 { if (i < usize(3)) { replace(element(array_span(a), i), x) } else { u8(0) } }
+fn main() -> unit { let p = Array<u8, 3>{u8(1), u8(2), u8(3)}; let q = Array<u8, 3>{u8(4), u8(5), u8(6)}; let o = loan_write(p) { |a| s(a, usize(1), u8(7)) }; assert(o == u8(2)); let n = loan_read(p) { |r| read(element(array_span(r), usize(1))) }; assert(n == u8(7)); unit }
