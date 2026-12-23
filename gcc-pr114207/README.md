@@ -60,3 +60,8 @@
 ## 試し方
 
 `run_versions.sh <版>`。Cを `/tmp/v` に置く。`store-lost.c` と `generated.c` は上記のbranchから取る。
+
+## その後
+
+`#pragma` の案は採らなかった。サポートするGCCを14.2以降と定め、古いGCCでは生成Cとcompilerのbuildをエラーで止める（Compiler #2443、PR #2446、main 6eb45536）。
+着手前のmain 151ddf83 で、gcc-13（13.3.0）とgcc-14（14.2.0）の全試験の合否は同じ: `results/ctest-gcc13-gcc14.tsv`。`run` が合格、`fail` が不合格。
