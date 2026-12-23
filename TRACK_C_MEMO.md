@@ -6,7 +6,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - main は [`103c058d`](https://github.com/wakairo/NewLang_Compiler/commit/103c058dc362e74732f79d1f86017387973bcdb5)（[#2461](https://github.com/wakairo/NewLang_Compiler/pull/2461)、必須CIの切替え）。言語実装は `0702ea79`（[#2460](https://github.com/wakairo/NewLang_Compiler/pull/2460)）のまま。
 - `103c058d` のFullは必須8件・全16 jobが成功（attempt 1）。経過36分15秒、合計runner時間4時間42分21秒。[Tの確認](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)。
-- 第7回は [Cの開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8008776421) で着手。モデル設定切替えのため、2026-12-23 21:21 UTCに一時停止を依頼。再開時は担当者のSTOP ACKと各Issueの更新を確認する。第6回までの指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
+- 第7回は [Cの開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8008776421) で着手。モデル設定切替えのため、2026-12-23 21:21 UTCに一時停止を依頼し、PのSTOP ACKを確認済み。再開時は各Issueの更新とローカル保全物を確認する。第6回までの指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)。
 - [第7回の提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8007929420) は採用済み。P #2463（通常関数）、M #2464（仕様照合）、B #2465（助言・既知集合）、独立R #2466、独立F #2467、P #2468（#2416）で追跡する。
 - 必須CIの宿題：次の「`.github/` を変えない普通のPR」で、必須側の所要時間を測り、[#2453](https://github.com/wakairo/NewLang_Compiler/issues/2453) に書く。試行は6構成で5分26秒だった。
 
@@ -74,3 +74,5 @@ RELEASE（合格条件、基線、終わりの条件）→ Rが原本を固定 �
 - 初回Bワーカーは認証エラーで停止した。復元した生成器の4,000件では、以前の公開集計と負例・上限超過の分類に40件の差があると途中報告。元の集計と同一集合と呼ぶための照合は未完了。別Bのソースレビューは完了済み。
 - T #2453 は旧見逃し5件の登録が現行GCCの通常PR選択に含まれると確認済み。検出の再実行は未実施。19/20と35/40は当時の数字のまま。最初の通常実装PRの必須CI計時が残る。
 - 2026-12-23 21:21 UTC、Cはモデル切替え前に通常CLIのCHECK→C17→strict GCC O2/nativeと解放列を再確認した。今回の検証は完走。継続中のサイクルは未完了で、mainへの採用も未実施。
+
+- PのSTOP ACKで、本線worktreeが固定HEADでclean、別の値移転試作は `/workspace/scratch/cycle7-p-transfer` に未コミット3ファイル（+95/−23、未ビルド）として保全されていることを確認。#2468の実装は未着手。開始済みの全件GCC CTestは224件時点で失敗なしを観測後、モデル切替えに合わせてCがSIGINTで停止。全件完走と未実行部分の保証は再開後に確認する。ログは `/workspace/scratch/cycle7-p-evidence/full-gcc-ctest.log`。
