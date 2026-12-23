@@ -6,10 +6,9 @@
 
 - **必須CIの切替え [#2461](https://github.com/wakairo/NewLang_Compiler/pull/2461) がmain `103c058d` に入った。** 通常のPRは候補、main・手動・`ci-full`・`.github/` の変更・変更を特定できない時はFull。必須の8名とrulesetは変えていない。
 - 規則は [Compiler_CI_2453.md](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/Compiler_CI_2453.md)、試験を選んだ理由は [ci/minimum](https://github.com/wakairo/NewLang_Compiler/tree/103c058dc362e74732f79d1f86017387973bcdb5/ci/minimum) が正本。
-- 残り：
-  1. `103c058d` のFullの結果を読む（書いた時点では実行中）。
-  2. 必須側で通常PRの選択が動くのは、次に `.github/` を変えないPRが最初。所要時間を [#2453](https://github.com/wakairo/NewLang_Compiler/issues/2453) に書く。試行は6構成で5分26秒、それまでのFullは最長の子jobが38分。
-  3. Productionの2分割に通常PRの選択を当てた形は、単体試験でだけ確かめた。
+- **第7回の基点 `103c058d` の Full は必須8件、全16 job が成功。** 両 run とも attempt 1。2026-12-23 20:38:10 UTC の workflow 作成から最後の必須チェックまで **36分15秒**、全 job の runner 時間の和は **4時間42分21秒**。Production は経過22分52秒、runner 35分10秒。失敗 job は0件。全2,391 `.nl` の照合は GCC 4.78秒、ASan 32.84秒。 [必須結果と所要時間](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/51432770927) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/51432770974)
+- **通常 PR の登録監査。** 同じ基点で `src/` だけを変えるパス入力に現行の選択を適用。履歴上の5件に対応する既存登録は GCC Debug で5件とも固定枠に入り、短い3件は自動選択でも入る。UBSan と ASan は自動選択で3件。`tests/p1984/` と `tests/p2029/` の変更パスを与えると両構成で残る2登録も追加される。5/5 は登録選択の結果で、採用前の検出実測は19/20と35/40。 [選択の内訳](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8009135703)
+- **最初の通常機能 PR の実測待ち。** 21:15 UTC 時点で #2461 採用後の main 宛て PR は未作成。`ci-full` なし、`.github/` の差分なし、イベントの親と checkout が一致して有効な差分を取得できる機能 PR で、両必須 workflow のログが `PR` と示す同じ固定 HEAD を計測する。開始から必須8件の最終結果までの経過と、子 job を含む runner 時間を記録する。過去の必須外試行は6構成で5分26秒。Production の2分割と通常PRの組み合わせは単体試験で確認済み。 [運用手順](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/Compiler_CI_2453.md)
 - #2449（PRの結果をmainへ引き継ぐ判定）は終了し、codeも消した。
 
 ## #2453 必要十分の最小（2026-12-23 採用）
@@ -25,7 +24,7 @@
 | Tの最初の自己評価 | 30件中30件 | 検出する試験を知って選んだので、独立の証拠にならない |
 | Cが隠した18件 | 10件 | 仕様の組だけでは、実装の内部の境界を拾えない |
 | Tが無作為に作った新しい30件 | 29件 | 全 `.nl` の終了コードと先頭診断の照合が、24件を検出した |
-| Cが `src/` の行から抽選した44件 | 最初の20件中19件、全体40件中35件 | 見逃し5件のうち3件は、0.01秒の試験で拾えた |
+| Cが `src/` の行から抽選した44件 | 最初の20件中19件、全体40件中35件 | 採用前の見逃しは5件。対応する既存登録3件のGCC時間は各0.01秒 |
 
 - **全 `.nl` の照合（`corpus.tsv`）が最も安くて強い。** GCCで約4秒、ASanで約45秒。ただし生成Cの値は見ないので、値はnativeの試験が担う。
 - **成績は、試験を足す前の数字で書く。** 足した後の「全部検出」は育成の結果で、検出力ではない。
