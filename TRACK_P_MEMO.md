@@ -1,5 +1,70 @@
 # Track P メモ
 
+## 現在地と次の仕事（2026-12-23 時点）
+
+Compilerのmainは [`103c058d`](https://github.com/wakairo/NewLang_Compiler/commit/103c058dc362e74732f79d1f86017387973bcdb5)。言語実装は、6回目のサイクルの統合版 [#2460](https://github.com/wakairo/NewLang_Compiler/pull/2460)（main `0702ea79`）から変わっていない。以降の5節は、この版までの振り返りの追記。
+
+- **次の本線の候補：`ptr`、Domain、Allocationを引数に取る普通の関数。** muslの `insque`／`remque` は、直接書けばnativeまで通り、関数にすると `P8-SIGNATURE-PRECISION` で止まる。 [Cの順序](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7993781736)
+- 着手は、Cの次のRELEASEを待つ。
+- 残り：[#2416](https://github.com/wakairo/NewLang_Compiler/issues/2416) のR1・R4・N4、IF／MATCHで行き先が変わるリンク（[#2456](https://github.com/wakairo/NewLang_Compiler/issues/2456) の試作が下敷き）、loopでリストを歩く形、`ptr_from_ref` で作る局所変数のノード。無関係なloopを前に足すと古い専用経路のloopが `P3-INTERNAL` で止まる問題もある。
+
+## #2458 段階B（自己参照ノードの形）の振り返り（2026-12-23 採用）
+
+ノードのfieldの順序・型・個数・名前、リンクの本数に依存せず、宣言からnativeまで通るようにした。Cの基線は 0/26 から 26/26。独立Rの新しい原本では、同値の対が 0/12 から 12/12、誤受理と退行は0件。 [#2458](https://github.com/wakairo/NewLang_Compiler/pull/2458) · [独立R](https://github.com/wakairo/NewLang_Compiler/issues/2457#issuecomment-7990185811) · [道具と結果](https://github.com/wakairo/NewLang_Evidence/tree/15ea87ceb44af73097cac3fe1e4c7c4a9d91cca4/p2429/stage-b)
+
+1. **決まった形の経路を広げず、普通の経路へ載せる。** 「2本リンク用」を足すと、次の形でまた止まる。リンクを持つstructを普通のCopy積として読むと、形・並び・本数・別の型へのリンクが、個別の実装なしで通った。
+2. **既存の決まった形の経路は残し、先に試して、答えが無いときだけ普通の経路で読む。** 既存のnativeを落とさずに広げられる。ただし、先の経路が宣言そのものを断ったときは、後の経路の診断を出す。先の診断は利用者の役に立たない。
+3. **「行き先が不明」と「この腕には来ない」を分ける。** 腕に来ないときだけ、仮の行き先を作り、腕の終わりで消す。仮の行き先に印を付けないと、Domainの不一致や、入れ子での内部エラーになった。省ける検査の範囲は [Mの回答](https://github.com/wakairo/NewLang_Compiler/issues/2429#issuecomment-7987870230) に従う。
+4. **同じ形のまま順番・改名・無関係な宣言だけを変え、判定が同じかを見る試験は安い。** 評価器が要らず、名前や並びへの依存を数十秒で洗い出せる。既存の `.nl` 全部のfield名を機械的に変えるだけでも効く。
+5. **負例は、別の理由で先に止まりやすい。** 「二重の解放」のつもりの例が、同じ名前を2回束縛したことで止まっていた。診断の種類ごとに数えると気付く。
+6. **生成器に無い宣言を、公開の前に10件ほど手で試す。** 入れ子のstruct、互いに指す2つの型、4本以上のリンクなど。乱数は、生成器が知っている形しか作らない。
+7. **compilerの出力や診断を一時fileに置かず、入力は1回だけ読む。** 一時fileだと、書込みを制限する試験（p990、p1062など）で診断が消える。入力を2回開くと、標準入力からの読取りが壊れる。
+
+## #2459 小さい言語制限の振り返り（2026-12-23 採用）
+
+別々の確保にある値の `swap`、`take` の2つの結果、`break` する腕での解放、loopの `m8`〜`m64` のparameterを直した。 [#2459](https://github.com/wakairo/NewLang_Compiler/pull/2459) · [道具](https://github.com/wakairo/NewLang_Evidence/tree/30644eb15368d686b97e75d4d35bc41aa21bd43f/p2455)
+
+- **手で書いた例が全部通った後に、乱数の例が停止を4種類見つけた。** 「場所を使い直した後の分岐」のような組合せは、手では出にくい。
+- **停止の原因は、依頼に書かれた見立てと違うことがある。** `P14-LOOP-STATE` は確保が原因と見られていたが、条件は2つあり、どちらも確保ではなかった。1つはloopのparameterの剰余型、もう1つは外側に保存したpointer。後者はCHECKまでで、nativeには届いていない。
+- **負例の条件は、仕様で確かめてから拒否する。** 「同じ場所を2つのwriteで借りる」swapは、§17.4では正しい書き方だった。拒否せず正例にし、Cに裁定を求めた。
+- **全 `.nl` の文の区切りごとに無関係なloopを足す道具**（`ins.py`、約45秒）は、隠れた前提を見つけやすい。
+
+## #2447／#2429 段階A（複数の確保）の振り返り（2026-12-23 採用）
+
+確保の個数とloopの中かどうかで決まる専用の上限を外した。統合版は [#2452](https://github.com/wakairo/NewLang_Compiler/pull/2452)（main `edda6c4c`）。
+
+**先に自分への訂正。** 公開時は「数、並べ方、loopの中かどうかで受理が変わらない」と書いた。独立Rで確かめられたのは「数」だけで、正例は18件中5件しか通らなかった。C側の例では57/65だった。**自作の例は易しい側に偏る。到達を言うときは、独立Rの数字を使う。** この18件は、段階Bと #2459 の後に17件になった。
+
+1. **乱数の生成器の材料は、型の「登録のされ方」で選ぶ。** u8とstructだけで700件が全部通った後、既存の試験1本が `usize` への確保の誤りを見つけた。`usize` はlayoutが確保のときに初めて決まるので、別の道を通る。型を足すと、loopの側にも同じ原因の誤りが見つかった。
+2. **「安全だが上限超え」の負例は、正例へ書き換えるときに期待値を手で書く。** 要求と解放の順番を先に紙で決めてから流すと、試験が実装の写しにならない。
+3. **検査時間は、数だけでなく分岐との積で測る。** 確保16個は0.2秒でも、分岐と呼出しが多い乱数の例は10秒だった。原因は、分岐ごとの全体の再検証だった。まとめて0.8秒にした。
+4. **全CTestは2周を見込む。** 受理を広げる変更は、1周目で古い期待が必ず落ちる。`node_join_test.c` のようなC言語の試験の中の例は、`.nl` の前後比較に出ない。
+
+## #2437／#2435 普通のloopと値の証明の振り返り（2026-12-23 採用）
+
+普通のloopで外側の場所を更新し、structとsumを持ち回れるようにした（[#2444](https://github.com/wakairo/NewLang_Compiler/pull/2444)）。続けて #2435 の残り3件と、途中のreturnで配列の中身が違う形を直した（[#2445](https://github.com/wakairo/NewLang_Compiler/pull/2445)）。統合版 [#2446](https://github.com/wakairo/NewLang_Compiler/pull/2446) でmain `6eb45536` に採用。独立Rの誤受理、値の不一致、退行は0件。修復は、試験の時間の上限1回だけ。
+
+**効いたこと**
+
+- **規則を1つにしてから書いた。** 「周回の先頭には、入口とすべてのcontinueが示す事実だけを残す」。更新先の種類（変数、フィールド、sum、参照先、配列）ごとの分岐を作らずに済み、配列だけにあった「借りているのは1つ」の仮定も消えた。
+- **同じ本体を8種の置き場所で書いて比べた**（`loopfuzz.py`）。置き場所で受理が分かれれば、規則が置き場所に依存している。値の違いも1件見つかり、原因はGCCの既知の不具合（PR114207）だった。以後、サポートするGCCは14.2以降になった。
+- **負例は、どの検査で止まったかをmainと並べた。** 拒否された事実だけでは、危険な例が目的の検査まで届いたかわからない。
+
+**次に変えること**
+
+- **確保失敗の注入試験の時間を、公開前にCIの実測から見積もる。** 本体の検査が2回になると、この種の試験は約3倍に伸びる。手元のASanでは一部だけを測り、`p2377_write_rollback` を見落として必須CIを1回落とした。mainのCIログの全試験に倍率を掛ければ、手元で全部を流さなくても洗い出せる（`compare.py`）。
+- **変わった関数を呼ぶ古い試験を先に探す。** `.nl` の前後比較は、Pythonが作る例を含まない。`p2300`、`p2290`、`p5_integer_conversion` は全CTestで初めて見つかった。
+- **古い試験が期待する診断は、正しいとは限らない。** `P3-UNKNOWN-CALLEE` を期待する試験が、誤診断を固定していた。
+
+## 公開前の手順と道具（2026-12-23 時点）
+
+- **受理を広げるPRは、公開の前に手元で全件を流す。** 通常PRの必須CIは候補だけになり、古い試験の失敗が見えない。段階Bでは1周目に27件落ち、内訳は古い期待14件、自分の誤り11件、環境2件だった。`corpus.tsv` を変えたら、行数と理由をPR本文に書く。 [規則](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/Compiler_CI_2453.md)
+- 順番は、全 `.nl` の前後比較（約15秒）、乱数と独立評価器、compiler自身のASan、全CTest。全CTestは約1,700件、4コアで18〜25分。
+- CTestは、`gcc`・`cc`・`g++` を14.2以降へ向けたリンクをPATHの先頭に置いて流す。中で `gcc` を直接呼ぶ試験がある。`newlangc` だけでなく全targetを作り直す。
+- 環境が原因の失敗は2件：`p694_named_output`（rootだと落ちる）と `p1544_native`（ClangのUBSanランタイムが要る）。
+- 停止の原因は、`src/` の写しで関門を1つだけ外して比べると切り分けられる。写しと結果は本体の外に置く。
+- 道具：[p2430](https://github.com/wakairo/NewLang_Evidence/tree/15ea87ceb44af73097cac3fe1e4c7c4a9d91cca4/p2430/tools)（前後比較、乱数、ASan）、[p2437](https://github.com/wakairo/NewLang_Evidence/tree/15ea87ceb44af73097cac3fe1e4c7c4a9d91cca4/p2437)（loop、試験時間の見積り）、[p2429](https://github.com/wakairo/NewLang_Evidence/tree/15ea87ceb44af73097cac3fe1e4c7c4a9d91cca4/p2429)（確保、ノード）、[p2455](https://github.com/wakairo/NewLang_Evidence/tree/30644eb15368d686b97e75d4d35bc41aa21bd43f/p2455)（swap・take・break、縮小）。
+
 ## #2404／#2406・#2407 の振り返り（2026-12-21 採用）
 
 退出・合流の #2407 と、商・剰余の結果値域の #2406 を同じ基点から別々に実装し、公開後に各1巡修復した。最終 HEAD は `0320b46` と `52b9d85`。C が統合 #2408 の必須 CI 8/8 を確認し、同じ tree を main `a892bbd` に採用した。ACTUAL から約2時間14分、最後の P HANDOFF から約1時間04分。 [ACTUAL](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7905189275) · [C PASS](https://github.com/wakairo/NewLang_Compiler/pull/2408#issuecomment-7908247568) · [採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2404#issuecomment-7908298725)
