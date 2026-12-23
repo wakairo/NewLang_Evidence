@@ -1,0 +1,637 @@
+diff --git a/src/c17_grant_internal.h b/src/c17_grant_internal.h
+index 0a24addf..044fc45b 100644
+--- a/src/c17_grant_internal.h
++++ b/src/c17_grant_internal.h
+@@ -197,10 +197,14 @@ static bool grant_link_match(GrantEmitter *e, const NLCheckedFragment *f,
+ {
+     const NLSemanticContext *c = f->context;
+     const NLCheckedNodeView *input = nl_checked_node_view(f, n->initializer);
++    /* PROTO #2456: an arm has its own node numbers, so its t<id> can hide the
++     * result of this choice. Give the result a name that no arm can use. */
++    size_t out = 0;
+     if (!e->repr || !input || !grant_link_type(c, input->type) ||
+         n->terminates || n->borrowed_match || n->item_count != 2 ||
+         n->first_item || !grant_node(e, f, n->initializer) ||
+-        !grant_type(e, c, n->type) || !grant_put(e, " t%zu;\n", id))
++        !(out = e->used) || !grant_type(e, c, n->type) ||
++        !grant_put(e, " choice%zu;\n", out))
+         return false;
+     for (size_t k = 0; k < 2; k++) {
+         const NLCheckedFragment *arm = nl_checked_match_arm(f, id, k);
+@@ -215,11 +219,44 @@ static bool grant_link_match(GrantEmitter *e, const NLCheckedFragment *f,
+                                        grant_locator(e), a->symbol,
+                                        n->initializer, a->symbol))) ||
+             !grant_node(e, arm, a->initializer) ||
+-            !grant_put(e, "t%zu=", id) || !grant_value(e, arm, a->initializer) ||
++            !grant_put(e, "choice%zu=", out) ||
++            !grant_value(e, arm, a->initializer) ||
+             !grant_put(e, ";\n}\n"))
+             return false;
+     }
+-    return grant_put(e, "(void)t%zu;\n", id);
++    return grant_type(e, c, n->type) &&
++           grant_put(e, " t%zu=choice%zu; (void)t%zu;\n", id, out, id);
++}
++
++/* PROTO #2456: both arms of an IF run in the grant world of their parent. */
++static bool grant_if(GrantEmitter *e, const NLCheckedFragment *f,
++                     NLCheckedNodeId id, const NLCheckedNodeView *n)
++{
++    const bool value = n->result_count == 1;
++    size_t out = 0;
++    if (!e->repr || n->terminates || n->normal_arms != 2 ||
++        !grant_node(e, f, n->initializer) ||
++        !(out = e->used) ||
++        (value && (!grant_type(e, f->context, n->type) ||
++                   !grant_put(e, " choice%zu;\n", out))))
++        return false;
++    for (size_t k = 0; k < 2; k++) {
++        const NLCheckedFragment *arm = nl_checked_if_arm(f, id, k);
++        const NLCheckedNodeView *a =
++            arm ? nl_checked_node_view(arm, nl_checked_root(arm)) : NULL;
++        if (!a || a->kind != NL_CHECKED_IF_ARM || a->terminates ||
++            !grant_put(e, k ? "if(!t%zu){\n" : "if(t%zu){\n",
++                       n->initializer) ||
++            !grant_node(e, arm, a->initializer) ||
++            (value && (!grant_put(e, "choice%zu=", out) ||
++                       !grant_value(e, arm, a->initializer) ||
++                       !grant_put(e, ";\n"))) ||
++            !grant_put(e, "}\n"))
++            return false;
++    }
++    return !value ||
++           (grant_type(e, f->context, n->type) &&
++            grant_put(e, " t%zu=choice%zu; (void)t%zu;\n", id, out, id));
+ }
+ 
+ static bool grant_match(GrantEmitter *e, const NLCheckedFragment *f,
+@@ -325,6 +362,8 @@ static bool grant_node(GrantEmitter *e, const NLCheckedFragment *f,
+     switch (n->kind) {
+     case NL_CHECKED_MATCH:
+         return grant_match(e, f, id, n);
++    case NL_CHECKED_IF:
++        return grant_if(e, f, id, n);
+     case NL_CHECKED_STATEMENT:
+         return grant_node(e, f, init);
+     case NL_CHECKED_BLOCK: {
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index 6d71c958..8b6d24d1 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -46,6 +46,30 @@ bool nl_proto_link2(const NLSemanticContext *c, NLTypeId type)
+             getenv("NL_PROTO_ALL"));
+ }
+ 
++/* PROTO #2456: ptr<Node> and Option<ptr<Node>> of a prototype node. */
++bool nl_proto_node_ptr(const NLSemanticContext *c, NLTypeId type)
++{
++    return type && type <= c->type_count &&
++           c->types[type - 1].view.kind == NL_TYPE_PTR &&
++           nl_proto_link2(c, c->types[type - 1].view.target);
++}
++
++bool nl_proto_link(const NLSemanticContext *c, NLTypeId type)
++{
++    return type && type <= c->type_count &&
++           c->types[type - 1].view.kind == NL_TYPE_SUM &&
++           nl_proto_node_ptr(c, c->types[type - 1].option_target);
++}
++
++/* PROTO #2456: a link whose variant differs between the joined edges. It
++ * keeps one fact for every target that a Some edge can have. */
++bool nl_proto_joined_link(const NLSemanticContext *c, NLSemanticValueView v)
++{
++    return nl_proto_link(c, v.type) && !v.variant && !v.sum_payload &&
++           v.reference_count && v.dependencies == NL_DEPENDENCY_FREE &&
++           !v.value_dependency_count && !v.field_count;
++}
++
+ bool nl_semantic_recursive_local_type(const NLSemanticContext *c, NLTypeId type)
+ {
+     return c != NULL && nl_recursive_local_type(c, type);
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 22c74211..bd6ebbe3 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -1207,8 +1207,8 @@ static bool origin_validate(const NLCheckedFragment *root,
+      * any child endpoint selected by the mutable view. */
+     for (size_t i = 0; i < o->count; ++i) {
+         const HSite *p = site_at(o, i);
+-        const NLCheckedFragment *expected =
+-            i == 0 ? first_site_owner : site_at(o, i - 1)->edges[1].child;
++        /* PROTO #2456: trials in a row or in an IF arm have other parents. */
++        const NLCheckedFragment *expected = i == 0 ? first_site_owner : p->parent;
+         if (!p->complete || p->released || p->parent != expected)
+             return false;
+         for (size_t j = 0; j < 2; ++j) {
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index f9df94c4..7c11f708 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -194,6 +194,9 @@ typedef struct Check {
+     NLCheckStatus status;
+     NLCheckDiagnostic diagnostic;
+     BodyDiagnosticOrigin diagnostic_origin;
++    /* PROTO #2456: identities that both sides of the current join share. */
++    bool link_join;
++    size_t link_incarnations, link_places;
+ } Check;
+ 
+ /* A failed control snapshot owns the diagnostic and its expression origin. */
+@@ -581,6 +584,13 @@ static bool reference_fact_live(Check *check, NLValueId value,
+     NLSemanticContext *const c = check->context;
+     const NLSemanticValueView v = c->values[value - 1];
+     const NLSemanticTypeView type = c->types[v.type - 1].view;
++    /* PROTO #2456: a joined edge kept only that this target has ended. */
++    if (fact.provenance == NL_PROVENANCE_INVALID && !fact.place &&
++        nl_proto_node_ptr(c, v.type)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, span, "P3-STALE-POINTER",
++             "a joined pointer can name a node that ended before the join");
++        return false;
++    }
+     if (fact.provenance == NL_PROVENANCE_UNKNOWN || fact.place == 0 ||
+         fact.place > c->place_count) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
+@@ -4025,13 +4035,15 @@ static bool ref_field_selection(Check *check, const NLSyntaxView *s,
+              "projection requires an ordinary scoped completed H root ref");
+         return false;
+     }
+-    if (!concrete_ref(check, b.value, s->span) ||
++    if ((!nl_proto_link2(c, t.target) &&
++         !concrete_ref(check, b.value, s->span)) ||
+         !reference_live(check, b.value, s->span))
+         return false;
+     const NLSemanticValueView v = c->values[b.value - 1];
+     if (!host(check, nl_fixed_dependencies(c), s->span))
+         return false;
+-    const NLSemanticPlaceView p = c->places[v.reference.place - 1];
++    const NLSemanticPlaceView p =
++        c->places[nl_sem_ref_fact(v, 0).place - 1];
+     if (!p.independent_root || p.parent_aggregate != 0 || p.parent_sum != 0 ||
+         (!product && (!p.placement.region || !p.governing_domain ||
+                       !c->regions[p.placement.region - 1].view.live ||
+@@ -4097,7 +4109,7 @@ static bool ref_field_selection(Check *check, const NLSyntaxView *s,
+                             .nominal = t.target,
+                             .type = f.type,
+                             .index = index,
+-                            .parent = v.reference.place,
++                            .parent = nl_sem_ref_fact(v, 0).place,
+                             .child = child,
+                             .parent_incarnation = p.incarnation,
+                             .child_incarnation = f.incarnation,
+@@ -4118,6 +4130,8 @@ static NLCheckedNodeId field_ref(Check *check, const NLSyntaxView *s,
+     if (!ref_field_selection(check, s, scalar_read, &field, &parent) ||
+         conflicts(check, field.child, PLACE_ACCESS, parent, s->span))
+         return 0;
++    if (c->values[parent - 1].reference_count && !scalar_read)
++        return concrete_ref(check, parent, s->span); /* PROTO: read only */
+     /* Copy exactly the parent's dependency evidence. Fixed projection changes
+      * the referent site/type, not scope, permission or authority. Ordinary refs
+      * do not implicitly depend on the mutable current ValueFact. */
+@@ -4126,8 +4140,22 @@ static NLCheckedNodeId field_ref(Check *check, const NLSyntaxView *s,
+         compound(check, NL_TYPE_REF, field.type, field.access, false, s->span);
+     if (projected.type == 0)
+         return 0;
++    if (projected.reference_count) /* PROTO #2456 */
++        for (size_t i = 0; i < projected.reference_count; ++i) {
++            const NLPlaceId child =
++                c->places[projected.references[i].place - 1]
++                    .fixed_fields[field.index];
++            if (!nl_fixed_live(c, child) ||
++                conflicts(check, child, PLACE_ACCESS, parent, s->span))
++                return 0;
++            projected.references[i].place = child;
++            projected.references[i].incarnation =
++                c->places[child - 1].incarnation;
++        }
++    else {
+     projected.reference.place = field.child;
+     projected.reference.incarnation = field.child_incarnation;
++    }
+     const NLCheckedNodeId arg =
+         binding_argument(check, field.base, 0, s->data.field_designator.base,
+                          s->data.field_designator.base);
+@@ -4147,7 +4175,7 @@ static NLCheckedNodeId field_ref(Check *check, const NLSyntaxView *s,
+                           .argument_count = 1,
+                           .field = field,
+                           .has_reference_result = true,
+-                          .reference_result = projected.reference,
++                          .reference_result = nl_sem_ref_fact(projected, 0),
+                           .lifetime_place = field.parent,
+                           .lifetime_incarnation = field.parent_incarnation,
+                           .lifetime_domain = root.governing_domain,
+@@ -4273,6 +4301,13 @@ static NLCheckedNodeId unchecked_link_read(Check *check, const NLSyntaxView *s,
+     return id;
+ }
+ 
++typedef struct {
++    const NLSemanticContext *world;
++    NLValueId value;
++} CopyIncoming;
++static NLValueId join_copy_packages(Check *, const CopyIncoming *, size_t,
++                                    NLSourceSpan);
++
+ static NLCheckedNodeId link_read(Check *check, const NLSyntaxView *s,
+                                  const NLSyntaxView *operand)
+ {
+@@ -4296,7 +4331,25 @@ static NLCheckedNodeId link_read(Check *check, const NLSyntaxView *s,
+               s->span))
+         return 0;
+     NLValueId copy = 0;
+-    if (!host(check, nl_sem_copy_value(c, ref.field.old_value, &copy), s->span))
++    const NLSemanticValueView from = c->values[ref.results[0].value - 1];
++    if (from.reference_count) { /* PROTO #2456: any candidate is read */
++        CopyIncoming incoming[NL_SEMANTIC_MAX_REF_ALTERNATIVES];
++        for (size_t i = 0; i < from.reference_count; ++i)
++            incoming[i] = (CopyIncoming){
++                c, c->places[from.references[i].place - 1].current_value};
++        const Check outer = *check;
++        check->link_join = true;
++        check->link_incarnations = c->last_incarnation;
++        check->link_places = c->place_count;
++        copy = join_copy_packages(check, incoming, from.reference_count,
++                                  s->span);
++        check->link_join = outer.link_join;
++        check->link_incarnations = outer.link_incarnations;
++        check->link_places = outer.link_places;
++        if (!copy)
++            return 0;
++    } else if (!host(check, nl_sem_copy_value(c, ref.field.old_value, &copy),
++                     s->span))
+         return 0;
+     end_temporary(check, ref.results[0].value);
+     const NLCheckedNodeId id =
+@@ -8612,10 +8665,6 @@ static bool closed_copy_arm_frame(const NLSemanticContext *,
+ static bool matched_package(const NLSemanticContext *, NLValueId, NLValueId,
+                             NLValueId, bool *, size_t);
+ 
+-typedef struct {
+-    const NLSemanticContext *world;
+-    NLValueId value;
+-} CopyIncoming;
+ 
+ /* The arms of a MATCH, or the edges that meet at the head of a loop. */
+ enum {
+@@ -8778,6 +8827,18 @@ static NLValueId alternative_payload(Check *check, NLValueId sum,
+         c->values[sum - 1].variant
+             ? 0
+             : c->values[sum - 1].payload_bounds[variant - 1];
++    if (variant == 2 && nl_proto_joined_link(c, c->values[sum - 1])) {
++        NLSemanticValueView may = c->values[sum - 1]; /* PROTO #2456 */
++        NLSemanticValueView ptr = {.type = type,
++                                   .reference_count = may.reference_count};
++        memcpy(ptr.references, may.references, sizeof(ptr.references));
++        if (ptr.reference_count == 1) {
++            ptr.reference = ptr.references[0];
++            ptr.reference_count = 0;
++            ptr.references[0] = (NLReferenceFacts){0};
++        }
++        return new_value(check, ptr, span);
++    }
+     const NLValueId payload = unknown_product_member(check, type, span, 0);
+     if (!payload)
+         return 0;
+@@ -8786,6 +8847,83 @@ static NLValueId alternative_payload(Check *check, NLValueId sum,
+                                                                       : 0;
+ }
+ 
++/* PROTO #2456: numbers issued after the fork mean nothing outside their edge.
++ * Keep an identity that is older than the fork, whether or not it is alive.
++ * Reduce a younger one to "ended" or "unknown". */
++static NLReferenceFacts link_candidate(const Check *check,
++                                       const NLSemanticContext *world,
++                                       NLReferenceFacts f)
++{
++    if (getenv("NL_PROTO_NAIVE")) /* mutant: trust the edge's numbers */
++        return f;
++    if (f.provenance == NL_PROVENANCE_INVALID)
++        return (NLReferenceFacts){.provenance = NL_PROVENANCE_INVALID};
++    if (!check->link_join || f.provenance != NL_PROVENANCE_VALID || !f.place ||
++        f.place > world->place_count || !f.incarnation)
++        return (NLReferenceFacts){0};
++    if (f.incarnation <= check->link_incarnations)
++        return f.place <= check->link_places ? f : (NLReferenceFacts){0};
++    const NLSemanticPlaceView p = world->places[f.place - 1];
++    const bool alive = nl_fixed_live(world, f.place) &&
++                       p.incarnation == f.incarnation;
++    return (NLReferenceFacts){.provenance = alive ? NL_PROVENANCE_UNKNOWN
++                                                  : NL_PROVENANCE_INVALID};
++}
++
++static NLValueId join_links(Check *check, const CopyIncoming *incoming,
++                            size_t count, NLSourceSpan span)
++{
++    NLSemanticContext *c = check->context;
++    const NLTypeId type =
++        incoming[0].world->values[incoming[0].value - 1].type;
++    const bool link = nl_proto_link(c, type);
++    NLSemanticValueView may = {
++        .type = link ? c->types[type - 1].option_target : type};
++    size_t none = 0, some = 0;
++    for (size_t e = 0; e < count; ++e) {
++        const NLSemanticContext *w = incoming[e].world;
++        NLSemanticValueView v = w->values[incoming[e].value - 1];
++        if (link && v.variant == 1) {
++            ++none;
++            continue;
++        }
++        some += !link || v.variant == 2;
++        if (link && v.variant == 2)
++            v = w->values[v.sum_payload - 1];
++        for (size_t i = 0; i < nl_sem_ref_count(v); ++i)
++            if (!ref_alternative(check, &may,
++                                 link_candidate(check, w, nl_sem_ref_fact(v, i)),
++                                 span))
++                return 0;
++    }
++    if (none == count)
++        return new_value(check,
++                         (NLSemanticValueView){.type = type, .variant = 1},
++                         span);
++    if (some != count) {
++        may.type = type; /* variant unknown, one fact for every Some edge */
++        return new_value(check, may, span);
++    }
++    if (may.reference_count == 1) {
++        may.reference = may.references[0];
++        may.reference_count = 0;
++        may.references[0] = (NLReferenceFacts){0};
++    }
++    const NLValueId payload = new_value(check, may, span);
++    if (!link || !payload)
++        return payload;
++    const NLValueId sum = new_value(
++        check,
++        (NLSemanticValueView){
++            .type = type, .variant = 2, .sum_payload = payload},
++        span);
++    if (sum) {
++        c->values[payload - 1].carrier = NL_CARRIER_SUM;
++        c->values[payload - 1].sum_owner = sum;
++    }
++    return sum;
++}
++
+ /* Each package was verified in its own world. Import the facts that all
+  * incoming edges agree on, without carrying branch-local IDs across them. */
+ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
+@@ -8793,6 +8931,9 @@ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
+ {
+     const NLSemanticValueView *first =
+         &incoming[0].world->values[incoming[0].value - 1];
++    if (nl_proto_link(check->context, first->type) ||
++        nl_proto_node_ptr(check->context, first->type))
++        return join_links(check, incoming, count, span);
+     NLSemanticValueView value = {.type = first->type,
+                                  .field_count = first->field_count};
+     CopyIncoming members[COPY_JOIN_EDGES];
+@@ -8898,6 +9039,16 @@ static bool changed_copy_tree(const NLSemanticContext *entry,
+     return true;
+ }
+ 
++static bool proto_root_package(const NLSemanticContext *c, NLTypeId type,
++                               NLValueId id, NLPlaceId place)
++{
++    NLSemanticValueView v;
++    return nl_ordinary_copy_package(c, type, id, place, 0) ||
++           (nl_proto_link2(c, type) && nl_semantic_value_view(c, id, &v) &&
++            v.type == type && v.carrier == NL_CARRIER_PLACE &&
++            v.owner_place == place && v.dependencies == NL_DEPENDENCY_FREE);
++}
++
+ static bool changed_copy_root(const Check *check, const NLSemanticContext *edge,
+                               NLPlaceId place, bool *updates,
+                               enum IfPrefixValue *values)
+@@ -8930,10 +9081,8 @@ static bool changed_copy_root(const Check *check, const NLSemanticContext *edge,
+         !same_place_frame(before, after) ||
+         after.current_value <= entry->value_count ||
+         after.current_fact <= entry->last_value_fact ||
+-        !nl_ordinary_copy_package(entry, before.type, before.current_value,
+-                                  place, 0) ||
+-        !nl_ordinary_copy_package(edge, after.type, after.current_value, place,
+-                                  0))
++        !proto_root_package(entry, before.type, before.current_value, place) ||
++        !proto_root_package(edge, after.type, after.current_value, place))
+         return false;
+     values[before.current_value - 1] = IF_DISPLACED;
+     if (!product) {
+@@ -9040,6 +9189,21 @@ static bool ordinary_copy_arm_post(const Check *check,
+         for (size_t j = 0; j < entry->place_count; ++j)
+             held[j] |= nl_fixed_contains(entry, i + 1, j + 1);
+     }
++    /* PROTO #2456: a changed link is joined as one unit with its payload. */
++    for (size_t i = 0; i < entry->place_count; ++i) {
++        const NLSemanticPlaceView before = entry->places[i];
++        if (!before.live || !before.parent_aggregate ||
++            !nl_proto_link(entry, before.type) ||
++            same_current_place(before, edge->places[i]))
++            continue;
++        const NLSemanticValueView old =
++            entry->values[before.current_value - 1];
++        if (!matched_package(entry, before.current_value, 0,
++                             old.aggregate_owner, consumed, 0))
++            return false;
++        for (size_t j = 0; j < entry->place_count; ++j)
++            held[j] |= nl_fixed_contains(entry, i + 1, j + 1);
++    }
+     bool ended[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     for (size_t i = 0; i < entry->place_count; ++i) {
+         const NLSemanticPlaceView before = entry->places[i],
+@@ -10178,7 +10342,10 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     bool opaque = false;
+     bool updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     bool ordinary = product;
+-    if (counts[0] != 0 && pointer) {
++    const bool link_value = /* PROTO #2456 */
++        !returning && counts[0] != 0 &&
++        (nl_proto_link(c, types[0]) || nl_proto_node_ptr(c, types[0]));
++    if (counts[0] != 0 && pointer && !link_value) {
+         pointer_prefix = same_prefix_ptr(c, post, results);
+         if (pointer_prefix == 0) {
+             if (returning || check->ptr_value_demand != syntax ||
+@@ -10203,7 +10370,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         }
+     }
+     NLValueId identity = 0;
+-    if (counts[0] != 0 && !copying && !product && !reference && !pointer) {
++    if (counts[0] != 0 && !copying && !product && !reference && !pointer &&
++        !link_value) {
+         if (results[0].value == 0 || results[0].value != results[1].value ||
+             results[0].value > c->value_count ||
+             post[0]->values[results[0].value - 1].dependencies !=
+@@ -10224,22 +10392,27 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         }
+     }
+     bool ended = false;
++    check->link_join = true;
++    check->link_incarnations = c->last_incarnation;
++    check->link_places = c->place_count;
+     if (!end_common_originals(check, post, 2, identity, &ended, syntax->span))
+         return 0;
+     NLPlaceId updated = 0;
+     if (!returning && !field_join_root &&
+-        (product || nl_ordinary_copy_member_type(c, types[0]))) {
++        (product || link_value ||
++         nl_ordinary_copy_member_type(c, types[0]))) {
+         const size_t frames =
+             normal_edge_frames(check, post, 2, 0, updates, &updated);
+-        ordinary |= frames == 2 && updated;
+-        if (product && frames != 2) {
++        ordinary |= frames == 2 && (updated || link_value);
++        if ((product || link_value) && frames != 2) {
+             if_precision(check, syntax->span);
+             return 0;
+         }
+     }
+     for (size_t i = 0; i < 2; ++i) {
+         if (ordinary) {
+-            if (counts[0] && (results[i].type != types[0] ||
++            if (counts[0] && !link_value &&
++                             (results[i].type != types[0] ||
+                               !nl_ordinary_copy_package(
+                                   post[i], types[0], results[i].value, 0, 0))) {
+                 if_precision(check, syntax->span);
+@@ -10312,9 +10485,11 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         const CopyIncoming incoming[] = {{post[0], results[0].value},
+                                          {post[1], results[1].value}};
+         if (output == 0 ||
+-            !join_bounds(check, output, incoming, 2, syntax->span))
++            (!link_value &&
++             !join_bounds(check, output, incoming, 2, syntax->span)))
+             return 0;
+     }
++    check->link_join = false;
+     if (opaque) {
+         if (!host(check, nl_h_unchecked_prepare(check->artifact), syntax->span))
+             return 0;
+@@ -14197,6 +14372,9 @@ static bool join_normal_arms(Check *check, NLCheckedNodeId id,
+         result[edges++] = root->results[0];
+     }
+     bool changed = false, updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
++    check->link_join = true;
++    check->link_incarnations = c->last_incarnation;
++    check->link_places = c->place_count;
+     if (!same_outer_availability(check, post, edges, span) ||
+         !end_common_originals(check, post, edges, 0, &changed, span))
+         return false;
+@@ -14234,6 +14412,7 @@ static bool join_normal_arms(Check *check, NLCheckedNodeId id,
+             (!imported && !join_bounds(check, joined, incoming, edges, span)))
+             return false;
+     }
++    check->link_join = false;
+     if (match->input)
+         end_temporary(check, match->input);
+     NLCheckedNodeView *node = view(check, id);
+@@ -14977,7 +15156,8 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         return 0;
+     }
+     if (c->types[type - 1].view.kind != NL_TYPE_SUM ||
+-        (!value.variant && !nl_ordinary_sum_unknown(c, value))) {
++        (!value.variant && !nl_ordinary_sum_unknown(c, value) &&
++         !nl_proto_joined_link(c, value))) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+              "P9-MATCH-PRECISION",
+              "function match requires a concrete registered sum value");
+@@ -17359,7 +17539,8 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+              "requires H pointer and ordinary domain stability ref");
+         return 0;
+     }
+-    if (!concrete_ref(check, pv, syntax->span) ||
++    if ((!nl_proto_node_ptr(c, c->values[pv - 1].type) &&
++         !concrete_ref(check, pv, syntax->span)) ||
+         !reference_live(check, pv, syntax->span))
+         return 0;
+     if (c->values[pv - 1].dependencies != NL_DEPENDENCY_FREE ||
+@@ -17370,11 +17551,18 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+         return 0;
+     }
+     NLDomainId domain = domain_reference(check, sv, false, syntax->span);
+-    NLReferenceFacts facts = c->values[pv - 1].reference;
++    const NLSemanticValueView source = c->values[pv - 1];
++    NLReferenceFacts facts = nl_sem_ref_fact(source, 0);
+     if (domain == 0)
+         return 0;
+-    if (c->places[facts.place - 1].governing_domain != domain ||
+-        !facts.readable) {
++    /* PROTO #2456: every target that can arrive here must match. */
++    bool matching = true;
++    for (size_t i = 0; i < nl_sem_ref_count(source); ++i) {
++        const NLReferenceFacts f = nl_sem_ref_fact(source, i);
++        matching &= c->places[f.place - 1].governing_domain == domain &&
++                    f.readable;
++    }
++    if (!matching) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->span,
+              "ALLOCATED-DOMAIN-MISMATCH",
+              "pointer requires matching readable live domain");
+@@ -17389,8 +17577,10 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+             return 0;
+         }
+     }
+-    if (conflicts(check, facts.place, PLACE_ACCESS, 0, syntax->span))
+-        return 0;
++    for (size_t i = 0; i < nl_sem_ref_count(source); ++i)
++        if (conflicts(check, nl_sem_ref_fact(source, i).place, PLACE_ACCESS, 0,
++                      syntax->span))
++            return 0;
+     facts.scope = c->values[sv - 1].reference.scope;
+     facts.writable = write;
+     NLTypeId type = compound(check, NL_TYPE_REF, pt.target,
+@@ -17414,9 +17604,17 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+     if (stability_arg == 0)
+         return 0;
+     view(check, pointer_arg)->next_argument = stability_arg;
+-    NLValueId ref = new_value(
+-        check, (NLSemanticValueView){.type = type, .reference = facts},
+-        syntax->span);
++    NLSemanticValueView capability = {.type = type, .reference = facts};
++    if (source.reference_count) {
++        capability.reference = (NLReferenceFacts){0};
++        capability.reference_count = source.reference_count;
++        for (size_t i = 0; i < source.reference_count; ++i) {
++            capability.references[i] = source.references[i];
++            capability.references[i].scope = facts.scope;
++            capability.references[i].writable = write;
++        }
++    }
++    NLValueId ref = new_value(check, capability, syntax->span);
+     if (ref == 0)
+         return 0;
+     end_temporary(check, one_result(check, pointer_arg));
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 9378cddd..93ce4e07 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -381,6 +381,9 @@ bool nl_nominal_layout(const NLSemanticContext *, const NLTypeId *, size_t,
+ bool nl_fixed_type(const NLSemanticContext *, NLTypeId);
+ bool nl_recursive_local_type(const NLSemanticContext *, NLTypeId);
+ bool nl_proto_link2(const NLSemanticContext *, NLTypeId);
++bool nl_proto_link(const NLSemanticContext *, NLTypeId);
++bool nl_proto_node_ptr(const NLSemanticContext *, NLTypeId);
++bool nl_proto_joined_link(const NLSemanticContext *, NLSemanticValueView);
+ /* Read-only write-admission predicate, not a mint/seed operation. Caller still
+  * checks explicit domain stability, dependencies and scope/conflicts. */
+ NLCheckStatus nl_allocated_write_access(const NLSemanticContext *, NLValueId);
+diff --git a/src/sum.c b/src/sum.c
+index 79959ccb..6db40fdd 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -194,7 +194,7 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *c, NLPlaceId root)
+         return NL_CHECK_OK;
+     const NLSemanticValueView v = c->values[r.current_value - 1];
+     if (v.variant == 0)
+-        return (nl_sum_unknown_node_option(c, v) ||
++        return (nl_proto_joined_link(c, v) || nl_sum_unknown_node_option(c, v) ||
+                 nl_ordinary_sum_unknown(c, v))
+                    ? NL_CHECK_OK /* no unconditionally present occurrence */
+                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+@@ -278,7 +278,8 @@ NLCheckStatus nl_sum_validate(const NLSemanticContext *c)
+         const NLTypeEntry *t = &c->types[v.type - 1];
+         if (v.carrier == NL_CARRIER_ENDED || t->view.kind != NL_TYPE_SUM)
+             continue;
+-        if (nl_sum_unknown_node_option(c, v) || nl_ordinary_sum_unknown(c, v))
++        if (nl_proto_joined_link(c, v) || nl_sum_unknown_node_option(c, v) ||
++            nl_ordinary_sum_unknown(c, v))
+             continue;
+         if (v.variant == 0 || v.variant > t->view.variant_count)
+             return NL_CHECK_INTERNAL_ERROR;
