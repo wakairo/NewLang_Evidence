@@ -1,0 +1,2 @@
+fn rev(a: ref<write,Array<u8,5>>) -> unit { let s = array_span(a); loop (i = usize(0)) { if (i < usize(2)) { let j = usize(4) - i; let x = read(element(s,i)); let y = read(element(s,j)); store(element(s,i), y); store(element(s,j), x); continue(i + usize(1)); } else { break unit; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; loan_write(a) { |r| rev(r) }; let z = loan_read(a) { |r| read(element(array_span(r), usize(0))) }; assert(z == u8(2)); unit }

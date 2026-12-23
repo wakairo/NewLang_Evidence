@@ -1,0 +1,2 @@
+fn find(a: ref<read,Array<u8,5>>, k: u8) -> usize { let s = array_span(a); loop (lo = usize(0), hi = usize(5)) { if (lo < hi) { let d = hi - lo; let h = d / usize(2); let m = lo + h; if (m < usize(5)) { let v = read(element(s,m)); if (v < k) { continue(m + usize(1), hi); } else { continue(lo, m); } } else { break usize(5); } } else { break lo; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(1),u8(2),u8(3),u8(4),u8(5)}; let z = loan_read(a) { |r| find(r, u8(4)) }; assert(z == usize(3)); unit }

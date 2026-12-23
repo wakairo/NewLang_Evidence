@@ -1,0 +1,2 @@
+fn g(p: ref<write,Array<u8,5>>, q: ref<write,Array<u8,5>>) -> u8 { let s = array_span(p); let t = array_span(q); store(element(t, usize(0)), u8(4)); loop (i = usize(0)) { if (i < usize(5)) { store(element(s, i), u8(0)); continue(i + usize(1)); } else { break unit; } }; let d = read(element(t, usize(0))); u8(8) / d }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let z = loan_write(a) { |r| g(r, r) }; unit }

@@ -1,0 +1,3 @@
+fn g(p: ref<write,u8>, q: ref<write,u8>, n: usize) -> u8 { store(q, u8(4)); loop (i = usize(0)) { if (i < n) { store(p, u8(0)); continue(i + usize(1)); } else { break unit; } }; let d = read(q); u8(8) / d }
+fn m(r: ref<write,u8>) -> u8 { g(r, r, usize(1)) }
+fn main() -> unit { unit }

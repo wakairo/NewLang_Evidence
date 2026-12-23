@@ -1,0 +1,3 @@
+sum S { Start, In(u8), Done, }
+fn run(a: ref<read,Array<u8,5>>) -> u8 { let s = array_span(a); let st = S::Start; let n = u8(0); loop (i = usize(0)) { if (i < usize(5)) { let c = read(element(s,i)); let cur = st; match cur { Start => { loan_write(st) { |r| store(r, S::In(c)) }; unit }, In(k) => { if (c < k) { loan_write(st) { |r| store(r, S::Done) }; loan_write(n) { |r| store(r, c) }; unit } else { unit } }, Done => { unit }, }; continue(i + usize(1)); } else { break unit; } }; n }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let z = loan_read(a) { |r| run(r) }; assert(z == u8(3)); unit }

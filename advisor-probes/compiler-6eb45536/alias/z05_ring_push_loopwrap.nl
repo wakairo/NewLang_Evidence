@@ -1,0 +1,3 @@
+struct Ring { head: usize, count: usize }
+fn push(a: ref<write,Array<u8,5>>, h: ref<write,Ring>, v: u8) -> unit { let r = read(h); let c = r@count; let p = r@head; loop (k = p) { if (c < usize(5)) { if (k < usize(5)) { store(element(array_span(a), k), v); let n = if (k < usize(4)) { k + usize(1) } else { usize(0) }; store(h, Ring { head: n, count: c + usize(1) }); break unit; } else { break unit; } } else { break unit; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let g = Ring { head: usize(4), count: usize(0) }; loan_write(a) { |r| loan_write(g) { |h| push(r, h, u8(9)) } }; let z = loan_read(a) { |r| read(element(array_span(r), usize(4))) }; assert(z == u8(9)); let w = g@head; assert(w == usize(0)); unit }

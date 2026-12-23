@@ -1,0 +1,3 @@
+fn pass(a: ref<write,Array<u8,5>>) -> unit { let s = array_span(a); loop (i = usize(0)) { if (i < usize(4)) { let j = i + usize(1); let x = read(element(s,i)); let y = read(element(s,j)); if (y < x) { store(element(s,i), y); store(element(s,j), x); unit } else { unit }; continue(i + usize(1)); } else { break unit; } } }
+fn sort(a: ref<write,Array<u8,5>>) -> unit { loop (k = usize(0)) { if (k < usize(5)) { pass(a); continue(k + usize(1)); } else { break unit; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; loan_write(a) { |r| sort(r) }; let z = loan_read(a) { |r| read(element(array_span(r), usize(0))) }; assert(z == u8(1)); let y = loan_read(a) { |r| read(element(array_span(r), usize(4))) }; assert(y == u8(5)); unit }

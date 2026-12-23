@@ -1,0 +1,2 @@
+fn sum(a: ref<read,Array<u8,5>>) -> u32 { let s = array_span(a); let t = u32(0); loop (i = usize(0)) { if (i < len(s)) { let v = u32(read(element(s,i))); let c = t; if (c < u32(100000)) { let n = c + v; loan_write(t) { |r| store(r, n) }; unit } else { unit }; continue(i + usize(1)); } else { break unit; } }; t }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let z = loan_read(a) { |r| sum(r) }; assert(z == u32(15)); unit }

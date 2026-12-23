@@ -1,0 +1,2 @@
+fn max(a: ref<read,Array<u8,5>>) -> u8 { let s = array_span(a); let m = u8(0); loop (i = usize(0)) { if (i < len(s)) { let v = read(element(s,i)); if (m < v) { loan_write(m) { |r| store(r, v) }; unit } else { unit }; continue(i + usize(1)); } else { break unit; } }; m }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let z = loan_read(a) { |r| max(r) }; assert(z == u8(5)); unit }

@@ -1,0 +1,2 @@
+fn swp(a: ref<write,Array<u8,5>>, i: usize, j: usize) -> unit { let s = array_span(a); if (i < usize(5)) { if (j < usize(5)) { let x = read(element(s,i)); let y = read(element(s,j)); store(element(s,i), y); store(element(s,j), x); unit } else { unit } } else { unit } }
+fn main() -> unit { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; loan_write(a) { |r| swp(r, usize(0), usize(4)) }; let z = loan_read(a) { |r| read(element(array_span(r), usize(0))) }; assert(z == u8(2)); unit }

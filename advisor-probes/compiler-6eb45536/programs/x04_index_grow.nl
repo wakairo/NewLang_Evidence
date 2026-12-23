@@ -1,0 +1,2 @@
+fn f(n: usize) -> u8 { let a = Array<u8,5>{u8(5),u8(3),u8(4),u8(1),u8(2)}; let j = usize(0); let o = u8(0); loop (i = usize(0)) { if (i < n) { let v = loan_read(a) { |r| read(element(array_span(r), j)) }; let k = j; if (k < usize(9)) { loan_write(j) { |r| store(r, k + usize(1)) }; unit } else { unit }; continue(i + usize(1)); } else { break unit; } }; o }
+fn main() -> unit { let z = f(usize(2)); unit }

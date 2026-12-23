@@ -1,0 +1,2 @@
+fn f(n: usize) -> u8 { let t = u8(0); loop (i = usize(0)) { if (i < n) { loan_write(t) { |r| store(r, u8(1)) }; continue(i + usize(1)); } else { break unit; } }; loop (i = usize(0)) { if (i < n) { let x = t; if (x < u8(9)) { loan_write(t) { |r| store(r, x + u8(1)) }; unit } else { unit }; continue(i + usize(1)); } else { break unit; } }; t }
+fn main() -> unit { let z = f(usize(2)); assert(z == u8(3)); unit }
