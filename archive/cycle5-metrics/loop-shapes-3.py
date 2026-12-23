@@ -1,0 +1,22 @@
+exec(open('g2.py').read().split("run('ref-param'")[0])
+S="loan_write(t) { |r| store(r, x) };"
+D='sum Opt { No, Yes(u8) }\nstruct Rec { a: u8, b: u8 }\n'
+run('two-loops',prog(L(A())+L(A(),'j')))
+run('store-in-arm',prog(L(A(body=S))))
+run('store-from-node',prog(L(A(body="let v = loan_read(d) { |s| let r = ref_from_ptr(read, p0, s); read(r@p) }; loan_write(t) { |r| store(r, v) };"))))
+run('sum-local',prog('let o = Opt::Yes(x);\n'+L(A()),decl=D))
+run('sum-local-update',prog('let o = Opt::No;\n'+L(A(body='loan_write(o) { |r| store(r, Opt::Yes(x)) };')),decl=D))
+run('struct-update',prog('let k = Rec { a: x, b: x };\n'+L(A(body='loan_write(k) { |r| store(r@a, x) };')),decl=D))
+run('sum-loop-param',prog("loop (i = usize(0), o = Opt::No) { if (i < n) { "+A()+" continue(i + usize(1), Opt::Yes(x)); } else { break unit; } };\n",decl=D))
+run('struct-loop-param',prog("loop (i = usize(0), o = Rec { a: x, b: x }) { if (i < n) { "+A()+" continue(i + usize(1), o); } else { break unit; } };\n",decl=D))
+run('loop-in-if',prog("if (x < u8(5)) { "+L(A())+" unit } else { unit };\n"))
+run('loop-in-match',prog("let o = Opt::Yes(x); match o { No => { unit }, Yes(w) => { "+L(A())+" unit }, };\n",decl=D))
+run('two-in-body',prog(L(A(body=A('d1',n='1')))))
+run('result-of-alloc',prog(L("let ok = match try_allocate_one<Node>() { None => { false }, Some(g0) => { let OneBacking { allocation, raw } = g0; deallocate(allocation, raw); true }, }; if (ok) { "+S+" unit } else { unit };")))
+run('ref-local',prog("loan_read(x) { |r| "+L(A())+" unit };\n"))
+run('ref-write-local',prog("loan_write(t) { |r| "+L(A()+' store(r, x);')+" unit };\n"))
+run('array-local',prog("let xs = array(x, x);\n"+L(A())))
+for ty in('ptr<u8>',):
+  run('ptr-field-node',prog(L("match try_allocate_one<Hold>() { None => { unit }, Some(g0) => { let OneBacking { allocation, raw } = g0; deallocate(allocation, raw); unit }, };"),decl='struct Hold { v: u8, q: ptr<u8> }\n'))
+run('sum-node',prog(L("match try_allocate_one<Opt>() { None => { unit }, Some(g0) => { let OneBacking { allocation, raw } = g0; deallocate(allocation, raw); unit }, };"),decl=D))
+run('self-node',prog(L("match try_allocate_one<S>() { None => { unit }, Some(g0) => { let OneBacking { allocation, raw } = g0; deallocate(allocation, raw); unit }, };"),decl='struct S { v: u8, q: Option<ptr<S>> }\n'))
