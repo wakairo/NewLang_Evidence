@@ -1,0 +1,2 @@
+fn h(a: ref<write, Array<u8, 3>>, x: u8, n: usize) -> u8 { let s = array_span(a); loop (i = usize(0)) { if (i < usize(3)) { store(element(s, i), x); if (x == u8(5)) { return x; } else { unit }; continue(i + usize(1)); } else { break u8(0); } } }
+fn main() -> unit { let p = Array<u8, 3>{u8(1), u8(2), u8(3)}; let q = Array<u8, 3>{u8(4), u8(5), u8(6)}; loan_write(p) { |a| { let z = h(a, u8(9), usize(3)); unit } }; unit }
