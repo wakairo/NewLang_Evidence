@@ -246,7 +246,7 @@ def one(a):
         if rc==0 and trap: out.append((seed,m,'UNSOUND','')); keep=True
         if rc==0 and seed%ne==0:
             cf=f'{d}/{seed}-{m}.c'; open(cf,'wb').write(c)
-            for o in(['-O0','-fsanitize=address,undefined','-fno-sanitize-recover=all'],['-O2']):
+            for o in(['-O0','-fsanitize=address,undefined','-fno-sanitize-recover=all'],['-O2','-fno-ipa-modref']):
                 q=sh('gcc','-std=c17','-Wall','-Wextra','-Werror','-pedantic',*o,cf,'-o',cf[:-2],t=60)
                 if q[0]: out.append((seed,m,'C17','gcc '+q[2][:200])); keep=True; break
                 z=sh(cf[:-2])
