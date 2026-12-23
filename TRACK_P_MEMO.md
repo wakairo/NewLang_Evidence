@@ -1,12 +1,14 @@
 # Track P メモ
 
-## 現在地と次の仕事（2026-12-23 時点）
+## 第7回の再開と固定候補（2026-12-24）
 
-Compilerのmainは [`103c058d`](https://github.com/wakairo/NewLang_Compiler/commit/103c058dc362e74732f79d1f86017387973bcdb5)。言語実装は、6回目のサイクルの統合版 [#2460](https://github.com/wakairo/NewLang_Compiler/pull/2460)（main `0702ea79`）から変わっていない。以降の5節は、この版までの振り返りの追記。
+対象の基点は Compiler main `103c058d`、GCC 14.2、LLVM 23.1.3。段階ごとの全件・独立審査と採否は C が記録する。 [本線 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2463) · [具象 sum RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2468) · [段階C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2469)
 
-- **次の本線の候補：`ptr`、Domain、Allocationを引数に取る普通の関数。** muslの `insque`／`remque` は、直接書けばnativeまで通り、関数にすると `P8-SIGNATURE-PRECISION` で止まる。 [Cの順序](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7993781736)
-- 着手は、Cの次のRELEASEを待つ。
-- 残り：[#2416](https://github.com/wakairo/NewLang_Compiler/issues/2416) のR1・R4・N4、IF／MATCHで行き先が変わるリンク（[#2456](https://github.com/wakairo/NewLang_Compiler/issues/2456) の試作が下敷き）、loopでリストを歩く形、`ptr_from_ref` で作る局所変数のノード。無関係なloopを前に足すと古い専用経路のloopが `P3-INTERNAL` で止まる問題もある。
+- **#2463 普通の関数への元の資源の受け渡し。** 原本 `t2_fn` は基点の宣言で `P8-SIGNATURE-PRECISION`。通常の Domain 貸出、元の Allocation と Domain の値渡し、同じ契約の中間 helper を通した。実呼出しで元の ptr、incarnation、backing と貸出を照合する。修復候補 `5377f2cf6e3c21eb0f9ee04bd9470cf09aa9f762`、tree `b21ba9d1eba4f7f56687e1dd6c61b82d3ae7a4a4`。CとPの実行対照で実値と解放順序を照合した。修復 GCC Debug 本体1,706件は走行中。元の認可済み T991 合成2件は同じ固定版で2/2。追跡コーパスは GCC／ASan とも2,393/2,393。 [Pの基線](https://github.com/wakairo/NewLang_Compiler/issues/2463#issuecomment-8008810221)
+- **旧REDと修復。** `7fda7b82` の全件は2件RED。既存共有 writer の専用入口を復元し、未使用 Domain formal の旧精度制限は正常対照に移した。`6ff274a8` は1,708件中 LiveTail／typed_owner の4件RED。通常の owner world 選択を専用 receiver・producer・custody から外すと、原本の専用生成Cが旧版とバイト一致した。既存 handoff と typed_owner 5/5を重点再測定。コーパスの拒否変更2行は exit 3を保つ。P1517は正常腕の非Copy可用性、P778は `LiveTail` の型profile が先頭に出る。
+- **#2469 段階C 単位1。** `6f14dd4909cad6e5012e33bc302265f38728cc52`、tree `a9875d1fa1ad35b2c5fb39b3c6acff973fab6b61`。実行時の分岐で同じ Domain の二つの元を選ぶ IF／値MATCH、Some/None、実固定 field の読取りを確認。C17 はその場の実対象を使う。同一のB 4,000 seed を修復親と比較し、native 670→805、1,199負例は両方拒否、目的診断137→187、163件は元のoracle上限。通常コーパス2,394/2,394。独立照合と GCC Debug 全件は未完了。専用経路の退役は後続判断。
+- **#2468 R1・R4・N4。** 初版 `3cf1be93` は一度の試行から連続する whole let 移転・消費MATCH、実Domainを運ぶ1 variant のsum を確認。次頭 `2e01b04bde624316fb5e8e370da8e0f76659594b`、tree `fb5a45d5c4c7ab792a2ed62ac361009a0f61d872`。§26.1 原文の実Heldの `pass_ticket` と、実 root を保持した合法な借用 `Held(_)` が CHECK/C17/native。消費側の同じワイルドカードは `P6-PAYLOAD-DISCARD`、貸出中の移転は `P3-REF-CONFLICT`。実Vacantの入力は不可能なHeld腕で `P3-DEAD-DOMAIN`。その腕に実Domainの発行は足していない。途中評価を含むR1は初版で `ALLOCATED-OUTCOME-PRECISION`。元の確保をlet時点に置く試作は検証中。
+- **ログの来歴。** Pの同一作業域の `cycle7-p-evidence/` に、基点、`fixed-gcc-ctest.log`、`final-gcc-ctest.log`、修復 `repair-full-gcc-ctest.log` と `repair-t991-ctest.log` を個別に保存。段階Cは `2469/first-dynamic-native.log` と `2469/b-stage-delta.tsv`、具象sumは `2468/checkpoint-boundaries.log` と `2468/borrowed-move-native.log`。未公開ソースの所在は C が管理する。
 
 ## #2458 段階B（自己参照ノードの形）の振り返り（2026-12-23 採用）
 
