@@ -1,0 +1,1 @@
+sum Way { A, B(u8) } fn main() -> unit { let n = usize(1); let p = u8(3); let q = u8(9); let o = Way::A;  loan_write(p) { |a| loan_write(q) { |b| match o { A => { store(b, replace(a, read(b))) }, B(v) => { store(b, replace(a, read(b))) }, } } }; unit }

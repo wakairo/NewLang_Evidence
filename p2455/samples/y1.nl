@@ -1,0 +1,1 @@
+fn main() -> unit { let p = u8(3); loan_exclusive_write(p) { |a| loan_write(p) { |b| swap(a, b) } }; unit }

@@ -1,0 +1,30 @@
+. ./t.sh
+t s1 'fn main() -> unit { let a = u8(1); let b = u8(2); loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; assert(a == u8(2)); assert(b == u8(1)); unit }'
+t s2 'fn sw(x: ref<write,u8>, y: ref<write,u8>) -> unit { swap(x, y); unit } fn main() -> unit { let a = u8(1); let b = u8(2); loan_write(a) { |x| loan_write(b) { |y| sw(x, y) } }; assert(a == u8(2)); assert(b == u8(1)); unit }'
+t s4 'struct P { a: u8, b: u16 } fn main() -> unit { let a = P { a: u8(1), b: u16(3) }; let b = P { a: u8(2), b: u16(4) }; loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; let v = a@a; assert(v == u8(2)); let w = b@b; assert(w == u16(3)); unit }'
+t s5 'struct P { a: u8, b: u8 } fn main() -> unit { let a = P { a: u8(1), b: u8(3) }; loan_write(a) { |x| swap(x@b, x@a) }; let v = a@a; assert(v == u8(3)); let w = a@b; assert(w == u8(1)); unit }'
+t s7 'sum W { A, B(u8) } fn main() -> unit { let a = W::A; let b = W::B(u8(3)); loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; match a { A => { assert(u8(1) == u8(2)); unit }, B(v) => { assert(v == u8(3)); unit }, }; unit }'
+t s8 'fn main() -> unit { let a = Array<u8, 2>{u8(1), u8(2)}; loan_write(a) { |x| let s = array_span(x); swap(element(s, usize(0)), element(s, usize(1))) }; let v = loan_read(a) { |x| read(element(array_span(x), usize(0))) }; assert(v == u8(2)); unit }'
+t s8b 'fn rev(x: ref<write, Array<u8, 4>>, i: usize, j: usize) -> unit { let s = array_span(x); if (i < usize(4)) { if (j < usize(4)) { swap(element(s, i), element(s, j)); unit } else { unit }; unit } else { unit }; unit } fn main() -> unit { let a = Array<u8, 4>{u8(1), u8(2), u8(3), u8(4)}; loan_write(a) { |x| rev(x, usize(0), usize(3)) }; let v = loan_read(a) { |x| read(element(array_span(x), usize(0))) }; assert(v == u8(4)); unit }'
+t s8c 'fn rev(x: ref<write, Array<u8, 4>>) -> unit { let s = array_span(x); loop (i = usize(0)) { if (i < usize(2)) { swap(element(s, i), element(s, usize(3) - i)); continue(i + usize(1)); } else { break unit; } }; unit } fn main() -> unit { let a = Array<u8, 4>{u8(1), u8(2), u8(3), u8(4)}; loan_write(a) { |x| rev(x) }; let v = loan_read(a) { |x| read(element(array_span(x), usize(1))) }; assert(v == u8(3)); unit }'
+t s8d 'fn f(i: usize) -> usize { i } fn main() -> unit { let a = Array<u8, 2>{u8(1), u8(2)}; loan_write(a) { |x| let s = array_span(x); swap(element(s, f(usize(0))), element(s, usize(1))) }; unit }'
+t s12 'fn main() -> unit { let a = u8(1); loan_write(a) { |x| loan_write(a) { |y| swap(x, y) } }; assert(a == u8(1)); unit }'
+t s13 'fn main() -> unit { let a = u8(1); loan_write(a) { |x| swap(x, x) }; assert(a == u8(1)); unit }'
+t s14 'fn main() -> unit { let a = Array<u8, 2>{u8(1), u8(2)}; let b = Array<u8, 2>{u8(3), u8(4)}; loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; unit }'
+t n1 'fn main() -> unit { let a = u8(1); let b = u8(2); loan_write(a) { |x| loan_read(b) { |y| swap(x, y) } }; unit }'
+t n1b 'fn main() -> unit { let a = u8(1); let b = u8(2); loan_read(a) { |x| loan_write(b) { |y| swap(x, y) } }; unit }'
+t n2 'fn main() -> unit { let a = u8(1); let b = u16(2); loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; unit }'
+t n3 'fn main() -> unit { let a = u8(1); let b = u8(0); loan_write(a) { |x| loan_write(b) { |y| swap(x, y) } }; let q = u8(9) / a; unit }'
+t n4 'fn main() -> unit { let swap = u8(1); let a = u8(1); loan_write(a) { |x| swap(x, x) }; unit }'
+t n5 'fn main() -> unit { let a = u8(1); loan_write(a) { |x| swap(x) }; unit }'
+t n6 'sum W { A, B(u8) } fn main() -> unit { let a = W::B(u8(1)); let b = W::B(u8(3)); loan_write(a) { |m| match m { A => { unit }, B(v) => { loan_write(b) { |y| swap(m, y) }; store(v, u8(1)); unit }, } }; unit }'
+H='struct Node { p: u8, q: usize } fn f(x: ref<write, Node>, y: ref<write, Node>) -> unit { swap(x, y); unit } fn main() -> unit { match try_allocate_one<Node>() { None => { unit }, Some(g) => { let OneBacking { allocation, raw } = g; let a0 = allocation; let d = lifetime_domain(); let s0 = into_slot<Node>(raw); let p = loan_read(d) { |s| initialize(s0, Node { p: u8(3), q: usize(4) }, s) }; match try_allocate_one<Node>() { None => { unit }, Some(g1) => { let OneBacking { allocation, raw } = g1; let s1 = into_slot<Node>(raw); let p1 = loan_read(d) { |s| initialize(s1, Node { p: u8(5), q: usize(6) }, s) }; loan_read(d) { |s| let x = ref_from_ptr(write, p, s); let y = ref_from_ptr(write, p1, s); BODY; let v = read(x@p); assert(v == u8(5)); let w = read(y@p); assert(w == u8(3)); unit }; let e1 = loan_exclusive_read(d) { |z| destroy(p1, z) }; let r1 = erase_slot<Node>(e1); deallocate(allocation, r1); unit }, }; let e = loan_exclusive_read(d) { |z| destroy(p, z) }; let r = erase_slot<Node>(e); deallocate(a0, r); finalize_domain(d); unit }, }; unit }'
+t h1 "${H/BODY/swap(x, y)}"
+t h2 "${H/BODY/swap(x@p, y@p)}"
+t h3 "${H/BODY/f(x, y)}"
+t h4 "${H/BODY/swap(ref_from_ptr(write, p, s), y)}"
+t h5 "${H/BODY/let t = u8(9); loan_write(t) { |l| swap(l, x@p); swap(l, y@p); swap(l, x@p) \}}"
+t s8e 'fn main() -> unit { let a = Array<u8, 2>{u8(1), u8(2)}; loan_write(a) { |x| swap(element(array_span(x), usize(0)), element(array_span(x), usize(0))) }; unit }'
+t s8f 'fn f(r: ref<write, usize>) -> usize { let v = read(r); let w = usize(1) - v; store(r, w); v } fn main() -> unit { let a = Array<u8, 2>{u8(1), u8(2)}; let n = usize(0); loan_write(a) { |x| let s = array_span(x); loan_write(n) { |r| swap(element(s, f(r)), element(s, f(r))) } }; let v = loan_read(a) { |x| read(element(array_span(x), usize(0))) }; assert(v == u8(2)); assert(n == usize(0)); unit }'
+t s8g 'struct P { a: u8, b: u8 } fn main() -> unit { let a = P { a: u8(1), b: u8(3) }; loan_write(a) { |x| swap(x@b, x@a); swap(x@a, x@a); let u = swap(x@b, x@a); u }; let v = a@a; assert(v == u8(1)); let w = a@b; assert(w == u8(3)); unit }'
+t s8h 'struct P { a: u8, b: u8 } fn main() -> unit { let a = P { a: u8(1), b: u8(3) }; loan_write(a) { |x| if (u8(1) == u8(1)) { swap(x@b, x@a) } else { swap(x@a, x@b) } }; let v = a@a; assert(v == u8(3)); unit }'

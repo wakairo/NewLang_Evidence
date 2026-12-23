@@ -1,0 +1,1 @@
+fn repeat(rounds: usize) -> unit { loop (i = usize(0), acc = m32(1)) { if (i < rounds) { continue(i + usize(1), acc); } else { break unit; } } } fn main() -> unit { repeat(usize(3)); unit }
