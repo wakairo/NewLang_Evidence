@@ -1,0 +1,1 @@
+fn main() -> unit { let a = u8(1); let p = loan_read(a) { |r| ptr_from_ref(r) }; loop (i = usize(0)) { if (i < usize(3)) { let v = loan_read_ptr(p) { |r| read(r) }; let b = u8(2); let q = loan_read(b) { |r| ptr_from_ref(r) }; loan_write(p) { |s| store(s, q) }; continue(i + usize(1)); } else { break unit; } }; unit }

@@ -1,5 +1,7 @@
 # gcc 13.3 が、正しいCから書込みを1つ落とす
 
+**その後**: 既知で13.4で修正済みの GCC PR114207 と確定した。今のmainが出すCでも起きる。扱いは https://github.com/wakairo/NewLang_Compiler/issues/2443 。下は、わかる前の記録。
+
 #2437 の乱数検査（seed 30045）で見つけた。Pankのcompilerが出したCは正しく、gccの最適化だけで結果が変わる。
 
 - gcc: Ubuntu 13.3.0-6ubuntu2~24.04.2（x86_64）。比較のclangは 18.1.3

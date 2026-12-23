@@ -1,0 +1,2 @@
+fn g(j: ref<write, usize>, k: usize) -> unit { let xs = Array<u8, 2>{u8(1), u8(2)}; let t = read(j); if (t < usize(2)) { loop (i = usize(0)) { if (i < k) { let y = read(j); let v = loan_read(xs) { |r| read(element(array_span(r), y)) }; store(j, usize(9)); continue(i + usize(1)); } else { break unit; } }; unit } else { unit } }
+fn main() -> unit { let a = usize(0); loan_write(a) { |r| g(r, usize(3)) }; unit }
