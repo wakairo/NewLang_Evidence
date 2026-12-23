@@ -1,0 +1,1 @@
+cd /tmp/v; for f in store-lost generated lp lp2 lp3 min; do for o in -O2 -Os; do /tmp/src/b/gcc/xgcc -B/tmp/src/b/gcc/ -w -std=c17 $o -S $f.c -o /tmp/t.s && gcc -no-pie /tmp/t.s -o /tmp/t; a=$(/tmp/t 2>/dev/null); echo "$1 $f $o rc=$? out=$a"; done; done
