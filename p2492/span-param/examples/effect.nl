@@ -1,0 +1,2 @@
+fn z(b: span<write,u8>) -> unit { if (usize(0) < len(b)) { store(element(b, usize(0)), u8(0)) } else { unit } }
+fn main() -> unit { let a = Array<u8,3>{u8(1),u8(2),u8(3)}; let b = Array<u8,5>{u8(9),u8(8),u8(7),u8(6),u8(5)}; let o = loan_read(a) { |q| read(element(array_span(q), usize(0))) }; loan_write(a) { |q| z(array_span(q)) }; let n = loan_read(a) { |q| read(element(array_span(q), usize(0))) }; let k = u8(1) / o; let d = u8(1) / n; unit }

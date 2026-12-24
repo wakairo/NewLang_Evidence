@@ -1,0 +1,1 @@
+cd /home/user/w/sp; for f in "$@"; do printf "%s: " $f; ../new/newlangc $f.nl > $f.c 2>$f.err || { cat $f.err; continue; }; gcc-14 -std=c17 -O1 -Wall -Wextra -Werror -pedantic-errors -fsanitize=address,undefined $f.c -o $f.x && ./$f.x; echo run $?; done

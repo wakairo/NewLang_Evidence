@@ -1,0 +1,3 @@
+fn sum(b: span<read,u8>) -> usize { loop (i = usize(0), s = usize(0)) { if (i < len(b)) { if (s > usize(100000)) { return s; } else { unit }; continue(i + usize(1), s + usize(read(element(b, i)))); } else { return s; } } }
+fn fill(b: span<write,u8>, v: u8) -> usize { loop (i = usize(0)) { if (i < len(b)) { store(element(b, i), v); continue(i + usize(1)); } else { return sum(b); } } }
+fn main() -> unit { let a = Array<u8,3>{u8(1),u8(2),u8(3)}; let b = Array<u8,5>{u8(9),u8(8),u8(7),u8(6),u8(5)}; let x = loan_write(a) { |z| fill(array_span(z), u8(4)) }; assert(x == usize(12)); let r = loan_read(a) { |z| read(element(array_span(z), usize(2))) }; assert(r == u8(4)); let y = loan_write(a) { |z| sum(array_span(z)) }; assert(y == usize(12)); unit }
