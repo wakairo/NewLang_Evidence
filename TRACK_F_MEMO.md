@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## #2495 · 第9回の候補の審査（2026-12-24）
+
+- 結果：issuecomment-8047886275。#2492 `2427b5af` と #2493 `c9bf65c5` は単独なら merge してよい。
+- **2つを合わせる時の条件**：`paths_closed` の守りを入れ、Evidence `f2495/knot.nl` を拒否の試験に足す。文字の上だけの合成は `knot.nl` を誤って受理し、今の `p2492`・`p2493` の試験は気付かない。
+- 次：2本目のPRのSHAが来たら、`knot.nl` の拒否、`leak.py`（`REL=1`）、`opt.py`、`rep.py`（HARD=1、未使用の種は 600000〜）、`rfz.py`（5010000〜）の順で見る。
+- 測り方の教訓：乱数だけでは守りの抜けを見つけられなかった。比べる所を壊した版と、道の数の上限を先に越えさせた版（`.closing = true`）で、試験の検出力を必ず確かめる。危険な側は「後で調べる道」に置く。
+
 ## #2467 · 統合候補 `b026fb8a`（PR #2485、2026-12-24）
 
 - **誤受理1件**（issuecomment-8031883280）：`return_mark` が64個の上限の後に残る。Cがmergeを止めた。
