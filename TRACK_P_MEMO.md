@@ -15,10 +15,19 @@
 候補は Compiler [#2482](https://github.com/wakairo/NewLang_Compiler/pull/2482)。旧経路を抑止した版で、CHECKは通るがC17を失う入力が35から26に減った。残りの順序と期限の案は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8023120770)、道具は [p2476](https://github.com/wakairo/NewLang_Evidence/tree/d6530e7f915b2afe2cfeac75d4bac627602d131d/p2476)。
 
 1. **撤去の進みは、落ちる試験の数では測れない。** C17まで届いた試験が、次に旧い観測で止まる。C17で止まる試験は19から11に減ったが、観測で止まる試験は11から17に増えた。2つを分けて数える。
-2. **観測は、生成Cの書き方でなく、確保と解放の時点のノードの中身で行う。** `malloc(56)` の数や変数名で探す試験は、生成のしかたが変わるたびに止まる。`tools/dcmp.py` と `dump.c` が例。最終状態だけなら Compiler の `tests/p2476/final_state.py`。
+2. **観測は、生成Cの書き方でなく、確保と解放の時点のノードの中身で行う。** `malloc(56)` の数や変数名で探す試験は、生成のしかたが変わるたびに止まる。`tools/dcmp.py` と `dump.c` が例。最終状態だけなら Compiler の `tests/p2476/local_trace.py`。
 3. **「未対応なので拒否」の期待は、最初に落ちた1つだけでなく、同じ試験の後ろにも隠れている。** `node_link_source` では、1つ直すたびに次が出た。各入力を基点と候補へ直接通し、`--check` と生成の結果を並べると、一度で全部見える。
 4. **CHECKの記録と、C17側の再検査の条件が食い違うことがある。** `copied_from` は候補が複数のコピーにだけ記録される。C17側が1つのときにも要求していたため、9件中6件が止まった。予測には無かった原因。
 5. **生成時の拒否は exit 3 のこともある。** `--check` は0なのに、旧い読み方の診断がそのまま出る例があった。判定が変わったかは `--check` で見る。
+
+### 観測の移行17件（2026-12-24、採用前の記録）
+
+commit `ac54269`（#2482 の2つ目）。抑止版で落ちる試験は29から12（C17生成で止まる11件と `p694`）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8031044824)、道具は [observation](https://github.com/wakairo/NewLang_Evidence/tree/9b4c52da4d3eb4c2265bfa57ddb591c6cc818d8d/p2476/observation)。
+
+1. **全メモリの読み書きは、`-fsanitize=thread` でcompileし、runtimeをlinkせずに自作の `__tsan_*` で受けられる。** 生成Cの名前やhookが要らない。Compiler の `tests/p2476/heap_trace.{c,py}`。
+2. **観測を替えるときは、以前の「壊した版」を文面のまま新しい観測へ通す。** 50件中37件だけが検出され、6件はhookの引数だけの誤りで、機械語が正しい版と同じだった。
+3. **壊していない版が期待どおりになる対照を必ず付ける。** 最初は期待する手順を書き間違え、5件を誤って「検出した」と数えた。
+4. **コピーしたポインタの誤りは、読まれなければメモリに現れない。** そのポインタ越しに値を読むソースを足す。
 
 ## #2479 責務の持ち運び（2026-12-24、採用前の記録）
 
