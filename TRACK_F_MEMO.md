@@ -36,6 +36,7 @@
 
 ## 現在地
 
+- **拡張案（#2491 問3）の反例探しは提出済み。** 案(2)は、payload の寿命と、範囲の束縛の置き換えの2つに穴があり、3行足せばふさがる。案(1)の1行は、型の性質として再帰的に決めるなら足りる。文案が直ったら照合する。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8039304397)
 - **第9回（#2495）：条件の1枚と、確かめる例を固定した。** 候補の差分はまだ見ていない。[条件](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8038984950) · [Pの表との突き合わせ](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8039023215) · 例は NewLang_Evidence の branch `claude/project-thread-rtu8lt` の `f2495/`。次：#2493 の候補のSHAが出たら差分を読み、`pth.py`・`pth2.py`（`REP`を変えて）と `f2467/` の乱数を流す。その次が #2492 で、`rng.py`・`rng2.py`（`SZ`を変えて）。壊した例の受理が1件でもあれば止める。4,096 の2つの上限も試す。
 - 統合候補 `9a483d43` の確認は C が受領し、#2471 を main `8b52bf68` に採用した。採用 tree は F の測定と一致する。 [C の受領](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8014273934)
 - 最新の F 向け C RELEASE は E1b／E4b の `72a004b4`。F は公開 S1x／S2x と追加対照を完了し、C が報告を受領した。#2472 は 2026-12-24 03:26 UTC に main `3205cd0e5c180273a7614c861b1bb5b40b6b82e8` に採用された。merge tree `06df061226022df7b36ff8b3bebbe0dc88e089bb` は F の固定候補と一致する。次の検証は #2467 の C RELEASE で指定される SHA・tree・規範版から始める。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018596562) · [F の報告](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [C の受領](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8019033126) · [#2472](https://github.com/wakairo/NewLang_Compiler/pull/2472) · [merge commit](https://github.com/wakairo/NewLang_Compiler/commit/3205cd0e5c180273a7614c861b1bb5b40b6b82e8)
