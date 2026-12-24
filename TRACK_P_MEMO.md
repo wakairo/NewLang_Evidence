@@ -38,6 +38,16 @@ commit `ac54269`（#2482 の2つ目）。抑止版で落ちる試験は29から1
 3. **積は、構築ではなく分解してから一部を返す形で壊れやすい。** 移した部品をもう一度終わらせる内部エラーは、手書きの例では出ず、乱数の例が見つけた。
 4. **仮引数の `ptr<usize>` は、layoutが確保のときに初めて決まる型として扱う。** 関数だけの検査では未確定なので、先に `nl_allocated_prepare_layout` を呼ぶ。
 
+## #2475 実行時に選んだリンクへの書込み（2026-12-24、採用前の記録）
+
+候補は Compiler branch `claude/project-thread-31rtar` の `32e0688`。統合版は Draft [#2485](https://github.com/wakairo/NewLang_Compiler/pull/2485) 。道具は [Evidence p2475](https://github.com/wakairo/NewLang_Evidence/tree/94168bf52f220fdd37906eeae0b2fb14a0fba610/p2475) 。リンクの候補を集合のまま合流させ、集合で足りないときだけ、経路ごと（最大16）に本体を検査し直す。Tの公開分は、単独でnativeが44から182／600、誤受理0。残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2475#issuecomment-8031632023) 。
+
+1. **値の形を変えたら、古い1つだけの形を読む場所を全部洗い出す。** 候補を持つ `ptr` は `reference.place` が0になる。`destroy` がそれを添字に使い、compilerが範囲外を読んでいた。`places[....place - 1]` を検索して1つずつ確かめると、数分で見つかった。
+2. **乱数の例は、生成器に無い操作を守らない。** 約8,000件で誤受理0でも、「選んだ `ptr` を解放する」が生成器に無く、上の誤りを見逃した。新しい値の種類ごとに、使える操作を1つずつ並べた小さな表をASanのcompilerへ通す。
+3. **「安全かもしれない」と弱める規則は、掛ける種類を絞る。** 候補の1つの違反を精度の停止へ弱める規則は `ptr` には正しいが、`ref` には誤り。`ref` はどの候補のscopeよりも長く生きてはならない。作者が `unchecked` で引き受けた関係は逆で、片方の経路だけの違反を「違反」と呼んではいけない。
+4. **「ほかに失敗は無い」と書く直前に、ログをもう一度見る。** 走行中の結果を古い表示のまま報告し、直後に4件の失敗を見つけて訂正した。
+5. **受理が広がる変更では、古い試験の拒否が、`.nl` の外のPythonの例に残る。** `p1863` の18例と `p2429` の1例は、全CTestで初めて出た。全CTestは、最後の1割でも新しい失敗が出る（`p2422_join`）。受理へ替える前にCの判定を受け、期待は実行結果の比較へ替える。
+
 ## 第7回の実装経過（2026-12-24、採用前の記録）
 
 対象の基点は Compiler main `103c058d`、GCC 14.2、LLVM 23.1.3。段階ごとの全件・独立審査と採否は C が記録する。 [本線 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2463) · [具象 sum RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2468) · [段階C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2469)
