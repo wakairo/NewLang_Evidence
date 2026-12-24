@@ -10,7 +10,8 @@ make holes appear. Loops, joins of branches and generics are not modelled.
 import argparse, random, collections
 RULES = ["no-replace", "lent-local", "span-scope", "put-keeps-some", "must-release",
          "size-overflow",
-         "append-checks-room", "span-is-filled-part", "fill-rest-zeroes", "future:caller-check", "future:callee-alias"]
+         "append-checks-room", "span-is-filled-part", "fill-rest-zeroes",
+         "write-at-in-capacity", "promise:set-filled", "promise:read-at", "resize-not-lent", "resize-keeps-filled", "future:caller-check", "future:callee-alias"]
 
 class Hole(Exception): pass
 
@@ -51,7 +52,7 @@ def trace(rng, off, future):
     def spans(f): return [s for g in ([f] if f["param"] else frames) for s in g["spans"]]
     for _ in range(rng.randint(8, 26)):
         f = frames[-1]; op = rng.choice(["loan","loan","call","pop","spanA","spanW","use","use","use",
-              "put","put","rep","rep","swap","move","alloc","release","big","append","append","pspan","puse","puse","fill"])
+              "put","put","rep","rep","swap","move","alloc","release","big","append","append","pspan","puse","puse","fill","wat","wat","wat","rat","setf","resize"])
         if op == "loan" and not f["param"]:
             k = rng.choice("xy")
             if avail[k]: frames.append(dict(refs=f["refs"]+[(k,k)], spans=[], lent=[k], effects={"A","W"}, param=False))
@@ -111,6 +112,26 @@ def trace(rng, off, future):
             h, n = rng.choice(pspans)
             for i in range(n): w.use(h, i)
             stat["prefix-use"] += 1
+        elif op == "wat" and phase == "prefix":           # safe: any index below the capacity
+            i = rng.randint(0, pre[1])
+            if i >= pre[1]:
+                if "write-at-in-capacity" not in off: continue
+                raise Hole("out of bounds")
+            w.written[pre[0]].add(i); stat["write_at"] += 1
+        elif op == "rat" and phase == "prefix" and pre[1]:           # unchecked: the author promises "written"
+            i = rng.randrange(pre[1])
+            if i in w.written[pre[0]] or "promise:read-at" in off: w.use(pre, i); stat["read_at"] += 1
+        elif op == "setf" and phase == "prefix":          # unchecked: same promise for [filled, k)
+            k = rng.randint(0, pre[1] + 1)
+            if k < filled or k > pre[1]: stat["set_filled-false"] += 1; continue
+            if set(range(filled, k)) <= w.written[pre[0]] or "promise:set-filled" in off:
+                stat["set_filled"] += k > filled; filled = k
+        elif op == "resize" and phase == "prefix" and (not pspans or "resize-not-lent" in off):
+            n = rng.randint(0, 7)
+            if n < filled or rng.random() < .2: stat["resize-err"] += 1; continue      # old owner comes back
+            keep = {i for i in w.written[pre[0]] if i < filled}
+            q = w.new(n); w.free(pre); w.written[q[0]] = keep if "resize-keeps-filled" not in off else set()
+            pre = q; stat["resize"] += 1
         elif op == "fill" and phase == "prefix" and (not pspans or "lent-local" in off):
             if "fill-rest-zeroes" not in off: w.written[pre[0]] = set(range(pre[1]))
             phase = "full"; stat["fill"] += 1
