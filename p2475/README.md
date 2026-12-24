@@ -1,6 +1,6 @@
 # p2475：実行時に選んだリンクへの書込み
 
-Compiler [#2475](https://github.com/wakairo/NewLang_Compiler/issues/2475) の道具と結果です。基点は main `3205cd0e`、候補は `3d32cbf`（branch `claude/project-thread-31rtar`）。候補は採用前で、採否はCが記録します。
+Compiler [#2475](https://github.com/wakairo/NewLang_Compiler/issues/2475) の道具と結果です。基点は main `3205cd0e`、候補は `32e0688`（branch `claude/project-thread-31rtar`）。候補は採用前で、採否はCが記録します。
 
 | 場所 | 中身 |
 | --- | --- |
