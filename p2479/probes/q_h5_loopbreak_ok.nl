@@ -1,0 +1,3 @@
+struct Lease { at: ptr<u16>, own: Allocation, life: LifetimeDomain }
+fn close(l: Lease) -> unit { let Lease { at, own, life } = l; let e = loan_exclusive_read(life) { |x| destroy(at, x) }; finalize_domain(life); deallocate(own, erase_slot<u16>(e)) }
+fn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(3)) { let l = match try_allocate_one<u16>() { None => { break u8(77); }, Some(g) => { let OneBacking { allocation, raw } = g; let life = lifetime_domain(); let sl = into_slot<u16>(raw); let p = loan_read(life) { |s| initialize(sl, u16(3), s) }; Lease { at: p, own: allocation, life: life } }, }; close(l); continue(i + u8(1)); } else { break i; } }; assert(r == u8(3)) }

@@ -1,0 +1,2 @@
+fn relay(g: OneBacking) -> OneBacking { g }
+fn main() -> unit { let a = match try_allocate_one<u8>() { None => { return unit; }, Some(p) => { p }, }; let b = match try_allocate_one<u8>() { None => { let OneBacking { allocation, raw } = a; deallocate(allocation, raw); return unit; }, Some(p) => { p }, }; let OneBacking { allocation, raw } = relay(a); let x = allocation; let y = raw; { let OneBacking { allocation, raw } = relay(b); deallocate(x, raw); deallocate(allocation, y) } }

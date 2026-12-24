@@ -1,0 +1,2 @@
+struct Two { a: Allocation, s: Storage, b: Allocation, t: Storage }
+fn main() -> unit { let two = match try_allocate_one<u8>() { None => { return unit; }, Some(g) => { let OneBacking { allocation, raw } = g; let x = allocation; let y = raw; match try_allocate_one<u32>() { None => { deallocate(x, y); return unit; }, Some(h) => { let OneBacking { allocation, raw } = h; Two { a: x, s: y, b: allocation, t: raw } }, } }, }; let Two { a, s, b, t } = two; deallocate(b, t); deallocate(a, s) }

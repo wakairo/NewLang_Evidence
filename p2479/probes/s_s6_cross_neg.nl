@@ -1,0 +1,6 @@
+struct Node { next: Option<ptr<Node>>, key: u32 }
+struct C { at: ptr<Node>, own: Allocation, life: LifetimeDomain }
+fn free(c: C) -> u32 { let C { at, own, life } = c; let k = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r@key) }; let e = loan_exclusive_read(life) { |x| destroy(at, x) }; deallocate(own, erase_slot<Node>(e)); finalize_domain(life); k }
+struct P2 { x1: Allocation, x2: Allocation }
+fn mix(a: C, b: C) -> u32 { let C { at, own, life } = a; let o1 = own; let l1 = life; let p1 = at; { let C { at, own, life } = b; let z = free(C { at: p1, own: own, life: l1 }); let y = free(C { at: at, own: o1, life: life }); z } }
+fn main() -> unit { let a = match try_allocate_one<Node>() { None => { return unit; }, Some(g) => { let OneBacking { allocation, raw } = g; let life = lifetime_domain(); let sl = into_slot<Node>(raw); let p = loan_read(life) { |s| initialize(sl, Node { next: Option<ptr<Node>>::None, key: u32(5) }, s) }; C { at: p, own: allocation, life: life } }, }; let b = match try_allocate_one<Node>() { None => { let z = free(a); return unit; }, Some(g) => { let OneBacking { allocation, raw } = g; let life = lifetime_domain(); let sl = into_slot<Node>(raw); let p = loan_read(life) { |s| initialize(sl, Node { next: Option<ptr<Node>>::None, key: u32(6) }, s) }; C { at: p, own: allocation, life: life } }, }; let k = mix(a, b); unit }

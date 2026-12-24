@@ -1,0 +1,3 @@
+fn rd(p: ptr<usize>, s: ref<read,LifetimeDomain>) -> usize { let r = ref_from_ptr(read, p, s); read(r) }
+fn dr(p: ptr<usize>, al: Allocation, life: LifetimeDomain) -> LifetimeDomain { let e = loan_exclusive_read(life) { |z| destroy(p, z) }; deallocate(al, erase_slot<usize>(e)); life }
+fn main() -> unit { let g = match try_allocate_one<usize>() { None => { return unit; }, Some(p) => { p }, }; let life = lifetime_domain(); let OneBacking { allocation, raw } = g; let sl = into_slot<usize>(raw); let p = loan_read(life) { |s| initialize(sl, usize(9), s) }; let k = loan_read(life) { |s| rd(p, s) }; assert(k == usize(9)); finalize_domain(dr(p, allocation, life)) }

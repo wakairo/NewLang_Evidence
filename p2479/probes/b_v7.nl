@@ -1,0 +1,2 @@
+fn coin() -> bool { match try_allocate_one<u8>() { None => { false }, Some(g) => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); true }, } }
+fn main() -> unit { let v = if (coin()) { u16(8) } else { u16(5) }; unit }

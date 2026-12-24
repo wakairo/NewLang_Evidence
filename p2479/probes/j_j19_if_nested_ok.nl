@@ -1,0 +1,2 @@
+struct Node { next: Option<ptr<Node>>, prev: Option<ptr<Node>>, key: u32 }
+fn main() -> unit { let c = true; let g = match try_allocate_one<Node>() { None => { return unit; }, Some(p) => { if (c) { unit } else { unit }; p }, }; let OneBacking { allocation, raw } = g; if (c) { deallocate(allocation, raw) } else { deallocate(allocation, raw) } }

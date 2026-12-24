@@ -1,0 +1,2 @@
+struct Node { next: Option<ptr<Node>>, prev: Option<ptr<Node>>, key: u32 }
+fn main() -> unit { match try_allocate_one<Node>() { None => { unit }, Some(p) => { let OneBacking { allocation, raw } = p; let sl = into_slot<Node>(raw); let l = lifetime_domain(); unit }, } }

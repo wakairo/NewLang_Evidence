@@ -1,0 +1,1 @@
+fn main() -> unit { let l = match try_allocate_one<u8>() { None => { lifetime_domain() }, Some(g) => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); return unit; }, }; finalize_domain(l) }

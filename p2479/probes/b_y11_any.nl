@@ -1,0 +1,3 @@
+struct Node { next: Option<ptr<Node>>, key: u32 }
+fn f(p: ptr<Node>, a: Allocation, d: LifetimeDomain) -> LifetimeDomain { let g = match try_allocate_one<u16>() { None => { return d; }, Some(p) => { p }, }; let OneBacking { allocation, raw } = g; deallocate(allocation, raw); let e = loan_exclusive_read(d) { |x| destroy(p, x) }; deallocate(a, erase_slot<Node>(e)); d }
+fn main() -> unit { let h = match try_allocate_one<Node>() { None => { return unit; }, Some(p) => { p }, }; let life = lifetime_domain(); let OneBacking { allocation, raw } = h; let sl = into_slot<Node>(raw); let p = loan_read(life) { |s| initialize(sl, Node { next: Option<ptr<Node>>::None, key: u32(4) }, s) }; finalize_domain(f(p, allocation, life)) }

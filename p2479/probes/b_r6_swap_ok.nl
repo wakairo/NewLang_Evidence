@@ -1,0 +1,2 @@
+fn first(a: OneBacking, b: OneBacking) -> OneBacking { let OneBacking { allocation, raw } = b; deallocate(allocation, raw); a }
+fn main() -> unit { let a = match try_allocate_one<u16>() { None => { return unit; }, Some(p) => { p }, }; let b = match try_allocate_one<u32>() { None => { let OneBacking { allocation, raw } = a; deallocate(allocation, raw); return unit; }, Some(p) => { p }, }; let OneBacking { allocation, raw } = first(a, b); deallocate(allocation, raw) }

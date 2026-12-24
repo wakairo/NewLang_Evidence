@@ -1,0 +1,2 @@
+struct Node { next: Option<ptr<Node>>, prev: Option<ptr<Node>>, key: u32 }
+fn main() -> unit { let life = match try_allocate_one<Node>() { None => { lifetime_domain() }, Some(p) => { let OneBacking { allocation, raw } = p; deallocate(allocation, raw); lifetime_domain() }, }; finalize_domain(life) }
