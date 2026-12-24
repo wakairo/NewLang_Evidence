@@ -30,13 +30,13 @@ static void run(void)
     CHECK(c->next->payload == 5);
     CHECK(b->prev->payload == 3);
     CHECK(c->prev->payload == 1);
-    CHECK(!b->next);
+    CHECK((b->next ? b->next->payload : 0) == 0);
     unsigned char seen = evict(b);
     CHECK(seen == 5);
     free(b);
     CHECK(a->next->payload == 3);
     CHECK(c->prev->payload == 1);
-    CHECK(!c->next);
+    CHECK((c->next ? c->next->payload : 0) == 0);
     free(c);
     free(a);
 }

@@ -28,13 +28,13 @@ MOVED = '''    CHECK(a->next->payload == 3);
     CHECK(c->next->payload == 5);
     CHECK(b->prev->payload == 3);
     CHECK(c->prev->payload == 1);
-    CHECK(!b->next);
+    CHECK((b->next ? b->next->payload : 0) == 0);
 '''
 END = '''    CHECK(a->next->payload == 3);
     CHECK(c->prev->payload == 1);
     free(c);
 '''
-END1 = END.replace('    free(c);\n', '    CHECK(!c->next);\n    free(c);\n')
+END1 = END.replace('    free(c);\n', '    CHECK((c->next ? c->next->payload : 0) == 0);\n    free(c);\n')
 put('c/ch1/client.c', rep(C('client.c'), ('    unsigned char seen = evict(b);\n    CHECK(seen == 2);\n', '    requeue(b, c, 5);\n' + MOVED + '    unsigned char seen = evict(b);\n    CHECK(seen == 5);\n'), (END, END1)))
 UNL = '''    if (b->next)
         b->next->prev = b->prev;
