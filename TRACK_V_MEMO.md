@@ -11,6 +11,9 @@
   - 安全性の誤り16件は、GCC `-fanalyzer` が本文を全部見れば16/16。Pankは測れた範囲で全件（関数版7/7、直接版16/16）。**検出数では今回も差が付かない。**
   - 別翻訳単位のCは4/16。ただしLTOと組み合わせると16/16に戻る。
 - **実行時に伸び縮みするリスト（[#2480](https://github.com/wakairo/NewLang_Compiler/issues/2480) ）の物差しを固定した：** [CONTRACT.md](https://github.com/wakairo/NewLang_Evidence/blob/37b97c8dfb9b8ddb7f163184c2f7c8bbf71853bb/v2480/CONTRACT.md) 。C版の線は、利用者の条件11、作者の条件17、読み直す関数は変更1〜3で2・1・4、静的に止まる誤り10/17。Pank版ができたら、**誤りの入れ方と条件の数はVが決めて測る。** 参考の列として、[中身を隠したC版](https://github.com/wakairo/NewLang_Evidence/blob/038c9e8a16450507ddcff69784adc6a0f6ba2cd3/v2480/HIDDEN.md) は利用者9、作者20、静的13/17。**Cの静的な検出は書き方で変わるので、「Cより多く見つける」と言えるのは14件から。**
+- **#2480 の試作（小さな検査器。Pankのコンパイラではない）を測った：** [PROTOTYPE.md](https://github.com/wakairo/NewLang_Evidence/blob/e197cc9b837501013e65e6b98f4b019c2ec4ed3e/v2480/PROTOTYPE.md) 、[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023427819) 。静的は9/17で、線の10に1件届かない。解放後の使用と二重解放は全部止まる。つなぎ忘れと解放忘れは実行時に数で気付く。費用は1ノード32→48バイト、リンク操作の時間は約1.2〜2.3倍。
+  - **次は、実物のコンパイラの写しができたら同じ道具で測り直す。** 誤りの入れ方の規則は `pank/faults_official.py` の先頭にある。**規則は結果を見る前にcommitする**（今回はX2の例外を結果の後に決め、そう書いた）。
+  - 正しい版から同じ比較だけを外しても拒否されるなら、その拒否は誤りを見つけたことにならない。精度不足として数えない。
 - **#2478 で次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
 - Product GO #624 は PAUSED、H1 #268 は HOLD。基準は [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) 。
 
