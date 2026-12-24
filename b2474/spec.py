@@ -34,7 +34,7 @@ def taildup(s):
             if d==0: break
             d-=1
         elif s[j]==';' and d==0: break
-    start=j+1; d=0;k=e
+    start=j+1; m=re.match(r'\s*\|\w+\|',s[start:]); start+=m.end() if m else 0; d=0;k=e
     while True:
         if s[k]=='{': d+=1
         elif s[k]=='}':
