@@ -1,0 +1,65 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index ecc3b2f..4e8c0f7 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -9531,6 +9531,8 @@ static NLReferenceFacts join_link_target(const NLSemanticContext *c,
+ 
+ /* Each package was verified in its own world. Import the facts that all
+  * incoming edges agree on, without carrying branch-local IDs across them. */
++static NLValueId join_link_result(Check *check, const CopyIncoming *incoming,
++                                  size_t count, NLSourceSpan span);
+ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
+                                     size_t count, NLSourceSpan span)
+ {
+@@ -9539,6 +9541,10 @@ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
+     NLSemanticValueView value = {.type = first->type,
+                                  .field_count = first->field_count};
+     CopyIncoming members[COPY_JOIN_EDGES];
++    /* PROTOTYPE: a link stored in a field keeps every candidate. */
++    if (!check->loop && nl_link_type(check->context, value.type) &&
++        !nl_link_pointer_type(check->context, value.type))
++        return join_link_result(check, incoming, count, span);
+     /* A common tag carries the join of its real payloads. Different tags
+      * retain only the ordinary unknown sum, never one arm's private ID. */
+     if (nl_ordinary_copy_sum_type(check->context, value.type)) {
+@@ -10963,13 +10969,23 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         flat_copy(c, types[0]) || nl_ordinary_copy_sum_type(c, types[0]);
+     const bool pointer = c->types[types[0] - 1].view.kind == NL_TYPE_PTR;
+     NLValueId pointer_prefix = 0;
++    NLSemanticValueView proto_ptr = {0};
+     NLValueId opaque_prefix[2] = {0};
+     bool opaque = false;
+     bool updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     bool ordinary = product;
+     if (counts[0] != 0 && pointer) {
+         pointer_prefix = same_prefix_ptr(c, post, results);
+-        if (pointer_prefix == 0) {
++        if (pointer_prefix == 0 && !returning && !check->loop &&
++            nl_link_pointer_type(c, types[0])) {
++            const CopyIncoming in[] = {{post[0], results[0].value},
++                                       {post[1], results[1].value}};
++            proto_ptr = (NLSemanticValueView){.type = types[0]};
++            if (!join_read_links(check, &proto_ptr, in, 2, syntax->span))
++                return 0;
++        }
++        if (pointer_prefix == 0 && !proto_ptr.reference.place &&
++            !proto_ptr.reference_count) {
+             if (returning || check->ptr_value_demand != syntax ||
+                 !check->allocated_slice ||
+                 !nl_recursive_local_type(c,
+@@ -11099,11 +11115,13 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         else
+             output =
+                 new_value(check,
+-                          reference ? joined_ref
++                          proto_ptr.type ? proto_ptr
++                          : reference    ? joined_ref
+                                     : (NLSemanticValueView){.type = types[0]},
+                           syntax->span);
+         if (output == 0 ||
+-            (!link && !join_bounds(check, output, incoming, 2, syntax->span)))
++            (!link && !proto_ptr.type &&
++             !join_bounds(check, output, incoming, 2, syntax->span)))
+             return 0;
+     }
+     if (opaque) {
