@@ -1,6 +1,16 @@
 # Track P メモ
 
-## 第7回の再開と固定候補（2026-12-24）
+## 引き継ぎ（2026-12-24 UTC）
+
+基点は Compiler main `3205cd0e5c180273a7614c861b1bb5b40b6b82e8`。P の採用範囲と次の RELEASE は C の裁定を参照する。**独立 R はこのメモを読まない。** [main の採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8019063600)
+
+- **#2470 を含む #2471** は main `8b52bf68` に採用済み。元の Domain と Allocation の通常関数での転送と明示 Return、確保結果の順序、元の Domain を持つ sum と借用 wildcard、同じ Domain 内の有限な read-only IF／値 MATCH が対象。 [C の採用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8015160670)
+- **#2468 の最終候補 #2472** は `72a004b4eddba18a4d42a38ae726e4489d070d25`、tree `06df061226022df7b36ff8b3bebbe0dc88e089bb`。E1b は異なる型を順に確保する試行ごとの実型・サイズ・整列を、その試行を消費する MATCH に結び付ける。E4b は名前付き read 借用を payload の元の occurrence、親貸出、腕の scope に結び付け、元の Domain で実値と解放を確認した。消費する N4 は `P6-PAYLOAD-DISCARD`。 [実装 PR](https://github.com/wakairo/NewLang_Compiler/pull/2472) · [F の実行対照](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337)
+- **固定候補の検査** は GCC 14.2 Debug＋LLVM 23.1.3 の新しい全件走行で1,710/1,710（1,754.41秒）。追跡2,401/2,401は既存2,399同結果と追加2件、GCC／Clang O0/O2 の native・サニタイザ対照は328/328。独立原本15例も正例10/10、同値対5/5、目的診断5/5、誤受理0/5。実 main Full は必須8件・全16ジョブ成功。 [固定ログ](https://github.com/wakairo/NewLang_Evidence/tree/30117badfdc6a6a64717d03f2f5bf36ad252eceb/cycle7/track-p/2468-remaining) · [独立 R](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018669262) · [実 main Full](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1)
+- **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
+- 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
+
+## 第7回の実装経過（2026-12-24、採用前の記録）
 
 対象の基点は Compiler main `103c058d`、GCC 14.2、LLVM 23.1.3。段階ごとの全件・独立審査と採否は C が記録する。 [本線 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2463) · [具象 sum RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2468) · [段階C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2469)
 
