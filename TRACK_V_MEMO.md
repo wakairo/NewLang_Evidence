@@ -4,14 +4,17 @@
 
 ## 引き継ぎ（2026-12-24 UTC、第8回）
 
-- **第9回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 残りは仕事3、候補が固まったら40関数と18件を流し直すこと（集合も目標14も変えない）。
+- **第9回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 仕事1〜3は投稿済み。AIの読解は、オーナーの了承待ち。
+  - [候補 PR #2500（`bffee6af`）の測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8048287954) 、[証拠](https://github.com/wakairo/NewLang_Evidence/blob/7a90dfe131cbb2c7ece5c62da4d6d07055f1a2be/v2496/candidate/RESULTS.md) ：**原形は7/40のまま（目標14に未達）、正しい別の書き方の拒否は6→2/18、「改善」の行は0、経済価値は未測定。**
+  - 数nsの核の速さの判定はCPUで入れ替わる。次は、生成Cが前と同じかを先に比べ、256要素以上でも測る。2017-9502 の核は、余分な確認があると `-O3` でCの16.4倍、無いと1.11倍だった。
+  - 残る拒否：loop が終わる枝の中の loop で範囲の関係が消える、loop で数える `found + 1`、要素数339〜4,084の上限（`P3-RESOURCE-LIMIT`）。
   - [7関数の見積もり](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8038983340) ：第1段だけで7、拡張2つで7〜9、持ち主を `struct` に入れて8〜11。実行時長の確保は7関数に直接は要らない。
   - [AIの読解の比較の計画](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8039078737) は固定済み、未実行。走らせるにはオーナーの了承とAPIの鍵が要る。先にCだけの予備で難しさを確かめる。[一式](https://github.com/wakairo/NewLang_Evidence/blob/1666d67594a1ac336e4ea6a627ff5736154a2cac/v2496/README.md)
 - **統合版（main `35c23a28`）で測り直した（いちばん新しい結果）：** [投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8034125594) 、[結果](https://github.com/wakairo/NewLang_Evidence/blob/a0f2da0ecc691a81af757678246573b3c2e858e9/v2478/recheck/RESULTS.md) 。下の「#2478 の要点」のうち「関数版だけ書けない」はもう古い。
   - 変更2の関数版は書ける。安全性の誤り9/9を拒否、正しい別の書き方2/2を受理。
   - **原形で書ける関数は40のうち7。「改善」と言える行は0。** 書けない33のうち17がバッファ。
   - 不具合の核18件：Pankは15件を止める。範囲と計算では8/10で、Cは解析を足しても3/10。寿命は、1ファイルのCなら解析が全部見つけるので差が無い。
-  - 核の悪い点の多くは、確認済みの和や差（`off + i`）を断ることから来る。CVE-2017-9502 の核が1.64倍遅い原因は不明。
+  - 核の悪い点の多くは、確認済みの和や差（`off + i`）を断ることから来る。CVE-2017-9502 の核の遅さは、第9回の測定では余分な確認が主な原因と見られる（機械語は未確認）。
   - 次のmainでは `caps/`、`fns/`、`cores/` を流し直し、増えた分を数える。予測を先にcommitする。
 - **人の作業時間の実験：準備だけ済み、実施はしない（オーナー、2026-12-24）。** [報告](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8035043350) 、[一式](https://github.com/wakairo/NewLang_Evidence/blob/840e5ad1bbe105ecbbf05683c1bfec9e663ae4c9/v2478/experiment/README.md) 。今の題材（リスト）では、誤り9件がCの道具でも全部見えるので、残った誤りは同点になりやすい。範囲が書けたら題材を替えることを提案中。
 - **比較は2回になった：** #2417（初回）と [#2478](https://github.com/wakairo/NewLang_Compiler/issues/2478) （同じ仕様変更を加えた比較、main `3205cd0e`）。[結果](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/RESULTS.md) · [契約と予測](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/CONTRACT.md)
