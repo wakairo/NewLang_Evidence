@@ -68,19 +68,22 @@ static uint32_t cnt(V d,V h,V k){V r;f_list_count(d,h,k,&r);return (uint32_t)r;}
 #define CLEAR f_list_clear(d,h,t,&d,&h,&t)
 ''' + DRV
 VERS = [('C版', csrc(0), []), ('C版＋1語', csrc(1), []), ('C版＋1語＋加減算', csrc(2), []), ('試作 数えない', msrc(), ['-DUNCHECKED']), ('試作 1語だけ', msrc(), ['-DUNCHECKED', '-DPAD']), ('試作 数える', msrc(), [])]
-if sys.argv[5:] == ['uncounted']:      # 数えない版（番人つき、集合の残り数だけ持つ）。Debugは数える
-    sys.argv = ['r', B, str(V), 'none']; sys.path.insert(0, str(V / 'pank')); import uncounted_run as R, uncounted_src as U
-    MV = '''fn move_last(D: domain, tail: ptr<Node>@D, x: ptr<Node>@D) -> () {
+if sys.argv[5:] == ['uncounted']:      # 数えない版。番人の置き方、書き方（直接／join）、言語（C／試作）を分ける
+    sys.argv = ['r', B, str(V), 'none']; sys.path.insert(0, str(V / 'pank')); import uncounted_run as R, uncounted_src as U, join_src as J
+    R.use(False)
+    MV = {'direct': """fn move_last(D: domain, tail: ptr<Node>@D, x: ptr<Node>@D) -> () {
   let n = x.next; let p = x.prev;
   match p { none {} some(q) { q.next = n; } } match n { none {} some(q) { q.prev = p; } }
   let l = tail.prev; x.prev = l; x.next = some(tail); tail.prev = some(x);
   match l { none {} some(q) { q.next = some(x); } } return ; }
-'''
-    c = Checker(parse(U.CH['change2'].replace('fn serve', MV + 'fn serve'))); c.check()
-    def usrc(debug):
-        R.use(debug); return '#define HOST\n' + R.v.Gen(c).program() + r'''
+""", 'join': """fn move_last(D: domain, tail: ptr<Node>@D, x: ptr<Node>@D) -> () {
+  unlink(D, x); let l = tail.prev; join2(D, l, some(x)); join2(D, some(x), some(tail)); return ; }
+"""}
+    def usrc(M, mv):
+        c = Checker(parse(M.CH['change2'].replace('fn serve', MV[mv] + 'fn serve'))); c.check()
+        return '#define HOST\n' + R.v.Gen(c).program() + r"""
 uint32_t nl_input(void){return 0;} void nl_out(uint32_t v){(void)v;} void *nl_alloc(size_t n){return malloc(n);}
-#define INIT struct NLdom ds={0}; V d=(V)&ds,h,t,k_; h=(V)calloc(1,sizeof(struct Node)); ds.live=1; f_insert_after(d,h,0,&k_); t=((struct Node*)h)->next;
+#define INIT struct NLdom ds={0}; V d=(V)&ds,h,t,k_; h=(V)calloc(1,sizeof(struct Node)); f_insert_after(d,h,0,&k_); t=((struct Node*)h)->next;
 #define APPEND(k) f_list_append(d,t,(V)(k),&k_)
 #define LAST (void*)((struct Node*)t)->prev
 #define REMOVE(p) f_list_remove(d,h,t,(V)(p),&d,&k_)
@@ -88,8 +91,39 @@ uint32_t nl_input(void){return 0;} void nl_out(uint32_t v){(void)v;} void *nl_al
 static uint32_t cnt(V d,V h,V t,V k){V r;f_list_count(d,h,t,k,&r);return (uint32_t)r;}
 #define COUNT(k) cnt(d,h,t,(V)(k))
 #define CLEAR f_list_clear(d,h,t,&d)
-''' + DRV
-    VERS = [VERS[0], ('数えない版 Release', usrc(False), []), ('数えない版 Debug', usrc(True), [])]
+""" + DRV
+    CS = r"""#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+typedef struct Node { uint32_t key; struct Node *prev, *next; } Node;
+"""
+    CDIRECT = r"""static int insert_after(Node *p, uint32_t key) { Node *e = malloc(sizeof *e), *n; if (!e) return 0;
+  e->key = key; n = p->next; e->prev = p; e->next = n; p->next = e; if (n) n->prev = e; return 1; }
+static void unlink_node(Node *x) { Node *n = x->next, *p = x->prev; if (p) p->next = n; if (n) n->prev = p; }
+static int list_remove(Node *h, Node *t, Node *x) { if (x == h || x == t) return 0; unlink_node(x); free(x); return 1; }
+static void move_last(Node *t, Node *x) { Node *l; unlink_node(x); l = t->prev; x->prev = l; x->next = t; t->prev = x; if (l) l->next = x; }
+"""
+    CJOIN = r"""static void join(Node *a, Node *b) {
+  if (a) { Node *o = a->next; if (o) o->prev = 0; a->next = b; }
+  if (b) { Node *o = b->prev; if (o) o->next = 0; b->prev = a; } }
+static int try_remove(Node *x) { if (x->next || x->prev) return 0; free(x); return 1; }
+static int insert_after(Node *p, uint32_t key) { Node *e = malloc(sizeof *e), *n; if (!e) return 0;
+  e->key = key; e->prev = e->next = 0; n = p->next; join(e, n); join(p, e); return 1; }
+static int list_remove(Node *h, Node *t, Node *x) { if (x == h || x == t) return 0; join(x->prev, x->next); return try_remove(x); }
+static void move_last(Node *t, Node *x) { Node *l; join(x->prev, x->next); l = t->prev; join(l, x); join(x, t); }
+"""
+    CEND = r"""static uint32_t list_count(Node *h, Node *t, uint32_t k) { uint32_t n = 0; for (Node *p = h->next; p && p != t; p = p->next) n += p->key == k; return n; }
+static void list_clear(Node *h, Node *t) { while (h->next && list_remove(h, t, h->next)) ; }
+#define INIT Node *h=calloc(1,sizeof *h),*t; insert_after(h,0); t=h->next;
+#define APPEND(k) (t->prev && insert_after(t->prev,k))
+#define LAST t->prev
+#define REMOVE(p) list_remove(h,t,p)
+#define MOVE(p) move_last(t,p)
+#define COUNT(k) list_count(h,t,k)
+#define CLEAR list_clear(h,t)
+""" + DRV
+    VERS = [VERS[0], ('C・番人・直接', CS + CDIRECT + CEND, []), ('C・番人・join', CS + CJOIN + CEND, []), ('試作・直接', usrc(U, 'direct'), []), ('試作・join', usrc(J, 'join'), [])]
+    LINE = 1.2
 COLS = ['確保のメモリ B/個', '走査（番地順） ns', '外して解放＋足す ns', '移すだけ ns', '走査（番地が乱れた後） ns', '全解放 ns']
 def count_ops():   # 時間とは別のbuildで、数の加減算を1操作あたり何回するかを数える
     d = DRV.replace('INIT\n', 'INIT extern size_t adds; size_t c0;\n', 1)
@@ -102,6 +136,7 @@ def count_ops():   # 時間とは別のbuildで、数の加減算を1操作あ�
         p = f'{t}/n'; pathlib.Path(p + '.c').write_text(s); subprocess.run(['gcc-14', '-std=gnu17', '-O2', '-w', '-DNDEBUG', p + '.c', '-o', p], check=True)
         r = subprocess.run([p, '1000', '100000'], capture_output=True, text=True, check=True).stdout.split(); print('加減算の回数/操作', n, '外して解放＋足す', r[2], '移すだけ', r[3])
 REPS, OPS = (15, 2000000) if N <= 1000 else (9, 1000000)
+if 'LINE' in globals(): REPS = 41 if N <= 1000 else 21
 with tempfile.TemporaryDirectory() as t:
     if N == 0: count_ops(); raise SystemExit
     X = {}
@@ -112,4 +147,11 @@ with tempfile.TemporaryDirectory() as t:
         for k, p in X.items(): R[k].append([float(x) for x in subprocess.run(['taskset', '-c', os.environ.get('CPU', '0'), p, str(N), str(OPS)], capture_output=True, text=True, check=True).stdout.split()])
     assert len({r[6] for v in R.values() for r in v}) == 1
     out = '\t'.join([f'{N}個', *COLS]) + '\n' + ''.join('\t'.join([k, *(f'{st.median(c):.2f} [{min(c):.2f}-{max(c):.2f}]' for c in list(zip(*v))[:6])]) + '\n' for k, v in R.items())
+    if 'LINE' in globals():    # 線はC版の中央値の1.2倍。中央値の比の95%の幅（組のまま再標本化）が線をまたげば「決まらない」
+        import random; rnd = random.Random(2480)
+        def verdict(k, c):
+            pr = [(a[c], b[c]) for a, b in zip(R[k], R['C版'])]; q = lambda z: st.median(x for x, _ in z) / st.median(y for _, y in z)
+            bs = sorted(q(rnd.choices(pr, k=len(pr))) for _ in range(4000)); lo, hi = bs[100], bs[3899]
+            return f"{q(pr):.2f} [{lo:.2f}-{hi:.2f}] " + ('以内' if hi <= LINE else '超過' if lo > LINE else '決まらない')
+        out += 'C版に対する比\n' + ''.join('\t'.join([k, *(verdict(k, c) for c in range(6))]) + '\n' for k in list(R)[1:])
     pathlib.Path(OUT).write_text(out); print(out)
