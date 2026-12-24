@@ -2,6 +2,14 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 進行中：#2480 動的リスト（第8回、2026-12-24）
+
+- 候補1（リンクを数える、M草案）を、仕様と公開草案だけから独立に照合した。M・Bのメモ、模型、試作、branchは読まない。 [F の依頼](https://github.com/wakairo/NewLang_Compiler/issues/2480) · [草案](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8021884545)
+- **反例5つ、読み違い3点。** 要約に「解放しうるもの」、`set_link` の両側の所属、番地の比較はノード全体を指す `ptr` だけ、事実は集合の同一性に結ぶ、解放するノードから出るリンクの数を減らす。C が全部採用した。直した規則では模型で違反0（証明ではない）。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8022989476) · [C の採用](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8022997457) · [模型と再現](https://github.com/wakairo/NewLang_Evidence/tree/68ff4ff8991c8113ad9b56c72c6c0c472181691f/f2480)
+- **C版の条件一覧は点検済みで固定。** 線は 11／17 のまま。F の読みは 13／18、変更3は5。 [点検](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023000479)
+- **Pank版は仮の数。** 条件0／0、静的に止まる数は8の見込みで線10に届かない。規則5があれば数は桁あふれしない。 [仮の数](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023011905)
+- 次：S3のソースが固定されたら Pank版を数え直す。M の改訂草案が出たら、`f2480_model.py` に規則を足して照合する。模型に無い sum／配列の中のリンク、排他refを受け取る関数、リンクの配列を優先する。#2467 は C の依頼が来るまで着手しない。
+
 ## 現在地
 
 - 統合候補 `9a483d43` の確認は C が受領し、#2471 を main `8b52bf68` に採用した。採用 tree は F の測定と一致する。 [C の受領](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8014273934)
