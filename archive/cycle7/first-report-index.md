@@ -35,5 +35,5 @@
 - 独立Rは #2416 の15例を固定mainで再測定し、native 7/10、同値対3/5、目的診断4/5、誤受理0/5を確認した。統合候補のRELEASEは8例と15例の原本保有者へ別々に出した。 [15例の基線](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8012556695) · [統合候補の公開記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8013635782)
 - 段階Bの再測定で目的診断137のうち、単一の期待ラベルは134件（Domain 69、stale 65）。残る3件は `domain+stale` の両方が期待され、Domainの診断が最初に出ていた。現存台帳の拒否期待1,199と旧集計1,159の行別照合には旧台帳が要る。 [ラベルと第一診断の計数](b-stage-b-replay/cohort-accounting.json)
 - 統合Draft #2471 の通常PRも必須8件・全16 job成功。固定HEADで5分23秒、runner合計28分49秒を計測した。 [統合PRの固定計測](t-integrated-pr/README.md)
-- 独立Fは明示Returnの保留を解除し、リンクの二つの実候補と貸出、確保結果の評価順、元のDomainを照合した。Cは検証した範囲の #2471 を `8b52bf68` に採用した。 [採用記録とFullの参照](c-main-adoption.md)
+- 独立Fは明示Returnの保留を解除し、リンクの二つの実候補と貸出、確保結果の評価順、元のDomainを照合した。Cは検証した範囲の #2471 を `8b52bf68` に採用した。実mainのFullは必須8件・実16 job成功、34分39秒。 [採用とFullの結果](c-main-adoption.md)
 - 旧C17の出力抑止版では1,710登録中30件が失敗した。C17停止が19、生成形式・observerが11。追跡35入力のC17脱落と、生成が変わった12入力の216対一致を確認し、35入力を一般経路に移すことを撤去条件とした。 [Cの撤去裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737) · [全登録の固定結果](https://github.com/wakairo/NewLang_Evidence/tree/19a3ee6b483dc8a8eab214eb1181a1d433ed9f9d/cycle7/track-p/fallback-comparison)
