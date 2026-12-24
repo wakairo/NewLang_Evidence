@@ -367,3 +367,12 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - 所見ごとに最初の失敗層と短い根拠を残す。「意味論上必要な条件の漏れ」「既存契約の解釈」「独立な機能間の干渉」「試験・観測」のどれが関わったかを記録する。#2294 の正常合流と早期 Return 再検査は値の事実の再計算も論点だった。次回は初版前の検出、独立審査で初めて出た所見、固定公開版・修復巡数、production 差分を確認する。干渉が反復する箇所は設計改善の候補にする。採否は現行仕様と凍結済みの能力・安全性で判断する。[合流の実測](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7757754212) · [再検査の実測](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7758607967) · [C の着手時裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7755896898)
 - 行5を扱う場合は、初期値と到達可能なすべての `Continue` で同じ header の事実を保てることを先に検証する。既存の責務をその契約で代替できる範囲を実測し、`ordinary_scalar` の退役範囲を判断する。[行5の B 評価](https://github.com/wakairo/NewLang_Compiler/issues/2291#issuecomment-7755975137)
 - HANDOFF／STOP を区切りに、P が所有する使い終えた worktree・clone・ビルド生成物を棚卸しする。原証拠は Evidence で復元照合してから不要なローカルコピーを整理し、空き容量と inode を確認する。[ディスク運用方針](https://github.com/wakairo/NewLang_Compiler/blob/c6ff814902310d1c22f786c1105f7122059e8738/docs/NewLang_Evidence_Archive_and_Codex_Cloud_Disk_Policy.md)
+
+## #2476：積型を返す関数の内部エラー（PR #2499、2026-12-24）
+
+- PR #2497（解放のregionの照合、終了コード3と4の区別）は main `19ef2688` に入った。
+- `P3-INTERNAL` の原因は2つ。Copyの記録（`copy_body.c`）が対象外の積の束縛まで取り込んでいたことと、封印した結果の値に呼出し側の `retain_integer_proof` が事実を後から足していたこと。
+- **封印した後に同じ値をもう一度記録しても、内容が変わらないこと**が要る。`main` の結果はちょうどこの順になる。値の事実を増やすときは、2回記録して同じになるかを見る。
+- 1つ直して同じ診断が残ったら、別の原因を疑う。今回は、表示の `error(internal)` と `error(precision)` の違いが手がかりになった。
+- 専用の経路の周りは、fieldの数と型、返す型、置き場所の小さな総当たり（約2千形、数秒）で洗える。道具は Evidence の branch `claude/project-thread-90ny58` の `p2476/product-results/`。
+- `main` が `u8` などを返すプログラムは、CHECKは受理し、生成は未対応（4）。以前からの制限。
