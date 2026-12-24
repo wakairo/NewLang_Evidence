@@ -2,6 +2,12 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## #2478 · 2割の独立分類（2026-12-24）
+
+- 提出済み：branch `claude/project-thread-rtu8lt` の `f2478/`（`82f4529798c973b8e6317af9174cf70dd43c585b`）、issuecomment-8024196810。Vの分類は見ていない。提出後は直さない。
+- 次：Vが自分の分類を公開した後、一致率（行ごとの単純な値とκ）を確かめる。
+- curlの修正は、curl.seの配布tarを前後の版で比べれば読める（github.comは403）。
+
 ## 進行中：#2480 動的リスト（第8回、2026-12-24）
 
 - 候補1（リンクを数える、M草案）を、仕様と公開草案だけから独立に照合した。M・Bのメモ、模型、試作、branchは読まない。 [F の依頼](https://github.com/wakairo/NewLang_Compiler/issues/2480) · [草案](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8021884545)
