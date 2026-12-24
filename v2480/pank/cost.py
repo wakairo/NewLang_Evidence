@@ -68,6 +68,28 @@ static uint32_t cnt(V d,V h,V k){V r;f_list_count(d,h,k,&r);return (uint32_t)r;}
 #define CLEAR f_list_clear(d,h,t,&d,&h,&t)
 ''' + DRV
 VERS = [('C版', csrc(0), []), ('C版＋1語', csrc(1), []), ('C版＋1語＋加減算', csrc(2), []), ('試作 数えない', msrc(), ['-DUNCHECKED']), ('試作 1語だけ', msrc(), ['-DUNCHECKED', '-DPAD']), ('試作 数える', msrc(), [])]
+if sys.argv[5:] == ['uncounted']:      # 数えない版（番人つき、集合の残り数だけ持つ）。Debugは数える
+    sys.argv = ['r', B, str(V), 'none']; sys.path.insert(0, str(V / 'pank')); import uncounted_run as R, uncounted_src as U
+    MV = '''fn move_last(D: domain, tail: ptr<Node>@D, x: ptr<Node>@D) -> () {
+  let n = x.next; let p = x.prev;
+  match p { none {} some(q) { q.next = n; } } match n { none {} some(q) { q.prev = p; } }
+  let l = tail.prev; x.prev = l; x.next = some(tail); tail.prev = some(x);
+  match l { none {} some(q) { q.next = some(x); } } return ; }
+'''
+    c = Checker(parse(U.CH['change2'].replace('fn serve', MV + 'fn serve'))); c.check()
+    def usrc(debug):
+        R.use(debug); return '#define HOST\n' + R.v.Gen(c).program() + r'''
+uint32_t nl_input(void){return 0;} void nl_out(uint32_t v){(void)v;} void *nl_alloc(size_t n){return malloc(n);}
+#define INIT struct NLdom ds={0}; V d=(V)&ds,h,t,k_; h=(V)calloc(1,sizeof(struct Node)); ds.live=1; f_insert_after(d,h,0,&k_); t=((struct Node*)h)->next;
+#define APPEND(k) f_list_append(d,t,(V)(k),&k_)
+#define LAST (void*)((struct Node*)t)->prev
+#define REMOVE(p) f_list_remove(d,h,t,(V)(p),&d,&k_)
+#define MOVE(p) f_move_last(d,t,(V)(p))
+static uint32_t cnt(V d,V h,V t,V k){V r;f_list_count(d,h,t,k,&r);return (uint32_t)r;}
+#define COUNT(k) cnt(d,h,t,(V)(k))
+#define CLEAR f_list_clear(d,h,t,&d)
+''' + DRV
+    VERS = [VERS[0], ('数えない版 Release', usrc(False), []), ('数えない版 Debug', usrc(True), [])]
 COLS = ['確保のメモリ B/個', '走査（番地順） ns', '外して解放＋足す ns', '移すだけ ns', '走査（番地が乱れた後） ns', '全解放 ns']
 def count_ops():   # 時間とは別のbuildで、数の加減算を1操作あたり何回するかを数える
     d = DRV.replace('INIT\n', 'INIT extern size_t adds; size_t c0;\n', 1)
