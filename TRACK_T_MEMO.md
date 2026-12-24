@@ -8,6 +8,14 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 次の乱数集合（#2481、2026-12-24）
+
+- **3,200件を固定した。** 本体は正例1,200と危険1,200、範囲か迷う形は別の列に800。半分は公開、半分はIDとSHA-256だけ。 [公開分・判定器・測定・基線](https://github.com/wakairo/NewLang_Evidence/tree/ab1b132dacf1a267da6e973896968915ebaa2ecb/archive/cycle8-next-set)
+- **main `3205cd0e` の基線（公開と非公開の合計、本体）：正例1,200件のうちnativeまで99件（8.3%）、誤受理0件。** 合流後に相関が要る正例480件は、受理0件。
+- **「誤受理0」は安全の証拠として弱い。** 本体の危険な入力1,200件のうち、目的の検査で止まったのは116件（9.7%）だけ。残りの大半は、誤りより手前の精度不足や未対応で止まる。受理が広がるほど、危険な入力が初めて検査に届くので、候補ごとに測り直す。
+- 隠した原本、生成器、seedはTrack Tが非公開で保管する。測定は `measure.py` で半分あたり約6秒。
+- 生成器には自分の誤りが入る。判定器を別に書いて食い違いを1件ずつ見ると、周回をまたぐ誤りの見落としが見つかった。
+
 ## 見逃した5件の再投入（第8回、2026-12-24）
 
 - **5件とも、通常PRの選択（GCC Debug、1,037件）で検出した。** main `3205cd0e` に1件ずつ入れ、対応する試験が故障を理由に落ちた。対照は失敗0件。追加の試験は不要。検出する試験を固定した後の確認なので、検出率には数えない。 [#2453 の結果](https://github.com/wakairo/NewLang_Compiler/issues/2453#issuecomment-8021493506) · [証拠と手順](https://github.com/wakairo/NewLang_Evidence/tree/01660b6e0b7426b268397c320662088c15134cca/archive/cycle8-ci-refault)
