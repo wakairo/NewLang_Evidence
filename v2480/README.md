@@ -8,6 +8,15 @@
 - `c-baseline.tsv`：C版と壊れた変種の実測
 - [PROTOTYPE.md](PROTOTYPE.md)、`pank/`：Bの試作の公式な分類と費用
 
+- [UNCOUNTED.md](UNCOUNTED.md)：数えない版（直接書く形と `join` の形）の固定、結果。`B2480` は Evidence `c89eee13` の `b2480/`
+
+```
+python3 -B pank/uncounted_run.py B2480 . good [join]
+python3 -B pank/uncounted_run.py B2480 . faults OUT.tsv [join]    # 約70秒
+python3 -B pank/change3_run.py B2480 . pank/change3.tsv
+CPU=1 python3 -B pank/cost.py B2480 . 1000000 OUT.tsv uncounted   # 約90秒。ほかの作業と並べない
+```
+
 ```
 python3 -I tools/model.py .
 python3 -I tools/make_changes.py c changes
