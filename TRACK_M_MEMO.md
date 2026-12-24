@@ -4,7 +4,8 @@
 
 ## 現在地（第7回）
 
-- 第7回の3問に回答した。R1 と R4 は選択済みの実装残件。N4 は同じ適格な sum の入口を通った先で責務の破棄を拒否する。通常関数と追加の一段の直接 helper にも、既存の契約を保つ経路がある。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+- 第7回の3問に回答した。公開縮小 R1 と R4 は選択済みの解析下限内。N4 は同じ適格な sum の入口を通った先で責務の破棄を拒否する。通常関数と追加の一段の直接 helper にも、既存の契約を保つ経路がある。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+- 統合候補 `9a483d43` では公開 R1・R4 と E4a が native に達し、N4 が目的の拒否に達した。実 Vacant の対照と E4b は別々の停止で、いずれも公表された形は既選択の範囲。E1b は C17 生成で停止。 [公開結果の追補](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417)
 - 文面の確認が要る場合を3つ残している。必須にする場合はオーナーの判断に戻す。
   1. 関数の**戻り値の数値の範囲**を呼出し側へ引き継ぐこと。凍結0.7では追加の解析精度として扱い、受理を広げる実装は健全ならしてよい。
   2. **write配列を仮引数で受けるhelper**。§18.1a の「rootの実ref」か、§25.2b・§34.6 の「一般のref／span formalはDeferred」か、文面から決められない。
@@ -18,6 +19,12 @@
 - **R1。** §34.3 の「actual Option success binder から」だけでは手前の局所移転が明記されていない。§26.2 の具体 `Option<OneBacking>`、§27.1 の受取り、§§34.1／4／8 の実 scrutinee・affine の元・有限の実 current package を合わせると、一度確保した Option を `let` で受けて exhaustive MATCH に運ぶ公開縮小例は下限内。None には新しい責務がなく、Some では同じ元の全体を一度処理する。直後に書かれた `match` の形だけ通しても ordinary value flow の合格には足りない。 [R1 公開縮小](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-7934709071) · [§§34.3–4](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/reference/NewLang_v0_spec.md#L8216-L8234)
 - **R4 と N4。** §26.1 が concrete authority の payload として LifetimeDomain を選び、§34.4 がその流通・match を扱う。N4 の意図した拒否は、適格な宣言と構築・移転を通った consuming `Held(_)` で初めて確かめられる。§26.13 は Discardable を要する。消費する `Held(original)` で元の責務を処理する正例と、借用の `Held(_)`（§26.15）を区別する。公開測定の `SUM-PAYLOAD-PROFILE` は宣言での停止。R1 と R4／N4 で最初の停止点は二つあり、N4 の破棄検査は未観測。第6回 C の分母維持を支持する。 [公開測定](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-7941570098) · [第6回 C §②](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7987149104)
 - **段階C。** live な link field の Copy は参照先の生存を要求しない。checked read／write は使用時にすべての実到達 `Some` で現在の元、live backing／incarnation、正確な Domain、access と scope を確認する。既知の None だけがその操作から外れる。合流で正常辺の non-Copy 可用性と、各辺の現在値・依存の対応を保つ。健全な may-set を許し、証明できなければ再貸出を拒否する。有限な選択済み分岐で同じ実元と有効な共通事実を保つことは §§34.1／3／5／8 の範囲。異なるがすべて live な候補や、別束縛に運んだ条件までの受理精度は上記の確認事項。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
+
+## 第7回追補 · 統合候補の公開観測
+
+- **実 Vacant に固定された R4 対照。** `P3-DEAD-DOMAIN` は既選択の解析下限の未実装。§§26.1、26.3、34.4／8 は具体 constructor と直接呼出しで運ぶ実 Ticket を追い、§§26.9–10、26.12 は現在の variant の腕にだけ実 payload を渡す。網羅性、名前・厳密型、mode・scope、静的な non-Discardable と明示処理は引き続き検査する。Vacant なら Held の実 Domain・値依存の終了条件・退出状態は生じない。§34.4 の「各 arm」と §26.23 の任意の arm fact を根拠に、証明済みの実 Vacant から Held を作らない。 [C の観測](https://github.com/wakairo/NewLang_Compiler/issues/2468#issuecomment-8010959105) · [仕様照合](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417)
+- **E4b の名前付き借用 payload。** §26.1 が §§26.14–16 の借用 MATCH を具体 Ticket に接続する。`Held(payload)` の binder は親の mode と実 occurrence を保つ ref。`Held(_)` は ref を作らず、どちらの借用も値は消費しない。payload を安定の証拠に使う場合、実 ptr の元の backing・current incarnation と実 governing Domain、範囲・整列・表現・access を §§3.2a、10.1 で確認する。競合する貸出を閉じてから whole sum を消費し、実 Domain を取り出せる。E4b の `SUM-BORROWED-MATCH-PROFILE` はこの入口の未実装。後続操作は非公開で未判定。 [R の観測](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8013801863) · [仕様照合](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417)
+- **E1b の C17 停止。** 公開縮小 R1 は 9a で native まで通った。named `Option<OneBacking>` の受取りと有限の MATCH は選択済み。独立 E1b は CHECK 0 → C17 exit 4 `V1-BACKEND-UNSUPPORTED`。公開縮小との差を作る操作・生成の原因と、E1 の対の native 一致は未確認。独立原本、期待値、P の実装資料は参照せず、コンパイラも実行していない。 [R の観測](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8013801863) · [仕様照合](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417)
 
 ## 回答の要点
 
