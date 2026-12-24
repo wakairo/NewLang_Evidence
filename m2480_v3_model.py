@@ -10,9 +10,9 @@ class Rej(Exception):pass
 class Bad(Exception):pass
 ANY='ANY'
 class St:
-    def __init__(s): s.M={};s.D=set();s.C={};s.O=[0,1];s.R=[set(),set()]
+    def __init__(s): s.M={};s.D=set();s.C={};s.O=[0,1];s.R=[set(),set()];s.N=set()
     def cp(s):
-        t=St();t.M=dict(s.M);t.D=set(s.D);t.C=dict(s.C);t.O=list(s.O);t.R=[set(r) for r in s.R];return t
+        t=St();t.M=dict(s.M);t.D=set(s.D);t.C=dict(s.C);t.O=list(s.O);t.R=[set(r) for r in s.R];t.N=set(s.N);return t
 def can(s,v): return s.C.get(v,v)
 def diff(s,a,b): return frozenset((a,b)) in s.D and a!=b
 def note_rel(s,b,c,params):
@@ -23,9 +23,9 @@ def note_rel(s,b,c,params):
 def carry(s,b,gone):            # 束縛bの集合で解放。goneはcanonの集合かANY
     if OFF=='carry': gone=set(gone)-{ANY}; s.M={v:x for v,x in s.M.items() if v not in gone};return
     s.M={v:x for v,x in s.M.items() if x!=b or (ANY not in gone and all(diff(s,v,g) for g in gone))}
-    s.D={d for d in s.D if all(v in s.M for v in d)}
+    s.D={d for d in s.D if all(v in s.M for v in d)};s.N&=set(s.M)
 def meet(a,b):
-    t=a.cp();t.M={v:x for v,x in a.M.items() if b.M.get(v)==x};t.D=a.D&b.D
+    t=a.cp();t.M={v:x for v,x in a.M.items() if b.M.get(v)==x};t.D=a.D&b.D;t.N=a.N&b.N&set(t.M)
     t.O=[x if x==y else None for x,y in zip(a.O,b.O)];t.R=[x|y for x,y in zip(a.R,b.R)]
     t.D={d for d in t.D if all(v in t.M for v in d)};return t
 def need(s,v,b=None):
@@ -35,7 +35,8 @@ def need(s,v,b=None):
 def check(bl,s,params):
     for k in bl:
         op=k['op']
-        if op=='add': s.M[k['v']]=k['b']
+        if op=='add':          # 新しいノードは、今所属を持つどのノードとも別（§3.2a）
+            s.D|={frozenset((k['v'],v)) for v,x in s.M.items() if x==k['b']};s.N.add(k['v']);s.M[k['v']]=k['b']
         elif op=='copy': s.C[k['v']]=can(s,k['p'])
         elif op=='get': c=need(s,k['p']);s.M[k['v']]=s.M[c]
         elif op=='set':
@@ -51,7 +52,7 @@ def check(bl,s,params):
         elif op=='swap':
             s.M={v:1-x for v,x in s.M.items()};s.O.reverse()
         elif op=='loop':
-            o=s;h=s.cp();h.D=set();h.O=[None,None]
+            o=s;h=s.cp();h.D=set();h.N=set();h.O=[None,None]
             for v,i in zip(k['ps'],k['init']):
                 c=can(s,i)
                 if c in s.M:h.M[v]=s.M[c]
@@ -87,12 +88,15 @@ def check(bl,s,params):
                     ok=ANY not in g and all(diff(s,v,c) for c in g)
                     if OFF=='call': ok=True
                     if ok and x in S['O']: nm[v]=S['O'].index(x)
-            if S['res'] is not None: nm[k['v']]=S['res']
+            s.N&=set(nm);fr=set()
+            if S['res'] is not None:
+                if S['new'] or OFF=='new': fr={frozenset((k['v'],v)) for v,x in nm.items() if x==S['res']};s.N.add(k['v'])
+                nm[k['v']]=S['res']
             s.O=[None if o is None else s.O[o] for o in S['O']]
-            s.D={d for d in s.D if all(v in nm for v in d)};s.M=nm
-        k['F']={**s.M};k['Cn']=dict(s.C)
+            s.D={d for d in s.D if all(v in nm for v in d)}|fr;s.M=nm
+        k['F']={**s.M};k['D']=set(s.D);k['Cn']=dict(s.C)
     return s
-def scope(o,t): t.C=dict(o.C);t.M={v:x for v,x in t.M.items() if v in o.M};t.D={d for d in t.D if all(v in t.M for v in d)};return t
+def scope(o,t): t.C=dict(o.C);t.M={v:x for v,x in t.M.items() if v in o.M};t.D={d for d in t.D if all(v in t.M for v in d)};t.N&=set(t.M);return t
 # ---- 実行
 class Node: 
     def __init__(n,a,S): n.a=a;n.S=S;n.live=True;n.l=[None,None];n.c=0
@@ -102,7 +106,10 @@ class Heap:
         if h.free and h.R.random()<.8:a=h.free.pop()
         else:h.n+=1;a=h.n
         x=Node(a,S);h.all.append(x);return x
-def ok(h,F,env,B):
+def ok(h,F,env,B,D=()):
+    for d in D:
+        a,b=d
+        if env.get(a) is not None and env.get(a) is env.get(b): raise Bad('D '+a)
     for v,b in F.items():
         x=env.get(v)
         if x is not None and not(x.live and x.S is B[b]): raise Bad('J '+v)
@@ -146,7 +153,7 @@ def run(bl,env,B,h):
         elif op=='call':
             f=k['f'];e={f'p{j}':env[a] for j,a in enumerate(k['a'])}
             run(f['body'],e,B,h);env[k['v']]=e[f['ret']]
-        ok(h,k['F'],env,B)
+        ok(h,k['F'],env,B,k['D'])
 # ---- 生成（検査に通る文だけを足す）
 cnt=[0]
 def fresh(): cnt[0]+=1;return f'v{cnt[0]}'
@@ -165,7 +172,7 @@ def gen(R,s,vis,n,depth,fns,params):
             if a!=c and s.M.get(a) is not None and s.M.get(a)==s.M.get(c):t.D.add(frozenset((a,c)))
             k=dict(op='cmp',p=p,q=q,ne=gen(R,t,vis,R.randint(1,4),depth-1,fns,params)[0],eq=gen(R,s.cp(),vis,R.randint(0,2),depth-1,fns,params)[0])
         elif r<.92 and depth:
-            ps=[fresh() for _ in range(R.randint(1,2))];init=[R.choice(vis) for _ in ps];t=s.cp();t.D=set();t.O=[None]*2
+            ps=[fresh() for _ in range(R.randint(1,2))];init=[R.choice(vis) for _ in ps];t=s.cp();t.D=set();t.N=set();t.O=[None]*2
             for v,i in zip(ps,init):
                 if can(s,i) in s.M:t.M[v]=s.M[can(s,i)]
             body,w=gen(R,t,vis+ps,R.randint(1,5),depth-1,fns,params)
@@ -190,7 +197,7 @@ def mkfn(R,fns):
         try:t=check(body,s,set(ps))
         except Rej:continue
         ret=R.choice(vis);J=lambda c:c if c is ANY else int(c[1:])
-        return dict(pb=pb,body=body,ret=ret,sum=dict(M={j:t.M.get(p) for j,p in enumerate(ps)},res=t.M.get(can(t,ret)),O=t.O,R=[{J(c) for c in r} for r in t.R]))
+        return dict(pb=pb,body=body,ret=ret,sum=dict(M={j:t.M.get(p) for j,p in enumerate(ps)},res=t.M.get(can(t,ret)),new=can(t,ret) in t.N,O=t.O,R=[{J(c) for c in r} for r in t.R]))
 def main():
     R=random.Random(SEED);st=dict(prog=0,rel=0,loop=0,call=0,kept=0);bad={}
     def walk(bl):
