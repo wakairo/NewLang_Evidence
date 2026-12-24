@@ -2,7 +2,13 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
-## 現在地（第7回）
+## 引き継ぎ（2026-12-24 UTC）
+
+- **仕様の基点は現行 main `3205cd0e` の Pank Minus 0.7。** #2464 の回答は既選択の通常関数と R1／R4／N4 の解析下限を区切った。#2471 がその一部と有限 read-only 合流を実装し、#2472 が E1b と E4b の既選択範囲を追加で通した。 [現行仕様の入口](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/reference/CURRENT_SPEC.md) · [M の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267) · [C の採用](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8019063600)
+- **E1b／R1** は §3.2a、§26.12、§27.1 を参照。束縛位置で各確保試行を評価し、その試行の実型・配置と結果を消費 MATCH に引き継ぐ。**E4b／R4** は §§26.14–17 を参照。名前付き借用 payload は腕内の read ref として元の occurrence・Domain・親貸出を保つ。**N4** は §26.13 の消費 MATCH で責務のある payload の破棄を拒否する。独立 R と F がこの三点を固定候補で確認した。 [独立 R](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018669262) · [F の条文と実測の対応](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337)
+- **別の形の扱いは各対照に戻って判断する。** M が既選択と答えた実 Vacant の停止は実装残件。F も既知 Empty、実 Full が確定する二 variant、複数の未消費結果、借用 ref を別関数へ渡す形で別々の停止を記録した。下記の文面の3問は引き続き、必須とする裁定が必要になった時点でオーナーへ戻す。 [M の Vacant 裁定](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417) · [F の境界対照](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337)
+
+## 第7回の仕様回答と採用前の観測
 
 - 第7回の3問に回答した。公開縮小 R1 と R4 は選択済みの解析下限内。N4 は同じ適格な sum の入口を通った先で責務の破棄を拒否する。通常関数と追加の一段の直接 helper にも、既存の契約を保つ経路がある。 [#2464 の回答](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8008901267)
 - 統合候補 `9a483d43` では公開 R1・R4 と E4a が native に達し、N4 が目的の拒否に達した。実 Vacant の対照と E4b は別々の停止で、いずれも公表された形は既選択の範囲。E1b は C17 生成で停止。 [公開結果の追補](https://github.com/wakairo/NewLang_Compiler/issues/2464#issuecomment-8013919417)
