@@ -18,3 +18,7 @@ python3 -I tools/count.py .
 
 `faults-c-lto.txt` は、分割版の各誤りを `gcc-14 -O0 -flto -fanalyzer` で別々にコンパイルし、リンク時に出た警告。最初の空行は初期実装（警告なし）。
 `insque`／`remque` の本文は musl（MIT）の `src/search/insque.c` に由来する。
+
+## 統合版での測り直し（2026-12-24）
+
+入口は `recheck/RESULTS.md`、決め方は `recheck/RULES.md`、人の作業時間の実験案は `recheck/EXPERIMENT.md`。
