@@ -11,7 +11,8 @@
 - **規則の第2版を照合済み。** 前の5つと読み違い3点は閉じた。新しく、反例6（束縛した `false` の辺が事実を生き返らせる）、反例7（`loop` が触れない `ptr`）、再帰の要約の未定、集合が違うノードの過剰な拒否。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023171682) · [模型](https://github.com/wakairo/NewLang_Evidence/tree/d40228914ff683ba63de0027778b23460ca96ed7/f2480/v2)
 - **第3版を照合し、証明の骨子を書いた。** 「残すもの」の表は正しい。骨子から反例8〜11（`consume_array` の本文、`ptr` のローカルへの書込み、新しいノードを2つ返す関数、「同じ値」が境界を越えること）。勧めは「どの文でも既定で事実は消える」への徹底。sumと配列の中のリンクは未証明。 [照合](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023492834) · [骨子](https://github.com/wakairo/NewLang_Evidence/blob/44b35bbb8f24fc10b4b3ee3f0945f80baf29cb00/f2480/v3/PROOF.md)
 - **土台は数えない版（オーナー決定、2026-12-24）。** 骨子は `try_release` の段を「作者の条件が真なら」に替えて通る。作者の条件はS3で3つ（解放の1文と、リンクを書く関数ごとに1つ）。利用者がリンクを書ける抜け道は見つからない。数えるライブラリには、`by` を普通のフィールドの書込みと初期値へ広げる必要がある。 [確認](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023566992) · [全数の確認](https://github.com/wakairo/NewLang_Evidence/tree/064477a0e751e25a404481ea5bf316aeb37b9664/f2480/uncounted)
-- 次：第4版の「残す文の表」を `PROOF.md` の各段に1行ずつ対応づけ、反例8〜11の拒否を紙の上で確かめる。第4版でも解放後の使用に届く形があれば、候補1は「不採用の見込み」になる。数えない版のS3のソースができたら数え直す。#2467 は C の依頼が来るまで着手しない。 [Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023514698)
+- **第4版（既定で全部消える）の17行は、骨子に対応した。** 解放後の使用に届く新しい形は見つからない。文の直しが5つ（特に `None` と利用者のsumの行が無く、今の文では完成形が拒否される）。`by` の(b)は、ローカルのフィールドの貸出とCopyの型の2点が閉じ切っていない。`join` のライブラリは作者の条件2、変更3の読み直しは0の読み。骨子はWの決め方に依存しない。 [照合](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023766638) · [対応表](https://github.com/wakairo/NewLang_Evidence/blob/9ca6ba3f5bee2137fb0a70da28f00ecb6aa08509/f2480/v4/MAPPING.md)
+- 次：規則の文が変わったら `MAPPING.md` の行を差分で直す。VのS3（直接書く形と `join` の形）と、Bのコンパイラの写しができたら、条件を数え直す。#2467 は C の依頼が来るまで着手しない。
 
 ## 現在地
 
