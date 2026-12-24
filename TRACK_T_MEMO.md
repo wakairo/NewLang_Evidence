@@ -2,7 +2,13 @@
 
 必須CIの費用と検出力、compilerの計算量、使うGCCの版についての記録。前半（#2442、#2449、GCC）はこのプロジェクトの担当、#2453 は外部のTワーカーの公開記録とCの審査から、Cがまとめた。**独立Rは、このメモを読まない。**
 
-## 現在地（2026-12-23）
+## 引き継ぎ（2026-12-24 UTC）
+
+- **#2472 採用後の main Full は完了。** オーナー指示で監視を止めた後、自然 push の結果を引き継ぎ時に C が確認した。実 main `3205cd0e5c180273a7614c861b1bb5b40b6b82e8`、tree `06df061226022df7b36ff8b3bebbe0dc88e089bb`。両 run の attempt 1 が成功し、11の実行ジョブログが同じ SHA と Full 範囲を示した。必須8件・全16ジョブ成功。失敗・skip・cancel は各0件。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
+- **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
+- **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
+
+## CI切替えと第7回の記録（2026-12-23〜24）
 
 - **必須CIの切替え [#2461](https://github.com/wakairo/NewLang_Compiler/pull/2461) がmain `103c058d` に入った。** 通常のPRは候補、main・手動・`ci-full`・`.github/` の変更・変更を特定できない時はFull。必須の8名とrulesetは変えていない。
 - 規則は [Compiler_CI_2453.md](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/Compiler_CI_2453.md)、試験を選んだ理由は [ci/minimum](https://github.com/wakairo/NewLang_Compiler/tree/103c058dc362e74732f79d1f86017387973bcdb5/ci/minimum) が正本。
