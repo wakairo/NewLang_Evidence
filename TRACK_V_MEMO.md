@@ -10,7 +10,7 @@
   - 不具合の核18件：Pankは15件を止める。範囲と計算では8/10で、Cは解析を足しても3/10。寿命は、1ファイルのCなら解析が全部見つけるので差が無い。
   - 核の悪い点の多くは、確認済みの和や差（`off + i`）を断ることから来る。CVE-2017-9502 の核が1.64倍遅い原因は不明。
   - 次のmainでは `caps/`、`fns/`、`cores/` を流し直し、増えた分を数える。予測を先にcommitする。
-- **人の作業時間の実験案（6人×90分）：** [投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8034126240) 。実施するかはオーナーの判断待ち。Vの勧めは、範囲が書けてから。
+- **人の作業時間の実験：準備だけ済み、実施はしない（オーナー、2026-12-24）。** [報告](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8035043350) 、[一式](https://github.com/wakairo/NewLang_Evidence/blob/840e5ad1bbe105ecbbf05683c1bfec9e663ae4c9/v2478/experiment/README.md) 。今の題材（リスト）では、誤り9件がCの道具でも全部見えるので、残った誤りは同点になりやすい。範囲が書けたら題材を替えることを提案中。
 - **比較は2回になった：** #2417（初回）と [#2478](https://github.com/wakairo/NewLang_Compiler/issues/2478) （同じ仕様変更を加えた比較、main `3205cd0e`）。[結果](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/RESULTS.md) · [契約と予測](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/CONTRACT.md)
 - **#2478 の要点**
   - 「登録し直す」変更は、C・Pankとも直接版・関数版でnativeまで通った。
