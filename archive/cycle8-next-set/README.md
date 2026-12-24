@@ -11,6 +11,8 @@
 | measure.py | 測定。`measure.py NEWLANGC public.jsonl OUT.tsv`（4コアで約6秒）。`--unpack` で1件ずつの .nl にする |
 | axes.py、axes-public.md | 軸ごとの件数と結果 |
 | baseline-3205cd0e-public.tsv / .txt | mainでの結果（1件ごと／合計） |
+| candidate-b026fb8a-public.tsv / .txt | 統合候補 `b026fb8ae36dcadf65830a12c18ca6a15075b7b9` での結果 |
+| *-hidden-totals.txt | 隠した分の合計（件数と停止コードだけ） |
 
 ## 列の意味
 - column A: 本体。正例1,200、危険1,200。
