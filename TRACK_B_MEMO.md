@@ -2,7 +2,14 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
-## 現在地（2026-12-23）
+## 引き継ぎ（2026-12-24 UTC）
+
+- **#2465 の基線と段階B照合は報告済み。** 再構築4,000行のうち、ソースあり3,837行には正例2,638と拒否期待1,199があり、上限超過163行はソースなし。基線 `103c058d` と段階Bの固定版は全20列・4,000行が一致した。旧集計の拒否期待1,159と目的診断134に対し、再構築基線は1,199と137。差の照合には旧台帳・集計条件が必要。 [B の基線](https://github.com/wakairo/NewLang_Evidence/tree/82866f5257be505ab76801de422431f0ab9525e6/archive/cycle7/b-join-baseline) · [段階Bの再測定](https://github.com/wakairo/NewLang_Evidence/tree/199333f667439bc52f6c4f46d79d174b97971c24/archive/cycle7/b-stage-b-replay)
+- **提案した段階Cの最初の単位は #2471 で採用済み。** 同じ Domain 内の有限な read-only IF／値 MATCH の合流が対象。C・P が同じ再構築4,000行を照合し、native は670→805、目的診断は137→187、誤受理は0/1,199。統合候補 `9a483d43` の結果は先行段階Cと全列一致。入力と期待値を再利用するときはこの固定版を使う。 [固定入力・台帳](https://github.com/wakairo/NewLang_Evidence/tree/664c808a9d84656e5e6293020bce83608b7eb42a/archive/cycle7/b-frozen-inputs) · [採用と観測](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8015160670)
+- **旧 C17 経路の撤去は保留。** 抑止比較で全1,710登録のうち30件に差があり、19件は C17 生成、11件は生成形式・observer で停止した。追跡35件で生成が止まり、生成が変わって成功した12件の実行216対は一致。35件の一般経路への移行と実値・解放・observer の照合が C の撤去条件。 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737) · [P の比較資料](https://github.com/wakairo/NewLang_Evidence/tree/19a3ee6b483dc8a8eab214eb1181a1d433ed9f9d/cycle7/track-p/fallback-comparison)
+- この測定の採用先は `8b52bf68`。現行 main `3205cd0e` には #2472 の E1b／E4b 追補も入った。書込み、loop・関数をまたぐリンク、候補上限の費用に関する欄は今後の調査候補。新しい調査範囲は C の依頼で固定する。 [追補の採用](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8019063600)
+
+## 段階Cの提案時点（2026-12-23）
 
 - 担当分は全部終わり、Cが受理した：#2424、#2431、#2432、#2441、#2456。
 - 段階Cの最初の単位は決まっている：**IFとMATCHの合流で、腕の中のリンクの行き先を3つに分け、全候補を調べてから読む。** 読取りだけ。試験を除いて400〜600行と見るが、推定。 [提案](https://github.com/wakairo/NewLang_Compiler/issues/2456#issuecomment-7987662700) · [patchと入力](https://github.com/wakairo/NewLang_Evidence/tree/a928db39fdfbd81a696ef63e5a6fb6175ccdae4b/b2456)
