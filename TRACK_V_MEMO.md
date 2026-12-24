@@ -10,7 +10,8 @@
   - **「切離しが解放まで行う」変更は、Pankの関数版だけ書けない。** 共有したDomainを受け取って返す関数が `P8-SIGNATURE-PRECISION`、`struct` に `LifetimeDomain` を置くと `PRODUCT-MEMBER-TYPE`。独立した2つの停止。
   - 安全性の誤り16件は、GCC `-fanalyzer` が本文を全部見れば16/16。Pankは測れた範囲で全件（関数版7/7、直接版16/16）。**検出数では今回も差が付かない。**
   - 別翻訳単位のCは4/16。ただしLTOと組み合わせると16/16に戻る。
-- **次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
+- **実行時に伸び縮みするリスト（[#2480](https://github.com/wakairo/NewLang_Compiler/issues/2480) ）の物差しを固定した：** [CONTRACT.md](https://github.com/wakairo/NewLang_Evidence/blob/37b97c8dfb9b8ddb7f163184c2f7c8bbf71853bb/v2480/CONTRACT.md) 。C版の線は、利用者の条件11、作者の条件17、読み直す関数は変更1〜3で2・1・4、静的に止まる誤り10/17。Pank版ができたら、**誤りの入れ方と条件の数はVが決めて測る。** Pank版が隠蔽に頼るなら、隠蔽したCとも比べる。
+- **#2478 で次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
 - Product GO #624 は PAUSED、H1 #268 は HOLD。基準は [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) 。
 
 ## 第6回時点の観測（2026-12-23）
