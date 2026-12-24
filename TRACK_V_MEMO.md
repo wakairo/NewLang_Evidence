@@ -4,6 +4,9 @@
 
 ## 引き継ぎ（2026-12-24 UTC、第8回）
 
+- **第9回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 残りは仕事3、候補が固まったら40関数と18件を流し直すこと（集合も目標14も変えない）。
+  - [7関数の見積もり](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8038983340) ：第1段だけで7、拡張2つで7〜9、持ち主を `struct` に入れて8〜11。実行時長の確保は7関数に直接は要らない。
+  - [AIの読解の比較の計画](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8039078737) は固定済み、未実行。走らせるにはオーナーの了承とAPIの鍵が要る。先にCだけの予備で難しさを確かめる。[一式](https://github.com/wakairo/NewLang_Evidence/blob/1666d67594a1ac336e4ea6a627ff5736154a2cac/v2496/README.md)
 - **統合版（main `35c23a28`）で測り直した（いちばん新しい結果）：** [投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8034125594) 、[結果](https://github.com/wakairo/NewLang_Evidence/blob/a0f2da0ecc691a81af757678246573b3c2e858e9/v2478/recheck/RESULTS.md) 。下の「#2478 の要点」のうち「関数版だけ書けない」はもう古い。
   - 変更2の関数版は書ける。安全性の誤り9/9を拒否、正しい別の書き方2/2を受理。
   - **原形で書ける関数は40のうち7。「改善」と言える行は0。** 書けない33のうち17がバッファ。
