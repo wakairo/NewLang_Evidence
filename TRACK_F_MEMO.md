@@ -8,7 +8,8 @@
 - **反例5つ、読み違い3点。** 要約に「解放しうるもの」、`set_link` の両側の所属、番地の比較はノード全体を指す `ptr` だけ、事実は集合の同一性に結ぶ、解放するノードから出るリンクの数を減らす。C が全部採用した。直した規則では模型で違反0（証明ではない）。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8022989476) · [C の採用](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8022997457) · [模型と再現](https://github.com/wakairo/NewLang_Evidence/tree/68ff4ff8991c8113ad9b56c72c6c0c472181691f/f2480)
 - **C版の条件一覧は点検済みで固定。** 線は 11／17 のまま。F の読みは 13／18、変更3は5。 [点検](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023000479)
 - **Pank版は仮の数。** 条件0／0、静的に止まる数は8の見込みで線10に届かない。規則5があれば数は桁あふれしない。 [仮の数](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023011905)
-- 次：S3のソースが固定されたら Pank版を数え直す。M の改訂草案が出たら、`f2480_model.py` に規則を足して照合する。模型に無い sum／配列の中のリンク、排他refを受け取る関数、リンクの配列を優先する。#2467 は C の依頼が来るまで着手しない。
+- **規則の第2版を照合済み。** 前の5つと読み違い3点は閉じた。新しく、反例6（束縛した `false` の辺が事実を生き返らせる）、反例7（`loop` が触れない `ptr`）、再帰の要約の未定、集合が違うノードの過剰な拒否。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023171682) · [模型](https://github.com/wakairo/NewLang_Evidence/tree/d40228914ff683ba63de0027778b23460ca96ed7/f2480/v2)
+- 次：S3のソースが固定されたら Pank版を数え直す。M の次の版は差分だけを `f2480/v2/model_v2.py` で照合する。模型に無い sum／配列の中のリンク、排他refを受け取る関数、リンクの配列を優先する。#2467 は C の依頼が来るまで着手しない。
 
 ## 現在地
 
