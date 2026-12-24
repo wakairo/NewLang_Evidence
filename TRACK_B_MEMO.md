@@ -4,7 +4,7 @@
 
 ## 引き継ぎ（2026-12-24、第8回 #2474）
 
-- **担当分は投稿済み。Cの受領を待つ。** 早報はCが採用し、本線 #2475 の順序になった（先に候補の集合で合流、次に世界を分ける）。 [早報](https://github.com/wakairo/NewLang_Compiler/issues/2474#issuecomment-8021420271) · [分類表と上位3つ](https://github.com/wakairo/NewLang_Compiler/issues/2474#issuecomment-8021775164) · [試作と道具](https://github.com/wakairo/NewLang_Evidence/tree/acdd4ad20b5bed92e585cdf34cfff5690e45e55a/b2474)
+- **担当分は終わり、Cが採用した（#2474 は完了）。** 残る原因の1と2は #2475 に入り、次の測定用の集合はTの担当になった。 早報はCが採用し、本線 #2475 の順序になった（先に候補の集合で合流、次に世界を分ける）。 [早報](https://github.com/wakairo/NewLang_Compiler/issues/2474#issuecomment-8021420271) · [分類表と上位3つ](https://github.com/wakairo/NewLang_Compiler/issues/2474#issuecomment-8021775164) · [試作と道具](https://github.com/wakairo/NewLang_Evidence/tree/acdd4ad20b5bed92e585cdf34cfff5690e45e55a/b2474)
 - 固定4,000行の正例2,638件は、無変更805、24行の試作2,399、さらに「異なるDomainの候補を持つ」と「選んだ `ptr` からリンクを読む」を足すと2,638。危険な1,199件の受理はどれも0。全CTestとASanは流していない。
 - **固定4,000行は、次の順序を決める物差しとしては使い切った。** 関数、`loop`、選んだ `ptr` を通す書込み、条件の相関を1件も含まない。次は、これらを含む集合が要る。
 - `loop` で残る形は2つ。リストの走査（`P3-UNKNOWN-PROVENANCE`）と、`ptr` の持ち回り（`P14-LOOP-CARRY`）。
