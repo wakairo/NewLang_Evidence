@@ -1,0 +1,52 @@
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2761,7 +2761,16 @@
+             return false;
+         if (loan->from_ptr) {
+             NLSemanticValueView pointer, original;
+-            if (binding.value != declared.value ||
++            if (nl_link_pointer_type(f->context, binding.type)) {
++                NLSemanticPlaceView at;
++                if (binding.value != declared.value || (owner != f && binding.value > f->branch_value_prefix) ||
++                    !copy_call_package(f->context, binding.type, binding.value, 0, &pointer) ||
++                    pointer.reference_count || pointer.reference.place != loan->place ||
++                    pointer.reference.incarnation != loan->incarnation ||
++                    !nl_semantic_place_view(f->context, loan->place, &at) || !at.implicit_local)
++                    return false;
++                plan->uses_product = true;
++            } else if (binding.value != declared.value ||
+                 (owner != f && binding.value > f->branch_value_prefix) ||
+                 !copy_call_pointer(f->context, binding.type, binding.value,
+                                    &pointer) ||
+@@ -4311,7 +4320,7 @@
+          (loan->access == NL_ACCESS_READ && fputs("const ", stream) < 0) ||
+          !copy_call_emit_type(stream, f->context, target) ||
+          fprintf(stream, " *const nl_local_%zu = %snl_local_%zu",
+-                 loan->ref_symbol, loan->from_ptr ? "" : "&",
++                 loan->ref_symbol, loan->from_ptr ? (nl_link_pointer_type(f->context, f->context->bindings[loan->source-1].view.type) ? "(const void *)" : "") : "&",
+                  loan->source) < 0 ||
+          (node->field.present &&
+           fprintf(stream, ".f%zu", node->field.index) < 0) ||
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -179,7 +179,7 @@
+                 const bool array = lexical && !loan->from_ptr &&
+                                    nl_fixed_array_type(world, place.type);
+                 const bool product =
+-                    lexical && !loan->from_ptr &&
++                    lexical &&
+                     nl_ordinary_copy_product_type(world, place.type);
+                 profile->retained_loan |=
+                     (!integer && !sum && !array && !product) ||
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -17981,8 +17981,7 @@
+         !s->data.loan.from_ptr && nl_fixed_array_type(c, root.type);
+     const bool supported_type =
+         field || nl_ordinary_integer_loan_type(c, root.type) || fixed_array ||
+-        (!s->data.loan.from_ptr &&
+-         nl_ordinary_copy_product_type(c, root.type)) ||
++        nl_ordinary_copy_product_type(c, root.type) ||
+         (!s->data.loan.from_ptr &&
+          (nl_ordinary_copy_sum_type(c, root.type) ||
+           (!write && nl_ordinary_sum_type(c, root.type)))) ||
