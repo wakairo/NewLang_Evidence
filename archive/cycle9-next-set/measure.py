@@ -33,7 +33,7 @@ TARGET = {
     'divzero': {'USIZE-DIVISION-NONZERO', 'USIZE-DIVISION-ZERO', 'USIZE-REMAINDER-ZERO', 'INTEGER-DIVISOR-ZERO',
                 'INTEGER-ARITHMETIC-PRECISION'},  # the last one for % on uN
     'narrow': {'NUMERIC-CONVERSION-PRECISION', 'NUMERIC-CONVERSION-RANGE'},
-    'shift': set(),  # main has no diagnostic for a shift yet
+    'shift': {'INTEGER-SHIFT-PRECISION', 'INTEGER-SHIFT-RANGE'},  # none in main 32df9c81
 }
 # Bit i of FAILMASK makes allocations i, i+64, ... of the program fail.
 FAIL = r'''#include <errno.h>

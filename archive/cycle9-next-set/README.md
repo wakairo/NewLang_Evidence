@@ -11,6 +11,7 @@
 | measure.py | 測定。`measure.py NEWLANGC public.jsonl OUT.tsv`（4コアで約90秒）。`--unpack` で1件ずつの .nl、`--table public.jsonl OUT.tsv` で列・長さ・形・誤りの種類ごとの表 |
 | baseline-32df9c81-public.tsv / .txt、tables-32df9c81-public.md | mainでの結果（1件ごと／合計／表） |
 | *-hidden-totals.* | 隠した分の合計（件数と停止コードだけ） |
+| *-bffee6af-* | 候補 `bffee6af444b7ad96d9c8d48bd8fc8cb146b317d`（PR 2500）での結果と、全CTest 1周の記録（GCC 14 Debug） |
 | set8-32df9c81-* | 第8回の集合を同じmainで流し直した結果 |
 
 ## 列
