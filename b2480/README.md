@@ -3,6 +3,8 @@
 [NewLang_Compiler #2480](https://github.com/wakairo/NewLang_Compiler/issues/2480) のBの欄。基点は main `3205cd0e`。
 **Pankのコンパイラの改造ではない。** 小さな別の言葉の検査器（`mini.py`）、独立の実行器とC17出力（`run.py`）。仕様でも製品のコードでもない。
 
+本物のコンパイラの写しでの続きは [compiler/](compiler/README.md) 。以下は、その前の小さな検査器の説明。
+
 ## 検査器が持つ状態
 
 ノードの形、個数、順序は持たない。持つのは次だけ。

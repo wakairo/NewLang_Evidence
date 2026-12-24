@@ -1,22 +1,41 @@
+diff --git a/include/newlang/checked.h b/include/newlang/checked.h
+index 54277ef..0e9cdd1 100644
+--- a/include/newlang/checked.h
++++ b/include/newlang/checked.h
+@@ -92,7 +92,13 @@ typedef enum {
+     NL_CHECKED_SPAN_LENGTH,
+     NL_CHECKED_SUBSPAN,
+     NL_CHECKED_SPAN_ELEMENT,
+-    NL_CHECKED_BOOL_LITERAL /* §6.2, known core bool with its exact span */
++    NL_CHECKED_BOOL_LITERAL /* §6.2, known core bool with its exact span */,
++    /* B2480 trial of a run-time sized set: not a language proposal. */
++    NL_CHECKED_SET_ADD,
++    NL_CHECKED_SET_RELEASE,
++    NL_CHECKED_SAME_NODE,
++    NL_CHECKED_TRIAL_INPUT,
++    NL_CHECKED_TRIAL_OUTPUT
+ } NLCheckedKind;
+ typedef enum {
+     NL_VALUE_USE_NONE,
 diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
-index 49df68c..917c928 100644
+index 49df68c..347324a 100644
 --- a/include/newlang/semantic.h
 +++ b/include/newlang/semantic.h
-@@ -153,6 +153,8 @@ typedef struct {
+@@ -153,6 +153,7 @@ typedef struct {
      size_t value_dependency_count;
      NLValueDependency value_dependencies[NL_SEMANTIC_MAX_VALUE_DEPENDENCIES];
      NLDomainId domain; /* LifetimeDomain value identity only */
-+    NLDomainId member;   /* B2480: a ptr to some currently live root of it */
-+    size_t member_epoch, world_epoch; /* the statement state it was read in */
++    size_t member, same_node[2]; /* B2480: member facts of the world */
      NLReferenceFacts reference;
      size_t reference_count; /* zero: concrete reference; nonzero: joined ref */
      NLReferenceFacts references[NL_SEMANTIC_MAX_REF_ALTERNATIVES];
-@@ -189,6 +191,8 @@ typedef struct {
+@@ -189,6 +190,9 @@ typedef struct {
      bool independent_root;
      bool unreached;      /* assumed by an arm that no execution enters, and gone
                            * when that arm ends; it stands for any Domain */
 +    bool member; /* B2480: stands for one unidentified live root of its Domain;
 +                  * it can alias every other root of that type there */
++    size_t member_fact;
      bool implicit_local; /* source-created bounded local root; place/incarnation
                             is its nominal implicit governing identity */
      NLDomainId governing_domain; /* zero: implicit compiler-managed local */
@@ -24,15 +43,62 @@ index 49df68c..917c928 100644
  typedef struct {
      bool live;
      NLValueId value;
-+    size_t epoch, next_epoch; /* B2480 */
++    bool open; /* B2480: it also has roots that no place stands for */
  } NLSemanticDomainView;
  typedef struct {
      bool active;
 diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
-index 8cea944..4f06c64 100644
+index 8cea944..6a325b0 100644
 --- a/src/c17_copy_call_internal.h
 +++ b/src/c17_copy_call_internal.h
-@@ -572,6 +572,17 @@ static bool copy_call_reference_copy(NLSemanticValueView original,
+@@ -25,7 +25,7 @@ typedef struct {
+     const NLCheckedFragment *entry;
+     bool uses_usize, uses_product, uses_sum, uses_array, uses_bool_layout;
+     bool world_sealed;
+-    bool uses_assertion, uses_division_trap, range_oom, uses_grants;
++    bool uses_assertion, uses_division_trap, range_oom, uses_trial, uses_grants;
+     bool assume_contracts;
+ } CopyCallPlan;
+ 
+@@ -401,13 +401,27 @@ static bool copy_grant_pointer(const NLCheckedFragment *f,
+            type.kind == NL_TYPE_PTR &&
+            nl_allocated_copy_type(f->context, type.target) &&
+            copy_grant_package(f->context, node, &value) &&
+-           !value.reference_count &&
++           !value.reference_count && !value.member &&
+            value.reference.provenance == NL_PROVENANCE_VALID &&
+            nl_semantic_place_view(f->context, value.reference.place, &root) &&
+            root.type == type.target && root.independent_root &&
+            !root.implicit_local && !root.parent_aggregate && !root.parent_sum;
+ }
+ 
++/* The ref goes to the place that stands for the root behind the ptr. */
++static bool copy_grant_member(const NLCheckedFragment *f,
++                              const NLCheckedNodeView *pointer,
++                              const NLCheckedNodeView *ref)
++{
++    NLSemanticValueView from, to;
++    NLSemanticPlaceView root;
++    return copy_grant_package(f->context, pointer, &from) && from.member &&
++           copy_grant_package(f->context, ref, &to) && !to.reference_count &&
++           nl_semantic_place_view(f->context, to.reference.place, &root) &&
++           root.member && root.member_fact == from.member &&
++           root.incarnation == to.reference.incarnation;
++}
++
+ static bool copy_call_layout(const NLSemanticContext *c, NLTypeId type,
+                              NLNominalLayout *layout)
+ {
+@@ -510,7 +524,7 @@ static bool copy_call_same_package(const NLSemanticContext *c, NLValueId left,
+         a.scalar_known != b.scalar_known || a.scalar_value != b.scalar_value ||
+         a.variant != b.variant ||
+         (nl_link_pointer_type(c, a.type) &&
+-         (a.reference.place != b.reference.place ||
++         (a.member != b.member || a.reference.place != b.reference.place ||
+           a.reference.incarnation != b.reference.incarnation ||
+           a.reference.provenance != b.reference.provenance)) ||
+         ((a.sum_payload == 0) != (b.sum_payload == 0)))
+@@ -572,6 +586,17 @@ static bool copy_call_reference_copy(NLSemanticValueView original,
      return nl_node_value_same(original, copy);
  }
  
@@ -50,41 +116,205 @@ index 8cea944..4f06c64 100644
  /* A valid pointer package may outlive its pointee as an opaque source value.
   * C17 cannot evaluate that pointer after the storage duration ends. Require
   * its exact integer root to have an already emitted declaration in the
-@@ -1949,7 +1960,9 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -1949,7 +1974,10 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
                                                 &binding) ||
                       !nl_semantic_value_view(arm->context, binding.value,
                                               &used) ||
 -                     !copy_call_reference_copy(assumed, used)))
 +                     !(assumed.member
-+                           ? copy_call_member_target(arm->context, used)
++                           ? used.member == assumed.member ||
++                                 copy_call_member_target(arm->context, used)
 +                           : copy_call_reference_copy(assumed, used))))
                      return false;
              }
              if (borrowed)
+@@ -2911,6 +2939,19 @@ static bool copy_grant_witness(const CopyCallFrame *frame,
+     return false;
+ }
+ 
++/* B2480 trial. CHECK has weighed the set; this only follows the operands. */
++static bool copy_call_set_operation(CopyCallPlan *plan, CopyCallFrame *frame,
++                                    NLCheckedNodeId id, size_t depth)
++{
++    const NLCheckedNodeView *node = nl_checked_node_view(frame->fragment, id);
++    plan->uses_grants = plan->uses_trial = true;
++    for (NLCheckedNodeId a = node->first_argument; a;
++         a = nl_checked_node_view(frame->fragment, a)->next_argument)
++        if (!copy_call_expression(plan, frame, a, depth + 1))
++            return false;
++    return plan->world_sealed;
++}
++
+ static bool copy_call_grant_operation(CopyCallPlan *plan, CopyCallFrame *frame,
+                                       NLCheckedNodeId id, size_t depth)
+ {
+@@ -2953,7 +2994,8 @@ static bool copy_call_grant_operation(CopyCallPlan *plan, CopyCallFrame *frame,
+             a->next_argument == id || !b || b->next_argument ||
+             !copy_grant_witness(frame, b, ending,
+                                 !ending && to.access == NL_ACCESS_READ) ||
+-            (!joined_domain && !copy_grant_pointer(f, a)) ||
++            (!joined_domain && !copy_grant_pointer(f, a) &&
++             !(!ending && copy_grant_member(f, a, node))) ||
+             from.kind != NL_TYPE_PTR ||
+             to.kind != (ending ? NL_TYPE_SLOT : NL_TYPE_REF) ||
+             from.target != to.target || !nl_allocated_copy_type(c, from.target))
+@@ -2988,11 +3030,12 @@ static bool copy_call_grant_operation(CopyCallPlan *plan, CopyCallFrame *frame,
+                copy_grant_package(c, a, &pointer) &&
+                copy_grant_package(c, b, &witness) &&
+                copy_grant_package(c, node, &reference) &&
+-               node->lifetime_place == pointer.reference.place &&
+-               node->lifetime_incarnation == pointer.reference.incarnation &&
+-               reference.reference.place == pointer.reference.place &&
+-               reference.reference.incarnation ==
+-                   pointer.reference.incarnation &&
++               (pointer.member ||
++                (node->lifetime_place == pointer.reference.place &&
++                 node->lifetime_incarnation == pointer.reference.incarnation &&
++                 reference.reference.place == pointer.reference.place &&
++                 reference.reference.incarnation ==
++                     pointer.reference.incarnation)) &&
+                reference.reference.scope == witness.reference.scope &&
+                reference.reference.occurrence_dependency ==
+                    (witness.reference.occurrence_dependency
+@@ -3131,6 +3174,12 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+     case NL_CHECKED_REF_FROM_PTR:
+     case NL_CHECKED_DEALLOCATE:
+         return copy_call_grant_operation(plan, frame, id, depth);
++    case NL_CHECKED_SET_ADD:
++    case NL_CHECKED_SET_RELEASE:
++    case NL_CHECKED_SAME_NODE:
++    case NL_CHECKED_TRIAL_INPUT:
++    case NL_CHECKED_TRIAL_OUTPUT:
++        return copy_call_set_operation(plan, frame, id, depth);
+     case NL_CHECKED_INTEGER_LITERAL: {
+         const NLIntegerType *integer =
+             copy_call_integer_type(f->context, node->type);
+@@ -3224,6 +3273,9 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         return copy_call_emit_value(stream, f, node->first_argument, depth);
+     if (node->kind == NL_CHECKED_REF_FROM_PTR)
+         return fprintf(stream, "nl_grant_ref_%zu", id) >= 0;
++    if (node->kind >= NL_CHECKED_SET_ADD &&
++        node->kind <= NL_CHECKED_TRIAL_INPUT)
++        return fprintf(stream, "nl_trial_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_FIELD_REF)
+         return fprintf(stream, "nl_field_ref_%zu", id) >= 0;
+     if (node->kind == NL_CHECKED_REGISTERED_CALL)
+@@ -4214,6 +4266,70 @@ static bool copy_call_emit_grant_match(FILE *stream, const NLCheckedFragment *f,
+     return true;
+ }
+ 
++static bool copy_call_emit_set_operation(FILE *stream,
++                                         const NLCheckedFragment *f,
++                                         NLCheckedNodeId id, size_t depth,
++                                         const CopyCallPlan *plan)
++{
++    const NLSemanticContext *c = f->context;
++    const NLCheckedNodeView *node = nl_checked_node_view(f, id);
++    const NLCheckedNodeId a = node->first_argument;
++    const NLCheckedNodeId b = a ? nl_checked_node_view(f, a)->next_argument : 0;
++    if ((a && !copy_call_emit_expression(stream, f, a, depth, plan)) ||
++        (b && !copy_call_emit_expression(stream, f, b, depth, plan)) ||
++        !v0_indent(stream, depth))
++        return false;
++    if (node->kind == NL_CHECKED_TRIAL_INPUT)
++        return fprintf(stream, "const uint32_t nl_trial_%zu = nl_b2480_in();\n",
++                       id) >= 0;
++    if (node->kind == NL_CHECKED_TRIAL_OUTPUT)
++        return fputs("nl_b2480_out(", stream) >= 0 &&
++               copy_call_emit_value(stream, f, a, depth) &&
++               fputs(");\n", stream) >= 0;
++    if (node->kind == NL_CHECKED_SET_RELEASE)
++        return fputs("nl_release_one((void *)", stream) >= 0 &&
++               copy_call_emit_value(stream, f, a, depth) &&
++               fputs(");\n", stream) >= 0;
++    const NLTypeId link = node->kind == NL_CHECKED_SET_ADD
++                              ? node->type
++                              : nl_checked_node_view(f, a)->type;
++    const NLTypeEntry *sum = &c->types[link - 1];
++    size_t some = 0;
++    while (some < sum->view.variant_count && !sum->variant_types[some])
++        ++some;
++    const bool option = some < sum->view.variant_count;
++    if (node->kind == NL_CHECKED_SAME_NODE) {
++        if (fprintf(stream, "const _Bool nl_trial_%zu = ", id) < 0)
++            return false;
++        if (option &&
++            (!copy_call_emit_value(stream, f, a, depth) ||
++             fprintf(stream, ".tag == %zu && ", some + 1) < 0))
++            return false;
++        return copy_call_emit_value(stream, f, a, depth) &&
++               (!option || (fputc('.', stream) != EOF &&
++                            copy_call_emit_variant_field(stream, sum, some))) &&
++               fputs(" == ", stream) >= 0 &&
++               copy_call_emit_value(stream, f, b, depth) &&
++               fputs(";\n", stream) >= 0;
++    }
++    const NLTypeId type = nl_checked_node_view(f, a)->type;
++    return copy_call_emit_type(stream, c, type) &&
++           fprintf(stream, " *const nl_node_%zu = nl_allocate_one(sizeof(",
++                   id) >= 0 &&
++           copy_call_emit_type(stream, c, type) && fputs("));\n", stream) >= 0 &&
++           v0_indent(stream, depth) &&
++           copy_call_emit_type(stream, c, link) &&
++           fprintf(stream, " nl_trial_%zu = {.tag = %d};\n", id,
++                   some ? 1 : 2) >= 0 &&
++           v0_indent(stream, depth) &&
++           fprintf(stream, "if (nl_node_%zu) { *nl_node_%zu = ", id, id) >= 0 &&
++           copy_call_emit_value(stream, f, a, depth) &&
++           fprintf(stream, "; nl_trial_%zu.tag = %zu; nl_trial_%zu.", id,
++                   some + 1, id) >= 0 &&
++           copy_call_emit_variant_field(stream, sum, some) &&
++           fprintf(stream, " = (uintptr_t)nl_node_%zu; }\n", id) >= 0;
++}
++
+ static bool copy_call_emit_grant_operation(FILE *stream,
+                                            const NLCheckedFragment *f,
+                                            NLCheckedNodeId id, size_t depth,
+@@ -4355,6 +4471,8 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+         kind == NL_CHECKED_DESTROY || kind == NL_CHECKED_REF_FROM_PTR ||
+         kind == NL_CHECKED_DEALLOCATE)
+         return copy_call_emit_grant_operation(stream, f, id, depth, plan);
++    if (kind >= NL_CHECKED_SET_ADD && kind <= NL_CHECKED_TRIAL_OUTPUT)
++        return copy_call_emit_set_operation(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_LINK_READ)
+         return copy_call_emit_expression(stream, f, node->first_argument, depth,
+                                          plan) &&
+@@ -4558,6 +4676,11 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+               "static void (*volatile nl_release_one)(void *) = free;\n",
+               stream) < 0)
+         return false;
++    if (plan->uses_trial &&
++        fputs("extern uint32_t nl_b2480_in(void);\n"
++              "extern void nl_b2480_out(uint32_t);\n",
++              stream) < 0)
++        return false;
+     if (plan->uses_product) {
+         const NLSemanticContext *c =
+             plan->functions[plan->count - 1].body->context;
 diff --git a/src/control.c b/src/control.c
-index 23430a5..1659f71 100644
+index 23430a5..7410f2f 100644
 --- a/src/control.c
 +++ b/src/control.c
-@@ -1195,6 +1195,8 @@ static bool package_includes(const NLSemanticContext *h, NLValueId assumed,
+@@ -1195,6 +1195,10 @@ static bool package_includes(const NLSemanticContext *h, NLValueId assumed,
              if (!same_ref(nl_sem_ref_fact(*a, i), nl_sem_ref_fact(*b, i)))
                  return false;
      }
-+    if (a->member && nl_member_domain(c, *b) != a->member)
++    if (a->member &&
++        (h->members[a->member - 1].domain != nl_link_domain(c, *b) ||
++         h->members[a->member - 1].field))
 +        return false;
      if (a->scalar_bounds.present && !nl_integer_unentered(*b)) {
          const NLScalarBounds x = a->scalar_bounds, y = b->scalar_bounds;
          const NLIntegerType *type =
 diff --git a/src/fixed_field.c b/src/fixed_field.c
-index a3ba8fd..3ee4390 100644
+index a3ba8fd..8a91d2d 100644
 --- a/src/fixed_field.c
 +++ b/src/fixed_field.c
-@@ -79,6 +79,9 @@ bool nl_link_pointer_package(const NLSemanticContext *c, NLTypeId type,
+@@ -79,6 +79,7 @@ bool nl_link_pointer_package(const NLSemanticContext *c, NLTypeId type,
          .carrier = value.carrier,
          .owner_place = value.owner_place,
          .sum_owner = value.sum_owner,
 +        .member = value.member,
-+        .member_epoch = value.member_epoch,
-+        .world_epoch = value.world_epoch,
          .reference = {.place = ref.place,
                        .incarnation = ref.incarnation,
                        .provenance = ref.provenance,
@@ -123,40 +353,65 @@ index 4f88ab0..20a4cb1 100644
      r->view.live = false;
      c->raw_interval_count -= r->count;
 diff --git a/src/semantic.c b/src/semantic.c
-index 84478ea..e91724a 100644
+index 84478ea..22f84b9 100644
 --- a/src/semantic.c
 +++ b/src/semantic.c
-@@ -101,7 +101,9 @@ NLCheckStatus nl_sem_clone(const NLSemanticContext *source,
-     if (copy == NULL) {
-         return NL_CHECK_OUT_OF_MEMORY;
+@@ -88,6 +88,8 @@ void nl_semantic_destroy(NLSemanticContext *context)
+     free(context->values);
+     free(context->places);
+     free(context->domains);
++    free(context->members);
++    free(context->apart);
+     free(context->scopes);
+     free(context->functions);
+     nl_raw_dispose(context);
+@@ -194,6 +196,17 @@ NLCheckStatus nl_sem_clone(const NLSemanticContext *source,
      }
--    *copy = (NLSemanticContext){.last_incarnation = source->last_incarnation,
-+    *copy = (NLSemanticContext){.world_epoch = source->world_epoch,
-+                                .next_world_epoch = source->next_world_epoch,
-+                                .last_incarnation = source->last_incarnation,
-                                 .last_value_fact = source->last_value_fact};
-     NLCheckStatus status = NL_CHECK_OK;
-     void *storage = NULL;
+     copy->domains = storage;
+     copy->domain_count = source->domain_count;
++    if ((status = copy_array(source->members, source->member_count,
++                             sizeof(*copy->members), &storage)) !=
++        NL_CHECK_OK)
++        goto failure;
++    copy->members = storage;
++    copy->member_count = source->member_count;
++    if ((status = copy_array(source->apart, source->apart_count,
++                             sizeof(*copy->apart), &storage)) != NL_CHECK_OK)
++        goto failure;
++    copy->apart = storage;
++    copy->apart_count = source->apart_count;
+     if ((status = copy_array(source->scopes, source->scope_count,
+                              sizeof(*copy->scopes), &storage)) != NL_CHECK_OK) {
+         goto failure;
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index ecc3b2f..0fcc24e 100644
+index ecc3b2f..dd6d004 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
-@@ -177,6 +177,8 @@ typedef struct Check {
+@@ -40,6 +40,7 @@ typedef struct LoopControl {
+     bool unrepeated; /* no header: a second iteration has no rule yet */
+     const NLCheckedFragment
+         *replay_body;       /* ordered control and generic C17 nodes */
++    bool *lost_members;     /* B2480: owned by the ordinary loop */
+     NLLoopLowerBound lower; /* greatest lower bound required by the body */
+     NLLoopCopies copies;
+     size_t initial_minimum;
+@@ -177,6 +178,9 @@ typedef struct Check {
      NLCheckedResult
          returned;      /* compatibility summary, never exit classification */
      LoopControl *loop; /* synchronous borrowed nearest-loop context */
++    bool iterating_join; /* B2480: into the start of an iteration */
 +    bool keeping_call; /* B2480: around the node of that very call */
-+    bool loop_epochs_collected; /* B2480: around the node of that very loop */
++    bool loop_members_collected; /* B2480: around the node of that very loop */
      bool loan_in_loop; /* a lexical loan prevents inheriting its outer target */
      NLControlTarget *function_target; /* borrowed active function identity */
      size_t arm_floor;
-@@ -347,9 +349,153 @@ static NLCheckedNodeView *view(Check *check, NLCheckedNodeId id)
+@@ -347,9 +351,219 @@ static NLCheckedNodeView *view(Check *check, NLCheckedNodeId id)
      return &check->artifact->nodes[id - 1];
  }
  
 +/* B2480. The statements after which the membership facts still hold. None of
-+ * them ends a root of any Domain, apart from the last group, which starts a
-+ * new epoch of its own Domain at that place. A kind that is missing here
++ * them ends a root of any Domain, apart from the last group, which
++ * ends the facts of its own Domain at that place. A kind that is missing here
 + * loses all facts, so that an omission can only reject a program. */
 +static bool keeps_members(const Check *check, const NLCheckedNodeView *node)
 +{
@@ -206,6 +461,12 @@ index ecc3b2f..0fcc24e 100644
 +     * where the next member is looked at. */
 +    case NL_CHECKED_REPLACE:
 +    case NL_CHECKED_STORE:
++    /* These two say themselves what they end. */
++    case NL_CHECKED_SET_ADD:
++    case NL_CHECKED_SET_RELEASE:
++    case NL_CHECKED_SAME_NODE:
++    case NL_CHECKED_TRIAL_INPUT:
++    case NL_CHECKED_TRIAL_OUTPUT:
 +    /* New roots and backings. */
 +    case NL_CHECKED_TRY_ALLOCATE_ONE:
 +    case NL_CHECKED_INTO_SLOT:
@@ -218,10 +479,10 @@ index ecc3b2f..0fcc24e 100644
 +    case NL_CHECKED_ERASE_SLOT:
 +    case NL_CHECKED_DEALLOCATE:
 +        return true;
-+    /* Only the ordinary loop collects the epochs of its edges. */
++    /* Only the ordinary loop collects what its edges keep. */
 +    case NL_CHECKED_LOOP:
-+        return check->loop_epochs_collected;
-+    /* Without a Domain or an exclusive ref the callee can end nothing. */
++        return check->loop_members_collected;
++    /* The body is checked here again and says itself what it ends. */
 +    case NL_CHECKED_REGISTERED_CALL:
 +        return check->keeping_call;
 +    default:
@@ -229,42 +490,118 @@ index ecc3b2f..0fcc24e 100644
 +    }
 +}
 +
-+static void end_domain_epoch(NLSemanticContext *c, NLDomainId domain)
++/* A new fact, which holds in this world. Zero without storage. */
++static size_t new_member_fact(NLSemanticContext *c, NLMemberFact fact)
 +{
-+    NLSemanticDomainView *const d = &c->domains[domain - 1];
-+    d->epoch = ++d->next_epoch;
++    NLMemberFact *const members =
++        realloc(c->members, (c->member_count + 1) * sizeof(*members));
++    if (!members)
++        return 0;
++    c->members = members;
++    members[c->member_count++] = fact;
++    return c->member_count;
 +}
 +
-+/* The next epoch of the parent is at least that of every edge into it. */
-+static void collect_epochs(NLSemanticContext *c, const NLSemanticContext *edge)
++/* The places for members of a set only serve one straight piece of code. What
++ * a ptr knows is its fact, so the next access makes such a place again. */
++static void forget_set(NLSemanticContext *c)
 +{
-+    if (c->next_world_epoch < edge->next_world_epoch)
-+        c->next_world_epoch = edge->next_world_epoch;
++    for (size_t i = 0; i < c->place_count; ++i)
++        if (c->places[i].live && c->places[i].member &&
++            c->places[i].independent_root && c->places[i].governing_domain &&
++            c->domains[c->places[i].governing_domain - 1].open)
++            nl_raw_forget_root(c, i + 1);
++}
++
++static bool facts_apart(const NLSemanticContext *c, size_t a, size_t b)
++{
++    for (size_t i = 0; a && b && i < c->apart_count; ++i) {
++        const NLMemberPair p = c->apart[i];
++        if (p.live && ((p.first == a && p.second == b) ||
++                       (p.first == b && p.second == a)))
++            return true;
++    }
++    return false;
++}
++
++static bool set_facts_apart(NLSemanticContext *c, size_t a, size_t b)
++{
++    if (!a || !b || a == b || facts_apart(c, a, b) || !c->members[a - 1].live ||
++        !c->members[b - 1].live)
++        return true;
++    NLMemberPair *const apart =
++        realloc(c->apart, (c->apart_count + 1) * sizeof(*apart));
++    if (!apart)
++        return false;
++    c->apart = apart;
++    apart[c->apart_count++] =
++        (NLMemberPair){.first = a, .second = b, .live = true};
++    return true;
++}
++
++/* End the facts of one Domain, or of all with zero, apart from those that
++ * are known not to name the root behind the given fact. */
++static void end_members(NLSemanticContext *c, NLDomainId domain, size_t except)
++{
++    for (size_t i = 0; i < c->member_count; ++i) {
++        NLMemberFact *const fact = &c->members[i];
++        if (!fact->field && !fact->vacuous && (!domain || fact->domain == domain) &&
++            !facts_apart(c, i + 1, except))
++            fact->live = false;
++    }
++    /* A root that some place stands for goes with its fact. */
++    for (size_t i = 0; i < c->place_count; ++i)
++        if (c->places[i].live && c->places[i].member &&
++            c->places[i].member_fact &&
++            !c->members[c->places[i].member_fact - 1].live)
++            nl_raw_forget_root(c, i + 1);
++}
++
++/* The parent keeps what every edge into it still has. The end takes effect
++ * once all edges are complete. */
++static void collect_members(NLSemanticContext *c, const NLSemanticContext *edge)
++{
++    for (size_t i = 0; i < c->member_count; ++i)
++        c->members[i].ending |=
++            i >= edge->member_count || !edge->members[i].live;
++    for (size_t i = 0; i < c->apart_count; ++i)
++        c->apart[i].ending |= i >= edge->apart_count || !edge->apart[i].live;
 +    for (size_t i = 0; i < c->domain_count && i < edge->domain_count; ++i)
-+        if (c->domains[i].next_epoch < edge->domains[i].next_epoch)
-+            c->domains[i].next_epoch = edge->domains[i].next_epoch;
++        c->domains[i].open |= edge->domains[i].open;
 +}
 +
 +/* A sibling arm does not run before this one. */
-+static void entry_epochs(NLSemanticContext *c)
++static void entry_members(NLSemanticContext *c)
 +{
-+    c->next_world_epoch = c->world_epoch;
-+    for (size_t i = 0; i < c->domain_count; ++i)
-+        c->domains[i].next_epoch = c->domains[i].epoch;
++    for (size_t i = 0; i < c->member_count; ++i)
++        c->members[i].ending = false;
++    for (size_t i = 0; i < c->apart_count; ++i)
++        c->apart[i].ending = false;
 +}
 +
-+static void enter_epochs(NLSemanticContext *c)
++static void settle_members(NLSemanticContext *c)
 +{
-+    c->world_epoch = c->next_world_epoch;
-+    for (size_t i = 0; i < c->domain_count; ++i)
-+        c->domains[i].epoch = c->domains[i].next_epoch;
++    bool ended = false;
++    for (size_t i = 0; i < c->member_count; ++i)
++        if (c->members[i].ending) {
++            c->members[i].live = c->members[i].ending = false;
++            ended = true;
++        }
++    for (size_t i = 0; i < c->apart_count; ++i)
++        if (c->apart[i].ending)
++            c->apart[i].live = c->apart[i].ending = false;
++    for (size_t i = 0; ended && i < c->place_count; ++i)
++        if (c->places[i].live && c->places[i].member &&
++            c->places[i].member_fact &&
++            !c->members[c->places[i].member_fact - 1].live)
++            nl_raw_forget_root(c, i + 1);
 +}
 +
-+/* Compare a Continue with the start of the iteration. The facts of an outer
-+ * value hold in every iteration only if no Continue started a new epoch. */
-+static bool same_epochs(const NLSemanticContext *start,
-+                        const NLCheckedFragment *body, bool *world,
-+                        bool *domains)
++/* The facts of outer values that some Continue has lost do not hold where an
++ * iteration starts. True when all of those were already marked. */
++static bool iteration_keeps(const NLSemanticContext *start,
++                            const NLCheckedFragment *body, size_t outer,
++                            bool *lost)
 +{
 +    bool same = true;
 +    for (size_t i = 0; i < nl_control_exits_count(body->exits); ++i) {
@@ -273,42 +610,26 @@ index ecc3b2f..0fcc24e 100644
 +            continue;
 +        const NLSemanticContext *post =
 +            nl_control_state_context((NLControlState *)edge->state);
-+        if (post->next_world_epoch != start->world_epoch)
-+            same = !(*world = true);
-+        for (size_t d = 0; d < start->domain_count; ++d)
-+            if (post->domains[d].next_epoch != start->domains[d].epoch)
-+                same = !(domains[d] = true);
++        for (size_t f = 0; f < outer; ++f)
++            if (start->members[f].live && !post->members[f].live)
++                lost[f] = !(same = false);
 +    }
 +    return same;
-+}
-+
-+static bool reads_only(const NLSemanticContext *c,
-+                       const NLFunctionEntry *function)
-+{
-+    for (size_t i = 0; i < function->count; ++i) {
-+        const NLSemanticTypeView type =
-+            c->types[function->parameters[i] - 1].view;
-+        if (!type.is_copy || (type.kind == NL_TYPE_REF &&
-+                              (type.is_exclusive ||
-+                               type.access != NL_ACCESS_READ)))
-+            return false;
-+    }
-+    return true;
 +}
 +
  static NLCheckedNodeId add(Check *check, NLCheckedNodeView node)
  {
      NLCheckedNodeId id = 0;
 +    if (!keeps_members(check, &node))
-+        ++check->context->next_world_epoch;
++        end_members(check->context, 0, 0);
      (void)host(check, nl_checked_add(check->artifact, node, &id), node.span);
      return id;
  }
-@@ -746,6 +892,27 @@ typedef enum {
+@@ -746,6 +960,29 @@ typedef enum {
      PLACE_END
  } PlaceUse;
  
-+static bool member_alias(const Check *check, NLPlaceId place)
++static bool member_alias(const Check *check, NLPlaceId place, PlaceUse use)
 +{
 +    const NLSemanticContext *c = check->context;
 +    while (place && place <= c->place_count) {
@@ -321,6 +642,8 @@ index ecc3b2f..0fcc24e 100644
 +                                  ? c->places[place - 1].governing_domain
 +                                  : 0;
 +    /* Every real invocation weighs the roots that a definition only names. */
++    if (domain && c->domains[domain - 1].open && use == PLACE_CHANGE)
++        return false;
 +    for (size_t i = 0; domain > check->symbolic_domains && i < c->place_count;
 +         ++i)
 +        if (c->places[i].live && c->places[i].member &&
@@ -332,11 +655,11 @@ index ecc3b2f..0fcc24e 100644
  /* Ordinary observation leaves the current occurrence intact. Change and
   * End checks also protect the dependent capabilities of its descendants. */
  static bool conflicts(Check *check, NLPlaceId place, PlaceUse use,
-@@ -753,6 +920,12 @@ static bool conflicts(Check *check, NLPlaceId place, PlaceUse use,
+@@ -753,6 +990,12 @@ static bool conflicts(Check *check, NLPlaceId place, PlaceUse use,
  {
      NLSemanticContext *const c = check->context;
      const bool exclusive = use == PLACE_EXCLUSIVE, ending = use == PLACE_END;
-+    if (use != PLACE_ACCESS && member_alias(check, place)) {
++    if (use != PLACE_ACCESS && member_alias(check, place, use)) {
 +        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
 +             "B2480-MEMBER-ALIAS",
 +             "an unidentified root of this Domain can be the same one");
@@ -345,7 +668,39 @@ index ecc3b2f..0fcc24e 100644
      for (size_t i = 0; i < c->value_count; ++i) {
          const NLSemanticValueView v = c->values[i];
          const NLSemanticTypeView t = c->types[v.type - 1].view;
-@@ -1852,6 +2025,16 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+@@ -905,7 +1148,8 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+         original.reference_count &&
+         array_child_root(c, original.references[0].place);
+     const bool joined_link_copy =
+-        original.reference_count && nl_link_pointer_type(c, binding.type);
++        (original.reference_count || original.member) &&
++        nl_link_pointer_type(c, binding.type);
+     const NLCheckedNodeId id = add(
+         check,
+         (NLCheckedNodeView){
+@@ -1645,7 +1889,8 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             return false;
+         }
+         for (size_t i = 0; i < c->place_count; ++i) {
+-            if (c->places[i].live && c->places[i].governing_domain == domain) {
++            if (c->places[i].live && !c->domains[domain - 1].open &&
++                c->places[i].governing_domain == domain) {
+                 fail(check, NL_CHECK_SEMANTIC_ERROR, view(check, args[0])->span,
+                      "P3-GOVERNED-ROOTS-LIVE",
+                      "cannot finalize LifetimeDomain while governed live roots "
+@@ -1748,6 +1993,11 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+         if (domain == 0) {
+             return false;
+         }
++        if (c->domains[domain - 1].open) {
++            fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, span, "B2480-SET-MIXED",
++                 "the trial has either known roots or a set in one Domain");
++            return false;
++        }
+         const NLPlaceId place = slot_value.slot_place;
+         if (c->places[place - 1].live ||
+             c->places[place - 1].type != slot_type.target) {
+@@ -1852,6 +2102,14 @@ static bool primitive(Check *check, NLCheckedNodeId call,
          operation.lifetime_domain = old.governing_domain;
          operation.lifetime_range = old.placement;
          operation.backing = old.placement.region;
@@ -355,29 +710,51 @@ index ecc3b2f..0fcc24e 100644
 +            return false;
 +        }
 +        /* Any member of this Domain can have been the root that ends. */
-+        for (size_t i = 0; i < c->place_count; ++i)
-+            if (c->places[i].live && c->places[i].member &&
-+                c->places[i].governing_domain == old.governing_domain)
-+                nl_raw_forget_root(c, i + 1);
++        if (old.governing_domain)
++            end_members(c, old.governing_domain, 0);
          if (kind == NL_CHECKED_TAKE &&
              (!token.reference.readable ||
               (old.placement.region != 0 &&
-@@ -1909,6 +2092,8 @@ static bool primitive(Check *check, NLCheckedNodeId call,
-         c->places[place - 1].current_value = 0;
-         c->places[place - 1].current_fact = 0;
-         c->places[place - 1].governing_domain = 0;
-+        if (old.governing_domain)
-+            end_domain_epoch(c, old.governing_domain);
-         c->values[old.current_value - 1].carrier =
-             kind == NL_CHECKED_TAKE ? NL_CARRIER_LOOSE : NL_CARRIER_ENDED;
-         c->values[old.current_value - 1].owner_place = 0;
-@@ -3750,12 +3935,16 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+@@ -3662,6 +3920,33 @@ static bool affine_sum_relay_signature(const NLSemanticContext *c,
+            !c->types[result - 1].view.is_copy;
+ }
+ 
++static bool trial_source(const NLSource *source)
++{
++    static const char name[] = "b2480_";
++    NLSourceView text;
++    if (!nl_source_view(source, (NLSourceSpan){0, nl_source_length(source)},
++                        &text))
++        return false;
++    for (size_t i = 0; i + sizeof(name) <= text.length; ++i)
++        if (!memcmp(text.bytes + i, name, sizeof(name) - 1))
++            return true;
++    return false;
++}
++/* A retained body has a source of its own. */
++static bool trial_unit(const Check *check)
++{
++    const NLSemanticContext *c = check->context;
++    for (size_t i = 0; i < c->function_count; ++i)
++        if (c->functions[i].body && c->functions[i].body->source &&
++            trial_source(c->functions[i].body->source))
++            return true;
++    return trial_source(check->source);
++}
++static bool member_change(Check *, NLCheckedKind, const NLCheckedNodeId *);
++static bool members_changed(Check *, NLCheckedKind, const NLCheckedNodeId *);
++static NLCheckedNodeId set_operation(Check *, const NLSyntaxView *,
++                                     NLCheckedKind);
++
+ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+                                      NLTypeId expected_parameter,
+                                      size_t function_id)
+@@ -3750,12 +4035,15 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
               "summary");
          return 0;
      }
-+    check->keeping_call = function.kind == NL_CHECKED_REGISTERED_CALL &&
-+                          function.body &&
-+                          reads_only(check->context, &function);
++    check->keeping_call =
++        function.kind == NL_CHECKED_REGISTERED_CALL && function.body;
      const NLCheckedNodeId id =
          add(check, (NLCheckedNodeView){.kind = function.kind,
                                         .span = syntax->span,
@@ -388,36 +765,138 @@ index ecc3b2f..0fcc24e 100644
      if (id == 0) {
          return 0;
      }
-@@ -6212,6 +6401,7 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
+@@ -3930,7 +4218,9 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+         return 0;
+     if (!(function.body != NULL
+               ? run_body(check, id, &function, arguments, expected_parameter)
+-              : primitive(check, id, arguments))) {
++              : member_change(check, function.kind, arguments) &&
++                    primitive(check, id, arguments) &&
++                    members_changed(check, function.kind, arguments))) {
+         return 0;
+     }
+     /* Finish each call-local child only at the call's return, after all later
+@@ -4074,6 +4364,9 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+                  "lifetime_domain takes no argument");
+             return 0;
+         }
++        /* B2480 trial: the first Domain needs no known allocation. */
++        if (trial_unit(check))
++            check->allocated_slice = check->copy_grant = true;
+         NLCheckedNodeId id =
+             add(check, (NLCheckedNodeView){.kind = NL_CHECKED_DOMAIN_CREATE,
+                                            .span = syntax->span});
+@@ -4099,6 +4392,17 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+         return local_byte_conversion(check, syntax, true);
+     }
+     if (function_id == 0) {
++        static const struct {
++            const char *name;
++            NLCheckedKind kind;
++        } trial[] = {{"b2480_add", NL_CHECKED_SET_ADD},
++                     {"b2480_release", NL_CHECKED_SET_RELEASE},
++                     {"b2480_same", NL_CHECKED_SAME_NODE},
++                     {"b2480_in", NL_CHECKED_TRIAL_INPUT},
++                     {"b2480_out", NL_CHECKED_TRIAL_OUTPUT}};
++        for (size_t i = 0; i < sizeof(trial) / sizeof(*trial); ++i)
++            if (equal_name(check, syntax->data.call.callee, trial[i].name))
++                return set_operation(check, syntax, trial[i].kind);
+         if (assertion)
+             return core_assertion(check, syntax);
+         if (copy_read)
+@@ -4191,6 +4495,7 @@ static NLCheckedNodeId aggregate(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId sum_constructor(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId array4_constructor(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId sum_match(Check *, const NLSyntaxView *);
++static void forget_members(NLSemanticContext *, size_t);
+ static NLCheckedNodeId source_if(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId source_loop(Check *, const NLSyntaxView *);
+ static NLCheckedNodeId source_local_loan(Check *, const NLSyntaxView *);
+@@ -6201,6 +6506,8 @@ static bool retain_integer_proof(Check *check, NLCheckedNodeId id)
+ static NLCheckedNodeId evaluated_expression(Check *, const NLSyntaxNode *,
+                                             NLTypeId);
+ 
++static bool read_members(Check *, NLCheckedNodeId, const NLSyntaxNode *);
++
+ static NLCheckedNodeId expression(Check *check, const NLSyntaxNode *syntax)
+ {
+     return expression_for_parameter(check, syntax, 0);
+@@ -6212,6 +6519,9 @@ static NLCheckedNodeId expression_for_parameter(Check *check,
  {
      const NLCheckedNodeId id =
          evaluated_expression(check, syntax, expected_parameter);
-+    enter_epochs(check->context);
++    settle_members(check->context);
++    if (id && !read_members(check, id, syntax))
++        return 0;
      return id && !check->terminated && !retain_integer_proof(check, id) ? 0
                                                                          : id;
  }
-@@ -9119,6 +9309,9 @@ static bool save_arm(Check *check, NLCheckedNodeId match,
+@@ -7236,6 +7546,7 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+     if (!end_bindings(check, check->function_binding_floor, syntax->span))
+         return 0;
+     leave_borrowed_arms(check, NULL);
++    forget_set(check->context);
+     NLCheckStatus status =
+         nl_sem_function_exit(check->context, check->function_scope_floor,
+                              check->function_place_floor);
+@@ -9119,6 +9430,9 @@ static bool save_arm(Check *check, NLCheckedNodeId match,
                span))
          return false;
      nl_h_custody_commit(check->artifact, arm, NL_CUSTODY_ARM, slot);
 +    const NLCheckedNodeView *const root = nl_checked_node_view(arm, arm->root);
 +    if (!root || !root->terminates)
-+        collect_epochs(check->context, arm->context);
++        collect_members(check->context, arm->context);
      return true;
  }
  
-@@ -9235,6 +9428,10 @@ static NLDomainId live_link_origin(const NLSemanticContext *c, NLTypeId target,
+@@ -9235,9 +9549,13 @@ static NLDomainId live_link_origin(const NLSemanticContext *c, NLTypeId target,
                 : 0;
  }
  
+-static bool join_read_links(Check *check, NLSemanticValueView *joined,
+-                            const CopyIncoming *incoming, size_t count,
+-                            NLSourceSpan span)
 +static bool member_links(Check *, NLValueId, NLDomainId, NLSourceSpan);
-+static void set_member(const NLSemanticContext *, NLSemanticValueView *,
-+                       NLDomainId);
++static bool join_member(Check *, const CopyIncoming *, size_t, size_t *,
++                        NLSourceSpan);
 +
- static bool join_read_links(Check *check, NLSemanticValueView *joined,
-                             const CopyIncoming *incoming, size_t count,
-                             NLSourceSpan span)
-@@ -9359,6 +9556,146 @@ static NLValueId join_link_result(Check *check, const CopyIncoming *incoming,
++static bool join_read_origins(Check *check, NLSemanticValueView *joined,
++                              const CopyIncoming *incoming, size_t count,
++                              NLSourceSpan span)
+ {
+     const NLSemanticContext *c = check->context;
+     const NLTypeId target = c->types[joined->type - 1].view.target;
+@@ -9286,6 +9604,19 @@ static bool join_read_links(Check *check, NLSemanticValueView *joined,
+     return true;
+ }
+ 
++/* Exact origins if every edge has them, or else one member fact. */
++static bool join_read_links(Check *check, NLSemanticValueView *joined,
++                            const CopyIncoming *incoming, size_t count,
++                            NLSourceSpan span)
++{
++    const NLSemanticContext *c = check->context;
++    if (!join_read_origins(check, joined, incoming, count, span))
++        return false;
++    return joined->reference.place || joined->reference_count ||
++           !nl_link_pointer_type(c, joined->type) ||
++           join_member(check, incoming, count, &joined->member, span);
++}
++
+ /* The edges that can supply this payload. False when one of them proves
+  * nothing of it. */
+ static bool incoming_payload(const CopyIncoming *incoming, size_t count,
+@@ -9339,7 +9670,8 @@ static NLValueId join_link_result(Check *check, const CopyIncoming *incoming,
+         if (incoming_payload(incoming, count, v, members, &supplied) &&
+             !join_read_links(check, &proof, members, supplied, span))
+             return 0;
+-        if (!value.variant && !proof.reference.place && !proof.reference_count)
++        if (!value.variant && !proof.reference.place &&
++            !proof.reference_count && !proof.member)
+             continue;
+         const NLValueId payload = new_value(check, proof, span);
+         if (!payload)
+@@ -9359,6 +9691,472 @@ static NLValueId join_link_result(Check *check, const CopyIncoming *incoming,
      return id;
  }
  
@@ -429,7 +908,12 @@ index ecc3b2f..0fcc24e 100644
 +        return false;
 +    const NLSemanticValueView v = c->values[id - 1];
 +    if (nl_link_pointer_type(c, v.type))
-+        return nl_member_domain(c, v) == domain;
++        return nl_link_domain(c, v) == domain ||
++               (v.member && c->members[v.member - 1].vacuous) ||
++               (v.reference.place && c->places[v.reference.place - 1].live &&
++                c->places[v.reference.place - 1].unreached) ||
++               (v.member && c->members[v.member - 1].field &&
++                c->members[v.member - 1].domain == domain);
 +    for (size_t i = 0; i < v.field_count; ++i)
 +        if (!package_closed(c, v.fields[i], domain, depth + 1))
 +            return false;
@@ -448,14 +932,15 @@ index ecc3b2f..0fcc24e 100644
 +}
 +
 +/* The Domain whose live roots contain the target, or zero. */
-+NLDomainId nl_member_domain(const NLSemanticContext *c, NLSemanticValueView v)
++NLDomainId nl_link_domain(const NLSemanticContext *c, NLSemanticValueView v)
 +{
-+    if (v.member)
-+        return c->domains[v.member - 1].live &&
-+                       v.world_epoch == c->world_epoch &&
-+                       v.member_epoch == c->domains[v.member - 1].epoch
-+                   ? v.member
++    if (v.member) {
++        const NLMemberFact fact = c->members[v.member - 1];
++        return fact.live && !fact.field && !fact.vacuous &&
++                       c->domains[fact.domain - 1].live
++                   ? fact.domain
 +                   : 0;
++    }
 +    const NLTypeId target = c->types[v.type - 1].view.target;
 +    NLDomainId domain = 0;
 +    for (size_t i = 0; i < nl_sem_ref_count(v); ++i) {
@@ -469,19 +954,23 @@ index ecc3b2f..0fcc24e 100644
 +    return domain;
 +}
 +
-+static void set_member(const NLSemanticContext *c, NLSemanticValueView *value,
-+                       NLDomainId domain)
++/* The fact that the value carries, also while a place stands for its root. */
++static size_t link_fact(const NLSemanticContext *c, NLSemanticValueView v)
 +{
-+    value->member = domain;
-+    if (domain) {
-+        value->world_epoch = c->next_world_epoch;
-+        value->member_epoch = c->domains[domain - 1].next_epoch;
-+    }
++    const NLPlaceId place = v.reference.place;
++    return v.member ? v.member
++           : !v.reference_count && place && place <= c->place_count &&
++                   c->places[place - 1].member
++               ? c->places[place - 1].member_fact
++               : 0;
 +}
 +
 +/* All real roots of a concrete Domain are places of this world. */
 +static bool domain_closed(const NLSemanticContext *c, NLDomainId domain)
 +{
++    /* Every Change in an open Domain has been weighed where it was made. */
++    if (c->domains[domain - 1].open)
++        return true;
 +    for (size_t i = 0; i < c->place_count; ++i) {
 +        const NLSemanticPlaceView p = c->places[i];
 +        if (p.live && p.independent_root && p.governing_domain == domain &&
@@ -491,58 +980,369 @@ index ecc3b2f..0fcc24e 100644
 +    return true;
 +}
 +
-+static NLDomainId join_member(const CopyIncoming *incoming, size_t count)
-+{
-+    NLDomainId domain = 0;
-+    for (size_t edge = 0; edge < count; ++edge) {
-+        const NLSemanticContext *world = incoming[edge].world;
-+        const NLDomainId one =
-+            nl_member_domain(world, world->values[incoming[edge].value - 1]);
-+        if (!one || (domain && one != domain) || !domain_closed(world, one))
-+            return 0;
-+        domain = one;
-+    }
-+    return domain;
-+}
-+
-+/* Give the unidentified target of a link a root for as long as this world
-+ * looks at it. Its own links are again members, because the Domain is
-+ * closed. */
-+static bool materialize_member(Check *check, NLValueId link, NLSourceSpan span)
++/* A fact for the joined link, or zero. Edges that bring one fact of the common
++ * world keep it, except into an iteration, where the next value differs. */
++static bool join_member(Check *check, const CopyIncoming *incoming,
++                        size_t count, size_t *fact, NLSourceSpan span)
 +{
 +    NLSemanticContext *c = check->context;
-+    const NLDomainId domain = c->values[link - 1].member
-+                                  ? nl_member_domain(c, c->values[link - 1])
-+                                  : 0;
-+    if (!domain)
-+        return true;
-+    if (domain <= check->symbolic_domains || !domain_closed(c, domain)) {
++    NLDomainId domain = 0;
++    size_t common = 0;
++    bool field = false;
++    *fact = 0;
++    bool vacuous = true;
++    for (size_t edge = 0; edge < count; ++edge) {
++        const NLSemanticContext *world = incoming[edge].world;
++        const NLSemanticValueView value =
++            world->values[incoming[edge].value - 1];
++        if (value.member && world->members[value.member - 1].vacuous)
++            continue;
++        const bool held =
++            value.member && world->members[value.member - 1].field;
++        const NLDomainId one = held
++                                   ? world->members[value.member - 1].domain
++                                   : nl_link_domain(world, value);
++        const size_t brought = held ? 0 : link_fact(world, value);
++        field |= held;
++        if (!one || (domain && one != domain) || !domain_closed(world, one))
++            return true;
++        common = vacuous || common == brought ? brought : 0;
++        vacuous = false;
++        domain = one;
++    }
++    if (common && common <= c->member_count && !check->iterating_join &&
++        c->members[common - 1].live && !c->members[common - 1].ending)
++        *fact = common;
++    else
++        *fact = new_member_fact(
++            c, (NLMemberFact){.domain = domain,
++                              .live = true,
++                              .field = field,
++                              .vacuous = vacuous});
++    return host(check, *fact ? NL_CHECK_OK : NL_CHECK_OUT_OF_MEMORY, span);
++}
++
++/* The place that stands for the root behind a fact, for as long as this world
++ * looks at it. Its own links are again members, because the Domain is
++ * closed. */
++static NLPlaceId member_place(Check *check, size_t fact, NLTypeId node,
++                              NLSourceSpan span)
++{
++    NLSemanticContext *c = check->context;
++    const NLDomainId domain = c->members[fact - 1].domain;
++    if ((domain <= check->symbolic_domains && !c->domains[domain - 1].open) ||
++        !domain_closed(c, domain)) {
 +        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
 +             "B2480-DOMAIN-NOT-CLOSED",
 +             "a link in this Domain can name an ended root");
-+        return false;
++        return 0;
 +    }
-+    const NLTypeId node = c->types[c->values[link - 1].type - 1].view.target;
 +    const NLValueId package = unknown_product_member(check, node, span, 0);
 +    NLPlaceId place;
 +    if (!package || !member_links(check, package, domain, span) ||
 +        !host(check, nl_raw_member_root(c, package, domain, &place), span))
++        return 0;
++    c->places[place - 1].member_fact = fact;
++    return place;
++}
++
++static NLReferenceFacts member_reference(const NLSemanticContext *c,
++                                         NLPlaceId place)
++{
++    const NLSemanticPlaceView root = c->places[place - 1];
++    return (NLReferenceFacts){
++        .place = place,
++        .incarnation = root.incarnation,
++        .provenance = NL_PROVENANCE_VALID,
++        .readable = true,
++        .writable = c->domains[root.governing_domain - 1].open};
++}
++
++static bool materialize_member(Check *check, NLValueId link, NLSourceSpan span)
++{
++    NLSemanticContext *c = check->context;
++    const NLSemanticValueView value = c->values[link - 1];
++    const NLDomainId domain = value.member ? nl_link_domain(c, value) : 0;
++    if (!domain || c->domains[domain - 1].open)
++        return true;
++    const NLPlaceId place = member_place(
++        check, value.member, c->types[value.type - 1].view.target, span);
++    if (!place)
 +        return false;
 +    c->values[link - 1].member = 0;
-+    c->values[link - 1].member_epoch = c->values[link - 1].world_epoch = 0;
-+    c->values[link - 1].reference =
-+        (NLReferenceFacts){.place = place,
-+                           .incarnation = c->places[place - 1].incarnation,
-+                           .provenance = NL_PROVENANCE_VALID,
-+                           .readable = true,
-+                           .writable = false};
++    c->values[link - 1].reference = member_reference(c, place);
 +    return true;
++}
++
++/* What another access path to a member can have changed is unknown again. */
++static bool blur_members(Check *check, NLDomainId domain, NLSourceSpan span)
++{
++    NLSemanticContext *c = check->context;
++    for (size_t i = 0; i < c->place_count; ++i) {
++        if (!c->places[i].live || !c->places[i].member ||
++            !c->places[i].independent_root ||
++            c->places[i].governing_domain != domain)
++            continue;
++        for (size_t f = 0; f < c->places[i].fixed_field_count; ++f) {
++            const NLPlaceId child = c->places[i].fixed_fields[f];
++            const NLValueId unknown =
++                unknown_product_member(check, c->places[child - 1].type, span,
++                                       0);
++            if (!unknown || !member_links(check, unknown, domain, span) ||
++                !host(check, nl_fixed_change(c, child, unknown, true), span))
++                return false;
++        }
++    }
++    return true;
++}
++
++static NLDomainId changed_set(const Check *check, NLCheckedKind kind,
++                              const NLCheckedNodeId *args)
++{
++    const NLSemanticContext *c = check->context;
++    if (kind != NL_CHECKED_REPLACE && kind != NL_CHECKED_STORE &&
++        kind != NL_CHECKED_SWAP)
++        return 0;
++    const NLCheckedNodeView *ref =
++        nl_checked_node_view(check->artifact, args[0]);
++    const NLValueId value = ref->results[0].value;
++    if (ref->result_count != 1 || !value)
++        return 0;
++    NLPlaceId place = c->values[value - 1].reference.place;
++    while (place) {
++        const NLSemanticPlaceView p = c->places[place - 1];
++        if (!p.parent_aggregate && !p.parent_sum)
++            return p.member && p.governing_domain &&
++                           c->domains[p.governing_domain - 1].open
++                       ? p.governing_domain
++                       : 0;
++        place = p.parent_sum ? p.parent_sum : p.parent_aggregate;
++    }
++    return 0;
++}
++
++/* Before a Change of a member of a set: the new value keeps the set closed,
++ * and no payload that another path can reach is lent out. */
++static bool member_change(Check *check, NLCheckedKind kind,
++                          const NLCheckedNodeId *args)
++{
++    const NLSemanticContext *c = check->context;
++    const NLDomainId domain = changed_set(check, kind, args);
++    if (!domain)
++        return true;
++    const NLCheckedNodeView *incoming = view(check, args[1]);
++    if (kind == NL_CHECKED_SWAP || incoming->result_count != 1 ||
++        (domain > check->symbolic_domains &&
++         !package_closed(c, incoming->results[0].value, domain, 0))) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, incoming->span,
++             "B2480-LINK-NOT-MEMBER",
++             "a link stored in a set names no known member of the set");
++        return false;
++    }
++    for (size_t i = 0; i < c->value_count; ++i) {
++        const NLSemanticValueView v = c->values[i];
++        if (v.carrier != NL_CARRIER_ENDED &&
++            v.reference.occurrence_dependency && v.reference.scope &&
++            c->scopes[v.reference.scope - 1].active) {
++            fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, incoming->span,
++                 "B2480-MEMBER-ALIAS",
++                 "a lent payload can be inside the changed member");
++            return false;
++        }
++    }
++    return true;
++}
++
++static bool members_changed(Check *check, NLCheckedKind kind,
++                            const NLCheckedNodeId *args)
++{
++    const NLDomainId domain = changed_set(check, kind, args);
++    return !domain || blur_members(check, domain, view(check, args[0])->span);
++}
++
++/* The fact behind the only payload that a link value can have. */
++static size_t compared_fact(const NLSemanticContext *c, NLValueId id)
++{
++    const NLSemanticValueView v = c->values[id - 1];
++    if (nl_link_pointer_type(c, v.type))
++        return nl_link_domain(c, v) ? link_fact(c, v) : 0;
++    if (!nl_link_type(c, v.type))
++        return 0;
++    for (size_t i = 0; i < c->types[v.type - 1].view.variant_count; ++i)
++        if (c->types[v.type - 1].variant_types[i]) {
++            const NLValueId payload = v.variant ? v.sum_payload
++                                                : v.payload_bounds[i];
++            return payload ? compared_fact(c, payload) : 0;
++        }
++    return 0;
++}
++
++static NLCheckedNodeId set_operation(Check *check, const NLSyntaxView *syntax,
++                                     NLCheckedKind kind)
++{
++    NLSemanticContext *c = check->context;
++    const NLSourceSpan span = syntax->span;
++    const NLTypeId u32 = integer_type(check, nl_integer_kind(NL_TYPE_U32), span);
++    const NLTypeId stable =
++        compound(check, NL_TYPE_REF, nl_semantic_domain_type(c),
++                 NL_ACCESS_READ, false, span);
++    if (!u32 || !stable)
++        return 0;
++    const size_t count = kind == NL_CHECKED_TRIAL_INPUT    ? 0
++                         : kind == NL_CHECKED_TRIAL_OUTPUT ? 1
++                                                           : 2;
++    if (syntax->data.call.argument_count != count) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, span, "P3-ARITY",
++             "argument count of a trial operation");
++        return 0;
++    }
++    NLCheckedNodeId args[2] = {0};
++    const NLSyntaxNode *next = syntax->data.call.arguments;
++    for (size_t i = 0; i < count; ++i) {
++        const bool domain_ref =
++            i == 1 &&
++            (kind == NL_CHECKED_SET_ADD || kind == NL_CHECKED_SET_RELEASE);
++        args[i] = argument(check, next,
++                           domain_ref                        ? stable
++                           : kind == NL_CHECKED_TRIAL_OUTPUT ? u32
++                                                             : 0);
++        if (!args[i] || check->terminated)
++            return 0;
++        if (i)
++            view(check, args[0])->next_argument = args[1];
++        next = nl_syntax_next_argument(next);
++    }
++    NLCheckedNodeView node = {.kind = kind,
++                              .span = span,
++                              .name = syntax->data.call.callee,
++                              .first_argument = args[0],
++                              .argument_count = count,
++                              .type = nl_semantic_unit_type(c)};
++    NLSemanticValueView result = {0};
++    const NLValueId first = count ? one_result(check, args[0]) : 0;
++    const NLValueId second = count > 1 ? one_result(check, args[1]) : 0;
++    if ((count && !first) || (count > 1 && !second))
++        return 0;
++    if (kind == NL_CHECKED_TRIAL_INPUT)
++        result.type = u32;
++    else if (kind == NL_CHECKED_SAME_NODE) {
++        result.type = nl_semantic_core_type(c, NL_TYPE_BOOL);
++        const NLTypeId a = c->values[first - 1].type,
++                       b = c->values[second - 1].type;
++        if (!(nl_link_type(c, a) || nl_link_pointer_type(c, a)) ||
++            !nl_link_pointer_type(c, b)) {
++            fail(check, NL_CHECK_SEMANTIC_ERROR, span, "P3-TYPE-MISMATCH",
++                 "b2480_same compares a link or ptr with a ptr");
++            return 0;
++        }
++        result.same_node[0] = compared_fact(c, first);
++        result.same_node[1] = compared_fact(c, second);
++    } else if (kind == NL_CHECKED_SET_ADD || kind == NL_CHECKED_SET_RELEASE) {
++        const NLDomainId domain =
++            domain_reference(check, second, false, false, span);
++        if (!domain)
++            return 0;
++        for (size_t i = 0; domain > check->symbolic_domains &&
++                           i < c->place_count;
++             ++i)
++            if (c->places[i].live && !c->places[i].member &&
++                c->places[i].independent_root &&
++                c->places[i].governing_domain == domain) {
++                fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, span,
++                     "B2480-SET-MIXED",
++                     "the trial has either known roots or a set in one "
++                     "Domain");
++                return 0;
++            }
++        c->domains[domain - 1].open = true;
++        node.lifetime_domain = domain;
++        if (kind == NL_CHECKED_SET_ADD) {
++            const NLTypeId type = c->values[first - 1].type;
++            NLTypeId ptr, option;
++            if (!nl_allocated_copy_type(c, type) ||
++                /* Every real invocation weighs the links of its actuals. */
++                (domain > check->symbolic_domains &&
++                 !package_closed(c, first, domain, 0))) {
++                fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++                     "B2480-LINK-NOT-MEMBER",
++                     "a link stored in a set names no known member of the "
++                     "set");
++                return 0;
++            }
++            ptr = compound(check, NL_TYPE_PTR, type, NL_ACCESS_READ, false,
++                           span);
++            if (!ptr || !host(check, nl_recursive_option(c, ptr, &option),
++                              span))
++                return 0;
++            const size_t before = c->member_count;
++            const size_t fact = new_member_fact(
++                c, (NLMemberFact){.domain = domain, .live = true});
++            bool stored = fact != 0;
++            for (size_t i = 1; stored && i <= before; ++i)
++                if (c->members[i - 1].live && !c->members[i - 1].field &&
++                    c->members[i - 1].domain == domain)
++                    stored = set_facts_apart(c, i, fact);
++            if (!host(check, stored ? NL_CHECK_OK : NL_CHECK_OUT_OF_MEMORY,
++                      span))
++                return 0;
++            const NLValueId payload = new_value(
++                check, (NLSemanticValueView){.type = ptr, .member = fact},
++                span);
++            if (!payload)
++                return 0;
++            nl_sem_end_value(c, payload);
++            result.type = option;
++            for (size_t i = 0; i < c->types[option - 1].view.variant_count;
++                 ++i)
++                if (c->types[option - 1].variant_types[i])
++                    result.payload_bounds[i] = payload;
++        } else {
++            const NLSemanticValueView ptr = c->values[first - 1];
++            const NLTypeId type = ptr.type;
++            const size_t fact = link_fact(c, ptr);
++            /* An arm that no execution enters ends nothing. */
++            const bool symbolic =
++                (domain <= check->symbolic_domains && !fact) ||
++                (ptr.reference.place &&
++                 c->places[ptr.reference.place - 1].live &&
++                 c->places[ptr.reference.place - 1].unreached);
++            if (!nl_link_pointer_type(c, type) ||
++                (!symbolic && (nl_link_domain(c, ptr) != domain || !fact))) {
++                fail(check, NL_CHECK_SEMANTIC_ERROR, span,
++                     "B2480-RELEASE-NOT-MEMBER",
++                     "release needs a ptr to a live member of the set");
++                return 0;
++            }
++            if (!symbolic)
++                end_members(c, domain, fact);
++        }
++    }
++    if (result.type) {
++        const NLValueId value = new_value(check, result, span);
++        if (!value)
++            return 0;
++        node.type = result.type;
++        node.result_count = 1;
++        node.results[0] = (NLCheckedResult){result.type, value};
++    }
++    for (size_t i = 0; i < count; ++i)
++        end_temporary(check, one_result(check, args[i]));
++    if (check->result_world)
++        retain_entry_world(check, check->result_world);
++    return add(check, node);
 +}
 +
 +/* Turn every loose link to a root behind the floor into a plain member, and
 + * drop those roots. */
 +static void forget_members(NLSemanticContext *c, size_t floor)
 +{
++    /* No memory leaves zero, which is a link of unknown target. */
++    size_t unreached = 0;
++    for (size_t i = floor; !unreached && i < c->place_count; ++i)
++        if (c->places[i].live && c->places[i].unreached &&
++            c->places[i].independent_root)
++            unreached = new_member_fact(
++                c, (NLMemberFact){.live = true, .vacuous = true});
 +    for (size_t i = 0; i < c->value_count; ++i) {
 +        NLSemanticValueView *const v = &c->values[i];
 +        const NLPlaceId place = v->reference.place;
@@ -550,31 +1350,38 @@ index ecc3b2f..0fcc24e 100644
 +        if (v->carrier == NL_CARRIER_ENDED ||
 +            (v->carrier == NL_CARRIER_PLACE && v->owner_place > floor) ||
 +            place <= floor || place > c->place_count ||
-+            !c->places[place - 1].member || !nl_link_pointer_type(c, v->type))
++            !(c->places[place - 1].member || c->places[place - 1].unreached) ||
++            !nl_link_pointer_type(c, v->type))
 +            continue;
-+        const NLDomainId owner = nl_member_domain(c, *v);
++        v->member = c->places[place - 1].unreached
++                        ? unreached
++                        : c->places[place - 1].member_fact;
 +        v->reference = (NLReferenceFacts){0};
-+        set_member(c, v, owner);
 +    }
 +    for (size_t i = floor; i < c->place_count; ++i)
-+        if (c->places[i].live && c->places[i].member)
++        if (c->places[i].live &&
++            (c->places[i].member || (c->places[i].unreached &&
++                                     c->places[i].independent_root)))
 +            nl_raw_forget_root(c, i + 1);
++    forget_set(c);
 +}
 +
  static bool has_integer_bounds(const NLSemanticContext *c, NLValueId id)
  {
      const NLSemanticValueView *value = &c->values[id - 1];
-@@ -9426,6 +9763,19 @@ static bool join_bounds(Check *check, NLValueId joined,
+@@ -9426,6 +10224,21 @@ static bool join_bounds(Check *check, NLValueId joined,
          c->values[joined - 1].payload_bounds[v - 1] = 0;
          if (!known)
              continue;
 +        if (nl_link_pointer_type(c, type)) {
-+            const NLDomainId member = join_member(members, supplied);
++            size_t member;
++            if (!join_member(check, members, supplied, &member, span))
++                return false;
 +            if (!member)
 +                continue;
-+            NLSemanticValueView fact = {.type = type};
-+            set_member(c, &fact, member);
-+            const NLValueId link = new_value(check, fact, span);
++            const NLValueId link = new_value(
++                check, (NLSemanticValueView){.type = type, .member = member},
++                span);
 +            if (!link)
 +                return false;
 +            nl_sem_end_value(c, link);
@@ -584,7 +1391,7 @@ index ecc3b2f..0fcc24e 100644
          bool proved = true;
          for (size_t i = 0; proved && i < supplied; ++i)
              proved = has_integer_bounds(members[i].world, members[i].value);
-@@ -9478,6 +9828,31 @@ static bool join_exit_bounds(Check *check, NLValueId joined, NLValueId normal,
+@@ -9478,6 +10291,92 @@ static bool join_exit_bounds(Check *check, NLValueId joined, NLValueId normal,
      return true;
  }
  
@@ -602,9 +1409,18 @@ index ecc3b2f..0fcc24e 100644
 +    for (size_t v = 1; v <= type->view.variant_count; ++v) {
 +        if (!type->variant_types[v - 1])
 +            continue;
-+        NLSemanticValueView fact = {.type = type->variant_types[v - 1]};
-+        set_member(c, &fact, domain);
-+        const NLValueId link = new_value(check, fact, span);
++        const size_t field = new_member_fact(
++            c, (NLMemberFact){.domain = domain, .live = true, .field = true});
++        if (!field) {
++            (void)host(check, NL_CHECK_OUT_OF_MEMORY, span);
++            return false;
++        }
++        const NLValueId link = new_value(
++            check,
++            (NLSemanticValueView){.type = type->variant_types[v - 1],
++                                  .member = field},
++            span);
++        type = &c->types[c->values[id - 1].type - 1];
 +        if (!link)
 +            return false;
 +        nl_sem_end_value(c, link);
@@ -613,27 +1429,114 @@ index ecc3b2f..0fcc24e 100644
 +    return true;
 +}
 +
++/* What a read has copied out of an unknown node is one link from now on. */
++static bool read_links(Check *check, NLValueId id, NLSourceSpan span,
++                       size_t depth)
++{
++    NLSemanticContext *c = check->context;
++    if (depth >= NL_SEMANTIC_MAX_DEPTH)
++        return true;
++    for (size_t i = 0; i < c->values[id - 1].field_count; ++i)
++        if (!read_links(check, c->values[id - 1].fields[i], span, depth + 1))
++            return false;
++    if (c->values[id - 1].sum_payload &&
++        !read_links(check, c->values[id - 1].sum_payload, span, depth + 1))
++        return false;
++    for (size_t v = 0; v < NL_SEMANTIC_MAX_VARIANTS; ++v) {
++        const NLValueId bound = c->values[id - 1].payload_bounds[v];
++        if (!bound || !c->values[bound - 1].member ||
++            !c->members[c->values[bound - 1].member - 1].field)
++            continue;
++        const size_t fact = new_member_fact(
++            c, (NLMemberFact){
++                   .domain =
++                       c->members[c->values[bound - 1].member - 1].domain,
++                   .live = true});
++        const NLValueId link =
++            fact ? new_value(check,
++                             (NLSemanticValueView){
++                                 .type = c->values[bound - 1].type,
++                                 .member = fact},
++                             span)
++                 : 0;
++        if (!link)
++            return host(check, NL_CHECK_OUT_OF_MEMORY, span);
++        nl_sem_end_value(c, link);
++        c->values[id - 1].payload_bounds[v] = link;
++    }
++    return true;
++}
++
++static bool read_members(Check *check, NLCheckedNodeId id,
++                         const NLSyntaxNode *syntax)
++{
++    const NLCheckedNodeView node = *view(check, id);
++    if (check->status != NL_CHECK_OK)
++        return true;
++    for (size_t i = 0; i < node.result_count; ++i)
++        if (node.results[i].value &&
++            !read_links(check, node.results[i].value,
++                        nl_syntax_node_view(syntax)->span, 0))
++            return false;
++    return true;
++}
++
  /* The payload of an arm whose variant this world does not know. */
  static NLValueId alternative_payload(Check *check, NLValueId sum,
                                       size_t variant, NLSourceSpan span)
-@@ -9572,6 +9947,8 @@ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
+@@ -9572,6 +10471,9 @@ static NLValueId join_copy_packages(Check *check, const CopyIncoming *incoming,
      }
      if (nl_link_pointer_type(check->context, value.type)) {
          value.reference = join_link_target(check->context, incoming, count);
-+        if (!value.reference.place)
-+            set_member(check->context, &value, join_member(incoming, count));
++        if (!value.reference.place &&
++            !join_member(check, incoming, count, &value.member, span))
++            return 0;
          return new_value(check, value, span);
      }
      value.scalar_known = first->scalar_known;
-@@ -10732,6 +11109,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+@@ -10697,6 +11599,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         return 0;
+     }
+     end_temporary(check, cond.results[0].value);
++    forget_set(check->context);
+     NLCheckedNodeId id = add(
+         check,
+         (NLCheckedNodeView){.kind = NL_CHECKED_IF,
+@@ -10732,6 +11635,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
          branch.artifact = NULL;
          if (!host(&branch, nl_sem_clone(c, &branch.context), syntax->span))
              goto failure;
-+        entry_epochs(branch.context);
++        entry_members(branch.context);
          branch.artifact = malloc(sizeof(*branch.artifact));
          if (branch.artifact == NULL) {
              (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, syntax->span);
-@@ -11716,6 +12094,7 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
+@@ -10754,6 +11658,17 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+                   nl_if_field_fork(check->artifact, id, i, branch.artifact),
+                   syntax->span))
+             goto failure;
++        /* Two links that compared unequal name different roots, or None. */
++        const NLSemanticValueView compared =
++            branch.context->values[cond.results[0].value - 1];
++        if (i == 1 && !logical &&
++            !host(&branch,
++                  set_facts_apart(branch.context, compared.same_node[0],
++                                  compared.same_node[1])
++                      ? NL_CHECK_OK
++                      : NL_CHECK_OUT_OF_MEMORY,
++                  syntax->span))
++            goto failure;
+         sites[i] = allocation_sites(check);
+         NLCheckedNodeId body = expression(&branch, arms[i]);
+         if (body == 0)
+@@ -10770,6 +11685,7 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+             ++normal;
+             sole = i;
+         }
++        forget_members(branch.context, c->place_count);
+         branch.artifact->root =
+             add(&branch,
+                 (NLCheckedNodeView){
+@@ -11716,6 +12632,7 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
      leave_borrowed_arms(check, loop->source_entry
                                     ? loop->source_entry->borrowed_arm
                                     : check->borrowed_arm);
@@ -641,48 +1544,55 @@ index ecc3b2f..0fcc24e 100644
      NLControlState *post = NULL;
      NLCheckStatus status =
          nl_control_state_project(loop->entry, check->context, &post);
-@@ -13341,6 +13720,17 @@ static bool continue_changes(const Check *check, const NLCheckedFragment *body,
-     return true;
- }
- 
-+/* An epoch that is already known to move needs no second look. */
-+static bool epochs_closed(const NLSemanticContext *start,
-+                          const NLCheckedFragment *body, bool *world,
-+                          bool *domains)
-+{
-+    bool seen[NL_SEMANTIC_MAX_ENTRIES], known = *world;
-+    memcpy(seen, domains, sizeof(seen));
-+    (void)same_epochs(start, body, world, domains);
-+    return known == *world && !memcmp(seen, domains, sizeof(seen));
-+}
-+
- static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
- {
-     LoopRoutes *const routes = check->loop_routes;
-@@ -13438,6 +13828,10 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+@@ -13295,8 +14212,10 @@ static bool enter_iteration(Check *body, const LoopControl *loop,
+         for (size_t edge = 1; edge < count; ++edge)
+             incoming[edge] =
+                 (CopyIncoming){posts[edge], edges[edge]->values[i].value};
++        body->iterating_join = true;
+         const NLValueId package =
+             join_copy_packages(body, incoming, count, span);
++        body->iterating_join = false;
+         if (!package)
+             return false;
+         fill_reserved_value(c, values[i], package);
+@@ -13415,6 +14334,7 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+         slots[i] = value.value;
+     }
+     NLSemanticContext *c = check->context;
++    forget_set(c);
+     loop.bindings = c->binding_count;
+     loop.places = c->place_count;
+     loop.scopes = c->scope_count;
+@@ -13438,6 +14358,15 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
      bool forget = !ordinary_control && !loop.parent && !check->loan_in_loop;
      size_t passes = 0;
      bool changes[NL_SEMANTIC_MAX_ENTRIES] = {false};
-+    /* The epochs that some Continue has moved. An iteration then starts new
-+     * ones, and only its parameters keep what every edge proves. */
-+    bool moved[NL_SEMANTIC_MAX_ENTRIES] = {false};
-+    bool moved_world = !ordinary_control;
++    /* The member facts of outer values that some Continue has lost. */
++    bool *const lost = calloc(c->member_count + 1, sizeof(*lost));
++    if (!lost) {
++        (void)host(check, NL_CHECK_OUT_OF_MEMORY, syntax->span);
++        goto cleanup;
++    }
++    loop.lost_members = lost;
++    for (i = 0; !ordinary_control && i < c->member_count; ++i)
++        lost[i] = true;
      const NLHCustodyMark mark = nl_h_custody_mark(check->artifact);
      const size_t allocations =
          check->allocation_budget ? *check->allocation_budget : 0;
-@@ -13464,6 +13858,11 @@ check_body:
+@@ -13464,6 +14393,12 @@ check_body:
          goto cleanup;
      Check body = *check;
      body.context = (NLSemanticContext *)body_artifact->context;
-+    body.context->next_world_epoch += moved_world;
-+    for (size_t d = 0; d < body.context->domain_count; ++d)
-+        body.context->domains[d].next_epoch += moved[d];
-+    enter_epochs(body.context);
-+    body.loop_epochs_collected = false;
++    for (i = 0; i < body.context->member_count; ++i)
++        body.context->members[i].ending = lost[i];
++    for (i = 0; i < body.context->apart_count; ++i)
++        body.context->apart[i].ending = true;
++    settle_members(body.context);
++    body.loop_members_collected = false;
      body.artifact = body_artifact;
      body.loop = &loop;
      body.iterating = true;
-@@ -13494,8 +13893,11 @@ check_body:
+@@ -13494,8 +14429,11 @@ check_body:
          body.status != NL_CHECK_RESOURCE_LIMIT) {
          const bool checked = body.status == NL_CHECK_OK && body.terminated;
          const bool closed =
@@ -691,73 +1601,87 @@ index ecc3b2f..0fcc24e 100644
 +            checked &&
 +            nl_loop_header_closure(loop.header, body_artifact->exits) ==
 +                NL_CHECK_OK &&
-+            epochs_closed(nl_loop_header_iteration(loop.header), body_artifact,
-+                          &moved_world, moved);
++            iteration_keeps(nl_loop_header_iteration(loop.header),
++                            body_artifact, c->member_count, lost);
          /* A body can fail on a fact of the entry alone. Without facts it fails
           * for a reason that holds for every iteration. */
          const bool again =
-@@ -13546,6 +13948,10 @@ check_body:
+@@ -13546,6 +14484,10 @@ check_body:
                     ? NL_CHECK_ANALYSIS_PRECISION_LIMIT
                     : nl_loop_header_closure(loop.header, body.artifact->exits))
              : NL_CHECK_OK;
 +    if (status == NL_CHECK_OK && recurrent &&
-+        !epochs_closed(nl_loop_header_iteration(loop.header), body.artifact,
-+                       &moved_world, moved))
++        !iteration_keeps(nl_loop_header_iteration(loop.header), body.artifact,
++                         c->member_count, lost))
 +        status = NL_CHECK_ANALYSIS_PRECISION_LIMIT;
      if (status != NL_CHECK_OK) {
          if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT)
              loop_precision(&body, syntax->span);
-@@ -13589,6 +13995,8 @@ check_body:
+@@ -13589,6 +14531,8 @@ check_body:
          } else if (edge->kind == NL_EXIT_BREAK &&
                     nl_control_target_same(edge->target, loop.target)) {
              ++breaks;
-+            collect_epochs(c, nl_control_state_context(
++            collect_members(c, nl_control_state_context(
 +                                  (NLControlState *)edge->state));
              if (first_break == NULL)
                  first_break = edge;
          } else if (edge->kind == NL_EXIT_RETURN) {
-@@ -13615,6 +14023,7 @@ check_body:
+@@ -13615,6 +14559,7 @@ check_body:
          loop_precision(check, syntax->span); /* no nested convergence claim */
          goto cleanup;
      }
-+    check->loop_epochs_collected = true;
++    check->loop_members_collected = true;
      id = add(check, (NLCheckedNodeView){.kind = NL_CHECKED_LOOP,
                                          .span = syntax->span,
                                          .header_inductive = true,
-@@ -13622,6 +14031,7 @@ check_body:
+@@ -13622,6 +14567,7 @@ check_body:
                                          .break_edges = breaks,
                                          .return_edges = returns,
                                          .argument_count = count});
-+    check->loop_epochs_collected = false;
++    check->loop_members_collected = false;
      if (id == 0)
          goto cleanup;
      bool package = false;
-@@ -13978,7 +14388,10 @@ static bool node_unit_value_same(NLSemanticValueView a, NLSemanticValueView b)
+@@ -13890,6 +14836,7 @@ check_body:
+ body_failure:
+     inherit_check_diagnostic(check, &body);
+ cleanup:
++    free(loop.lost_members);
+     for (i = 0; i < count; ++i)
+         free(names[i]);
+     nl_checked_destroy(body_artifact);
+@@ -13978,7 +14925,8 @@ static bool node_unit_value_same(NLSemanticValueView a, NLSemanticValueView b)
          a.value_dependency_count != b.value_dependency_count ||
          memcmp(a.value_dependencies, b.value_dependencies,
                 sizeof(a.value_dependencies)) != 0 ||
 -        a.domain != b.domain || ref_order(a.reference, b.reference) != 0 ||
 +        a.domain != b.domain || a.member != b.member ||
-+        a.member_epoch != b.member_epoch ||
-+        a.world_epoch != b.world_epoch ||
 +        ref_order(a.reference, b.reference) != 0 ||
          a.reference_count != b.reference_count ||
          a.span_start != b.span_start || a.span_length != b.span_length ||
          a.slot_place != b.slot_place ||
-@@ -15183,6 +15596,7 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax,
+@@ -15183,6 +16131,7 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax,
          branch.has_arm_floor = true;
          if (!host(&branch, nl_sem_clone(c, &branch.context), arms[i]->span))
              goto failure;
-+        entry_epochs(branch.context);
++        entry_members(branch.context);
          branch.artifact = malloc(sizeof(*branch.artifact));
          if (branch.artifact == NULL) {
              (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, arms[i]->span);
-@@ -16100,6 +16514,13 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+@@ -16046,6 +16995,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->packet_fork.post_world = check->artifact->packet_post;
+     }
+     size_t sites[NL_SEMANTIC_MAX_VARIANTS] = {0};
++    forget_set(c);
+     for (size_t i = 0; i < count; ++i) {
+         if (variants[i] == value.variant)
+             actual_index = i;
+@@ -16100,6 +17050,13 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
              goto failure;
          NLPlaceId assumed = 0;
          branch.unreached |= value.variant && variants[i] != value.variant;
 +        const size_t member_floor = c->place_count;
-+        entry_epochs(branch.context);
++        entry_members(branch.context);
 +        if (binder && !borrowed &&
 +            !materialize_member(
 +                &branch, branch.context->bindings[binder - 1].view.value,
@@ -766,7 +1690,7 @@ index ecc3b2f..0fcc24e 100644
          if (branch.unreached && !borrowed &&
              !assume_link_target(&branch, binder, &assumed, a->span))
              goto failure;
-@@ -16135,6 +16556,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+@@ -16135,6 +17092,7 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
          }
          if (assumed)
              nl_raw_forget_root(branch.context, assumed);
@@ -774,40 +1698,119 @@ index ecc3b2f..0fcc24e 100644
          if (!branch.terminated) {
              ++normal;
              normal_index = i;
-@@ -18329,6 +18751,8 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+@@ -18266,9 +19224,24 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+              "requires H pointer and ordinary domain stability ref");
+         return 0;
+     }
+-    const NLSemanticValueView pointer = c->values[pv - 1];
++    NLSemanticValueView pointer = c->values[pv - 1];
++    if (pointer.member && nl_link_domain(c, pointer)) {
++        NLPlaceId place = 0;
++        for (size_t i = 0; !place && i < c->place_count; ++i)
++            if (c->places[i].live && c->places[i].member &&
++                c->places[i].member_fact == pointer.member)
++                place = i + 1;
++        if (!place)
++            place = member_place(check, pointer.member, pt.target,
++                                 syntax->span);
++        if (!place)
++            return 0;
++        pointer.reference = member_reference(c, place);
++    }
++    const bool member = pointer.member && pointer.reference.place;
+     const bool owner = symbolic_owner_pointer(check, &pointer);
+     const bool abstract =
++        !member &&
+         check->definition && check->symbolic_domains &&
+         ordinary_root_pointer(c, pointer.type) &&
+         pointer.reference.provenance == NL_PROVENANCE_UNKNOWN &&
+@@ -18276,7 +19249,7 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+     const bool joined_link = pointer.reference_count && !write &&
+                              !check->loop &&
+                              nl_link_pointer_type(c, pointer.type);
+-    if (!abstract &&
++    if (!abstract && !member &&
+         ((!joined_link && !concrete_ref(check, pv, syntax->span)) ||
+          !reference_live(check, pv, syntax->span)))
+         return 0;
+@@ -18292,6 +19265,7 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+     NLReferenceFacts facts = pointer.reference;
+     if (domain == 0)
+         return 0;
++    c->domains[domain - 1].open |= trial_unit(check);
+     const NLOccurrenceId occurrence =
+         c->values[sv - 1].reference.occurrence_dependency;
+     if (occurrence &&
+@@ -18329,6 +19303,9 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
                                                 package, &target),
                                syntax->span))
              return 0;
 +        /* B2480. In a loop it belongs to one iteration. */
-+        c->places[target - 1].member = check->loop != NULL;
++        c->places[target - 1].member =
++            check->loop != NULL || trial_unit(check);
          facts =
              (NLReferenceFacts){.place = target,
                                 .incarnation = c->places[target - 1].incarnation,
+@@ -18345,7 +19322,12 @@ static NLCheckedNodeId checked_allocated_ref(Check *check,
+              "pointer requires matching readable live domain");
+         return 0;
+     }
+-    if (write && !abstract && !owner) {
++    if (member && write && !facts.writable) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
++             "HEAP-ROOT-WRITE-ACCESS", "the member is not in a set");
++        return 0;
++    }
++    if (write && !abstract && !owner && !member) {
+         const NLCheckStatus access = nl_allocated_write_access(c, pv);
+         if (access != NL_CHECK_OK) {
+             fail(check, access, syntax->span, "HEAP-ROOT-WRITE-ACCESS",
 diff --git a/src/semantic_internal.h b/src/semantic_internal.h
-index 7d67aaf..7be860c 100644
+index 7d67aaf..6d9f7c3 100644
 --- a/src/semantic_internal.h
 +++ b/src/semantic_internal.h
-@@ -116,6 +116,11 @@ struct NLSemanticContext {
+@@ -94,6 +94,19 @@ typedef struct {
+         custody_recipient;
+     NLFunctionBody *body; /* owned retained plan, NULL for signature-only */
+ } NLFunctionEntry;
++/* B2480. The ptrs that carry this fact are None or name one live root of the
++ * Domain. A field fact stands for whatever a link of that Domain holds and
++ * has to become a fact of its own where the link is read. */
++typedef struct {
++    NLDomainId domain;
++    bool live, ending, field;
++    bool vacuous; /* only an execution that does not exist has this ptr */
++} NLMemberFact;
++typedef struct {
++    size_t first, second;
++    bool live, ending;
++} NLMemberPair; /* two facts that never name the same root */
++
+ struct NLSemanticContext {
+     NLSemanticOccurrenceView *occurrences;
+     size_t occurrence_count;
+@@ -116,6 +129,12 @@ struct NLSemanticContext {
      NLRawRegionEntry *regions;
      size_t region_count, raw_interval_count;
      NLNominalFamily *nominal_family;
-+    /* B2480. A member fact holds only while both epochs are the ones in which
-+     * it was established. Every statement starts a new world epoch unless it
-+     * is listed as keeping the facts. The next epoch collects those of
-+     * completed arms until the whole construct is complete. */
-+    size_t world_epoch, next_world_epoch;
++    /* B2480. A value names a fact by its number and never changes. Whether the
++     * fact still holds is a property of the world. */
++    NLMemberFact *members;
++    size_t member_count;
++    NLMemberPair *apart;
++    size_t apart_count;
  };
  typedef struct {
      NLCheckedNodeId match;
-@@ -443,6 +448,7 @@ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *, NLTypeId,
+@@ -443,6 +462,7 @@ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *, NLTypeId,
                                      NLNominalLayout *);
  bool nl_link_pointer_type(const NLSemanticContext *, NLTypeId);
  bool nl_link_type(const NLSemanticContext *, NLTypeId);
-+NLDomainId nl_member_domain(const NLSemanticContext *, NLSemanticValueView);
++NLDomainId nl_link_domain(const NLSemanticContext *, NLSemanticValueView);
  bool nl_link_pointer_package(const NLSemanticContext *, NLTypeId,
                               NLSemanticValueView);
  NLCheckStatus nl_link_header(NLSemanticContext *, const char *, NLTypeId *);
-@@ -467,6 +473,8 @@ NLCheckStatus nl_raw_start_root(NLSemanticContext *, NLValueId slot, NLPlaceId);
+@@ -467,6 +487,8 @@ NLCheckStatus nl_raw_start_root(NLSemanticContext *, NLValueId slot, NLPlaceId);
  NLCheckStatus nl_raw_assume_root(NLSemanticContext *, NLValueId, NLDomainId,
                                   NLPlaceId *out);
  NLCheckStatus nl_raw_model_definition_root(NLSemanticContext *, NLPlaceId);
