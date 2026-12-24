@@ -7,3 +7,7 @@
 - 行別 TSV は main `103c058dc362e74732f79d1f86017387973bcdb5` と4,000行全20列が同一で、SHA-256 `7eefb51806cbd31cee83002a6ed83275eb79554ad24e44b3bf0e40e0a0598b25`。 [共通の結果](../b-join-baseline/results.tsv)
 
 旧審査の拒否期待1,159件・目的診断134件との差は、現存集合に対する段階Bの固定頭と現 main の違いで説明できなかった。旧集計の40行差と目的診断3件差の帰属には、当時の行別台帳または集計条件が必要。
+
+再構成した固定頭では、期待を単一ラベルに限った目的診断がちょうど134件（Domain 69、stale 65）。`domain+stale` の3件は最初の Domain 診断を目的診断として数えた。`domain` だけを期待し `P3-UNKNOWN-PROVENANCE` で止まる40件のうち、統合候補では12件が `ALLOCATED-DOMAIN-MISMATCH` に進む。この40件が旧集計との差に当たるかは、元の行別台帳が未確認のため判断できない。 [行別の補足](cohort-accounting.json)
+
+復元時は固定commitから `cmake -S <source> -B <build> -DCMAKE_C_COMPILER=/usr/bin/gcc-14 -DCMAKE_BUILD_TYPE=Debug -DNEWLANG_FRONTEND_ONLY=ON`、次に `cmake --build <build> --target newlangc --parallel 2`。実測バイナリのSHA-256は `dbe543e11a018ead912c53582a03ac7c5241f80813e4362c5068419d799252c3`。 [構成ログ](configure.log) · [ビルドログ](build.log)
