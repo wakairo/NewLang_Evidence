@@ -29,9 +29,9 @@ commit `ac54269`（#2482 の2つ目）。抑止版で落ちる試験は29から1
 3. **壊していない版が期待どおりになる対照を必ず付ける。** 最初は期待する手順を書き間違え、5件を誤って「検出した」と数えた。
 4. **コピーしたポインタの誤りは、読まれなければメモリに現れない。** そのポインタ越しに値を読むソースを足す。
 
-## #2479 責務の持ち運び（2026-12-24、採用前の記録）
+## #2479 責務の持ち運び（2026-12-24 採用）
 
-候補は Compiler [#2483](https://github.com/wakairo/NewLang_Compiler/pull/2483) 。確保結果をMATCHの外へ出す形、`ptr` と責務を持つ積、Domainや `OneBacking` を返す関数を通した。数字と残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2479#issuecomment-8023876073) 、道具は [Evidence p2479](https://github.com/wakairo/NewLang_Evidence/tree/78e4b08c3163a0f8b5590744232c347bdee6a18d/p2479) 。
+Compiler [#2483](https://github.com/wakairo/NewLang_Compiler/pull/2483) はmainに採用済み。残る停止のうち、2本以上の辺で責務を合わせる形（安全な最小例10件は Evidence の p2479/owner-joins）は第9回の候補。確保結果をMATCHの外へ出す形、`ptr` と責務を持つ積、Domainや `OneBacking` を返す関数を通した。数字と残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2479#issuecomment-8023876073) 、道具は [Evidence p2479](https://github.com/wakairo/NewLang_Evidence/tree/78e4b08c3163a0f8b5590744232c347bdee6a18d/p2479) 。
 
 1. **並行する変更は、公開する前に一度手元で合わせて測る。** 単独では落ちない #2475 と合わせると、compilerが落ちる入力が約40件あった。片方が早い出口を通すようになり、もう片方の「どの辺も同じ数のDomainを持つ」という前提が崩れたため。
 2. **正常な腕が1本なら、合流を作らず元の世界で検査し直す。** 元の同一性がそのまま残るので、結果の型ごとの規則が要らない。
