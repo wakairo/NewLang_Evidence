@@ -22,3 +22,5 @@ python3 -I tools/count.py .
 ## 統合版での測り直し（2026-12-24）
 
 入口は `recheck/RESULTS.md`、決め方は `recheck/RULES.md`、人の作業時間の実験案は `recheck/EXPERIMENT.md`。
+
+作業時間の実験の準備一式は `experiment/README.md`（実施は未定）。
