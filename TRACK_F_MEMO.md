@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## #2467 · 統合候補 `b026fb8a`（PR #2485、2026-12-24）
+
+- **誤受理1件**（issuecomment-8031883280）：`return_mark` が64個の上限の後に残る。Cがmergeを止めた。
+- 全体の結果：issuecomment-8032554200。組み合わせの乱数12,200件で、ほかの誤受理は0。
+- 道具：Evidence branch `claude/project-thread-rtu8lt` の `f2467/`（README参照）。
+- 次：直した版のSHAが #2467 に出たら、`t3.py`（`return` の数の境目）、`fz.py`、`fz2.py`、`fz3.py`、`mut.py` の順で測り直す。固定の上限（表や番号）を持つ所は、使い切った時の動きを必ず見る。
+
 ## #2480 · 「誰も来ない腕」の照合（2026-12-24）
 
 - 済み：issuecomment-8031424039、Evidence `25bf7fe7` の `f2480/v4/MAPPING.md` 末尾。行を足さないMの判断は正しい。除外は、落ち着いたHで示すなら安全。
