@@ -19,6 +19,15 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2493 片付いた呼出しの選択を経路に数えない（2026-12-24、採用前の記録）
+
+候補は `c9bf65c5`（統合は [#2500](https://github.com/wakairo/NewLang_Compiler/pull/2500) ）。数字、表から変えた点、残件は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8048200236) 、道具は NewLang_Evidence の branch `claude/project-thread-31rtar` の `p2493/`。
+
+1. **測定用の例1つで合格にしない。** Tの `call/closed` は初版で通ったが、呼ぶ側のリストを元へ戻す普通の形は5回で止まった。自分で残す試験を書いて初めて分かった。
+2. **高い費用の処理は、今までの方法で足りないときだけ動かす。** 初版は、通っていた深い入れ子を11倍遅くした。順番を替えただけで、時間も判定も元と同じになった。
+3. **検査を1つずつ外した版を、公開前に作る。** 外しても試験が気付かない比較（リンク先）があった。経路の上限を越えた後だけ動く処理では、誤りを「後で調べる経路」に置かないと届かない。
+4. **branchの先端を他のTrackが見る。** 候補の投稿より先に、審査と統合が進んだ。候補になった時点で、先にSHAだけを書く。
+
 ## #2492 確かめた範囲を使い道まで運ぶ（2026-12-24、採用前の記録）
 
 候補は Compiler Draft [#2498](https://github.com/wakairo/NewLang_Compiler/pull/2498) の `0016445f`。数字、予測の答え合わせ、残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8046638209) 、道具と #2493 との結び目は [Evidence p2492](https://github.com/wakairo/NewLang_Evidence/tree/1f7fbad52eda8b46b4d4a9a7832aece051c019f0/p2492) 。
