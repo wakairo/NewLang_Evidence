@@ -14,6 +14,12 @@
 - **#2480 の試作（小さな検査器。Pankのコンパイラではない）を測った：** [PROTOTYPE.md](https://github.com/wakairo/NewLang_Evidence/blob/e197cc9b837501013e65e6b98f4b019c2ec4ed3e/v2480/PROTOTYPE.md) 、[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023427819) 。静的は9/17で、線の10に1件届かない。解放後の使用と二重解放は全部止まる。つなぎ忘れと解放忘れは実行時に数で気付く。費用は1ノード32→48バイト、リンク操作の時間は約1.2〜2.3倍。
   - **次は、実物のコンパイラの写しができたら同じ道具で測り直す。** 誤りの入れ方の規則は `pank/faults_official.py` の先頭にある。**規則は結果を見る前にcommitする**（今回はX2の例外を結果の後に決め、そう書いた）。
   - 正しい版から同じ比較だけを外しても拒否されるなら、その拒否は誤りを見つけたことにならない。精度不足として数えない。
+- **#2480 の土台は「数えない版」に決まり（オーナー、2026-12-24）、2つの形を測った：** [UNCOUNTED.md](https://github.com/wakairo/NewLang_Evidence/blob/a4be63984c54faf19ef8b699572713c454656c81/v2480/UNCOUNTED.md) 、[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023966712) 。これも小さな検査器の結果。
+  - 作者の条件は直接書く形3、`join` 2、利用者0、変更3は3と0、静的7/17（未達）。
+  - `join` は移す操作が100万個で約2.7倍。Cの `join` も同じなので書き方の費用。直接書く形は「外して解放＋足す」の100万個だけ1.38〜1.70で、**原因不明**。写しができたら、この列を先に測る。
+  - S1〜S4は、誤りが `join` の外なら断られ、中ならUB。Debugは、前提が破れた例を全部止めた。
+  - 「十分の線」（C版の1.2倍以内など）は [オーナーの決定](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023782984) 。比の95%の幅が1.2をまたげば「決まらない」と書く。
+- **価値の重み付けの案を出した：** [#2478 の投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8024014529) 。頻度と被害を別々に数え、悪化と「書けない」も同じ表に並べる。測るかは次のサイクルで決める。
 - **#2478 で次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
 - Product GO #624 は PAUSED、H1 #268 は HOLD。基準は [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) 。
 
