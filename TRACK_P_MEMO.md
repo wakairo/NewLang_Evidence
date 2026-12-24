@@ -19,6 +19,16 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2492 確かめた範囲を使い道まで運ぶ（2026-12-24、採用前の記録）
+
+候補は Compiler Draft [#2498](https://github.com/wakairo/NewLang_Compiler/pull/2498) の `0016445f`。数字、予測の答え合わせ、残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8046638209) 、道具と #2493 との結び目は [Evidence p2492](https://github.com/wakairo/NewLang_Evidence/tree/1f7fbad52eda8b46b4d4a9a7832aece051c019f0/p2492) 。
+
+1. **記録を `memcmp` で比べる構造体は、詰め物のbyteも比べている。** 構造体の代入は詰め物を写すとは限らない。隙間を名前つきの `reserved` で埋め、`-Wpadded` をその範囲だけエラーにして、将来の隙間も防いだ。
+2. **共有の一覧を足すと、確保の回数が1回目と2回目で変わる。** 「N回目の確保を失敗させる」試験は、記録の前に1度流して一覧を作っておく。
+3. **「通る」だけでなく、その呼出しでは入らない腕も試す。** 定義の検査は通るのに、確認に反する実引数で呼ぶと `subspan` が断られた。例の実引数には、確認を満たさないものを必ず混ぜる。
+4. **関数の結果の計算をたどると、経路をまとめる変更の前提を破る。** #2493 は「中の確認は、戻った後に読まれない」を前提にしていた。閉じた呼出しに印を付けて止めた。並行する変更の前提は、文で交換する。
+5. **範囲の計算が通っても、書ける関数の数（7/40）は動かなかった。** 着手前に、残りの関数の「足りない機能」の表と突き合わせれば、先に言えた。
+
 ## #2476 旧C17経路の移行、1回目（2026-12-24、採用前の記録）
 
 候補は Compiler [#2482](https://github.com/wakairo/NewLang_Compiler/pull/2482)。旧経路を抑止した版で、CHECKは通るがC17を失う入力が35から26に減った。残りの順序と期限の案は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8023120770)、道具は [p2476](https://github.com/wakairo/NewLang_Evidence/tree/d6530e7f915b2afe2cfeac75d4bac627602d131d/p2476)。
