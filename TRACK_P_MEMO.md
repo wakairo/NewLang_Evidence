@@ -10,6 +10,15 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2476 第9回の前の調査（2026-12-24、判定待ち）
+
+[結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8039225773)、試作と道具は [before-cycle9](https://github.com/wakairo/NewLang_Evidence/tree/59e913ecb33f2073a07621b8a06f4113ef347632/p2476/before-cycle9)。
+
+1. **「合流で拒否される」ときは、表現が足りないと決める前に、出口ごとに分けるしくみの「違い」の条件を見る。** `p2199` の11件は、返す確保を違いに数えるだけで通った。
+2. **失った検査の意味は、前と今の試験へ同じ故障を入れて比べると分かる。** 環境変数で故障を選べる版を1つ作れば、buildは1回で済む。
+3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
+4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
+
 ## #2476 旧C17経路の移行、1回目（2026-12-24、採用前の記録）
 
 候補は Compiler [#2482](https://github.com/wakairo/NewLang_Compiler/pull/2482)。旧経路を抑止した版で、CHECKは通るがC17を失う入力が35から26に減った。残りの順序と期限の案は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8023120770)、道具は [p2476](https://github.com/wakairo/NewLang_Evidence/tree/d6530e7f915b2afe2cfeac75d4bac627602d131d/p2476)。
