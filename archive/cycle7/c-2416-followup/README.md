@@ -17,3 +17,5 @@
 2026-12-24 02:38:22–03:07:37 UTCに同じ固定バイナリの全1,710登録が成功（1,754.41秒）。前の中断生ログを別に保全した。GCC/Clangのnative328観測、Clang計装frontend、追跡2,401、整形も照合した。CはGitHubから取得した完走生ログのSHA-256 `ad73befe85aaf19158aadf924b0ae7e8d5e2871827e207ad9bf5423cee82de3d` がPの記録と一致することを確認した。 [Pの完走証拠](https://github.com/wakairo/NewLang_Evidence/tree/30117badfdc6a6a64717d03f2f5bf36ad252eceb/cycle7/track-p/2468-remaining) · [Draft #2472](https://github.com/wakairo/NewLang_Compiler/pull/2472)
 
 同じ固定SHAで原本15例を独立Rに依頼し、対象型と借用payloadの証拠を独立Fに依頼した。 [R RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018600208) · [F RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018596562)
+
+独立Rの固定15例は、正例10/10、同値対5/5、目的診断5/5、誤受理0/5。E1b/E4bは両方ともnativeに到達し、FIRSTと補足の全8経路で実値と解放順が対の相手に一致した。Rは基線 `8b52bf68` のtree同一性を確認し、前回測定 `9a483d43` の8/10・3/5を引用した。公開縮小対照の補足失敗条件の期待表の訂正は、固定原本15例の測定と区別してR報告に保全された。 [Rの独立結果](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018669262) · [Cの受領](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018698963)
