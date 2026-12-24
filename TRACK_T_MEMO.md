@@ -8,6 +8,16 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 第9回：規模の指標と新しい集合（#2494、2026-12-24）
+
+- **規模の指標。** 15の軸で、最初に断られる大きさを測る（`scale.py`、約1分）。main `32df9c81` では、閉じた関数の呼出し5回、値の配列17要素、条件つきのリンク5本で断られる。 [結果](https://github.com/wakairo/NewLang_Compiler/issues/2494#issuecomment-8039102178) · [道具](https://github.com/wakairo/NewLang_Evidence/tree/2e101270a1a204e739eb9105a362a47db60bb9aa/archive/cycle9-scale)
+- **新しい集合3,200件。** 範囲、計算、17要素以上、2万字までの長さ、くり返しの呼出し、2本以上の辺の責務、`loop` の持ち回り。A（本体）2,400、R（今回受理すると決めた規則1〜3）480、B（迷う形）320。列は足さない。場所は `archive/cycle9-next-set/`。
+- **main `32df9c81` の基線（A）：正例native 公開307/600、非公開296/600。誤受理は全列で0件。** 断定した `semantic` で目的の検査に止まった危険な入力は145/600と146/600。
+- **範囲の誤りは `precision` で止まるのが普通。** 「証明できない」という停止なので、安全な相手も同じ停止で断られる形では、止まっても検査の証拠にならない。形ごとの表で、正例の受理と並べて読む。
+- 長い入力は、部品を1〜3種類に絞って作ると原因を分けられる。全部を混ぜると、どれか1つの未対応が全体を止め、長さの影響が見えない。
+- 固定する前に基線を試しに測ると、集合の誤りが見つかる。compilerが断定した `semantic` と予定が違う例だけを読む。今回は誤りが2つ入った負例が見つかり、引き直した。
+- 第8回の集合は、同じmainで `95b2d561` と全件同じ。退行の検査に使い続ける。
+
 ## 次の乱数集合（#2481、2026-12-24）
 
 - **3,200件を固定した。** 本体は正例1,200と危険1,200、範囲か迷う形は別の列に800。半分は公開、半分はIDとSHA-256だけ。 [公開分・判定器・測定・基線](https://github.com/wakairo/NewLang_Evidence/tree/ab1b132dacf1a267da6e973896968915ebaa2ecb/archive/cycle8-next-set)
