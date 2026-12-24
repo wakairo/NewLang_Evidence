@@ -4,6 +4,13 @@
 
 ## 引き継ぎ（2026-12-24 UTC、第8回）
 
+- **統合版（main `35c23a28`）で測り直した（いちばん新しい結果）：** [投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8034125594) 、[結果](https://github.com/wakairo/NewLang_Evidence/blob/a0f2da0ecc691a81af757678246573b3c2e858e9/v2478/recheck/RESULTS.md) 。下の「#2478 の要点」のうち「関数版だけ書けない」はもう古い。
+  - 変更2の関数版は書ける。安全性の誤り9/9を拒否、正しい別の書き方2/2を受理。
+  - **原形で書ける関数は40のうち7。「改善」と言える行は0。** 書けない33のうち17がバッファ。
+  - 不具合の核18件：Pankは15件を止める。範囲と計算では8/10で、Cは解析を足しても3/10。寿命は、1ファイルのCなら解析が全部見つけるので差が無い。
+  - 核の悪い点の多くは、確認済みの和や差（`off + i`）を断ることから来る。CVE-2017-9502 の核が1.64倍遅い原因は不明。
+  - 次のmainでは `caps/`、`fns/`、`cores/` を流し直し、増えた分を数える。予測を先にcommitする。
+- **人の作業時間の実験案（6人×90分）：** [投稿](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8034126240) 。実施するかはオーナーの判断待ち。Vの勧めは、範囲が書けてから。
 - **比較は2回になった：** #2417（初回）と [#2478](https://github.com/wakairo/NewLang_Compiler/issues/2478) （同じ仕様変更を加えた比較、main `3205cd0e`）。[結果](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/RESULTS.md) · [契約と予測](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/CONTRACT.md)
 - **#2478 の要点**
   - 「登録し直す」変更は、C・Pankとも直接版・関数版でnativeまで通った。
@@ -22,9 +29,8 @@
 - **頻度と被害を数えた（重み付けの小さな回）：** [結果](https://github.com/wakairo/NewLang_Compiler/issues/2478#issuecomment-8024243516) 、[証拠](https://github.com/wakairo/NewLang_Evidence/blob/4c1c7074001f1caa2a626a7b1396ff19eb6609ff/v2478/weights/RESULTS.md) 。
   - 範囲と長さの計算（B＋N）は関数の43%、curlの不具合の61%。借りたポインタの寿命（L）は関数の8%だが不具合15件、うち11件が2026年。確保と後始末（A）は21%と10件。つなぐ構造（K）は4%と1件。
   - 事前の見立て（上位はBとA）は、Aが外れた。**「不明」6件のうち5件は量の上限が無い不具合で、今の行に置き場所が無い。**
-  - 次は、統合版ができたらPankの判定の列を足す。頻度と被害は掛けない。両方の重みで同じ向きのときだけ「前進」と言う。
+  - 頻度と被害は掛けない。両方の重みで同じ向きのときだけ「前進」と言う。
   - 直すなら：Tは「ロック無しで触る大域の変数」を数えるかを定義に書く（Fとのκが0.54）。curlの修正の中身は、curl.se の配布版どうしの差分で読める。
-- **#2478 で次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
 - Product GO #624 は PAUSED、H1 #268 は HOLD。基準は [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) 。
 
 ## 第6回時点の観測（2026-12-23）
