@@ -19,6 +19,14 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2489 分解で受け取る名前を変える形（2026-12-24、第10回の準備、採用前の記録）
+
+候補は Compiler Draft [#2501](https://github.com/wakairo/NewLang_Compiler/pull/2501) の `d0791cc0`。結果は [#2489](https://github.com/wakairo/NewLang_Compiler/issues/2489#issuecomment-8049243540) 、道具は NewLang_Evidence の branch `claude/project-thread-31rtar` の `p2489/`。第9回の締めには入れない。
+
+1. **断っていた構文を受理するときは、C単体試験の「断る例」を先に探す。** 既存の .nl は1件も変わらなかったが、`p5_parser.unit` が落ち、最初の候補のCIを止めた。
+2. **構文の追加は、既存の全例を新しい形へ書き換えて、生成Cまで比べるのが速くて広い。** 2,152件が約5秒で終わる。
+3. **壊した版が1つ生き残ったら、別の道がある。** 適用型のmainには決まった形だけの道があり、その形の例を足すまで気付けなかった。
+
 ## #2493 片付いた呼出しの選択を経路に数えない（2026-12-24、採用前の記録）
 
 候補は `c9bf65c5`（統合は [#2500](https://github.com/wakairo/NewLang_Compiler/pull/2500) ）。数字、表から変えた点、残件は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8048200236) 、道具は NewLang_Evidence の branch `claude/project-thread-31rtar` の `p2493/`。
