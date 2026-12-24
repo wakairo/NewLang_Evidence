@@ -27,3 +27,15 @@
 | T #2481 | [50d18591](https://github.com/wakairo/NewLang_Evidence/tree/50d18591523295f65c51eeab32fc60ccfa4002b1/archive/cycle8-next-set) |
 | C：失われた163行の復元 | `restored-163/` |
 | C：書込みと合流の確認例、助言者146件の結果 | `c-probes/` |
+
+## 一組で残す事例：集合が見落とし、差分を読む判断が採用を変えた
+
+| 事実 | 記録 |
+| --- | --- |
+| 候補 `b026fb8a` は、全CTest、必須CI、Tの3,200件（半分は非公開）、乱数の大半で誤受理0だった | [Tの測定](https://github.com/wakairo/NewLang_Compiler/issues/2481#issuecomment-8031877228) |
+| 独立のFが差分を読み、`return` を64回より多く通ると解放後の使用を受理する例を作った | [停止所見](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8031883280) |
+| Cは採用を止め、上限を増やすのではなく、番号の表を無くす直しを求めた | [裁定](https://github.com/wakairo/NewLang_Compiler/issues/2475#issuecomment-8032190333) |
+| 直した `95b2d561` で、Tの3,200件の判定は1件も変わらなかった | [Tの再測定](https://github.com/wakairo/NewLang_Compiler/issues/2481#issuecomment-8033031903) |
+| Fの例は拒否になり、境目の36件も全部拒否 | [Fの再確認](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8033344012) |
+
+**読み取れること：** 乱数の集合は、形の組み合わせと退行を見張る。固定の上限を使い切った後は、狙わないと当たらない。だから「判定の差が0」は、直ったことの証拠にも、危険が無かったことの証拠にもならない。採用を変えたのは、実装を読む独立の判断だった。
