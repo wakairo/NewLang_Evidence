@@ -12,6 +12,8 @@
 | axes.py、axes-public.md | 軸ごとの件数と結果 |
 | baseline-3205cd0e-public.tsv / .txt | mainでの結果（1件ごと／合計） |
 | candidate-b026fb8a-public.tsv / .txt | 統合候補 `b026fb8ae36dcadf65830a12c18ca6a15075b7b9` での結果 |
+| candidate-95b2d561-public.tsv / .txt | 直した統合版 `95b2d56109833c70550df9fa21d6388f77af2dfc` での結果（`b026fb8a` と全件同じ） |
+| check-ok-no-c17.nl | 直した統合版で、CHECKは通るのにC17を出せない例。集合とは別に書いた |
 | *-hidden-totals.txt | 隠した分の合計（件数と停止コードだけ） |
 
 ## 列の意味
