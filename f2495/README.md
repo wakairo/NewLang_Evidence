@@ -23,7 +23,7 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 
 ## 範囲の引数（2026-12-24、候補が出る前）
 
-- `spanarg.py`：重なりの対14組と観測1組。`FORM=now`（今書ける形。配列の `ref` を受けて本体で `array_span`）、`FORM=new`（span の引数。候補が出たら使う）。`COMPILER=` に newlangc。
+- `spanarg.py`：重なりの対15組と観測1組。`FORM=now`（今書ける形。配列の `ref` を受けて本体で `array_span`）、`FORM=new`（span の引数。候補が出たら使う）。`COMPILER=` に newlangc。
 - `payarg.py`：直和の中身から借りたものを渡したまま親を置き換える道。`PAY=u8`（今動く形）、`PAY=arr`（配列。今は `Option<Array>` 自体が未対応）。
 - `spanjoin.py`：選んだ範囲、loop が運ぶ範囲。
 - 使ったcompiler：PR #2500 の `6ecb120c`。
