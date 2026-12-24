@@ -20,6 +20,15 @@
 4. **CHECKの記録と、C17側の再検査の条件が食い違うことがある。** `copied_from` は候補が複数のコピーにだけ記録される。C17側が1つのときにも要求していたため、9件中6件が止まった。予測には無かった原因。
 5. **生成時の拒否は exit 3 のこともある。** `--check` は0なのに、旧い読み方の診断がそのまま出る例があった。判定が変わったかは `--check` で見る。
 
+## #2479 責務の持ち運び（2026-12-24、採用前の記録）
+
+候補は Compiler [#2483](https://github.com/wakairo/NewLang_Compiler/pull/2483) 。確保結果をMATCHの外へ出す形、`ptr` と責務を持つ積、Domainや `OneBacking` を返す関数を通した。数字と残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2479#issuecomment-8023876073) 、道具は [Evidence p2479](https://github.com/wakairo/NewLang_Evidence/tree/78e4b08c3163a0f8b5590744232c347bdee6a18d/p2479) 。
+
+1. **並行する変更は、公開する前に一度手元で合わせて測る。** 単独では落ちない #2475 と合わせると、compilerが落ちる入力が約40件あった。片方が早い出口を通すようになり、もう片方の「どの辺も同じ数のDomainを持つ」という前提が崩れたため。
+2. **正常な腕が1本なら、合流を作らず元の世界で検査し直す。** 元の同一性がそのまま残るので、結果の型ごとの規則が要らない。
+3. **積は、構築ではなく分解してから一部を返す形で壊れやすい。** 移した部品をもう一度終わらせる内部エラーは、手書きの例では出ず、乱数の例が見つけた。
+4. **仮引数の `ptr<usize>` は、layoutが確保のときに初めて決まる型として扱う。** 関数だけの検査では未確定なので、先に `nl_allocated_prepare_layout` を呼ぶ。
+
 ## 第7回の実装経過（2026-12-24、採用前の記録）
 
 対象の基点は Compiler main `103c058d`、GCC 14.2、LLVM 23.1.3。段階ごとの全件・独立審査と採否は C が記録する。 [本線 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2463) · [具象 sum RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2468) · [段階C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2469)
