@@ -10,6 +10,16 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2476 旧C17経路の移行、1回目（2026-12-24、採用前の記録）
+
+候補は Compiler [#2482](https://github.com/wakairo/NewLang_Compiler/pull/2482)。旧経路を抑止した版で、CHECKは通るがC17を失う入力が35から26に減った。残りの順序と期限の案は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8023120770)、道具は [p2476](https://github.com/wakairo/NewLang_Evidence/tree/d6530e7f915b2afe2cfeac75d4bac627602d131d/p2476)。
+
+1. **撤去の進みは、落ちる試験の数では測れない。** C17まで届いた試験が、次に旧い観測で止まる。C17で止まる試験は19から11に減ったが、観測で止まる試験は11から17に増えた。2つを分けて数える。
+2. **観測は、生成Cの書き方でなく、確保と解放の時点のノードの中身で行う。** `malloc(56)` の数や変数名で探す試験は、生成のしかたが変わるたびに止まる。`tools/dcmp.py` と `dump.c` が例。最終状態だけなら Compiler の `tests/p2476/final_state.py`。
+3. **「未対応なので拒否」の期待は、最初に落ちた1つだけでなく、同じ試験の後ろにも隠れている。** `node_link_source` では、1つ直すたびに次が出た。各入力を基点と候補へ直接通し、`--check` と生成の結果を並べると、一度で全部見える。
+4. **CHECKの記録と、C17側の再検査の条件が食い違うことがある。** `copied_from` は候補が複数のコピーにだけ記録される。C17側が1つのときにも要求していたため、9件中6件が止まった。予測には無かった原因。
+5. **生成時の拒否は exit 3 のこともある。** `--check` は0なのに、旧い読み方の診断がそのまま出る例があった。判定が変わったかは `--check` で見る。
+
 ## 第7回の実装経過（2026-12-24、採用前の記録）
 
 対象の基点は Compiler main `103c058d`、GCC 14.2、LLVM 23.1.3。段階ごとの全件・独立審査と採否は C が記録する。 [本線 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2463) · [具象 sum RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2468) · [段階C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2469)
