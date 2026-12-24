@@ -1,0 +1,120 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index e3ba44b..54bb6ce 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -378,6 +378,7 @@ static NLCheckedNodeId add(Check *check, NLCheckedNodeView node)
+ }
+ 
+ /* A loop repeats its code, so no single choice there stands for a path. */
++static bool separate_owner_exit(const Check *, NLCheckedResult);
+ static Paths *open_paths(const Check *check)
+ {
+     return check->loop || check->iterating ? NULL : check->paths;
+@@ -7955,6 +7956,12 @@ static bool body_result(Check *check, NLTypeId declared, NLCheckedNodeId body,
+             return true;
+         if (check->returned.type == declared)
+             return true;
++        const NLControlExitView *way = nl_control_exit_view(check->artifact->exits, 0);
++        if (way->count == 1 && way->values[0].type == declared &&
++            separate_owner_exit(check, way->values[0])) {
++            check->returned = view(check, body)->returned = way->values[0];
++            return true;
++        }
+         return zero_normal_returns(check, declared, body, span);
+     }
+     if (result.type != declared || result.result_count > 1 ||
+@@ -11245,7 +11252,11 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     /* The function exit follows one Return where their links differ. */
+     const bool separate_returns =
+         paths && all_return &&
+-        (different_objects(c, post[0], post[1], check->function_place_floor) ||
++        (c->types[nl_checked_node_view(evidence[0], evidence[0]->root)
++                      ->returned.type -
++                  1]
++             .one_backing_target ||
++         different_objects(c, post[0], post[1], check->function_place_floor) ||
+          different_links(
+              c,
+              (CopyIncoming){post[0],
+@@ -11336,7 +11347,8 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     if (paths && !returning &&
+         (different_objects(c, post[0], post[1], c->place_count) ||
+          different_links(c, (CopyIncoming){post[0], results[0].value},
+-                         (CopyIncoming){post[1], results[1].value}))) {
++                         (CopyIncoming){post[1], results[1].value}) ||
++         (counts[0] == 1 && c->types[types[0] - 1].one_backing_target))) {
+         size_t pick;
+         if (!choose_path(check, 2, &pick, syntax->span))
+             return 0;
+@@ -11424,9 +11436,10 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         identity = results[0].value;
+         /* Same ID must denote the unchanged original package, not a mutation
+          * or an authority whose conditional effects are unrepresented. */
+-        if (nl_sum_authority(c, types[0]) ||
+-            c->types[types[0] - 1].view.kind == NL_TYPE_SUM ||
+-            c->types[types[0] - 1].view.field_count != 0) {
++        if (!(picked && c->types[types[0] - 1].one_backing_target) &&
++            (nl_sum_authority(c, types[0]) ||
++             c->types[types[0] - 1].view.kind == NL_TYPE_SUM ||
++             c->types[types[0] - 1].view.field_count != 0)) {
+             if_precision(check, syntax->span);
+             return 0;
+         }
+@@ -11665,6 +11678,15 @@ static bool joins_exit_pointer(const Check *check, NLTypeId type)
+            !nl_control_exits_count(check->artifact->loop_returns);
+ }
+ 
++/* PROBE: each way out that hands an allocation back is a path of its own. */
++static bool separate_owner_exit(const Check *check, NLCheckedResult returned)
++{
++    return open_paths(check) && returned.type && returned.value &&
++           returned.type <= check->context->type_count &&
++           check->context->types[returned.type - 1].one_backing_target &&
++           !nl_control_exits_count(check->artifact->loop_returns);
++}
++
+ static bool check_function_return_effect(const Check *check,
+                                          const NLSemanticContext *post,
+                                          NLCheckedResult final,
+@@ -11673,6 +11695,10 @@ static bool check_function_return_effect(const Check *check,
+                                          bool *changed, bool *fields)
+ {
+     const NLSemanticContext *c = check->context;
++    if (separate_owner_exit(check, returned))
++        return post && returned.value <= check->function_value_prefix &&
++               post->scope_count >= check->function_scope_floor &&
++               post->place_count >= check->function_place_floor;
+     if (!post || final.type != returned.type ||
+         post->scope_count < check->function_scope_floor ||
+         post->place_count < check->function_place_floor)
+@@ -11836,7 +11862,9 @@ static bool follow_function_exit(Check *check, NLCheckedResult final,
+     }
+     if (!count) /* the whole call is on no execution of this path */
+         return true;
+-    bool differ = count == 1;
++    const NLTypeId result = edges[0].world->values[edges[0].value - (edges[0].value != 0)].type;
++    const bool owner = edges[0].value && separate_owner_exit(check, (NLCheckedResult){result, edges[0].value});
++    bool differ = count == 1 || owner;
+     for (size_t i = 1; i < count && !differ; ++i)
+         differ = different_objects(c, edges[0].world, edges[i].world,
+                                    check->function_place_floor) ||
+@@ -11850,6 +11878,19 @@ static bool follow_function_exit(Check *check, NLCheckedResult final,
+     if (!source[pick])
+         return true;
+     const CopyIncoming edge = edges[pick];
++    if (owner) {
++        NLSemanticContext *world = NULL;
++        if (!host(check, nl_sem_clone(edge.world, &world), span))
++            return false;
++        nl_sem_commit(c, world);
++        final = (NLCheckedResult){result, edge.value};
++        NLCheckedNodeView *top = view(check, check->artifact->root);
++        if (check->terminated)
++            check->returned = top->returned = final;
++        else if (top->result_count)
++            top->results[0] = final;
++        return true;
++    }
+     bool updates[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     for (size_t i = 0; i < check->function_place_floor; ++i) {
+         const NLSemanticPlaceView x = c->places[i], y = edge.world->places[i];

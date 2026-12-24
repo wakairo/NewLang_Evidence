@@ -1,0 +1,1 @@
+struct Node{next:Option<ptr<Node>>,payload:u8}fn main()->unit{let tail=Node{next:Option<ptr<Node>>::None,payload:u8(2)};let p=loan_read(tail){|r|ptr_from_ref(r)};let head=Node{next:Option<ptr<Node>>::None,payload:u8(1)};head@payload;unit}
