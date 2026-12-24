@@ -6,6 +6,7 @@
 - `cases-*.jsonl`：入力、失敗させる確保、期待する出力と確保・解放の順
 - [HIDDEN.md](HIDDEN.md)、`c-hidden/`：中身を隠したC版（参考の列）。`python3 -I tools/hidden.py . c-hidden-static.tsv`
 - `c-baseline.tsv`：C版と壊れた変種の実測
+- [PROTOTYPE.md](PROTOTYPE.md)、`pank/`：Bの試作の公式な分類と費用
 
 ```
 python3 -I tools/model.py .
