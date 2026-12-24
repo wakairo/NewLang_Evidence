@@ -2,7 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 現在地（2026-12-23）
+## 引き継ぎ（2026-12-24 UTC）
+
+- **独立した実利用比較は #2417 の1回。** 元の契約、比較ソース、観測と制約は固定済み。関数分割後の利用者保証と作者・通常 safe caller の監査／変更後の再監査に要する作業は未測定。 [V の測定](https://github.com/wakairo/NewLang_Compiler/issues/2417#issuecomment-7932712320) · [比較資料](https://github.com/wakairo/NewLang_Evidence/blob/288391f281fcb652e9f3cf9bbb40ad6b6624cb73/v2417/RESULTS.md)
+- **コンパイラの到達は更新された。** #2470 を含む #2471 で musl の `insque`／`remque` 由来の Pank 関数形と一段の中間関数が通常 CHECK→C17→native に到達。C と独立 F が実値・確保失敗・解放順を照合した。現行 main `3205cd0e` にも入り、Pank 側の Domain の引数 `s` は契約差として比較時に明示する。 [固定された関数形](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/tests/p2463/t2_fn.nl) · [C の採用](https://github.com/wakairo/NewLang_Compiler/issues/2463#issuecomment-8015159348) · [F の観測](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8014153072)
+- 次に比較の依頼を受けたときは、現行 main と musl の版、上流のビルド条件、同じ実用契約を事前に固定する。十分に分割した C と NewLang で、関数境界をまたぐ変更時に作者と通常 caller が確認する UB 防止責務を比較する。対象に C を選ぶ理由と、Rust が実用的ならその選択肢も先に記録する。Product GO #624 は PAUSED、H1 #268 は HOLD。 [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) · [Project Compass](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Project_Compass.md)
+
+## 第6回時点の観測（2026-12-23）
 
 - 測定は1回（[#2417](https://github.com/wakairo/NewLang_Compiler/issues/2417#issuecomment-7932712320)、2026-12-22）。Cが受理して閉じた。結果から「自己参照型の一般化」がPの仕事になり、5〜6回目の本線（#2429）になった。
 - その後の到達（Cの測定、main `0702ea79`）：muslの `insque`／`remque` は、**直接書いた形ならnativeまで通る。関数にした原形は `P8-SIGNATURE-PRECISION` で止まる。** 原本は関数なので、原形の達成とはまだ数えない。 [6段階の表](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-7993781091)
