@@ -1,0 +1,1 @@
+fn main() -> unit { match try_allocate_one<u8>() { None => { unit }, Some(x) => { let OneBacking { allocation, raw } = x; let xa = allocation; let xr = raw; let a = try_allocate_one<u32>(); match a { None => { deallocate(xa, xr) }, Some(b) => { let OneBacking { allocation, raw } = b; deallocate(xa, xr); deallocate(allocation, raw) }, } }, } }

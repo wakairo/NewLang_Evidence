@@ -1,0 +1,7 @@
+struct T { a: u16, b: u8 }
+fn rel(d: LifetimeDomain, p: ptr<T>, own: Allocation) -> unit { let e = loan_exclusive_read(d) { |z| destroy(p, z) }; let k = erase_slot<T>(e); deallocate(own, k); finalize_domain(d) }
+fn main() -> unit { match try_allocate_one<T>() { None => { unit }, Some(gr) => {
+ let OneBacking { allocation, raw } = gr; let own = allocation; let s0 = into_slot<T>(raw); let d = lifetime_domain();
+ let p = loan_read(d) { |z| initialize(s0, T { a: u16(4), b: u8(1) }, z) };
+ 
+ rel(d, p, own) }, } }
