@@ -2,11 +2,16 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 引き継ぎ（2026-12-24 UTC）
+## 引き継ぎ（2026-12-24 UTC、第8回）
 
-- **独立した実利用比較は #2417 の1回。** 元の契約、比較ソース、観測と制約は固定済み。関数分割後の利用者保証と作者・通常 safe caller の監査／変更後の再監査に要する作業は未測定。 [V の測定](https://github.com/wakairo/NewLang_Compiler/issues/2417#issuecomment-7932712320) · [比較資料](https://github.com/wakairo/NewLang_Evidence/blob/288391f281fcb652e9f3cf9bbb40ad6b6624cb73/v2417/RESULTS.md)
-- **コンパイラの到達は更新された。** #2470 を含む #2471 で musl の `insque`／`remque` 由来の Pank 関数形と一段の中間関数が通常 CHECK→C17→native に到達。C と独立 F が実値・確保失敗・解放順を照合した。現行 main `3205cd0e` にも入り、Pank 側の Domain の引数 `s` は契約差として比較時に明示する。 [固定された関数形](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/tests/p2463/t2_fn.nl) · [C の採用](https://github.com/wakairo/NewLang_Compiler/issues/2463#issuecomment-8015159348) · [F の観測](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8014153072)
-- 次に比較の依頼を受けたときは、現行 main と musl の版、上流のビルド条件、同じ実用契約を事前に固定する。十分に分割した C と NewLang で、関数境界をまたぐ変更時に作者と通常 caller が確認する UB 防止責務を比較する。対象に C を選ぶ理由と、Rust が実用的ならその選択肢も先に記録する。Product GO #624 は PAUSED、H1 #268 は HOLD。 [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) · [Project Compass](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Project_Compass.md)
+- **比較は2回になった：** #2417（初回）と [#2478](https://github.com/wakairo/NewLang_Compiler/issues/2478) （同じ仕様変更を加えた比較、main `3205cd0e`）。[結果](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/RESULTS.md) · [契約と予測](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/CONTRACT.md)
+- **#2478 の要点**
+  - 「登録し直す」変更は、C・Pankとも直接版・関数版でnativeまで通った。
+  - **「切離しが解放まで行う」変更は、Pankの関数版だけ書けない。** 共有したDomainを受け取って返す関数が `P8-SIGNATURE-PRECISION`、`struct` に `LifetimeDomain` を置くと `PRODUCT-MEMBER-TYPE`。独立した2つの停止。
+  - 安全性の誤り16件は、GCC `-fanalyzer` が本文を全部見れば16/16。Pankは測れた範囲で全件（関数版7/7、直接版16/16）。**検出数では今回も差が付かない。**
+  - 別翻訳単位のCは4/16。ただしLTOと組み合わせると16/16に戻る。
+- **次に測るなら：** 上の停止が直ったら、変更2のPank関数版と、2a〜2j・2-ok1・2-ok2 を同じ道具で測る（[README](https://github.com/wakairo/NewLang_Evidence/blob/0257f61dd233e0ba88b42f1ae8ff14741d6c0dae/v2478/README.md) の手順）。人の作業時間は未測定で、実験案が結果の5節にある。
+- Product GO #624 は PAUSED、H1 #268 は HOLD。基準は [Value Strategy §1.1](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/NewLang_Product_Value_Strategy.md#11-ub-prevention-audit-locality-value-hypothesis) 。
 
 ## 第6回時点の観測（2026-12-23）
 
@@ -31,6 +36,9 @@
 
 - **契約、予測、ソースを、測定の前にcommitする。** 契約を削った縮小版は別の行にし、同等とは数えない。最初の停止を見てから作った縮小版は、そう書く。
 - **C側を不利な条件で測らない。** `-fanalyzer` は `main` の終わりの漏れを報告しない。利用者のコードは `main` 以外の関数に置く。最初の測定はこれで間違え、測り直して両方を残した。
+- **値の確認（assert）で止まるCを静的解析にかけると、Cに不利になる。** 解析器が「確認が通った経路」だけを見て、誤りを見逃す（#2478 で3件）。確認に失敗しても続ける版でも解析する。
+- **同じ確認を両方の言語で同じ読み方にする。** 片方だけがリンク先を読むと、検出数が変わる。
+- **C側の漏れの検出は、最適化の設定で変わる。** `-O0`〜`-O2` の和で数える。別翻訳単位はLTO付きの `-fanalyzer` も試す。
 - **上流のビルド設定を先に確かめる。** `void*` を読み替えるコードを利用者と同じ翻訳単位に入れると、型の別名規則で `-O2` の動作が変わる。musl は `-fno-strict-aliasing` を指定しているので、上流の不具合ではない。
 - Pankだけ引数が1つ増える（`remque(e, s)`）。「契約を保つ」と数えるかを、表に明示する。
 - 当時の環境では、他のOSSのGitHubリポジトリは読めず、配布元（musl-libc.org、kernel.org、sqlite.org、curl.se、zlib.net）からは取得できた。
