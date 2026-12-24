@@ -2,6 +2,12 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## #2495 · spanの引数（2026-12-24、Jojiが採用を許可）
+
+- 答え：issuecomment-8048627943。要素を絞れば2行目は不要。3行目は残す（今は `Option<Array>` 自体が未対応で、外しても試せない）。
+- 次：実装の候補が出たら、Evidence `f2495/spanarg.py` を `FORM=new` で流す。積の要素・入れ子の行・配列全体の置き換えは、そこで初めて試される。本体を「引数は別の場所」の前提で1回だけ検査していないかを最初に見る。
+- #2492 と #2493 は PR #2500 にまとまり、`paths_closed` の守りと負例が入った（C、issuecomment-8048097695）。
+
 ## #2495 · 第9回の候補の審査（2026-12-24）
 
 - 結果：issuecomment-8047886275。#2492 `2427b5af` と #2493 `c9bf65c5` は単独なら merge してよい。
