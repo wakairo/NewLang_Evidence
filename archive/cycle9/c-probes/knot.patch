@@ -1,0 +1,77 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 1a7e01f..37d915d 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -149,6 +149,7 @@ value_callee(const NLCheckedFragment *f, NLCheckedNodeId call, NLValueId value)
+     for (size_t i = 0; i < f->body_count; ++i)
+         if (f->body_calls[i] == call)
+             return f->bodies[i]->value_caller == f &&
++                           !f->bodies[i]->paths_closed &&
+                            value > f->bodies[i]->caller_values
+                        ? f->bodies[i]
+                        : NULL;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 57bc6fc..cf79841 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -179,6 +179,7 @@ typedef struct {
+ 
+ typedef struct Check {
+     Paths *paths;            /* borrowed while one path of a body is checked */
++    bool closing_call;       /* one path of this call stands for the others */
+     LoopRoutes *loop_routes; /* borrowed through one checked unit */
+     NLCheckedFragment *origin_root, *origin_invocation;
+     NLCheckedNodeId origin_call;
+@@ -6725,12 +6726,14 @@ static NLCheckedNodeId closed_call(Check *check, const NLSyntaxView *node,
+                                    NLTypeId expected_parameter)
+ {
+     Paths *const outer = check->paths;
++    const bool closing = check->closing_call;
+     PathSites *const sites = outer->sites;
+     Paths first;
+     NLSemanticContext *entry = NULL, *end = NULL;
+     NLCheckedResult result = {0};
+     bool closed = false;
+     NLCheckedNodeId id = 0;
++    check->closing_call = true;
+     if (!close_paths(check, node, expected_parameter, &first, &end, &result,
+                      &closed))
+         goto done;
+@@ -6742,6 +6745,7 @@ static NLCheckedNodeId closed_call(Check *check, const NLSyntaxView *node,
+             else
+                 outer->limited = true;
+         }
++        check->closing_call = closing;
+         id = call(check, node, expected_parameter);
+         goto done;
+     }
+@@ -6771,6 +6775,7 @@ static NLCheckedNodeId closed_call(Check *check, const NLSyntaxView *node,
+         id = 0;
+     }
+ done:
++    check->closing_call = closing;
+     nl_semantic_destroy(entry);
+     nl_semantic_destroy(end);
+     return id;
+@@ -8835,7 +8840,8 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     *body.artifact = (NLCheckedFragment){.source = body.source,
+                                          .context = caller->artifact->context,
+                                          .value_caller = caller->artifact,
+-                                         .caller_values = c->value_count};
++                                         .caller_values = c->value_count,
++                                         .paths_closed = caller->closing_call};
+     if (!host(&body, nl_h_custody_attach(caller->artifact, body.artifact),
+               call_span))
+         goto failure;
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index b9d955e..729e184 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -310,6 +310,7 @@ struct NLCheckedFragment {
+      * body. This names where a value was issued and borrows no path fact. */
+     const struct NLCheckedFragment *value_caller;
+     size_t caller_values;
++    bool paths_closed;
+     void (*destroy_context)(NLSemanticContext *); /* arm snapshots only */
+     struct NLCheckedFragment **bodies;
+     NLCheckedNodeId *body_calls;
