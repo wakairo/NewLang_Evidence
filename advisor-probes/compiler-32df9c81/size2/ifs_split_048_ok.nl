@@ -1,0 +1,74 @@
+fn f0(n: usize) -> usize {
+ if (n == usize(1)) { return usize(7); } else { unit };
+ if (n == usize(2)) { return usize(7); } else { unit };
+ if (n == usize(3)) { return usize(7); } else { unit };
+ if (n == usize(4)) { return usize(7); } else { unit };
+ if (n == usize(5)) { return usize(7); } else { unit };
+ if (n == usize(6)) { return usize(7); } else { unit };
+ if (n == usize(7)) { return usize(7); } else { unit };
+ if (n == usize(8)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn f1(n: usize) -> usize {
+ if (n == usize(9)) { return usize(7); } else { unit };
+ if (n == usize(10)) { return usize(7); } else { unit };
+ if (n == usize(11)) { return usize(7); } else { unit };
+ if (n == usize(12)) { return usize(7); } else { unit };
+ if (n == usize(13)) { return usize(7); } else { unit };
+ if (n == usize(14)) { return usize(7); } else { unit };
+ if (n == usize(15)) { return usize(7); } else { unit };
+ if (n == usize(16)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn f2(n: usize) -> usize {
+ if (n == usize(17)) { return usize(7); } else { unit };
+ if (n == usize(18)) { return usize(7); } else { unit };
+ if (n == usize(19)) { return usize(7); } else { unit };
+ if (n == usize(20)) { return usize(7); } else { unit };
+ if (n == usize(21)) { return usize(7); } else { unit };
+ if (n == usize(22)) { return usize(7); } else { unit };
+ if (n == usize(23)) { return usize(7); } else { unit };
+ if (n == usize(24)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn f3(n: usize) -> usize {
+ if (n == usize(25)) { return usize(7); } else { unit };
+ if (n == usize(26)) { return usize(7); } else { unit };
+ if (n == usize(27)) { return usize(7); } else { unit };
+ if (n == usize(28)) { return usize(7); } else { unit };
+ if (n == usize(29)) { return usize(7); } else { unit };
+ if (n == usize(30)) { return usize(7); } else { unit };
+ if (n == usize(31)) { return usize(7); } else { unit };
+ if (n == usize(32)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn f4(n: usize) -> usize {
+ if (n == usize(33)) { return usize(7); } else { unit };
+ if (n == usize(34)) { return usize(7); } else { unit };
+ if (n == usize(35)) { return usize(7); } else { unit };
+ if (n == usize(36)) { return usize(7); } else { unit };
+ if (n == usize(37)) { return usize(7); } else { unit };
+ if (n == usize(38)) { return usize(7); } else { unit };
+ if (n == usize(39)) { return usize(7); } else { unit };
+ if (n == usize(40)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn f5(n: usize) -> usize {
+ if (n == usize(41)) { return usize(7); } else { unit };
+ if (n == usize(42)) { return usize(7); } else { unit };
+ if (n == usize(43)) { return usize(7); } else { unit };
+ if (n == usize(44)) { return usize(7); } else { unit };
+ if (n == usize(45)) { return usize(7); } else { unit };
+ if (n == usize(46)) { return usize(7); } else { unit };
+ if (n == usize(47)) { return usize(7); } else { unit };
+ if (n == usize(48)) { return usize(7); } else { unit };
+ usize(0)
+}
+fn main() -> unit {
+ let x0 = f0(usize(1)); assert(x0 == usize(7));
+ let x1 = f1(usize(9)); assert(x1 == usize(7));
+ let x2 = f2(usize(17)); assert(x2 == usize(7));
+ let x3 = f3(usize(25)); assert(x3 == usize(7));
+ let x4 = f4(usize(33)); assert(x4 == usize(7));
+ let x5 = f5(usize(41)); assert(x5 == usize(7));
+ unit }
