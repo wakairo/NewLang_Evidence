@@ -12,7 +12,7 @@
 
 基点は main `5c5ecc33`。3つとも、Track Pの候補より前に固定した。
 - **関係の13通り。** 115件。`8 - off` の関係はmainで4/13、直す対象は5通り。[道具](archive/cycle10-relations) · [結果](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8053061052)
-- **spanの引数。** 400対（半分は非公開）と、置けない場所の14対。mainで動くのは直接の形だけで、公開28対・非公開24対。その誤りは全部、目的の検査で止まった。[道具](archive/cycle10-span-args)
+- **spanの引数。** 400対（半分は非公開）と、置けない場所の14対。mainで動くのは直接の形だけで、公開28対・非公開24対。その誤りは全部、目的の検査で止まった。[道具](archive/cycle10-span-args) · [結果](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8053428637)
 - **規模。** 範囲を渡す呼出しと、1,024要素までの読取り・書込み・写し。[道具](archive/cycle10-scale)
 - 候補が出たら: `measure3.py`（公開と、共有フォルダの track-t-2503-private）、`rules.py`、`scale10.py`、第8回・第9回の集合の順に測る。
 - 学んだこと: 正負の対を1か所だけ変えて作ると、「止まった」が証拠になるかを対で数えられる。判定器の「貸出は1つだけ」という思い込みは、mainの受理と仕様（`loan_write` は排他でない）を見て直した。集合を固定する前に試し測りをして、mainと食い違う例を読む。
