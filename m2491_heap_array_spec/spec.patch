@@ -1,5 +1,5 @@
 diff --git a/docs/NewLang_Design_Intent_Ledger.md b/docs/NewLang_Design_Intent_Ledger.md
-index 2f912f66..23151ab9 100644
+index 2f912f66..b01e0e89 100644
 --- a/docs/NewLang_Design_Intent_Ledger.md
 +++ b/docs/NewLang_Design_Intent_Ledger.md
 @@ -705,3 +705,15 @@ allocator の具体的な選択を ordinary source で表せる範囲は表層
@@ -15,11 +15,11 @@ index 2f912f66..23151ab9 100644
 +- **旧規則との関係：** 旧 Draft 17.49 §15 の動的領域の持ち主のうち、全要素が常に live な場合に、初めて source の形を与える。旧 §25.10 が `unchecked` の利用者に求めた条件は、型と貸出の規則で満たす。 [旧規則との照合](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8048459406)
 +- **KEEP：** 長さの記録は権限を生まない（DI-035）。範囲は持ち主ではない（DI-040、049）。長さ0の `Storage` は作らない。黙った解放は無い。
 +- **INTENTIONALLY REPLACE：** DI-035 と §§15、25.10、34.6 の「動的な持ち主とそこからの範囲は Deferred」を、`HeapArray` についてだけ開く。一般の claim、receipt、custom backing は Deferred のまま。
-+- **狭くした所：** 参照越しの置換、直接の ref の仮引数、`Option<HeapArray>` の field、`Option<HeapArray>` 以外の直和（`HeapArray` を持つ積の `Option` を含む）、borrowed match、loop parameter、要素への `ptr`。どれも、後で緩めても書けていたプログラムは変わらない。
++- **狭くした所：** `HeapArray` 自身とそれを内包する型の、参照越しの置換（ref の出所によらない。 [反例](https://github.com/wakairo/NewLang_Compiler/issues/2508#issuecomment-8057837915) ）、直接の ref の仮引数、`Option<HeapArray>` の field、`Option<HeapArray>` 以外の直和（`HeapArray` を持つ積の `Option` を含む）、borrowed match、loop parameter、要素への `ptr`。どれも、後で緩めても書けていたプログラムは変わらない。
 +- **DEFER：** field の `replace`、伸長（`resize`）、埋めない確保（`HeapPrefix`）、確保器の選択、generic、heap root への配置。
 +- **§25.8 の明記：** 型を書いた `Option<span<read,T>>::Some(…)` の中身に、`span<write,T>` を弱めて使える。 [裁定](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8056330309)
 diff --git a/docs/reference/NewLang_v0_spec.md b/docs/reference/NewLang_v0_spec.md
-index e078b410..91b962fb 100644
+index e078b410..da7be5d4 100644
 --- a/docs/reference/NewLang_v0_spec.md
 +++ b/docs/reference/NewLang_v0_spec.md
 @@ -380,6 +380,84 @@ fn main() -> unit {
@@ -38,7 +38,7 @@ index e078b410..91b962fb 100644
 +| `array_span(r)` | 貸した持ち主から、全要素の span を得る（§25.9）。 |
 +| `release_heap(b)` | `HeapArray<T>` の値を一度消費する。全要素の寿命を終え、領域を標準の確保器へ返し、`unit` を返す。 |
 +
-+- **失敗。** `n * sizeof(T)` が target の一つの object の上限を超える要求は、確保を試みる前に `None` とする。確保に失敗した場合も `None` とする。どちらも trap ではない。`None` は新しい責務を渡さず、呼出側が既に持つ責務を変えない。
++- **失敗。** `n * sizeof(T)` の数学上の値が target の `PTRDIFF_MAX` を超える要求は、確保を試みる前に `None` とする。この判定は桁あふれで変わらない。確保に失敗した場合も `None` とする。どちらも trap ではない。`None` は新しい責務を渡さず、呼出側が既に持つ責務を変えない。
 +- **長さ0。** `n` が0なら確保を行わず、BackingRegion を持たない `Some` を返す。その範囲の長さは0で、`release_heap` は同じように一度だけ行う。
 +- **ゼロの値。** 数値は0、`bool` は `false`、`byte` は0とし、積と固定 Array は構成要素のゼロの値から成る。
 +- **領域。** 領域は要素だけを覆い、管理情報を置かない。別の live な HeapArray、slot、local の範囲と重ならない。
@@ -62,7 +62,7 @@ index e078b410..91b962fb 100644
 +
 +### この版で選ばないもの
 +
-+`HeapArray` を内包する型の place に、参照越しの `replace`、`store`、`swap` は使えない。内包は積、直和、固定 Array、generic の実体を通して再帰的に決める。中から借りた範囲が残っていないことを示す検査を、この版に置かないためである。
++`HeapArray<T>` そのものと、それを内包する型の place に、参照越しの `replace`、`store`、`swap` は使えない。直接の貸出、`r@label`、仮引数、直和の payload など、どこから得た ref でも同じとする。内包は積、直和、固定 Array、generic の実体を通して再帰的に決める。中から借りた範囲が残っていないことを示す検査を、この版に置かないためである。
 +
 +ほかに、伸長と再確保、初期化しない確保、ほかの確保器、`HeapArray` の直接の ref の仮引数、`Option<HeapArray<T>>` の field、`Option<HeapArray<T>>` 以外の `HeapArray` を内包する直和、その borrowed match、loop parameter、固定 Array の要素、generic の実引数、heap root への配置は **Deferred** とする。要素の ref への `ptr_from_ref` も選ばない。
 +
@@ -146,7 +146,7 @@ index e078b410..91b962fb 100644
  | `store(w, v)` | 実 `ref<write,T>` の write capability と実 write access があり、`Discardable(T)` が成立する。`v` は厳密に `T` の適格な新値。 | 実旧値を返さず一つの更新として処理し、`unit` を返す。 |
  | `swap(a, b)` | 同じ厳密型 `T` の current live place に対する二つの実 `ref<write,T>`。異なる place では実値の受渡しに必要な read／write access がある。 | 異なる place では両値を一つの遷移で交換する。同じ place なら実引数の評価後、状態を変えない。`unit` を返す。 |
  
-+`HeapArray` を内包する型の place は、`replace`、`store`、`swap` の対象にしない（§3.2c）。
++`HeapArray<T>` そのものと、それを内包する型の place は、どこから得た ref でも、`replace`、`store`、`swap` の対象にしない（§3.2c）。
 +
  各操作の競合・依存の保存と失効は §§13.5a、13.5b に従う。ref の入手経路ごとに read／write の mode や実 access を再確認する。この表から新しい ref の発行・scope の延長・EndRoot は生じない。raw backing の byte 操作は §24 の規則に従う。
  
