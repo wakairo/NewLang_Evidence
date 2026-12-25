@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-25 JST）
 
-- main は [`4be6b586`](https://github.com/wakairo/NewLang_Compiler/commit/4be6b5865c51e4da9712732defc1b66e1b08cb8e)（PR #2511、`HeapArray`）。全件試験の結果は #2136 の締めの裁定への追記を見る。
+- main は [`4be6b586`](https://github.com/wakairo/NewLang_Compiler/commit/4be6b5865c51e4da9712732defc1b66e1b08cb8e)（PR #2511、`HeapArray`）。全件試験は16件すべて成功（約33分）。
 - 11回目のサイクルまで完了。達成・未達・12回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8063756173) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8063747326) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/e678245a33522ccbeb67b53f6f4ee78632600704/archive/cycle11) 。12回目はオーナーの指示で始める。
 - 12回目の土台：くり返しの長さの関係の作りかけ（`p2506/loop-next`、索引から）、CからPankを呼ぶ入口の案（[#2491](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8053152480)）、旧経路の11件（#2476）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
