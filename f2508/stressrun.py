@@ -1,4 +1,4 @@
-# 関数の呼出しのたびに世界を必ず複製して入れ替える版（path_call の最後に nl_sem_clone と nl_sem_commit を足す。ASanつき）で、既存の .nl を全部流して比べる。pathは作業環境のもの。
+# 関数の本体の中で、呼出しのたびに世界を必ず複製して入れ替える版（stress.patch、ASanつき）で、既存の .nl を全部流して比べる。pathは作業環境のもの。
 import subprocess,sys,glob,os,re,collections,time
 from concurrent.futures import ThreadPoolExecutor
 F=sorted(subprocess.run("git -C /tmp/r2 ls-files '*.nl'",shell=True,capture_output=True,text=True).stdout.split()); env=dict(os.environ,ASAN_OPTIONS='detect_leaks=0'); t0=time.time()
