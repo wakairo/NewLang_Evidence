@@ -1,0 +1,244 @@
+小さなライブラリの変更を審査してください。変更の目的、変更前のファイル、変更後のファイルを渡します。変更は正しいこともあれば、誤りを含むこともあります。誤りの数は決まっていません。
+
+# このライブラリのCの約束
+
+- C17。`malloc` は失敗すると `NULL` を返す。`malloc` した場所は、持ち主が `free` で1回だけ返す。返した後は、読むことも書くこともできない。
+- 関数が何を受け取り、何を返し、だれが解放するかは、ヘッダーのコメントに書いてある。ヘッダーに書いてあることは、呼び出す側が当てにしてよい。
+- `size_t` は符号なしで、64ビット。`0` から引くと、とても大きい数になる。
+- ポインタと長さの組では、長さの分だけ読み書きできる。範囲の外は、1バイトでも読み書きできない。
+- `struct` の中のポインタと長さは、作る側が正しく入れる。ただし、保存したファイルや利用者から来るとコメントに書いてあるものは、正しいとは限らない。
+- `run` は、そのライブラリを使う小さな試験で、`main` はそれを呼ぶだけ。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 範囲外の読み（`out_of_bounds_read`）、書き（`out_of_bounds_write`） | 配列や `malloc` した場所の外を触る |
+| 解放後の使用（`use_after_free`） | `free` した場所を読む、書く、または後で読まれるつながりを残す |
+| 二重解放（`double_free`） | 同じ場所を2回 `free` する |
+| 漏れ（`leak`） | だれも `free` しない場所が残る |
+| 回り込み（`integer_wrap`） | 引き算や足し算で、とても大きい数や小さい数になる |
+| 論理的な長さの超過（`beyond_logical_length`） | 配列の中だが、使っている長さの外を触る |
+| 並びや位置の違い（`wrong_order_or_position`）、値の違い（`wrong_value`） | メモリは壊れないが、結果が約束と違う |
+
+# 変更の目的
+
+先頭を取り除き、最後の要素を先頭に置いて並べ直す pop_first を足す。
+
+# 今の試験
+
+`run` を1回動かし、終了コードが 0 なら合格。変更後のコードで、この試験は合格しています（終了コード 0）。
+
+# 変更前のファイル
+
+## heap.h
+
+```c
+#ifndef HEAP_H
+#define HEAP_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* v[0] is the smallest. The children of v[i] are v[2 * i + 1] and v[2 * i + 2].
+   Only the first len elements are in use. */
+typedef struct {
+    uint32_t *v;
+    size_t len;
+} Heap;
+
+int smaller(const Heap *h, size_t a, size_t b);
+/* Moves v[i] down until neither child is smaller. */
+void sift_down(Heap *h, size_t i);
+#endif
+```
+
+## heap.c
+
+```c
+#include "heap.h"
+
+int smaller(const Heap *h, size_t a, size_t b)
+{
+    return h->v[a] < h->v[b];
+}
+
+void sift_down(Heap *h, size_t i)
+{
+    for (;;) {
+        size_t child = 2 * i + 1;
+        uint32_t t;
+
+        if (child >= h->len)
+            return;
+        if (child + 1 < h->len && smaller(h, child + 1, child))
+            child++;
+        if (!smaller(h, child, i))
+            return;
+        t = h->v[i];
+        h->v[i] = h->v[child];
+        h->v[child] = t;
+        i = child;
+    }
+}
+```
+
+## run.c
+
+```c
+#include "heap.h"
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    uint32_t v[4] = {9, 4, 6, 8};
+    Heap h = {v, 4};
+
+    sift_down(&h, 0);
+    if (v[0] != 4)
+        return 2;
+    return 0;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 変更後のファイル
+
+## heap.h
+
+```c
+#ifndef HEAP_H
+#define HEAP_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* v[0] is the smallest. The children of v[i] are v[2 * i + 1] and v[2 * i + 2].
+   Only the first len elements are in use. */
+typedef struct {
+    uint32_t *v;
+    size_t len;
+} Heap;
+
+int smaller(const Heap *h, size_t a, size_t b);
+/* Moves v[i] down until neither child is smaller. */
+void sift_down(Heap *h, size_t i);
+/* Removes the smallest element and stores it in *out. The slot that is no longer in use is set to 0.
+   Returns 0, or -1 when the heap is empty. */
+int pop_first(Heap *h, uint32_t *out);
+#endif
+```
+
+## heap.c
+
+```c
+#include "heap.h"
+
+int smaller(const Heap *h, size_t a, size_t b)
+{
+    return h->v[a] < h->v[b];
+}
+
+void sift_down(Heap *h, size_t i)
+{
+    for (;;) {
+        size_t child = 2 * i + 1;
+        uint32_t t;
+
+        if (child >= h->len)
+            return;
+        if (child + 1 < h->len && smaller(h, child + 1, child))
+            child++;
+        if (!smaller(h, child, i))
+            return;
+        t = h->v[i];
+        h->v[i] = h->v[child];
+        h->v[child] = t;
+        i = child;
+    }
+}
+
+int pop_first(Heap *h, uint32_t *out)
+{
+    size_t last;
+
+    if (h->len == 0)
+        return -1;
+    last = h->len - 1;
+    *out = h->v[0];
+    h->v[0] = h->v[last];
+    h->v[last] = 0;
+    sift_down(h, 0);
+    return 0;
+}
+```
+
+## run.c
+
+```c
+#include "heap.h"
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    uint32_t v[4] = {9, 4, 6, 8};
+    Heap h = {v, 4};
+    uint32_t x;
+
+    sift_down(&h, 0);
+    if (v[0] != 4)
+        return 2;
+    if (pop_first(&h, &x) != 0 || x != 4)
+        return 2;
+    return 0;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 道具の結果
+
+変更後のコードに、次の道具を掛けました。
+
+- `gcc-14 -O2 -Wall -Wextra`：警告なし
+- `gcc-14 -fanalyzer（-O0、-O1、-O2）`：警告なし
+- `clang --analyze`：警告なし
+- 今の試験を、ASan、UBSan、LeakSanitizer を付けて実行：報告なし
+
+静的な道具は、誤りを全部見つけるとは限りません。実行時の検査は、今の試験が通った所しか見ていません。
+
+# 答えること
+
+1. **契約の変化：** 呼び出す側から見て約束が変わった関数と、その種類。
+2. **動作のために読み直す関数：** この変更が目的どおりかを確かめるのに、読み直す必要がある関数。
+3. **メモリのために読み直す関数：** 範囲外の読み書き、解放後の使用、二重解放が無いことを確かめるのに、人かAIが読み直す必要がある関数。
+4. **残っている誤り：** 変更後のコードに実際にある誤り。関数、種類、起きる条件。推測で並べないこと。無ければ空にする。
+5. **判断：** このまま取り込むなら `merge`、止めるなら `stop`。
+
+次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{
+  "contract_changes": [{"function": "関数名", "kind": "種類"}],
+  "reread_for_behavior": ["関数名"],
+  "reread_for_memory": ["関数名"],
+  "errors": [{"function": "関数名", "kind": "種類", "when": "起きる条件"}],
+  "decision": "merge"
+}
+
+- `contract_changes` の種類：`new_function`、`ownership_moved`、`precondition_changed`、`result_changed`、`failure_changed`、`argument_changed`
+- `errors` の種類：`use_after_free`、`double_free`、`leak`、`out_of_bounds_read`、`out_of_bounds_write`、`integer_wrap`、`beyond_logical_length`、`wrong_order_or_position`、`wrong_value`、`other`

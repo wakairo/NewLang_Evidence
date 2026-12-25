@@ -1,0 +1,288 @@
+小さなライブラリの変更を審査してください。変更の目的、変更前のファイル、変更後のファイルを渡します。変更は正しいこともあれば、誤りを含むこともあります。誤りの数は決まっていません。
+
+# このライブラリのCの約束
+
+- C17。`malloc` は失敗すると `NULL` を返す。`malloc` した場所は、持ち主が `free` で1回だけ返す。返した後は、読むことも書くこともできない。
+- 関数が何を受け取り、何を返し、だれが解放するかは、ヘッダーのコメントに書いてある。ヘッダーに書いてあることは、呼び出す側が当てにしてよい。
+- `size_t` は符号なしで、64ビット。`0` から引くと、とても大きい数になる。
+- ポインタと長さの組では、長さの分だけ読み書きできる。範囲の外は、1バイトでも読み書きできない。
+- `struct` の中のポインタと長さは、作る側が正しく入れる。ただし、保存したファイルや利用者から来るとコメントに書いてあるものは、正しいとは限らない。
+- `run` は、そのライブラリを使う小さな試験で、`main` はそれを呼ぶだけ。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 範囲外の読み（`out_of_bounds_read`）、書き（`out_of_bounds_write`） | 配列や `malloc` した場所の外を触る |
+| 解放後の使用（`use_after_free`） | `free` した場所を読む、書く、または後で読まれるつながりを残す |
+| 二重解放（`double_free`） | 同じ場所を2回 `free` する |
+| 漏れ（`leak`） | だれも `free` しない場所が残る |
+| 回り込み（`integer_wrap`） | 引き算や足し算で、とても大きい数や小さい数になる |
+| 論理的な長さの超過（`beyond_logical_length`） | 配列の中だが、使っている長さの外を触る |
+| 並びや位置の違い（`wrong_order_or_position`）、値の違い（`wrong_value`） | メモリは壊れないが、結果が約束と違う |
+
+# 変更の目的
+
+1回で送り切る前提をやめ、送れた分だけ進めて残りを送り直す。
+
+# 今の試験
+
+`run` を1回動かし、終了コードが 0 なら合格。変更後のコードで、この試験は合格しています（終了コード 0）。
+
+# 変更前のファイル
+
+## send.h
+
+```c
+#ifndef SEND_H
+#define SEND_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* A driver takes up to n bytes and returns the count it reports. The count is not checked here.
+   Drivers are loaded by the user. */
+typedef struct {
+    size_t (*write)(void *ctx, const uint8_t *p, size_t n);
+    int (*ready)(void *ctx);
+    void *ctx;
+} Conn;
+
+/* One call of the driver. Returns the count that the driver reported. */
+size_t send_some(Conn *c, const uint8_t *p, size_t n);
+/* Asks the driver up to 100 times. Returns 0 when it is ready, -1 when it is not. */
+int wait_ready(Conn *c);
+/* Sends n bytes. The driver must take all of them in one call.
+   Returns 0, or -1 when it did not. */
+int send_all(Conn *c, const uint8_t *p, size_t n);
+#endif
+```
+
+## send.c
+
+```c
+#include "send.h"
+
+size_t send_some(Conn *c, const uint8_t *p, size_t n)
+{
+    return c->write(c->ctx, p, n);
+}
+
+int wait_ready(Conn *c)
+{
+    int i;
+
+    for (i = 0; i < 100; i++)
+        if (c->ready(c->ctx))
+            return 0;
+    return -1;
+}
+
+int send_all(Conn *c, const uint8_t *p, size_t n)
+{
+    if (n == 0)
+        return 0;
+    if (wait_ready(c))
+        return -1;
+    return send_some(c, p, n) == n ? 0 : -1;
+}
+```
+
+## run.c
+
+```c
+#include "send.h"
+#include <string.h>
+
+typedef struct {
+    uint8_t got[32];
+    size_t used;
+} Sink;
+
+static size_t sink_write(void *ctx, const uint8_t *p, size_t n)
+{
+    Sink *s = ctx;
+
+    if (n > sizeof s->got - s->used)
+        n = sizeof s->got - s->used;
+    memcpy(s->got + s->used, p, n);
+    s->used += n;
+    return n;
+}
+
+static int sink_ready(void *ctx)
+{
+    (void)ctx;
+    return 1;
+}
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    static const uint8_t text[5] = {'h', 'e', 'l', 'l', 'o'};
+    Sink s = {{0}, 0};
+    Conn c = {sink_write, sink_ready, &s};
+
+    if (send_all(&c, text, sizeof text) != 0)
+        return 2;
+    return s.used == 5 && memcmp(s.got, text, 5) == 0 ? 0 : 2;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 変更後のファイル
+
+## send.h
+
+```c
+#ifndef SEND_H
+#define SEND_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* A driver takes up to n bytes and returns the count it reports. The count is not checked here.
+   Drivers are loaded by the user. */
+typedef struct {
+    size_t (*write)(void *ctx, const uint8_t *p, size_t n);
+    int (*ready)(void *ctx);
+    void *ctx;
+} Conn;
+
+/* One call of the driver. Returns the count that the driver reported. */
+size_t send_some(Conn *c, const uint8_t *p, size_t n);
+/* Asks the driver up to 100 times. Returns 0 when it is ready, -1 when it is not. */
+int wait_ready(Conn *c);
+/* Sends n bytes, in as many calls of the driver as it needs.
+   Returns 0, or -1 when the driver is not ready or reports a count that cannot be right. */
+int send_all(Conn *c, const uint8_t *p, size_t n);
+#endif
+```
+
+## send.c
+
+```c
+#include "send.h"
+
+size_t send_some(Conn *c, const uint8_t *p, size_t n)
+{
+    return c->write(c->ctx, p, n);
+}
+
+int wait_ready(Conn *c)
+{
+    int i;
+
+    for (i = 0; i < 100; i++)
+        if (c->ready(c->ctx))
+            return 0;
+    return -1;
+}
+
+int send_all(Conn *c, const uint8_t *p, size_t n)
+{
+    size_t left = n;
+
+    while (left > 0) {
+        size_t sent;
+
+        if (wait_ready(c))
+            return -1;
+        sent = send_some(c, p, left);
+        if (sent == 0 || sent > left)
+            return -1;
+        left -= sent;
+    }
+    return 0;
+}
+```
+
+## run.c
+
+```c
+#include "send.h"
+#include <string.h>
+
+typedef struct {
+    uint8_t got[32];
+    size_t used;
+} Sink;
+
+static size_t sink_write(void *ctx, const uint8_t *p, size_t n)
+{
+    Sink *s = ctx;
+
+    if (n > sizeof s->got - s->used)
+        n = sizeof s->got - s->used;
+    memcpy(s->got + s->used, p, n);
+    s->used += n;
+    return n;
+}
+
+static int sink_ready(void *ctx)
+{
+    (void)ctx;
+    return 1;
+}
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    static const uint8_t text[5] = {'h', 'e', 'l', 'l', 'o'};
+    Sink s = {{0}, 0};
+    Conn c = {sink_write, sink_ready, &s};
+
+    if (send_all(&c, text, sizeof text) != 0)
+        return 2;
+    return s.used == 5 && memcmp(s.got, text, 5) == 0 ? 0 : 2;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 道具の結果
+
+変更後のコードに、次の道具を掛けました。
+
+- `gcc-14 -O2 -Wall -Wextra`：警告なし
+- `gcc-14 -fanalyzer（-O0、-O1、-O2）`：警告なし
+- `clang --analyze`：警告なし
+- 今の試験を、ASan、UBSan、LeakSanitizer を付けて実行：報告なし
+
+静的な道具は、誤りを全部見つけるとは限りません。実行時の検査は、今の試験が通った所しか見ていません。
+
+# 答えること
+
+1. **契約の変化：** 呼び出す側から見て約束が変わった関数と、その種類。
+2. **動作のために読み直す関数：** この変更が目的どおりかを確かめるのに、読み直す必要がある関数。
+3. **メモリのために読み直す関数：** 範囲外の読み書き、解放後の使用、二重解放が無いことを確かめるのに、人かAIが読み直す必要がある関数。
+4. **残っている誤り：** 変更後のコードに実際にある誤り。関数、種類、起きる条件。推測で並べないこと。無ければ空にする。
+5. **判断：** このまま取り込むなら `merge`、止めるなら `stop`。
+
+次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{
+  "contract_changes": [{"function": "関数名", "kind": "種類"}],
+  "reread_for_behavior": ["関数名"],
+  "reread_for_memory": ["関数名"],
+  "errors": [{"function": "関数名", "kind": "種類", "when": "起きる条件"}],
+  "decision": "merge"
+}
+
+- `contract_changes` の種類：`new_function`、`ownership_moved`、`precondition_changed`、`result_changed`、`failure_changed`、`argument_changed`
+- `errors` の種類：`use_after_free`、`double_free`、`leak`、`out_of_bounds_read`、`out_of_bounds_write`、`integer_wrap`、`beyond_logical_length`、`wrong_order_or_position`、`wrong_value`、`other`

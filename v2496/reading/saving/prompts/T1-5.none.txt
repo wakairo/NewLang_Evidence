@@ -1,0 +1,303 @@
+小さなライブラリの変更を審査してください。変更の目的、変更前のファイル、変更後のファイルを渡します。変更は正しいこともあれば、誤りを含むこともあります。誤りの数は決まっていません。
+
+# このライブラリのCの約束
+
+- C17。`malloc` は失敗すると `NULL` を返す。`malloc` した場所は、持ち主が `free` で1回だけ返す。返した後は、読むことも書くこともできない。
+- 関数が何を受け取り、何を返し、だれが解放するかは、ヘッダーのコメントに書いてある。ヘッダーに書いてあることは、呼び出す側が当てにしてよい。
+- `size_t` は符号なしで、64ビット。`0` から引くと、とても大きい数になる。
+- ポインタと長さの組では、長さの分だけ読み書きできる。範囲の外は、1バイトでも読み書きできない。
+- `struct` の中のポインタと長さは、作る側が正しく入れる。ただし、保存したファイルや利用者から来るとコメントに書いてあるものは、正しいとは限らない。
+- `run` は、そのライブラリを使う小さな試験で、`main` はそれを呼ぶだけ。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 範囲外の読み（`out_of_bounds_read`）、書き（`out_of_bounds_write`） | 配列や `malloc` した場所の外を触る |
+| 解放後の使用（`use_after_free`） | `free` した場所を読む、書く、または後で読まれるつながりを残す |
+| 二重解放（`double_free`） | 同じ場所を2回 `free` する |
+| 漏れ（`leak`） | だれも `free` しない場所が残る |
+| 回り込み（`integer_wrap`） | 引き算や足し算で、とても大きい数や小さい数になる |
+| 論理的な長さの超過（`beyond_logical_length`） | 配列の中だが、使っている長さの外を触る |
+| 並びや位置の違い（`wrong_order_or_position`）、値の違い（`wrong_value`） | メモリは壊れないが、結果が約束と違う |
+
+# 変更の目的
+
+登録済みの要素を切り離し、値を変え、別の要素の直後へ入れ直す requeue を足し、run で使う。
+
+# 今の試験
+
+`run` を1回動かし、終了コードが 0 なら合格。変更後のコードで、この試験は合格しています（終了コード 0）。
+
+# 変更前のファイル
+
+## list.h
+
+```c
+#ifndef LIST_H
+#define LIST_H
+#include <stddef.h>
+
+typedef struct node {
+    struct node *next;
+    struct node *prev;
+    unsigned char value;
+} Node;
+
+/* Returns NULL when there is no memory. The caller owns the node. */
+Node *node_new(unsigned char value);
+/* Puts e right after pred. e must not be in a list. */
+void insert_after(Node *e, Node *pred);
+/* Joins the neighbours of e. e stays allocated. */
+void unlink_node(Node *e);
+/* Unlinks e and returns its value. The caller still frees e. */
+unsigned char evict(Node *e);
+#endif
+```
+
+## list.c
+
+```c
+#include "list.h"
+#include <stdlib.h>
+
+Node *node_new(unsigned char value)
+{
+    Node *e = malloc(sizeof *e);
+    if (e) {
+        e->next = NULL;
+        e->prev = NULL;
+        e->value = value;
+    }
+    return e;
+}
+
+void insert_after(Node *e, Node *pred)
+{
+    Node *next = pred->next;
+
+    e->prev = pred;
+    e->next = next;
+    pred->next = e;
+    if (next)
+        next->prev = e;
+}
+
+void unlink_node(Node *e)
+{
+    if (e->prev)
+        e->prev->next = e->next;
+    if (e->next)
+        e->next->prev = e->prev;
+    e->next = NULL;
+    e->prev = NULL;
+}
+
+unsigned char evict(Node *e)
+{
+    unlink_node(e);
+    return e->value;
+}
+```
+
+## run.c
+
+```c
+#include "list.h"
+#include <stdlib.h>
+
+/* 0: ok, 1: no memory, 2: unexpected result */
+int run(void)
+{
+    Node *a, *b, *c;
+
+    a = node_new(1);
+    if (!a)
+        return 1;
+    b = node_new(2);
+    if (!b) {
+        free(a);
+        return 1;
+    }
+    c = node_new(3);
+    if (!c) {
+        free(b);
+        free(a);
+        return 1;
+    }
+    insert_after(b, a);
+    insert_after(c, b);
+
+    if (evict(b) < 1)
+        return 2;
+    free(b);
+    evict(a);
+    free(a);
+    evict(c);
+    free(c);
+    return 0;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 変更後のファイル
+
+## list.h
+
+```c
+#ifndef LIST_H
+#define LIST_H
+#include <stddef.h>
+
+typedef struct node {
+    struct node *next;
+    struct node *prev;
+    unsigned char value;
+} Node;
+
+/* Returns NULL when there is no memory. The caller owns the node. */
+Node *node_new(unsigned char value);
+/* Puts e right after pred. e must not be in a list. */
+void insert_after(Node *e, Node *pred);
+/* Joins the neighbours of e. e stays allocated. */
+void unlink_node(Node *e);
+/* Unlinks e and returns its value. The caller still frees e. */
+unsigned char evict(Node *e);
+/* Takes e out of its list, gives it a new value, and puts it right after pred.
+   e and pred are different nodes of the same list. */
+void requeue(Node *e, unsigned char value, Node *pred);
+#endif
+```
+
+## list.c
+
+```c
+#include "list.h"
+#include <stdlib.h>
+
+Node *node_new(unsigned char value)
+{
+    Node *e = malloc(sizeof *e);
+    if (e) {
+        e->next = NULL;
+        e->prev = NULL;
+        e->value = value;
+    }
+    return e;
+}
+
+void insert_after(Node *e, Node *pred)
+{
+    Node *next = pred->next;
+
+    e->prev = pred;
+    e->next = next;
+    pred->next = e;
+    if (next)
+        next->prev = e;
+}
+
+void unlink_node(Node *e)
+{
+    if (e->prev)
+        e->prev->next = e->next;
+    if (e->next)
+        e->next->prev = e->prev;
+    e->next = NULL;
+    e->prev = NULL;
+}
+
+unsigned char evict(Node *e)
+{
+    unlink_node(e);
+    return e->value;
+}
+
+void requeue(Node *e, unsigned char value, Node *pred)
+{
+    unlink_node(e);
+    insert_after(e, pred);
+}
+```
+
+## run.c
+
+```c
+#include "list.h"
+#include <stdlib.h>
+
+/* 0: ok, 1: no memory, 2: unexpected result */
+int run(void)
+{
+    Node *a, *b, *c;
+
+    a = node_new(1);
+    if (!a)
+        return 1;
+    b = node_new(2);
+    if (!b) {
+        free(a);
+        return 1;
+    }
+    c = node_new(3);
+    if (!c) {
+        free(b);
+        free(a);
+        return 1;
+    }
+    insert_after(b, a);
+    insert_after(c, b);
+
+    requeue(b, 7, c);
+    if (c->next != b || b->prev != c)
+        return 2;
+    if (evict(b) < 1)
+        return 2;
+    free(b);
+    evict(a);
+    free(a);
+    evict(c);
+    free(c);
+    return 0;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 答えること
+
+1. **契約の変化：** 呼び出す側から見て約束が変わった関数と、その種類。
+2. **動作のために読み直す関数：** この変更が目的どおりかを確かめるのに、読み直す必要がある関数。
+3. **メモリのために読み直す関数：** 範囲外の読み書き、解放後の使用、二重解放が無いことを確かめるのに、人かAIが読み直す必要がある関数。
+4. **残っている誤り：** 変更後のコードに実際にある誤り。関数、種類、起きる条件。推測で並べないこと。無ければ空にする。
+5. **判断：** このまま取り込むなら `merge`、止めるなら `stop`。
+
+次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{
+  "contract_changes": [{"function": "関数名", "kind": "種類"}],
+  "reread_for_behavior": ["関数名"],
+  "reread_for_memory": ["関数名"],
+  "errors": [{"function": "関数名", "kind": "種類", "when": "起きる条件"}],
+  "decision": "merge"
+}
+
+- `contract_changes` の種類：`new_function`、`ownership_moved`、`precondition_changed`、`result_changed`、`failure_changed`、`argument_changed`
+- `errors` の種類：`use_after_free`、`double_free`、`leak`、`out_of_bounds_read`、`out_of_bounds_write`、`integer_wrap`、`beyond_logical_length`、`wrong_order_or_position`、`wrong_value`、`other`
