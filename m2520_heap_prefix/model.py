@@ -6,6 +6,7 @@ follows the proposed rules, then run on a heap with unwritten cells. An error, o
 fact the checker relied on that is false, in an accepted program is a hole.
 Each rule is then dropped in turn, and holes must appear. `--stage 1` keeps only the
 part without resize, write_at, read_at, set_filled and loops that carry the owner.
+Counts vary a little between runs, because Python orders sets by a random hash.
 """
 import argparse, random, collections
 RULES = ["fill-body-no-change", "fill-body-alias", "fill-body-repeats", "length-not-fixed", "fill-checks-room", "fill-publish-last", "fill-no-early-exit",
