@@ -1,0 +1,19 @@
+fn pick(a: Array<u8,8>, c: bool, off: usize, i: usize) -> u8 {
+    if (off <= usize(8)) {
+        let room = if (c) { usize(8) - off } else { usize(0) };
+        let k = off + i;
+        loan_read(a) { |r|
+            let s = array_span(r);
+            let e = element(s, k);
+            read(e)
+        }
+    } else {
+        u8(255)
+    }
+}
+fn main() -> unit {
+    let a = Array<u8,8>{u8(10), u8(11), u8(12), u8(13), u8(14), u8(15), u8(16), u8(17)};
+    let v0 = pick(a, true, usize(3), usize(2));
+    assert(v0 == u8(15));
+    unit
+}
