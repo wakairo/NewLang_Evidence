@@ -2,11 +2,11 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 現在地（2026-12-25 JST）
+## 現在地（2026-12-26 JST）
 
-- main は [`4be6b586`](https://github.com/wakairo/NewLang_Compiler/commit/4be6b5865c51e4da9712732defc1b66e1b08cb8e)（PR #2511、`HeapArray`）。全件試験は16件すべて成功（約33分）。
-- 11回目のサイクルまで完了。達成・未達・12回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8063756173) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8063747326) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/e678245a33522ccbeb67b53f6f4ee78632600704/archive/cycle11) 。12回目はオーナーの指示で始める。
-- 12回目の土台：くり返しの長さの関係の作りかけ（`p2506/loop-next`、索引から）、CからPankを呼ぶ入口の案（[#2491](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8053152480)）、旧経路の11件（#2476）。
+- main は [`fb4fdf46`](https://github.com/wakairo/NewLang_Compiler/commit/fb4fdf46786330fbc5faffdc7bafcf24e0b5e110)（PR #2522。CからPankを呼ぶ入口、`copy_elements`、くり返しの関係）。全件試験の結果は、下の締めの裁定への追記を見る。
+- 12回目のサイクルまで完了。達成・未達・13回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8078570337) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8078563891) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/030da183e8cc0fa52e13dcbef9227f14adf1e3c6/archive/cycle12) 。13回目はオーナーの指示で始める。
+- 13回目の土台：確定して未実装の仕様（整数の3つの文、`HeapPrefix`、`unchecked assert`）は #2520。移行の実験の設計と題材は #2518（固定済み、変えない。取り置きは開かない）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
 
 7回目までの詳しい経過と引き継ぎは、[この版より前のメモ](https://github.com/wakairo/NewLang_Evidence/blob/2cdf54543cb439af63d17e5534fb88544627b4ff/TRACK_C_MEMO.md) にある。
@@ -26,6 +26,14 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 今はスクラップアンドビルドもあり得る段階。何が問題で、どう直すとよいかがある程度分かるまでは、ぐちゃぐちゃな応急手当をせず、mainの穴が開いたままでもよい。
 - 締めは、mainの全件試験を待たない（2026-12-25）。裁定に「実行中」と書いて閉じ、合格なら1行追記、失敗なら開き直す。Cが足した条件：結果が出るまで次のmergeはしない。
 - 保全が要るファイルは NewLang_Evidence へ移し、GitHubから復元できる不要なファイルは消す。後回しにしない。
+
+## 12回目のサイクルから（2026-12-26 JST）
+
+- **測る前に、届くかを数えると、費用を使わずに止められる。** 移行の実験は、題材12件のうち誤りがPankに届く見込みが3件と分かり、APIを1回も使わずに延ばした。次に足すべきもの（PankからC、`struct`、持ち主の3つがそろって初めて効く）も、この数え方で見えた。
+- **2本は、1つに合わせて1回でmergeする。** 片方を先に固めて取り込み、F・T・V・Rの本番を統合版だけで行った。独立の原本は1回だけ測れば済み、mainの全件試験も1回で済んだ。
+- **「同じ」という結果は、読めたかを確かめてから信じる。** 既存の2,412本の比較が全部「同じ」と出たが、置き場所を間違え、両方が「ファイルを開けない」と答えていただけだった。終了コードの内訳を必ず並べる。
+- **自分の期待が仕様とずれていることもある。** 重なりの呼出し2つを「止まるはず」と書いたが、§31.1は許していた。合わない時は、先に仕様を読む。
+- 目標の数え方を先に決める。`NULL` の4件は、作者が印を付ければ通るので、止まった数に入れなかった。
 
 ## 11回目のサイクルから（2026-12-25）
 
