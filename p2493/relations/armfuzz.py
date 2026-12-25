@@ -11,6 +11,8 @@ MAX, SIZE = 2**64-1, 6
 class Bad(Exception): pass
 class Stop(Exception): pass
 class Leave(Exception): pass
+class Left(Exception): pass
+RESULT = __import__("os").environ.get("LOOP")   # programs about a loop that can leave before its body ends
 class G:
     def __init__(g, r): g.r = r; g.k = 0; g.fns = []
     def new(g, p): g.k += 1; return f'{p}{g.k}'
@@ -54,9 +56,29 @@ class G:
             g.fns.append((f, ps, g.value(ps, depth-1, 'return'))); out.append(('call', x, f, [g.num(e) for _ in ps]))
         else: out.append(('let', x, g.num(e)))
         e.append(x); return out
+    def early(g, e):
+        """A loop that leaves on some paths before the values of its body are made."""
+        x, i, inner, b, near = g.new('n'), g.new('i'), list(e), [], g.r.choice('pqr')
+        for _ in range(g.r.choice([1, 1, 2])):
+            if g.r.random() < .3: b += g.let(inner, 1, 'break')
+            b.append(('left', g.cond(inner), g.num(inner)))
+            k = ('c', g.r.choice([SIZE - 1, SIZE - 1, SIZE, SIZE + 1])); a = ('v', near if g.r.random() < .8 else g.r.choice(inner))
+            b.append(('assert', ('cmp', '<=', a, k)))
+            y, d = g.new('y'), ('-', k, a); q = g.r.random()
+            if q < .6: b.append(('if', y, ('bv', g.r.choice('cd')), ([], d), ([], d if g.r.random() < .7 else g.num(inner))))
+            else: z = g.new('z'); b += [('let', z, d), ('let', y, ('/', ('v', z), ('c', 2)))]
+            inner.append(y)
+        e.append(x); return [('early', x, i, g.r.choice([0, 1, 2]), (b, ('v', inner[-1]) if g.r.random() < .6 else g.num(inner)))], near, x
     def program(g):
         e = ['p', 'q', 'r']; b = []
         if g.r.random() < .7: b.append(('guard', ('cmp', '<=', ('v', 'q'), ('c', SIZE))))
+        if RESULT:
+            if g.r.random() < .3: b += g.let(e, 1, 'return unit')
+            loop, near, x = g.early(e); b += loop
+            if g.r.random() < .4: b.append(('assert', ('cmp', '<=', ('v', near), ('c', SIZE - 1))))
+            b.append(('guard', ('cmp', g.r.choice(['<', '<=', '>']), ('v', x), g.num(e))))
+            b.append(('use', ('v', near)) if g.r.random() < .7 else ('let', g.new('z'), ('-', ('c', SIZE - 1), ('v', near))))
+            return b
         for _ in range(g.r.randint(1, 3)): b += g.let(e, 2, 'return unit')
         for _ in range(g.r.randint(1, 2)):
             if g.r.random() < .25: h = g.new('h'); b.append(('letb', h, g.cond(e), g.value(e, 1, 'return unit')[0], g.check(e), g.value(e, 1, 'return unit')[0], g.check(e))); b.append(('guard', ('bv', h)))
@@ -78,6 +100,8 @@ def st(t):
     if z == 'if': return f'let {t[1]} = if ({cn(t[2])}) {{ {vb(t[3])} }} else {{ {vb(t[4])} }};'
     if z == 'match': return f'let o{t[1]} = if ({cn(t[2])}) {{ Option<usize>::Some({n(t[3])}) }} else {{ Option<usize>::None }}; let {t[1]} = match o{t[1]} {{ Some({t[4]}) => {{ {vb(t[5])} }}, None => {{ {vb(t[6])} }}, }};'
     if z == 'loop': return f'let {t[1]} = loop ({t[2]} = usize(0)) {{ if ({t[2]} < usize({t[3]})) {{ continue({t[2]} + usize(1)); }} else {{ {vb(t[4], 1)} }} }};'
+    if z == 'left': return f'if ({cn(t[1])}) {{ break {n(t[2])}; }} else {{ unit }};'
+    if z == 'early': return f'let {t[1]} = loop ({t[2]} = usize(0)) {{ {vb(t[4], 1)} }};'
     if z == 'call': return f'let {t[1]} = {t[2]}({", ".join(map(n, t[3]))}, c, d);'
     if z == 'letb': return f'let {t[1]} = if ({cn(t[2])}) {{ {" ".join(map(st, t[3]))} {cn(t[4])} }} else {{ {" ".join(map(st, t[5]))} {cn(t[6])} }};'
     if z == 'sub': return f'let {t[1]} = subspan(t, {n(t[2])}, {n(t[3])});'
@@ -120,6 +144,12 @@ def ev(b, v, fns, live):
             else: v[t[1]] = val(t[6])
         elif z == 'loop':
             try: v[t[1]] = val(t[4])
+            except Leave: v[t[1]] = 0
+        elif z == 'left':
+            if c(t[1]): raise Left(m(t[2]))
+        elif z == 'early':
+            try: v[t[1]] = val(t[4])
+            except Left as left: v[t[1]] = left.args[0]
             except Leave: v[t[1]] = 0
         elif z == 'call':
             f, ps, body = fns[t[2]]; w = dict(zip(ps, map(m, t[3])), c=v['c'], d=v['d'])
