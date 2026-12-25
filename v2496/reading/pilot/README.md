@@ -57,3 +57,22 @@ read -rsp '鍵: ' PANK_PILOT_KEY && export PANK_PILOT_KEY
 | `prompts/`、`PROMPTS.sha256` | 渡す文の全文と、SHA-256の一覧 |
 | `run.py` | 実行用プログラム |
 | `verify.py`、`fake_server.py`、`test_run.sh` | 確かめる道具 |
+
+## 2つ目のモデル（OpenAI、`gpt-6.2-sol`）— 走らせるかは、オーナーがまだ決めていない
+
+計画は `../PLAN_OPENAI.md`。Claudeと同じ題材、同じ文、同じ採点で54回。見込み約$3、多くても約$9.4。**Claudeの予備より先に走らせてよい。** 結果を見ても、Claude側は何も変えない。
+
+題材の取り方は上と同じ。鍵は、クレジットを付けた組織（platform.openai.com）で作る。
+
+```bash
+read -rsp '鍵: ' PANK_PILOT_OPENAI_KEY && export PANK_PILOT_OPENAI_KEY
+python3 run_openai.py check
+python3 run_openai.py probe
+python3 run_openai.py pilot    # 数十分の見込み。止めても、同じコマンドで続きから
+python3 run_openai.py score
+unset PANK_PILOT_OPENAI_KEY
+```
+
+- `test_run_openai.txt`：外へ送らない偽のサーバーで、54回、残高切れの後の再開、拒否、切れ、別のモデル、鍵の誤りを通した。本物のAPIには、まだ1回も送っていない。
+- 送った内容は、公式の説明では学習に使われず、不正利用の監視のために最長30日残る（`store: false`）。
+- 誤り探しの題材なので、安全性の検査に掛かることがありうる。3回断られたら止まる。

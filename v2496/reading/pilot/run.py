@@ -13,6 +13,7 @@ import argparse, collections, datetime, hashlib, json, os, pathlib, random, re, 
 HERE = pathlib.Path(__file__).resolve().parent
 MODEL, EFFORT, MAX_OUTPUT, REPEATS, LINE = "claude-opus-5-6", "medium", 16000, 3, 0.20
 VERSION, IN, OUT, LIMIT = "2026-10-21", 4e-6, 20e-6, 15  # 単価は2026-12-25の一覧（ドル）。Batches は半額。LIMIT は費用の上限（ドル）
+NOTE = "表の単価の半額で計算"
 KEY = os.environ.get("PANK_PILOT_KEY", "").strip()
 TEST = os.environ.get("PILOT_TEST_SERVER")  # 偽のサーバーで試す時だけ。外の宛先は受け付けない
 assert not TEST or re.fullmatch(r"http://127\.0\.0\.1:\d+", TEST), TEST
@@ -273,7 +274,7 @@ def score(out):
     if tokens:
         lines.append(f"入力トークン（中央値、合計）\t{statistics.median(a for a, _ in tokens):.0f}\t{sum(a for a, _ in tokens)}")
         lines.append(f"出力トークン（中央値、合計）\t{statistics.median(b for _, b in tokens):.0f}\t{sum(b for _, b in tokens)}")
-        lines.append(f"費用の目安\t${cost(*map(sum, zip(*tokens))):.2f}（表の単価の半額で計算。正しい額はConsoleで）")
+        lines.append(f"費用の目安\t${cost(*map(sum, zip(*tokens))):.2f}（{NOTE}。正しい額はConsoleで）")
     if len(got) < len(plan()):
         lines.append(f"まだ {len(got)}／{len(plan())}回。判定は、全部終わってから。")
     else:

@@ -1,10 +1,10 @@
 """外へ何も送らずに run.py を試すための、偽のAPI。python3 fake_server.py PORT MODE LOG
 MODE：good、fence、bad_json、refusal、cut、other_model、auth（401）、credit（400、残高不足）、
 flaky（1つ目のまとまりで、1回が拒否、2回がerrored、1回がexpired）、lost（まとまりを受け取った後、返事をせずに切る）、big（入力が長すぎる）、slow（終わるまで長い）"""
-import collections, http.server, json, sys, time
+import collections, http.server, json, sys, threading, time
 
 PORT, MODE, LOG = int(sys.argv[1]), sys.argv[2], sys.argv[3]
-BATCHES, POLLS = {}, collections.Counter()
+BATCHES, POLLS, COUNT, LOCK = {}, collections.Counter(), [0], threading.Lock()
 ANSWER = json.dumps({"contract_changes": [], "reread_for_behavior": ["f"], "reread_for_memory": [], "errors": [{"function": "get_window", "kind": "out_of_bounds_read", "when": "x"}], "decision": "stop"})
 
 
@@ -45,10 +45,29 @@ class H(http.server.BaseHTTPRequestHandler):
             rows.append(json.dumps({"custom_id": r["custom_id"], "result": res}))
         self.send("\n".join(reversed(rows)) + "\n")
 
+    def openai(self, body):
+        """OpenAI の Responses API のふり。oflaky は5回目が429（やり直せば通る）、9回目が拒否、12回目が切れ"""
+        with LOCK:
+            COUNT[0] += 1
+            at = COUNT[0]
+        bad = {"ocredit": (429, "insufficient_quota", "credit_balance_exhausted"), "ocyber": (400, "invalid_request_error", "cyber_policy"), "oauth": (401, "invalid_request_error", "invalid_api_key")}.get(MODE) or (MODE == "oflaky" and at == 5 and (429, "rate_limit_error", "rate_limit_exceeded"))
+        if MODE == "olater" and at > 20:
+            bad = (429, "insufficient_quota", "credit_balance_exhausted")
+        if bad:
+            return self.send({"error": {"type": bad[1], "code": bad[2], "message": "test " + self.headers["authorization"]}}, bad[0])
+        kind = {9: "refusal", 12: "cut"}.get(at) if MODE == "oflaky" else None
+        part = {"type": "refusal", "refusal": "no"} if kind == "refusal" else {"type": "output_text", "text": ANSWER, "annotations": []}
+        self.send({"id": "resp_1", "object": "response", "model": "gpt-6.3-astra" if MODE == "oother" else "gpt-6.2-sol", "status": "incomplete" if kind == "cut" else "completed", "error": None,
+                   "incomplete_details": {"reason": "max_output_tokens"} if kind == "cut" else None,
+                   "output": [{"type": "reasoning", "id": "rs_1", "summary": []}] + ([] if kind == "cut" else [{"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [part]}]),
+                   "usage": {"input_tokens": 5000, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 4000, "output_tokens_details": {"reasoning_tokens": 3500}, "total_tokens": 9000}})
+
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
-        with open(LOG, "a") as f:
+        with LOCK, open(LOG, "a") as f:
             f.write(json.dumps({"path": self.path, "headers": sorted(k.lower() for k in self.headers), "body": body}, ensure_ascii=False) + "\n")
+        if self.path == "/v1/responses":
+            return self.openai(body)
         if MODE == "auth":
             return self.error(401, "authentication_error", "invalid x-api-key " + self.headers["x-api-key"])
         if MODE == "credit":
