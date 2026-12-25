@@ -28,6 +28,15 @@
 3. **足すより、使う事実を減らして直せないかを先に見る。** 上の欠陥は、`break` の証明で呼出しだけの値を使わないようにして消えた。
 4. 残り：loopの結果を次のloopへ渡す形、B06、`P14-CONTINUE-COPY` と `P14-CONTINUE-RANGE`（前からあるしくみ）が先に断る形、`break` で抜けた後の条件。
 
+## #2514 CからPankを呼ぶ入口と、まとめて写す操作（2026-12-25 採用）
+
+候補は Compiler [#2521](https://github.com/wakairo/NewLang_Compiler/pull/2521) の `93776a1f` で、main `fb4fdf46` に採用。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2514#issuecomment-8068372249) 、道具は Evidence の [p2514](https://github.com/wakairo/NewLang_Evidence/tree/ddb2a1449e6988697f6c6152b9164b63289d2310/p2514) と `p2491_copy_elements/`。
+
+1. **入口の検査では、呼出しを調べた後にcontextを変えない。** 封をした世界と食い違い、内部誤りになる。`called_from_c()` で避けている。
+2. **使われない関数の型も、生成Cに定義が出る。** 型を足す時は、「使われない型 × 使われるコード」を総当たりする（`unused.py`）。
+3. **確認を外した版を、自分の試験と他のTrackの集合の両方に流す。** 候補を出す前に、試験の穴が分かる。
+4. 残り：生成Cの番号が動いて差分が大きい、先頭に足すヘッダーの指定、Cに出す名前の指定、1文字ずつ呼ぶ費用（[Track Vの指摘](https://github.com/wakairo/NewLang_Compiler/issues/2518#issuecomment-8068707299) ）。
+
 ## #2507 `HeapArray` の最小形（2026-12-25 採用）
 
 候補は Compiler [#2511](https://github.com/wakairo/NewLang_Compiler/pull/2511) の `e77ffc07` で、main `4be6b586` に採用。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2507#issuecomment-8063070384)、道具は Evidence の [p2507](https://github.com/wakairo/NewLang_Evidence/tree/502d30be2bb6b254a9b220d718b5926464cb888f/p2507)。残件はPRの本文とCのmerge記録。
