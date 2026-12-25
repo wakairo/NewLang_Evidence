@@ -12,6 +12,8 @@
 
 ## 2. 試作（mainには入れない）
 
+**追記（2026-12-25、第12回）：このpatchには誤受理の穴がある（範囲の中の道が16本を超えると、残りを調べずに終える）。直した版は `../cycle12/`。**
+
 - `prototype-end-at-release.patch`：`721e414` に当てる。環境変数 `NLPROTO` が 0=なし、1=試作、2=比べずに解放だけで終える誤った版。`NLSTAT` で、調べた道・部分の試行・終えた選択・学習の回数を出す。
 - `choices_plain.py`（`choices-plain.txt`）、`flat.py`（`flat.txt`）：選択を1・2・4・8回。後者は正しい形と、漏れ・二重解放などの対。
 - `pairs.py`（`pairs.txt`、`pairs-other-way.txt`）：古いリンクや別名が残る例と、残らない例の対。各行の右3列は `NLPROTO` 0、1、2。
