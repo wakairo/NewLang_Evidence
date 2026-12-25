@@ -19,9 +19,9 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
-## #2506 fieldの直接読みと、確保を選ぶ関数の修復（2026-12-25、採用前の記録）
+## #2506 fieldの直接読みと、確保を選ぶ関数の修復（2026-12-25 採用）
 
-候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7`。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2506/loop-next/`（宿題はそのREADME）。
+候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7` で、main `c28d3087` に採用。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2506/loop-next/`（宿題はそのREADME）。
 
 1. **「CHECKは通りC17で止まる」数を、乱数で数える。** 誤受理0の乱数が見せなかった欠陥を2種類見つけた。
 2. **事実の順番に左右される処理を足さない。** CHECKとC17の前の証明は、同じ事実を違う順番で並べる。矛盾する腕では、証明に使った事実だけを見る。
