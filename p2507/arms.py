@@ -1,4 +1,4 @@
-"""Every pair of arms that keep, end, wrap or lose one owner, joined in five ways.
+"""Every pair of arms that keep, end, wrap or lose one owner, joined in six ways, with an early return after the join.
 
 python3 arms.py newlangc...   A leaking arm must be refused, any other pair accepted.
 """
@@ -29,6 +29,7 @@ SPIN = "loop () { continue(); }"
 FORMS = {  # name: (result type, how an arm leaves early, the value it gives)
     'if': ('unit', 'return unit;', None), 'match': ('unit', 'return unit;', None),
     'return': (H, SPIN, "{}"), 'some': (O, f"return {O}::None;", O + "::Some({})"),
+    'loop': ('unit', 'return unit;', None),
     'struct': ('Text', SPIN, "Text {{ data: {}, used: n }}")}
 
 
@@ -36,14 +37,25 @@ def source(form, x, y):
     result, leave, give = FORMS[form]
     def arm(n):
         head, value = (t.replace("LEAVE", leave) for t in ARMS[n])
+        if form == 'loop': return f"{head} let last = {value}; break last;"
         return f"{head} {value}" if give is None else f"{head} let last = {value}; return {give.format('last')};"
-    if form == 'match':
-        body = f"let r = match q {{ None => {{ {arm(x)} }}, Some(z) => {{ {arm(y)} }}, }};\n    release_heap(r)"
+    after = "if (c) { release_heap(r); return unit; } else { unit };\n    release_heap(r)"
+    if form == 'loop':
+        body = f"let r = loop () {{ if (c) {{ {arm(x)} }} else {{ {arm(y)} }} }};\n    {after}"
+    elif form == 'match':
+        body = f"let r = match q {{ None => {{ {arm(x)} }}, Some(z) => {{ {arm(y)} }}, }};\n    {after}"
     else:
         body = f"if (c) {{ {arm(x)} }} else {{ {arm(y)} }}"
         if give is None:
-            body = f"let r = {body};\n    release_heap(r)"
-    return PRE + f"fn f(c: bool, q: Option<u8>, n: usize, a: {H}) -> {result} {{\n    {body}\n}}\nfn main() -> unit {{ unit }}\n"
+            body = f"let r = {body};\n    {after}"
+    caller = {
+        'return': "let r = f(c, q, n, a);",
+        'some': "let r = match f(c, q, n, a) { None => { return unit; }, Some(k) => { k }, };",
+        'struct': "let Text { data: r, used } = f(c, q, n, a);",
+    }.get(form)
+    if caller:
+        caller = f"fn g(c: bool, q: Option<u8>, n: usize, a: {H}) -> unit {{\n    {caller}\n    {after}\n}}\n"
+    return PRE + f"fn f(c: bool, q: Option<u8>, n: usize, a: {H}) -> {result} {{\n    {body}\n}}\n{caller or ''}fn main() -> unit {{ unit }}\n"
 
 
 for compiler in sys.argv[1:]:

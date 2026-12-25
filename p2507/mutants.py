@@ -24,7 +24,15 @@ M=[
 ('edge-loose',S,"            return id == result && v->carrier == NL_CARRIER_LOOSE;","            return result + 1;"),
 ('edge-new',S,"              edge_keeps(edge, entry->place_count, result, i + 1)))","              true))"),
 ('edge-ended',S,"            edge_keeps(edge, 0, result, i + 1))\n            continue;","            true)\n            continue;"),
-('return-value',S,'                  !(e->count == 1 && edge_keeps(','                  !(e->count == 1 || edge_keeps('),
+('exit-return',S,"        !end_operands(check, NULL, value.results, value.result_count,\n                      syntax->span))","        false)"),
+('exit-loop',S,"        !end_operands(check, loop, results, count, syntax->span))","        false)"),
+('exit-caller',S,"i < check->function_value_prefix &&\n                                !binding_of(c, check->function_binding_floor,\n                                            i + 1, false)","false"),
+('exit-moved',S,"!binding_of(c, check->function_binding_floor,\n                                            i + 1, false)","true"),
+('exit-outer',S,"i < entry->value_count &&\n                                entry->values[i].carrier == NL_CARRIER_LOOSE &&","false &&"),
+('exit-outer-bound',S,"!binding_of(entry, 0, i + 1, true)","true"),
+('exit-model',S,"            kept |= c->regions[j].definition_allocation == i + 1;","            kept |= false;"),
+('exit-loop-end',S,"!(package && edge_keeps(b, 0, e->values[0].value, j + 1))","true"),
+('exit-loop-first',S,"(!package && j + 1 == value)","j + 1 == value"),
 ('keep-lengths',S,"    if (!before || !joined ||\n","    return;\n    if (!before || !joined ||\n"),
 ('limit',C,'PTRDIFF_MAX / size)','SIZE_MAX / size)'),
 ('empty',C,'(length - 1 < PTRDIFF','(length <= PTRDIFF'),
@@ -46,10 +54,11 @@ for n,f,o,w in M:
     if b.returncode: print(n,'BUILD',[l for l in b.stdout.split('\n')+b.stderr.split('\n') if 'error' in l][:2])
     else:
         out=[]
-        for t in ('run.py','forms.py'):
+        for t in ('exits.py','run.py','forms.py'):
             q=subprocess.run(['python3','-B',f'{R}/tests/p2507/{t}',B+'/newlangc','gcc-14','none'],capture_output=True,text=True)
             out.append('ok' if q.returncode==0 else 'KILLED '+q.stderr.strip().split('\n')[-1][:170])
         q=subprocess.run(['python3','/home/user/w/fuzz/heapfuzz.py',B+'/newlangc','500000','1200'],capture_output=True,text=True)
+        if 'exit' in n: out.append(subprocess.run(['python3','/home/user/w/ed/gen.py',B+'/newlangc'],capture_output=True,text=True).stdout[-200:])
         out.append([l for l in q.stdout.split('\n') if 'FALSE' in l]+['CRASH' in q.stdout])
         print(n,out,flush=True)
     open(f'{T}/{f}','w').write(s)
