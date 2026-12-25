@@ -17,6 +17,7 @@ Classes for dangerous inputs:
 import collections, json, os, random, re, shutil, subprocess, sys, tempfile
 from concurrent.futures import ThreadPoolExecutor
 
+ENV = {}  # more variables for the programs under test
 TARGET = {
     'stale': {'P3-STALE-POINTER'},
     'domain': {'ALLOCATED-DOMAIN-MISMATCH', 'P3-DOMAIN-MISMATCH'},
@@ -88,7 +89,7 @@ def measure(nlc, src, gcc):
             if g.returncode:
                 return 'GCC', 'error', g.stderr.splitlines()[0][:80], 0, 0
             for m in MASKS:
-                p = run([d + '/x'], env={'FAILMASK': str(m)})
+                p = run([d + '/x'], env={'FAILMASK': str(m), **ENV})
                 if p.returncode:
                     return 'NATIVE', 'bad', f'{opt[0]} mask={m} exit={p.returncode}', 0, 0
         return 'NATIVE', 'ok', '', 0, 0

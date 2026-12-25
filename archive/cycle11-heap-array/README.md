@@ -4,7 +4,7 @@
 
 568対。1対は、1か所だけ違う安全な例と危険な例。284対を公開し、残りはIDとSHA-256だけを公開する。ほかに、置ける場所の規則を26組（全部公開）。
 
-**まだどのコンパイラでも動いていない。** main 077e340f は型を知らないので、全部断る。書き方の確認は、固定配列に置き換えた版をmainに通して行った（fieldと `Option<HeapArray>` を返す形は、置き換えられないので未確認）。候補の後で綴りを直す時は、直した所を記録する。
+**固定した時点では、どのコンパイラでも動いていない。** main 077e340f は型を知らないので、全部断る。書き方の確認は、固定配列に置き換えた版をmainに通して行った（fieldと `Option<HeapArray>` を返す形は、置き換えられないので未確認）。候補の後で綴りを直す時は、直した所を記録する。
 
 - `measure6.py NEWLANGC heap-public.jsonl OUT.tsv`: 対で数える。続けて、確保が失敗しない実行で、値がちょうど合うかを別に確かめる（いつも `None` を返す実装を見つけるため）。`ACCEPTED` と「exact values」の両方を見る。
 - `rules5.py NEWLANGC`: 規則26組。`swap`・`replace`・`store` での持ち主の置換（Track Fの穴1）、fieldだけの移動、`ref<read,HeapArray<T>>` の仮引数、`Option<HeapArray>` のfield、loopの引数、使えない要素の型など。
@@ -23,3 +23,11 @@
 - 速さ（`calloc` との比較）は測らない。
 
 隠した分の束のSHA-256: `d3637e386ff47afcb2eb2aad4777b44db98e9bd2e5e601761534a8b73ab80331`
+
+## 候補 PR 2511 の `e77ffc07`（2026-12-25、main c28d3087 の上）
+結果は `candidate-e77ffc07-*`、`mutate6-seed3-e77ffc07.txt`、`../cycle10-scale/cost-e77ffc07.md`。集合の本文は変えていない。測る道具は、候補が出た後に3か所を直した。
+- `loan-conflict` の診断を `P3-REF-CONFLICT` にした（36対）。
+- `use-after-move` に `FIELD-STALE-BASE` を足した（6対。`t` を渡した後の `t@data`。止まる位置は、評価器の言う行と同じ）。
+- ASanに `allocator_may_return_null=1` を渡した（12対）。渡さないと、`PTRDIFF_MAX` 以下の大きな確保を、失敗として返さずにASan自身が止める。普通の `-O2` の実行は、渡さなくても通る。
+- `mutate6.py NEWLANGC SEED N FILE.jsonl …`: 正しい例の1〜2か所を乱数で変えて、受理されて誤るものを探す。`judge5.py` に `DEAD`（`return` の後の文を除いて判定する）を足した。
+- `elements of G`（`ptr` を持つ `struct`）の規則は、その `struct` 自体をコンパイラが受けないので、証拠にならない。

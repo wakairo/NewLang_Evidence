@@ -24,6 +24,7 @@ class Hp: # the value of a HeapArray; only the elements that were written are ke
     def __setitem__(s,i,v): s.mem[i]=v
 PTRDIFF_MAX=2**63-1
 SUCCEED=False # True: look only at the path where every allocation succeeds
+DEAD=False # True: statements after a return are left out instead of being rejected (for mutate6.py)
 KW={'let','return','match','if','else','loop','continue','break','fn'}
 def lex(t):
     out=[];i=0;line=1;bol=0
@@ -222,7 +223,9 @@ class Static:
             e[n]=(t,s.new())
         for it in b[2]:
             k,p=it[0],it[1]
-            if g is None: raise Unsupported(f'unreachable at {p}')
+            if g is None:
+                if DEAD: break
+                raise Unsupported(f'unreachable at {p}')
             if k=='let':
                 t,g=s.ex(it[3],env,g,ctl)
                 if g is not None: let(it[2],t,p)

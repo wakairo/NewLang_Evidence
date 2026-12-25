@@ -20,7 +20,10 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'
 import measure as m9  # noqa: E402  the same runs of check, C17, -O2, ASan/UBSan and 40 failure masks
 
 m9.TARGET['read-only'] = {'P3-TYPE-MISMATCH'}
-m9.TARGET['loan-conflict'] = set()  # no compiler has a code for a lent HeapArray yet: such stops are counted as 'other stop' until it is known
+m9.TARGET['loan-conflict'] = {'P3-REF-CONFLICT'}  # the code of the candidate e77ffc07; it was an empty set when the pairs were fixed
+# A request just under PTRDIFF_MAX is legal and fails at run time. ASan ends the program there unless it is told to return null, as calloc does.
+m9.TARGET['use-after-move'] = m9.TARGET['use-after-move'] | {'FIELD-STALE-BASE'}  # the same check, for t@data after t was moved
+m9.ENV = {'ASAN_OPTIONS': 'allocator_may_return_null=1'}
 
 
 def main():
