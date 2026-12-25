@@ -76,3 +76,18 @@ unset PANK_PILOT_OPENAI_KEY
 - `test_run_openai.txt`：外へ送らない偽のサーバーで、54回、残高切れの後の再開、拒否、切れ、別のモデル、鍵の誤りを通した。本物のAPIには、まだ1回も送っていない。
 - 送った内容は、公式の説明では学習に使われず、不正利用の監視のために最長30日残る（`store: false`）。
 - 誤り探しの題材なので、安全性の検査に掛かることがありうる。3回断られたら止まる。
+
+## 安いモデル（OpenAI、`gpt-6-luna`）— 走らせるかは、オーナーがまだ決めていない
+
+計画は `../PLAN_WEAK.md`。題材、文、採点は同じで54回。約$0.1、多くても約$0.5。鍵の入れ方と終わり方は上と同じで、コマンドだけが違う。
+
+```bash
+python3 run_luna.py check
+python3 run_luna.py probe
+python3 run_luna.py pilot
+python3 run_luna.py score
+```
+
+渡すファイルは `~/pank-reading-pilot-luna-result.tar.gz`。`test_run_luna.txt` は、外へ送らない偽のサーバーで通した記録（見逃しの数は、偽の答えなので意味が無い）。
+
+**`gpt-6.2-sol` の54回は終わった。** 結果は `../results/OPENAI_SOL.md`。

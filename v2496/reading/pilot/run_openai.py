@@ -89,13 +89,13 @@ def probe(out):
     show("小さな例", r)
     if not r["answer"]:
         sys.exit(f"合格していません。{out / 'probe.json'} をTrack Vに渡してください。")
-    print("合格。次は `python3 run_openai.py pilot` です。")
+    print(f"合格。次は `python3 {sys.argv[0]} pilot` です。")
 
 
 def pilot(out):
     files, runs = run.materials(), out / "runs"
     if not (out / "probe.json").exists() or not json.loads((out / "probe.json").read_text()).get("answer"):
-        sys.exit("先に `python3 run_openai.py probe` を通してください。")
+        sys.exit(f"先に `python3 {sys.argv[0]} probe` を通してください。")
     runs.mkdir(exist_ok=True)
     todo = [(n, k) for n, k in run.plan() if not (runs / f"{n}.{k}.json").exists()]
     top = cost(sum(len(files[f"prompts/{n}.txt"] + files["SYSTEM.txt"]) for n, _ in todo), run.MAX_OUTPUT * len(todo))
@@ -124,7 +124,7 @@ def pilot(out):
         print("\n止めています。送った分が返るのを待ちます（もう一度 Ctrl+C で、待たずに終わる）。", flush=True)
         pool.shutdown(wait=True, cancel_futures=True)
         sys.exit("止めました。続きは同じコマンドで。")
-    print("54回が終わりました。次は `python3 run_openai.py score` です。")
+    print(f"54回が終わりました。次は `python3 {sys.argv[0]} score` です。")
 
 
 def score(out):

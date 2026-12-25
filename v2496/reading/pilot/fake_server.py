@@ -57,7 +57,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return self.send({"error": {"type": bad[1], "code": bad[2], "message": "test " + self.headers["authorization"]}}, bad[0])
         kind = {9: "refusal", 12: "cut"}.get(at) if MODE == "oflaky" else None
         part = {"type": "refusal", "refusal": "no"} if kind == "refusal" else {"type": "output_text", "text": ANSWER, "annotations": []}
-        self.send({"id": "resp_1", "object": "response", "model": "gpt-6.3-astra" if MODE == "oother" else "gpt-6.2-sol", "status": "incomplete" if kind == "cut" else "completed", "error": None,
+        self.send({"id": "resp_1", "object": "response", "model": "gpt-6.3-astra" if MODE == "oother" else body["model"], "status": "incomplete" if kind == "cut" else "completed", "error": None,
                    "incomplete_details": {"reason": "max_output_tokens"} if kind == "cut" else None,
                    "output": [{"type": "reasoning", "id": "rs_1", "summary": []}] + ([] if kind == "cut" else [{"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [part]}]),
                    "usage": {"input_tokens": 5000, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 4000, "output_tokens_details": {"reasoning_tokens": 3500}, "total_tokens": 9000}})
