@@ -21,7 +21,7 @@
 
 ## #2493 値どうしの関係を運ぶ（2026-12-25 採用）
 
-誤受理の修正は Compiler [#2504](https://github.com/wakairo/NewLang_Compiler/pull/2504)（採用済み）。関係の`005d043b` で、#2505 に合わせて採用済み。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8055278593)、道具は Evidence の [p2493/relations](https://github.com/wakairo/NewLang_Evidence/tree/8b18647e856759e5a3efe53b7d0c13a1a4707973/p2493/relations)。
+誤受理の修正は Compiler [#2504](https://github.com/wakairo/NewLang_Compiler/pull/2504)（採用済み）。関係の候補は `005d043b` で、#2505 に合わせて採用済み。残りは、structの値を `w@field` で読む形（小さい見込み。[見積もり](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8056374851)）、参照の先のfield、配列の要素。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8055278593)、道具は Evidence の [p2493/relations](https://github.com/wakairo/NewLang_Evidence/tree/8b18647e856759e5a3efe53b7d0c13a1a4707973/p2493/relations)。
 
 1. **事実には「どの道で本当か」を付ける。** 値の定義を全体の一覧へ入れると、通らなかった腕の事実で範囲外を読める。例外を足さず、道を引数に取る形にしたら、断っていた形も通った。
 2. **壊した版が生き残ったら、試験の穴か、不要な守りかを、例を書いて決める。** `loop` の本体の守りは、乱数4種で誤受理0に見えたが、手で書いた1例で誤受理になった。その形に絞った乱数は、5,000本中422本を見つけた。
