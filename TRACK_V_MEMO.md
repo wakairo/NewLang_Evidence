@@ -2,8 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 引き継ぎ（2026-12-24 UTC、第8回）
+## 引き継ぎ（2026-12-25 UTC、第10回）
 
+- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 残りは、Track Pの候補（spanの引数の統合版）の測り直し。
+  - [`adler32` の契約](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053113996) と[数え方](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/cycle10/adler32/CONTRACT.md) は固定済み。`adler32.nl` を変えずに全部の長さで通れば8/40、一部だけなら7のまま。`compare.sh` でzlibと比べ、`neg/` の8つが断られることも見る。
+  - [40関数の表](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053161704) ：提言の12と15は、照合すると10と11。バッファの次は `struct` の中の配列が一番増える（12）。候補が出たら `cycle10/table/` の `caps.txt` と `fns.txt` を作り直す。
+  - [読解の予備](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053458848) ：準備済み、**未実行。オーナーが自分のPC（WSL）で始める。** [一式](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/reading/pilot/README.md) 。予備の6題材は調整だけに使い、本番は `items_main.py`。結果のファイルが来たら `runs/` をEvidenceに置き、20%の線で判定する。
+  - `claude -p` の注意：安全性の題材では既定で別のモデルが答えうる（`switchModelsOnFlag: false` で切る）。`--json-schema` は自動でやり直す。拒否と上限切れは自動で頼み直す。`ANTHROPIC_BASE_URL` を手元の偽のサーバーに向ければ、何も送らずに試せる。
 - **第9回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 仕事1〜3は投稿済み。AIの読解は、オーナーの了承待ち。
   - [候補 PR #2500（`bffee6af`）の測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8048287954) 、[証拠](https://github.com/wakairo/NewLang_Evidence/blob/7a90dfe131cbb2c7ece5c62da4d6d07055f1a2be/v2496/candidate/RESULTS.md) ：**原形は7/40のまま（目標14に未達）、正しい別の書き方の拒否は6→2/18、「改善」の行は0、経済価値は未測定。**
   - 数nsの核の速さの判定はCPUで入れ替わる。次は、生成Cが前と同じかを先に比べ、256要素以上でも測る。2017-9502 の核は、余分な確認があると `-O3` でCの16.4倍、無いと1.11倍だった。
