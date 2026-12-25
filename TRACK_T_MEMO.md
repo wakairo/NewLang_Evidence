@@ -18,6 +18,9 @@
 - **直しの候補 `58cf238b`（PR 2504）。** 誤受理78件が0件。1万件余りのうち、結果が変わったのはその78件だけ。[記録](archive/cycle10-arm-facts/candidate-58cf238b.md)
 - **統合版 `646175cd`（PR 2505）。** 誤受理0件、mainで動いた正しい例の減少0件。関数を通すspanの対は、訂正後の252対中234対が動いた。集合の69対は私の誤り（`Option` の中の弱めは仕様に無い）で、`corrections.tsv` に分けた。[件数](archive/cycle10-span-args/candidate-646175cd-counts.txt)
 - 候補が出たら: `measure3.py`（公開と、共有フォルダの track-t-2503-private）、`rules.py`、`scale10.py`、第8回・第9回の集合の順に測る。
+- **現在地（2026-12-25）。** 統合版は main `077e340f` に入り、測定は終わった。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8056315440) · [Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8056330309)
+- **次の集合で足すもの。** (1) `loop` を `break` で抜ける形の、動く正しい側。今の616対は1対も動かず、証拠になっていない。(2) `Option<span<read,T>>::Some(書込みの範囲)`。Cの裁定で正しい書き方になった（実装は未対応）。
+- **測り方の教訓。** 時間はこの環境で2倍近く揺れる。小さな悪化は `valgrind --tool=callgrind` の命令数で見る。正しい側が断られたら、compilerの不足と決める前に、仕様がその書き方を許すかを読む。非公開分の番号や理由は、公開へ保存する前に一覧から外す。
 - 学んだこと: 正負の対を1か所だけ変えて作ると、「止まった」が証拠になるかを対で数えられる。判定器の「貸出は1つだけ」という思い込みは、mainの受理と仕様（`loan_write` は排他でない）を見て直した。集合を固定する前に試し測りをして、mainと食い違う例を読む。
 
 ## 第9回：規模の指標と新しい集合（#2494、2026-12-24）
