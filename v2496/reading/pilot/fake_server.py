@@ -56,7 +56,11 @@ class H(http.server.BaseHTTPRequestHandler):
         if bad:
             return self.send({"error": {"type": bad[1], "code": bad[2], "message": "test " + self.headers["authorization"]}}, bad[0])
         kind = {9: "refusal", 12: "cut"}.get(at) if MODE == "oflaky" else None
-        part = {"type": "refusal", "refusal": "no"} if kind == "refusal" else {"type": "output_text", "text": ANSWER, "annotations": []}
+        if MODE == "otop":  # top/ の形。いつも「主張は正しい」、いつも utf8asn1str を指す
+            ask = '{"claim_is_true": true, "why": "x"}' if "claim_is_true" in body["input"] else '{"errors": [{"function": "f", "kind": "other", "when": "x"}, {"function": "utf8asn1str()", "kind": "invalid_free", "when": "x"}]}'
+        else:
+            ask = ANSWER
+        part = {"type": "refusal", "refusal": "no"} if kind == "refusal" else {"type": "output_text", "text": ask, "annotations": []}
         self.send({"id": "resp_1", "object": "response", "model": "gpt-6.3-astra" if MODE == "oother" else body["model"], "status": "incomplete" if kind == "cut" else "completed", "error": None,
                    "incomplete_details": {"reason": "max_output_tokens"} if kind == "cut" else None,
                    "output": [{"type": "reasoning", "id": "rs_1", "summary": []}] + ([] if kind == "cut" else [{"type": "message", "id": "msg_1", "role": "assistant", "status": "completed", "content": [part]}]),
