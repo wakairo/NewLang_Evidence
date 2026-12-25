@@ -8,6 +8,15 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 第11回：loop、field、HeapArray の集合と、費用（#2509、2026-12-25）
+
+基点は main `077e340f`。どれも、Track Pの候補より前に固定した。
+- **1本目。** field 486対、loop 904対。[道具](archive/cycle11-loops-fields) `measure5.py`、2通りの書き方の比較は `spelling.py`。loopは、使う直前に確かめ直す対（G）を足したので、今のmainでも81対が証拠になる。
+- **2本目。** `HeapArray` 568対と規則26組。[道具](archive/cycle11-heap-array) `measure6.py`、`rules5.py`。まだどのコンパイラでも動いていない。候補が出たら、貸出中の移動の診断の番号を `TARGET` に足す。
+- **費用。** 候補ごとに `archive/cycle10-scale/cost.py main 候補`（命令数）。基線は `cost-077e340f.md`。128回の重なるspanは約9分かかる。
+- **全件試験の時間。** runnerのCPUが毎回違い、EPYC 7763 は速い機種の約1.6〜1.9倍かかる。同じ機種どうしで比べる。[数字](archive/cycle11-ci-time)
+- 候補が出たら: 公開と非公開（共有フォルダの track-t-2509-private）の両方、第10回以前の集合、`cost.py`。
+
 ## 第10回：関係の運び方とspanの引数（#2503、2026-12-25）
 
 基点は main `5c5ecc33`。3つとも、Track Pの候補より前に固定した。
