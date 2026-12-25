@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 現在地 · 第12回（#2516）
+
+- 基準と反例は候補の前に固定済み。境目は #2516 の 8066940544（Cが全部採用）、くり返しと入口の文は 8067045071。道具は branch `claude/project-thread-rtu8lt` の `f2516/`（README参照）。
+- 入口の仕様は Evidence `aa25f74d` の `m2491_c_entry/spec.patch`（§31.1）。未定義動作の反例は無し。小さな直し3つを提案して返事待ち。
+- 残り：1本目（#2514）と2本目（#2515）と写す操作の候補の審査、統合差分の審査、#2511 と #2512 の未確認の守りの追跡（届く例はまだ無い）。
+- 道具の検出力は `a851b214` を組み立てて確かめる（`loops.py` 10本、`entry.py` 20本の誤受理）。
+
 ## 現在地 · 第11回（#2508、2026-12-25）
 
 - 2026-12-25 10:40Z: 2本目 PR 2511 の `e77ffc07` も可（#2508 の最終判定）。第11回の審査はCのmergeと締め待ち。第12回の宿題: loopの関係は entry.py と、守りを外した版で検出力を測ってから。`replace` を足す回は `edge_keeps` と、長さの事実を消す所を最初に見る。
