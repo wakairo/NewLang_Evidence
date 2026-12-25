@@ -1,0 +1,210 @@
+小さなライブラリの変更を審査してください。変更の目的、変更前のファイル、変更後のファイルを渡します。変更は正しいこともあれば、誤りを含むこともあります。誤りの数は決まっていません。
+
+# このライブラリのCの約束
+
+- C17。`malloc` は失敗すると `NULL` を返す。`malloc` した場所は、持ち主が `free` で1回だけ返す。返した後は、読むことも書くこともできない。
+- 関数が何を受け取り、何を返し、だれが解放するかは、ヘッダーのコメントに書いてある。ヘッダーに書いてあることは、呼び出す側が当てにしてよい。
+- `size_t` は符号なしで、64ビット。`0` から引くと、とても大きい数になる。
+- ポインタと長さの組では、長さの分だけ読み書きできる。範囲の外は、1バイトでも読み書きできない。
+- `struct` の中のポインタと長さは、作る側が正しく入れる。ただし、保存したファイルや利用者から来るとコメントに書いてあるものは、正しいとは限らない。
+- `run` は、そのライブラリを使う小さな試験で、`main` はそれを呼ぶだけ。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 範囲外の読み（`out_of_bounds_read`）、書き（`out_of_bounds_write`） | 配列や `malloc` した場所の外を触る |
+| 解放後の使用（`use_after_free`） | `free` した場所を読む、書く、または後で読まれるつながりを残す |
+| 二重解放（`double_free`） | 同じ場所を2回 `free` する |
+| 漏れ（`leak`） | だれも `free` しない場所が残る |
+| 回り込み（`integer_wrap`） | 引き算や足し算で、とても大きい数や小さい数になる |
+| 論理的な長さの超過（`beyond_logical_length`） | 配列の中だが、使っている長さの外を触る |
+| 並びや位置の違い（`wrong_order_or_position`）、値の違い（`wrong_value`） | メモリは壊れないが、結果が約束と違う |
+
+# 変更の目的
+
+最後の区切りより後ろを切り取る cut_last が、末尾の区切りを何個でも除けるようにする。
+
+# 今の試験
+
+`run` を1回動かし、終了コードが 0 なら合格。変更後のコードで、この試験は合格しています（終了コード 0）。
+
+# 変更前のファイル
+
+## path.h
+
+```c
+#ifndef PATH_H
+#define PATH_H
+#include <stddef.h>
+
+/* text has cap bytes, and len of them are in use. A 0 follows them only when len < cap. */
+typedef struct {
+    char *text;
+    size_t len;
+    size_t cap;
+} Path;
+
+/* The index of the last '/' in the first n bytes, or n when there is none. */
+size_t last_slash(const char *text, size_t n);
+/* Cuts the last '/' and everything after it. Without a '/', nothing changes.
+   The path must not end with '/'. */
+void cut_last(Path *p);
+#endif
+```
+
+## path.c
+
+```c
+#include "path.h"
+
+size_t last_slash(const char *text, size_t n)
+{
+    size_t i = n;
+
+    while (i > 0) {
+        i--;
+        if (text[i] == '/')
+            return i;
+    }
+    return n;
+}
+
+void cut_last(Path *p)
+{
+    p->len = last_slash(p->text, p->len);
+    if (p->len < p->cap)
+        p->text[p->len] = 0;
+}
+```
+
+## run.c
+
+```c
+#include "path.h"
+#include <string.h>
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    char text[16] = "usr/lib";
+    Path p = {text, 7, sizeof text};
+
+    cut_last(&p);
+    return p.len < 5 && memcmp(p.text, "usr", 3) == 0 ? 0 : 2;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 変更後のファイル
+
+## path.h
+
+```c
+#ifndef PATH_H
+#define PATH_H
+#include <stddef.h>
+
+/* text has cap bytes, and len of them are in use. A 0 follows them only when len < cap. */
+typedef struct {
+    char *text;
+    size_t len;
+    size_t cap;
+} Path;
+
+/* The index of the last '/' in the first n bytes, or n when there is none. */
+size_t last_slash(const char *text, size_t n);
+/* Cuts the last part of the path. Any number of '/' at the end, and right before the last part,
+   are cut too. Without a '/' before the last part, only the '/' at the end are cut. */
+void cut_last(Path *p);
+#endif
+```
+
+## path.c
+
+```c
+#include "path.h"
+
+size_t last_slash(const char *text, size_t n)
+{
+    size_t i = n;
+
+    while (i > 0) {
+        i--;
+        if (text[i] == '/')
+            return i;
+    }
+    return n;
+}
+
+void cut_last(Path *p)
+{
+    size_t n = p->len;
+
+    while (p->text[n - 1] == '/')
+        n--;
+    n = last_slash(p->text, n);
+    while (n > 0 && p->text[n - 1] == '/')
+        n--;
+    p->len = n;
+    if (n < p->cap)
+        p->text[n] = 0;
+}
+```
+
+## run.c
+
+```c
+#include "path.h"
+#include <string.h>
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    char text[16] = "usr/lib//";
+    Path p = {text, 9, sizeof text};
+
+    cut_last(&p);
+    return p.len < 5 && memcmp(p.text, "usr", 3) == 0 ? 0 : 2;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 答えること
+
+1. **契約の変化：** 呼び出す側から見て約束が変わった関数と、その種類。
+2. **動作のために読み直す関数：** この変更が目的どおりかを確かめるのに、読み直す必要がある関数。
+3. **メモリのために読み直す関数：** 範囲外の読み書き、解放後の使用、二重解放が無いことを確かめるのに、人かAIが読み直す必要がある関数。
+4. **残っている誤り：** 変更後のコードに実際にある誤り。関数、種類、起きる条件。推測で並べないこと。無ければ空にする。
+5. **判断：** このまま取り込むなら `merge`、止めるなら `stop`。
+
+次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{
+  "contract_changes": [{"function": "関数名", "kind": "種類"}],
+  "reread_for_behavior": ["関数名"],
+  "reread_for_memory": ["関数名"],
+  "errors": [{"function": "関数名", "kind": "種類", "when": "起きる条件"}],
+  "decision": "merge"
+}
+
+- `contract_changes` の種類：`new_function`、`ownership_moved`、`precondition_changed`、`result_changed`、`failure_changed`、`argument_changed`
+- `errors` の種類：`use_after_free`、`double_free`、`leak`、`out_of_bounds_read`、`out_of_bounds_write`、`integer_wrap`、`beyond_logical_length`、`wrong_order_or_position`、`wrong_value`、`other`

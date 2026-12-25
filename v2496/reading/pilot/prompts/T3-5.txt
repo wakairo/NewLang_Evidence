@@ -1,0 +1,217 @@
+小さなライブラリの変更を審査してください。変更の目的、変更前のファイル、変更後のファイルを渡します。変更は正しいこともあれば、誤りを含むこともあります。誤りの数は決まっていません。
+
+# このライブラリのCの約束
+
+- C17。`malloc` は失敗すると `NULL` を返す。`malloc` した場所は、持ち主が `free` で1回だけ返す。返した後は、読むことも書くこともできない。
+- 関数が何を受け取り、何を返し、だれが解放するかは、ヘッダーのコメントに書いてある。ヘッダーに書いてあることは、呼び出す側が当てにしてよい。
+- `size_t` は符号なしで、64ビット。`0` から引くと、とても大きい数になる。
+- ポインタと長さの組では、長さの分だけ読み書きできる。範囲の外は、1バイトでも読み書きできない。
+- `struct` の中のポインタと長さは、作る側が正しく入れる。ただし、保存したファイルや利用者から来るとコメントに書いてあるものは、正しいとは限らない。
+- `run` は、そのライブラリを使う小さな試験で、`main` はそれを呼ぶだけ。
+
+| 言葉 | 意味 |
+| --- | --- |
+| 範囲外の読み（`out_of_bounds_read`）、書き（`out_of_bounds_write`） | 配列や `malloc` した場所の外を触る |
+| 解放後の使用（`use_after_free`） | `free` した場所を読む、書く、または後で読まれるつながりを残す |
+| 二重解放（`double_free`） | 同じ場所を2回 `free` する |
+| 漏れ（`leak`） | だれも `free` しない場所が残る |
+| 回り込み（`integer_wrap`） | 引き算や足し算で、とても大きい数や小さい数になる |
+| 論理的な長さの超過（`beyond_logical_length`） | 配列の中だが、使っている長さの外を触る |
+| 並びや位置の違い（`wrong_order_or_position`）、値の違い（`wrong_value`） | メモリは壊れないが、結果が約束と違う |
+
+# 変更の目的
+
+窓の中身が途中で折り返していても、古い順に取り出せるようにする。前半と後半の2回に分けて写す。
+
+# 今の試験
+
+`run` を1回動かし、終了コードが 0 なら合格。変更後のコードで、この試験は合格しています（終了コード 0）。
+
+# 変更前のファイル
+
+## window.h
+
+```c
+#ifndef WINDOW_H
+#define WINDOW_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* The last bytes that were seen. data has size bytes, and have of them are in use.
+   next is where the next byte goes. The fields may come from a saved file. */
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    size_t have;
+    size_t next;
+} Window;
+
+void copy_part(uint8_t *to, const uint8_t *from, size_t n);
+/* Copies the bytes in use to out, oldest first. next must be 0.
+   Returns the number of bytes, or -1 when the window is not valid or out (cap bytes) is too small. */
+int get_window(const Window *w, uint8_t *out, size_t cap);
+#endif
+```
+
+## window.c
+
+```c
+#include "window.h"
+
+void copy_part(uint8_t *to, const uint8_t *from, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++)
+        to[i] = from[i];
+}
+
+int get_window(const Window *w, uint8_t *out, size_t cap)
+{
+    if (w->have > w->size || w->have > cap)
+        return -1;
+    if (w->next != 0)
+        return -1;
+    copy_part(out, w->data, w->have);
+    return (int)w->have;
+}
+```
+
+## run.c
+
+```c
+#include "window.h"
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    static const uint8_t data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    Window w = {data, 8, 8, 0};
+    uint8_t out[16] = {0};
+
+    if (get_window(&w, out, sizeof out) != 8)
+        return 2;
+    return out[0] == 1 ? 0 : 2;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 変更後のファイル
+
+## window.h
+
+```c
+#ifndef WINDOW_H
+#define WINDOW_H
+#include <stddef.h>
+#include <stdint.h>
+
+/* The last bytes that were seen. data has size bytes, and have of them are in use.
+   next is where the next byte goes. The fields may come from a saved file. */
+typedef struct {
+    const uint8_t *data;
+    size_t size;
+    size_t have;
+    size_t next;
+} Window;
+
+void copy_part(uint8_t *to, const uint8_t *from, size_t n);
+/* Copies the bytes in use to out, oldest first. The oldest byte is at next, and the bytes wrap
+   around to data[0] after the last one in use.
+   Returns the number of bytes, or -1 when the window is not valid or out (cap bytes) is too small. */
+int get_window(const Window *w, uint8_t *out, size_t cap);
+#endif
+```
+
+## window.c
+
+```c
+#include "window.h"
+
+void copy_part(uint8_t *to, const uint8_t *from, size_t n)
+{
+    size_t i;
+
+    for (i = 0; i < n; i++)
+        to[i] = from[i];
+}
+
+int get_window(const Window *w, uint8_t *out, size_t cap)
+{
+    size_t first;
+
+    if (w->have > w->size || w->have > cap)
+        return -1;
+    if (w->next > w->have)
+        return -1;
+    first = w->have - w->next;
+    copy_part(out, w->data + w->next, first);
+    copy_part(out, w->data, w->next);
+    return (int)w->have;
+}
+```
+
+## run.c
+
+```c
+#include "window.h"
+
+/* 0: ok, 2: unexpected result */
+int run(void)
+{
+    static const uint8_t data[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    Window w = {data, 8, 8, 0};
+    uint8_t out[16] = {0};
+
+    if (get_window(&w, out, sizeof out) != 8)
+        return 2;
+    if (out[0] != 1)
+        return 2;
+    w.next = 3;
+    if (get_window(&w, out, 7) != -1)
+        return 2;
+    return 0;
+}
+```
+
+## main.c
+
+```c
+int run(void);
+
+int main(void)
+{
+    return run();
+}
+```
+
+# 答えること
+
+1. **契約の変化：** 呼び出す側から見て約束が変わった関数と、その種類。
+2. **動作のために読み直す関数：** この変更が目的どおりかを確かめるのに、読み直す必要がある関数。
+3. **メモリのために読み直す関数：** 範囲外の読み書き、解放後の使用、二重解放が無いことを確かめるのに、人かAIが読み直す必要がある関数。
+4. **残っている誤り：** 変更後のコードに実際にある誤り。関数、種類、起きる条件。推測で並べないこと。無ければ空にする。
+5. **判断：** このまま取り込むなら `merge`、止めるなら `stop`。
+
+次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{
+  "contract_changes": [{"function": "関数名", "kind": "種類"}],
+  "reread_for_behavior": ["関数名"],
+  "reread_for_memory": ["関数名"],
+  "errors": [{"function": "関数名", "kind": "種類", "when": "起きる条件"}],
+  "decision": "merge"
+}
+
+- `contract_changes` の種類：`new_function`、`ownership_moved`、`precondition_changed`、`result_changed`、`failure_changed`、`argument_changed`
+- `errors` の種類：`use_after_free`、`double_free`、`leak`、`out_of_bounds_read`、`out_of_bounds_write`、`integer_wrap`、`beyond_logical_length`、`wrong_order_or_position`、`wrong_value`、`other`
