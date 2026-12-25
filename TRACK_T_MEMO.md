@@ -133,3 +133,9 @@
 - 生成Cを書き出す経路は10か所ほどある。経路を足したら先頭に `NL_C17_GCC_VERSION_GUARD` を置く。漏れは試験 `p2443` が見つける。
 
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
+
+## 第12回（#2517、2026-12-25）
+- 固定した集合は2つ。`archive/cycle12-loops/`（くり返し 1,355対）と `archive/cycle12-entry/`（Cからの入口 149宣言、2,082対）。非公開の半分は、共有フォルダの track-t-2517-private。
+- くり返しの候補では、第11回の904対と960対、今回の1,355対を流し、**どれも `uncalled.py` を必ず通す**。`mutate6.py` は今回の集合にも使える。
+- 入口の候補では、COMMAND を決めて `run_entry.py` と `rules_entry.py`。README の「文の読み方」5つが、確定した文と合うかを先に見る。
+- 後退の確認: 第10・11回の集合、`contradict.py`、`cost.py` の7入力（main 4be6b586 の木は e77ffc07 と同じなので、`cost-e77ffc07.md` が基準）。
