@@ -6,6 +6,8 @@
 
 - 済み：[6つの基準](https://github.com/wakairo/NewLang_Compiler/issues/2508#issuecomment-8057837601)、[HeapArray の文案への反例](https://github.com/wakairo/NewLang_Compiler/issues/2508#issuecomment-8057837915)（穴2つ、直しは2行）。反例24組は Evidence `f2508/heap.py`（まだどのコンパイラでも動かしていない）。
 - 次：1本目（#2506、fieldの直接読みと `loop` の関係）の候補のSHAを待つ。`f2495/all.sh`（種 500000〜）、`relation-review/`、`continue` の1本だけが破る形と本体の後ろの行の書換えの乱数を足す。その後、2本目（#2507）に `heap.py`。
+- **PR 2511（HeapArray）`65ac4ce0` の先行審査：漏れの誤受理が1種類。** 式の途中で `return`・`break` すると、評価済みの持ち主が数えられない（#2508 issuecomment-8060229563 と、その次の投稿）。直った版で `f2508/temps.py` と `heaprand.py`（種 10000〜、30000〜、新しい種は 50000〜）を流し、`leak-mid` の受理が0になるかを見る。
+- 後で `replace` を足す時は、`keep_heap_lengths` を最初に疑う。
 - #2510 はRの独立原本なので見ない。
 
 ## 統合版 PR 2505 `646175cd` は可（2026-12-25）
