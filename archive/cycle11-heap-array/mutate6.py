@@ -85,7 +85,7 @@ def work(a):
             C['accepted, not judged: ' + type(e).__name__ + ' ' + str(e)[:30]] += 1
             continue
         C['accepted ' + v['verdict']] += 1
-        if v['verdict'] == 'unsafe':
+        if v['verdict'] == 'unsafe' and v['errors'][0]['kind'] != 'assert':  # a failed assert ends the program as the language says
             bad.append((v['errors'][0]['kind'], v['errors'][0]['line'], t))
     return C, bad
 
