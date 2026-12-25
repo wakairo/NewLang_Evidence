@@ -147,3 +147,4 @@
 - 次に `replace` を足す時の注意：呼出し後に残る「長さの事実」は、仮引数の型でなく、呼ばれた関数が実際に置き換えるかで消す。型で消すと、今書けるプログラムが壊れる。
 - **第12回（2026-12-25）**：CからPankを呼ぶ入口 `export(c) fn` の文は `m2491_c_entry/spec.patch`（§31.1、DI-051）、R向けは `ENTRY_FOR_R.md`。印は `nonnull` と `cstr` の2つ。`Option<V>`（Vは数）は `const V *` を入口で1回読む形にして、内部の `Option<ref>` を増やさずに済ませた。
 - 教訓：ヘッダに `[static N]` や `nonnull` を書くと、CコンパイラがNULLの確認を消す。引数の重なりは番地で比べられるので、型が違っても確かめられる（前の案は誤り）。
+- 移行像の文書（`docs/NewLang_C_Migration.md`）は `m2491_c_entry/migration.patch`。写す操作は `m2491_copy_elements/spec.patch`（§25.6a、DI-052）：長さは等しいことを求め、重なりは許す。残りは (4) 埋めない確保の案の直し（急がない）。
