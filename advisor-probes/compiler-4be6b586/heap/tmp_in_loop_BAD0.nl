@@ -1,0 +1,3 @@
+fn main() -> unit {
+loop (k = usize(1)) { if (k < usize(4)) { match try_heap_array<u8>(k) { None => { return unit; }, Some(b) => { loan_write(b) { |w| store(element(array_span(w), usize(0)), u8(1)) }; unit }, }; continue(k + usize(1)); } else { break unit; } };
+ unit }

@@ -1,0 +1,2 @@
+fn find(s: span<read,u8>, x: u8) -> Option<u8> { loop (i = usize(0)) { if (i < len(s)) { let v = read(element(s, i)); if (v == x) { return Option<u8>::Some(v); } else { unit }; continue(i + usize(1)); } else { return Option<u8>::None; } } }
+fn main() -> unit { let a = Array<u8,2>{u8(1), u8(2)}; let r = loan_read(a) { |x| find(array_span(x), u8(2)) }; match r { None => { unit }, Some(v) => { assert(v == u8(2)) }, }; unit }
