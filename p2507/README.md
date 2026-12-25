@@ -7,6 +7,7 @@
 - `arms.py`：1つの持ち主を持ち続ける、解放する、包む、失う、の16通りの腕を2つずつ、6つの合流（`if`、`match`、`loop`、両方の腕の `return` 3種）で総当たりする（1,536件。合流の後で早く抜ける形も含む）。`python3 arms.py newlangc`。
 - `loops.py`：`loop` の関係と `HeapArray` の境目の、正しい形と1か所壊した形の8対。`python3 loops.py newlangc`。
 - `pick.py`：確保を選ぶ関数（#2506）と `HeapArray` を同時に使う6対。受理した例はASan/UBSanで動かす。1本目を含む版だけで通る。
+- `fields.py`：`t@used` を直接読んだ後に、貸出、呼出し、移動で変えた形の5対。
 - `pairsweep.py`：`pairsweep.py A B 木`。既存の `.nl` と、その最後の式を `return` に変えた版で、2つのコンパイラの結果を比べる（約1分）。
 - `oom_preload.c`、`oom.py`：コンパイラの確保を1つずつ失敗させる。`gcc -shared -fPIC -O1 -w oom_preload.c -o p.so`、`OOM_SO=$PWD/p.so python3 oom.py newlangc 例.nl 上限の点数`。
 - `sweep.py`：既存の `.nl` 全部で、2つのコンパイラの終了コード、C、診断が同じかを見る（場所を書き換えて使う）。
