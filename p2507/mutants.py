@@ -24,7 +24,7 @@ M=[
 ('edge-loose',S,"            return id == result && v->carrier == NL_CARRIER_LOOSE;","            return result + 1;"),
 ('edge-new',S,"              edge_keeps(edge, entry->place_count, result, i + 1)))","              true))"),
 ('edge-ended',S,"            edge_keeps(edge, 0, result, i + 1))\n            continue;","            true)\n            continue;"),
-('return-value',S,"                    e->values[0].value == c->bindings[j].view.value))))","                    true))))"),
+('return-value',S,'                  !(e->count == 1 && edge_keeps(','                  !(e->count == 1 || edge_keeps('),
 ('keep-lengths',S,"    if (!before || !joined ||\n","    return;\n    if (!before || !joined ||\n"),
 ('limit',C,'PTRDIFF_MAX / size)','SIZE_MAX / size)'),
 ('empty',C,'(length - 1 < PTRDIFF','(length <= PTRDIFF'),
