@@ -141,3 +141,5 @@
 - **バッファの文案への追加（第10回の準備、2026-12-25）** issuecomment-8049495360：`capacity`、`write_at`、`unchecked read_at`、`unchecked set_filled`、`resize`。`unchecked` が引き受けるのは「もう書いた」だけで、範囲は検査し続ける。飛び飛びの読み書きはCと同等。伸ばす形は `unchecked` では速くならず、`resize` で0.8〜1.3倍。前の「1.3〜2.8倍」は小さすぎた（写し直しは1MBで約13倍）。
 - 教訓：確保の速さは、直前に走らせた版の確保の状態で変わる。比べる2つだけを交互に測る（`bench_grow.c`）。
 - **`realloc` の内訳** issuecomment-8049516773：後ろが空いていればその場で拡張（ふさがっていれば写しと同じ）、大きい領域は `mremap` でページの付け替え（写しの約半分の時間）。`resize` は持ち主を値で受けるので `unchecked` なしで足せる。
+- **第10回（2026-12-25）**：#2491 に3つ置いた。(1) §25.11 の最終文はpatch `m2491_span_param/spec.patch`（issuecomment-8053030643、台帳は DI-049）。(2) バッファの最小形は issuecomment-8053104261 が正本：`HeapArray`、`try_heap_array`、`release_heap` と、fieldの `HeapArray` への `replace`。`put_if_none` と `push` は落とした（実際のCで、空の時だけ確保9、入れ替え・伸ばす12）。(3) Cとの接続の調査は `m2491_c_boundary/`。CからPankの入口が先。入口の関数は呼出し元が無いので、本体1回の検査だけで安全と言える性質を保つ必要がある。
+- 教訓：新しい操作を足す前に、実際のCで要る場面を数え、今ある操作の条件を緩めて済まないかを先に見る。
