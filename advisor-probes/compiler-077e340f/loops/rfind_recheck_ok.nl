@@ -1,0 +1,2 @@
+fn f(s: span<read,u8>, x: u8) -> Option<usize> { loop (i = len(s)) { if (i > len(s)) { return Option<usize>::None; } else { unit }; if (i > usize(0)) { let j = i - usize(1); if (read(element(s, j)) == x) { return Option<usize>::Some(j); } else { continue(j); } } else { return Option<usize>::None; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(3), u8(1), u8(4), u8(1), u8(5)}; let x = loan_read(a) { |r| match f(array_span(r), u8(1)) { None => { usize(9) }, Some(k) => { k }, } }; assert(x == usize(3));  unit }

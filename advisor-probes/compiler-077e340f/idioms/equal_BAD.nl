@@ -1,0 +1,2 @@
+fn f(a: span<read,u8>, b: span<read,u8>) -> bool { if (len(a) < len(b)) { return false; } else { unit }; loop (i = usize(0)) { if (i < len(a)) { if (read(element(a, i)) != read(element(b, i))) { return false; } else { continue(i + usize(1)); } } else { return true; } } }
+fn main() -> unit { let a = Array<u8,5>{u8(3), u8(1), u8(4), u8(1), u8(5)}; let x = loan_read(a) { |r| f(array_span(r), array_span(r)) }; assert(x);  unit }

@@ -1,0 +1,2 @@
+fn f(d: span<write,u8>) -> unit { loop (i = usize(0)) { if (i < len(d)) { loop (j = i) { if (j < len(d)) { let x = read(element(d, i)); let y = read(element(d, j)); if (y < x) { store(element(d, i), y); store(element(d, j), x); continue(j + usize(1)); } else { continue(j + usize(1)); } } else { break unit; } }; continue(i + usize(1)); } else { return unit; } } }
+fn main() -> unit { let b = Array<u8,5>{u8(3), u8(1), u8(4), u8(1), u8(5)}; loan_write(b) { |q| f(array_span(q)) }; let y = loan_read(b) { |r| read(element(array_span(r), usize(2))) }; assert(y == u8(3));  unit }

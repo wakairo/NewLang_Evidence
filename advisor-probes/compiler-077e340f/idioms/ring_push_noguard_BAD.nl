@@ -1,0 +1,3 @@
+struct Rng { head: usize, n: usize }
+fn f(d: span<write,u8>, r: ref<write,Rng>, x: u8) -> bool { let h = read(r@head); let n = read(r@n); if (n >= len(d)) { return false; } else { unit }; if (h >= len(d)) { return false; } else { unit }; let room = len(d) - h; let at = if (n < room) { h + room } else { n - room }; store(element(d, at), x); store(r@n, n + usize(1)); true }
+fn main() -> unit { let b = Array<u8,5>{u8(0), u8(0), u8(0), u8(0), u8(0)}; let g = Rng { head: usize(4), n: usize(2) }; let k = loan_write(b) { |q| loan_write(g) { |z| f(array_span(q), z, u8(8)) } }; assert(k); let y = loan_read(b) { |r| read(element(array_span(r), usize(1))) }; assert(y == u8(8));  unit }
