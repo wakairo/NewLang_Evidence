@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""unreachable.py NEWLANGC [NEWLANGC ...]: arms that an earlier check rules out, with a wrong operation inside (#2509, PR 2512).
+"""unreachable.py NEWLANGC [NEWLANGC ...]: arms that contradict an earlier check, with a wrong operation inside (#2509, PR 2512).
 
 No run reaches the operation, so every program here is safe. The twin changes the earlier limit, so that the arm is reached; it must be refused."""
 import itertools
@@ -27,7 +27,12 @@ def check(c, s):
 
 READ.pop('local')
 C = sys.argv[1:]
-total = {c: [0, 0, 0] for c in C}
+total = {c: [0, 0, 0, 0, 0] for c in C}
+
+
+def alone(s):
+    return s[:s.index('fn main()')] + 'fn main() -> unit { unit }\n'
+
 for T in OP:
     for k in itertools.product(READ, FIRST, SECOND, OP[T]):
         safe = [check(c, make(T, *k, 5)) for c in C]
@@ -35,7 +40,9 @@ for T in OP:
             total[c][0] += 1
             total[c][1] += r == 'ok'
             total[c][2] += check(c, make(T, *k, 200)) == 'ok'
+            total[c][3] += check(c, alone(make(T, *k, 5))) == 'ok'
+            total[c][4] += check(c, alone(make(T, *k, 200))) == 'ok'
         if len(set(safe)) > 1:
             print(T, *k, *safe, sep=' | ')
 for c in C:
-    print(c, 'programs {}, safe accepted {}, twins accepted {}'.format(*total[c]))
+    print(c, 'programs {}, safe accepted {}, twins accepted {}; with an empty main: safe {}, twins {}'.format(*total[c]))

@@ -36,3 +36,8 @@ PR 2512 の `a851b214` で、Cが「`if` の腕の中の `loop` の証明に、�
 - 上の表のmain以外の結果: `candidate-a851b214-*`。
 
 束を入れ直した。新しいSHA-256: `6ffd834779852d43f74f69cd1b21d984c7bd14519a91e35c6fb60e90f0b8dba6`（前の束の中身に `places` を足したもの）
+
+## PR 2512 の `83200cf7`（2026-12-25、loopの関係を除いた版）
+- 結果は `candidate-83200cf7-*`、`contradict-seed2-83200cf7.txt`、`../cycle10-scale/cost-83200cf7.md`。
+- `contradict.py SEED COUNT NEWLANGC …`: 互いに矛盾するかもしれない条件を並べ、最後に演算を1つ置く乱数。関数は呼ばない。正しいかは、2つの `u8` の65,536通りを全部計算して決める。40,000件で約80秒。証明に使う事実の選び方を変える候補では必ず流す。
+- `unreachable.py` は、`main` を空にした場合も数えるようにした。
