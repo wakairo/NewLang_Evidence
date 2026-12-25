@@ -1,0 +1,28 @@
+#!/bin/bash
+# 上流のビルドを変えずに、Pankから出たCを対象のファイルに合わせる。PATHの先頭に置く。
+# 対象のCを -c で組み立てる時だけ働く。port.c があれば、同じ旗で組み立てて1つの .o にまとめる。
+# ANALYZE があれば、同じファイルをその旗でも調べ、結果を analyze.txt に書く。
+real=/usr/bin/gcc-14
+[ -n "$PORT_TARGET" ] || exec $real "$@"
+src= out= comp= a=()
+for ((i = 1; i <= $#; i++)); do
+  x=${!i}
+  case $x in
+    -c) comp=1 ;;
+    -o) ((i++)); out=${!i} ;;
+    -MF | -MT | -MQ | -include | -isystem) ((i++)) ;;
+    -M* | -W* | -I* | -D* | -std=*) ;;
+    *.c) src=$x ;;
+    *) a+=("$x") ;;
+  esac
+done
+[ -n "$comp" ] && [ "$(realpath -q -- "$src")" = "$PORT_TARGET" ] || exec $real "$@"
+[ -n "$out" ] || { out=$(basename "$src" .c).o; set -- "$@" -o "$out"; }
+$real -I"$PORT_DIR" "$@" || exit
+if [ -n "$ANALYZE" ]; then
+  b=()
+  for x in "$@"; do case $x in -fsanitize* | -M*) ;; *) b+=("$x") ;; esac; done
+  timeout 200 $real "${b[@]}" $ANALYZE -o "$out.an.o" 2> "$PORT_DIR/analyze.txt" || true
+fi
+[ -f "$PORT_DIR/port.c" ] || exit 0
+$real -std=c17 "${a[@]}" -c -o "$out.port.o" "$PORT_DIR/port.c" && $real -r -nostdlib -o "$out.both.o" "$out" "$out.port.o" && mv "$out.both.o" "$out"
