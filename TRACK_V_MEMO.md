@@ -2,8 +2,12 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 引き継ぎ（2026-12-25 UTC、第10回）
+## 引き継ぎ（2026-12-25 UTC、第11回）
 
+- **第11回：候補待ち。** z32（`inflateGetDictionary`）と z39（`bi_flush`）の[契約、数える条件、誤り17個](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8057899605) は、候補の前に固定した（Evidence `fc7dfcd1`、`v2496/cycle11/CONTRACT.md`）。
+  - 候補が出たら：`target/ok.nl` を変えずに native まで通す。`compare.py NEWLANGC C_DIR target` で答えと速さ。`target/` の誤りを流す。40関数と核18件を流し直す。行数は写しを含めた数も並べる。
+  - [先回りの測定と40関数の件数](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8058020663) ：1つずつ写す `loop` は `gcc-14 -O2` で `memcpy` の14〜74倍。**z32 は書けても「得失あり」の見込み。** `restrict` は、重なる範囲が許されるので採れない。範囲から範囲へ写す操作を第12回の候補として提案中。
+  - 数え下げ0、位置を覚えて読む形1（z42）、`return` と `break` の混在0。40関数の壁ではない。
 - **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）は締めた：** main `077e340f` に入った PR #2505（最後に測ったのは `646175cd`、[記録](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8055717430) ）で、原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。残るのは、オーナーが始める読解の予備だけ。
   - **第11回の見積もり（[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8056378049) 、未測定）：** バッファの最小形で8→10（z32、z39）。「改善」に一番近いのは z32。**候補が出る前に、写す関数を行数に含めるかと、入れる誤りの一覧を固定する。**
   - 教訓：「この書き方はできない」と書く前に、確認を足した形も試す。`adler32` で、できないと書いて訂正した。
