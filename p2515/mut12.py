@@ -2,45 +2,45 @@ import subprocess,sys,shutil,os,re
 S='/home/user/w/mut/src/src/integer_guard.c'; O=open('/home/user/NewLang_Compiler/src/integer_guard.c').read()
 SC='/home/user/w/mut/src/src/semantic_check.c'; OC=open('/home/user/NewLang_Compiler/src/semantic_check.c').read()
 CC='/home/user/w/mut/src/src/control.c'; OCC=open('/home/user/NewLang_Compiler/src/control.c').read()
-E1='''        if (!entry_keeps(body, relation, path, &kept) ||'''
-KE='''    if (!entry_keeps(body, relation, path, kept))
-        return false;'''
-CL='''        if (kept)
-            continue;
-        if (refused)'''
-RP='''    const NLCheckStatus relations = nl_loop_relations_replay(loop->body);'''
-EX='''            (kept &&
-             !exits_keep(body, relation,'''
+
+RK='''        if (!entry_keeps(body, relation, entry, &kept) ||
+            (kept &&
+             !exits_keep(body, relation, NL_EXIT_CONTINUE, entry, &kept)))
+            return false;
+'''
+KE='''    if (!entry_keeps(body, relation, entry, kept))
+        return false;
+'''
 LC='''    if (!loop->closed)
         return true;
 '''
-DROP='''        if (kept)
-            continue;
-        if (refused) {
-            memmove(&loop->kept[i], &loop->kept[i + 1], (loop->count - i - 1) * sizeof(loop->kept[0]));
-            --loop->count; i = %s;
-            continue;
-        }
-        if (refused)'''
+CK='(entry.facts == loop_entry_facts)'
+SKIPE=RK.replace('if (!entry','kept = true;\n        if (!%s && !entry'%CK)
+CLOSE='''    if (first < loop->count) {
+        refused->kept'''
+RP='''    const NLCheckStatus relations = nl_loop_relations_replay(loop->body);'''
 M={
 'none':[],
-'close-unproved':[(CL,CL.replace('if (kept)','if (kept || refused)'))],
-'nothing-proved':[(CL,CL.replace('if (kept)','if (kept || refused || !refused)'))],
-'no-entry':[(E1,'        kept = true;\n        if (false ||'),(KE,'    (void)entry_keeps; *kept = true;')],
-'no-entry-check-only':[(E1,'        kept = true;\n        if ((!refused && !entry_keeps(body, relation, path, &kept)) ||'),(KE,'    (void)entry_keeps; *kept = true;')],
-'entry-assumes':[('    body->loop_relations->count = 0;\n','')],
-'no-break':[('? exits_keep(body, &relation, NL_EXIT_BREAK, path, &kept)','? (kept = true)')],
-'no-continue':[(EX,EX.replace('(kept &&','(kept && false &&')),(LC,'    return true;\n')],
+'close-unproved':[(CLOSE,CLOSE.replace('first <','false && first <'))],
+'nothing-proved':[(RK,'        (void)exits_keep;\n')],
+'no-entry':[(RK,RK.replace('!entry_keeps(body, relation, entry, &kept)','!(kept = true)')),(KE,'    (void)entry_keeps; *kept = true;\n')],
+'no-entry-check-only':[(RK,SKIPE),(KE,'    *kept = true;\n')],
+'entry-of-the-question':[('static bool keep_relation(','static NLIntegerPath asked;\nstatic bool keep_relation('),('    const NLIntegerPath entry = loop_entry(loop, false);\n','    NLIntegerPath entry = asked;\n    entry.finds = false;\n'),('    NLIntegerPath again = path;\n','    NLIntegerPath again = path;\n    if (path.facts != loop_edge_facts) asked = path;\n')],
+'entry-without-guards':[('i < loop->guard_count; ++i)','false && i < loop->guard_count; ++i)')],
+'entry-innermost-guard-only':[('i < loop->guard_count; ++i)','i < (loop->guard_count > 1); ++i)')],
+'no-break':[('? exits_keep(body, &relation, NL_EXIT_BREAK,','? (kept = true) || exits_keep(body, &relation, NL_EXIT_BREAK,')],
+'no-continue':[(RK,RK.replace('(kept &&','(kept && false &&')),(LC,'    return true;\n')],
 'no-late-continue':[(LC,'    return true;\n')],
-'one-falls-alone':[(CL,DROP%'i - 1')],
-'one-falls-alone-recheck-rest':[(CL,DROP%'(size_t)-1')],
+'one-falls-alone':[(CLOSE,'''    while (first < loop->count) {
+        memmove(&loop->kept[first], &loop->kept[first + 1], (loop->count - first - 1) * sizeof(loop->kept[0]));
+        --loop->count;
+        if (!relations_kept(body, loop_entry(loop, false), &first)) return NL_CHECK_OUT_OF_MEMORY;
+    }
+'''+CLOSE)],
 'any-atom':[('        if (!own && !before_loop(body, atom))\n            return false;\n','        (void)before_loop;\n')],
-'guards-after':[('    if (l->before && !guard_precedes(l->before, g))\n        return true;\n','    (void)guard_precedes;\n')],
-'guard-whole-only':[('    return condition && condition->span.end_byte <= loop->start;','    (void)condition; return false;')],
-'guard-ignores-condition':[('    return condition && condition->span.end_byte <= loop->start;','    return condition && n->span.start_byte <= loop->start;')],
-'contradiction-proves':[('            linear_contradicts(l, facts) && !linear_agreed(l, facts, &goal);','            false && linear_agreed(l, facts, &goal);')],
 'no-refusals':[('LOOP_REFUSALS = 8 ','LOOP_REFUSALS = 0 ')],
 'two-refusals':[('LOOP_REFUSALS = 8 ','LOOP_REFUSALS = 2 ')],
+'break-by-value':[('!breaks && i < l->atom_count','i < l->atom_count')],
 'no-replay':[('CC',RP,'    const NLCheckStatus relations = NL_CHECK_OK;')],
 'forget-refused':[('        lists_relation(loop->refused, relation))','        false)')],
 }
