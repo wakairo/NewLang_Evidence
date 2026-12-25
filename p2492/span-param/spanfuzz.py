@@ -100,7 +100,7 @@ class P:
         t='fn see(x: u8) -> unit { unit }\n'
         if s.helper: t+='fn h(p0: span<write,usize>, p1: span<write,usize>, xs: span<read,u8>, n: usize) -> usize {\n'+G+s.src(s.helper[0])+f'  {s.ret(s.helper[0])}\n}}\n'
         t+='fn f('+', '.join(f'p{i}: {T[k]}' for i,k in enumerate(s.kinds))+', xs: span<read,u8>, n: usize) -> usize {\n'+G+s.src(s.main)+f'  {s.ret(s.main)}\n}}\n'
-        sizes={'a':3,'b':r.choice([1,2,5]),'c':3}; mem={}; m=''
+        sizes={'a':3,'b':r.choice([0,1,2,5]),'c':3}; mem={}; m=''
         for a,z in sizes.items():
             mem[a]=[r.choice([0,1,2,3,7]) for _ in range(z)]
             m+=f'  let {a} = Array<usize,{z}>{{'+', '.join(f'usize({v})' for v in mem[a])+'};\n'
