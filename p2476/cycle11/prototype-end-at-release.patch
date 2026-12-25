@@ -1,0 +1,420 @@
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 9c7d073..ca9c3da 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -1,6 +1,7 @@
+ #include "semantic_internal.h"
+ 
+ #include <stdlib.h>
++#include <string.h>
+ 
+ /* Two executions of one expression start from the same entry. What follows
+  * cannot tell them apart when every fact of the entry's own objects agrees and
+@@ -15,6 +16,7 @@ typedef struct {
+     /* The partner of each value, newer fact, and payload place, or 0. */
+     size_t *values[2], *facts[2], *payloads[2];
+     size_t depth;
++    bool open;
+ } Pairing;
+ 
+ /* A member that is added to these views has to be compared below. */
+@@ -321,7 +323,7 @@ static bool same_binding(Pairing *p, const NLBindingEntry *a,
+ /* What the expression made for itself is over. */
+ static bool newer_ended(const NLSemanticContext *entry,
+                         const NLSemanticContext *c, const size_t *values,
+-                        const size_t *payloads)
++                        const size_t *payloads, bool open)
+ {
+     for (size_t i = entry->place_count; i < c->place_count; ++i)
+         if (c->places[i].live && !payloads[i])
+@@ -340,7 +342,7 @@ static bool newer_ended(const NLSemanticContext *entry,
+             !payloads[c->occurrences[i].payload_place - 1])
+             return false;
+     for (size_t i = entry->binding_count; i < c->binding_count; ++i)
+-        if (!c->bindings[i].hidden)
++        if (!open && !c->bindings[i].hidden)
+             return false;
+     /* An unused result can stay behind when nothing depends on it. */
+     for (size_t i = entry->value_count; i < c->value_count; ++i) {
+@@ -380,6 +382,40 @@ static bool same_occurrence(const Pairing *p, NLOccurrenceId id)
+            a->variant == b->variant;
+ }
+ 
++/* Names of this block that are still in scope have been used up in both. */
++static bool used_up(const NLSemanticContext *c, const NLBindingEntry *b)
++{
++    const NLSemanticPlaceView *const place = &c->places[b->view.place - 1];
++    return b->view.availability == NL_CONSUMED &&
++           (!place->live ||
++            (!place->current_value && !place->governing_domain &&
++             !place->placement.region && !place->payload_occurrence)) &&
++           unobserved(c, b->view.place, true);
++}
++
++static bool same_open(Pairing *p)
++{
++    size_t i = p->entry->binding_count, j = i;
++    for (;; ++i, ++j) {
++        while (i < p->a->binding_count && p->a->bindings[i].hidden)
++            ++i;
++        while (j < p->b->binding_count && p->b->bindings[j].hidden)
++            ++j;
++        const bool ends[] = {i == p->a->binding_count,
++                             j == p->b->binding_count};
++        if (ends[0] || ends[1])
++            return ends[0] && ends[1];
++        const NLBindingEntry *const x = &p->a->bindings[i],
++                                   *const y = &p->b->bindings[j];
++        if (strcmp(x->name, y->name) || !used_up(p->a, x) ||
++            !used_up(p->b, y) || x->view.type != y->view.type ||
++            p->a->places[x->view.place - 1].live !=
++                p->b->places[y->view.place - 1].live ||
++            !paired(p->payloads, x->view.place, y->view.place))
++            return false;
++    }
++}
++
+ static bool same_world(Pairing *p, NLValueId left, NLValueId right)
+ {
+     const NLSemanticContext *const entry = p->entry, *const a = p->a,
+@@ -423,19 +459,21 @@ static bool same_world(Pairing *p, NLValueId left, NLValueId right)
+     for (size_t i = 0; i < entry->occurrence_count; ++i)
+         if (!same_occurrence(p, i + 1))
+             return false;
+-    return newer_ended(entry, a, p->values[0], p->payloads[0]) &&
+-           newer_ended(entry, b, p->values[1], p->payloads[1]);
++    if (p->open && !same_open(p))
++        return false;
++    return newer_ended(entry, a, p->values[0], p->payloads[0], p->open) &&
++           newer_ended(entry, b, p->values[1], p->payloads[1], p->open);
+ }
+ 
+-NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
++static NLCheckStatus compare(const NLSemanticContext *entry,
+                                        const NLSemanticContext *a,
+                                        NLValueId left,
+                                        const NLSemanticContext *b,
+-                                       NLValueId right, bool *same)
++                                       NLValueId right, bool *same, bool open)
+ {
+     *same = false;
+     const NLSemanticContext *const worlds[] = {a, b};
+-    Pairing p = {.entry = entry, .a = a, .b = b};
++    Pairing p = {.entry = entry, .a = a, .b = b, .open = open};
+     NLCheckStatus status = NL_CHECK_OK;
+     for (size_t i = 0; i < 2; ++i) {
+         const NLSemanticContext *const c = worlds[i];
+@@ -469,3 +507,19 @@ done:
+     }
+     return status;
+ }
++
++NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
++                                       const NLSemanticContext *a,
++                                       NLValueId left,
++                                       const NLSemanticContext *b,
++                                       NLValueId right, bool *same)
++{
++    return compare(entry, a, left, b, right, same, false);
++}
++
++NLCheckStatus nl_sem_same_open(const NLSemanticContext *entry,
++                               const NLSemanticContext *a,
++                               const NLSemanticContext *b, bool *same)
++{
++    return compare(entry, a, 0, b, 0, same, true);
++}
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 65e68e6..7ab41c8 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -147,6 +147,7 @@ typedef enum {
+ typedef struct PathCall {
+     const NLSyntaxView *site;
+     const struct PathCall *outer;
++    bool item; /* a block item, not a call */
+ } PathCall;
+ 
+ typedef struct {
+@@ -178,6 +179,18 @@ typedef struct {
+     NLCheckDiagnostic failure;
+ } Paths;
+ 
++#include <stdlib.h>
++static int proto_mode(void)
++{
++    static int m = -1;
++    if (m < 0)
++        m = getenv("NLPROTO") ? atoi(getenv("NLPROTO")) : 0;
++    return m;
++}
++static size_t proto_trials;
++static size_t proto_closed;
++static size_t proto_walks;
++
+ typedef struct Check {
+     Paths *paths;            /* borrowed while one path of a body is checked */
+     bool closing_call;       /* one path of this call stands for the others */
+@@ -453,6 +466,8 @@ static void learn_choice(PathSites *sites, bool at_exit)
+     if (!sites->closing || sites->rounds == PATH_ROUNDS)
+         return;
+     const PathCall *call = sites->call;
++    while (call && at_exit && call->item)
++        call = call->outer;
+     if (call && at_exit)
+         call = call->outer;
+     while (call && path_site(sites, call->site) == SITE_SPLIT)
+@@ -8264,8 +8279,184 @@ static NLCheckedNodeId start_bound_allocation(Check *check,
+                                           .initializer = pending->trial});
+ }
+ 
++/* PROTOTYPE. The items of one block from one that holds a choice up to a
++ * statement: when every path leaves the same behind there, the choice ends. */
++typedef struct {
++    const NLSyntaxNode *last;
++    Paths *outer, first;
++    NLSemanticContext *entry, *end;
++    PathCall call;
++} ItemRange;
++
++static NLCheckedNodeId source_binding(Check *, const NLSyntaxView *);
++static NLCheckedNodeId source_statement(Check *, const NLSyntaxView *);
++
++static bool plain_item(const NLSyntaxView *v)
++{
++    if (v->kind == NL_SYNTAX_BINDING)
++        return nl_syntax_node_view(v->data.binding.initializer)->kind !=
++               NL_SYNTAX_ALLOCATED_TRY;
++    return v->kind == NL_SYNTAX_STATEMENT ||
++           v->kind == NL_SYNTAX_AGGREGATE_BINDING ||
++           v->kind == NL_SYNTAX_MULTI_BINDING;
++}
++
++static bool releases(Check *check, const NLSyntaxView *v)
++{
++    if (v->kind != NL_SYNTAX_STATEMENT)
++        return false;
++    NLSourceView text;
++    return nl_source_view(check->source, v->span, &text) &&
++           memmem(text.bytes, text.length, "deallocate", 10);
++}
++
++static bool item_trial(Check *check, const NLSyntaxNode *from,
++                       const NLSyntaxNode *last, Paths *paths,
++                       NLSemanticContext **first, bool *closed)
++{
++    const NLSourceSpan span = nl_syntax_node_view(from)->span;
++    const NLHCustodyMark mark = nl_h_custody_mark(check->artifact);
++    size_t sites = allocation_sites(check);
++    if (!check->branch_budget)
++        check->branch_budget = &check->branch_steps;
++    if (!check->body_budget)
++        check->body_budget = &check->body_steps;
++    Check branch = *check;
++    branch.paths = paths;
++    branch.normal_integer_guard = NULL;
++    branch.allocation_budget = &sites;
++    branch.context = NULL;
++    branch.artifact = calloc(1, sizeof(*branch.artifact));
++    *closed = false;
++    ++proto_trials;
++    NLCheckStatus status =
++        branch.artifact ? NL_CHECK_OK : NL_CHECK_OUT_OF_MEMORY;
++    if (status == NL_CHECK_OK)
++        status = nl_sem_clone(check->context, &branch.context);
++    if (status != NL_CHECK_OK) {
++        free(branch.artifact);
++        return host(check, status, span);
++    }
++    *branch.artifact =
++        (NLCheckedFragment){.source = check->source,
++                            .context = branch.context,
++                            .destroy_context = nl_semantic_destroy};
++    status = nl_h_custody_attach(check->artifact, branch.artifact);
++    if (status == NL_CHECK_OK) {
++        bool passed = true;
++        for (const NLSyntaxNode *i = from; passed;
++             i = nl_syntax_next_argument(i)) {
++            const NLSyntaxView *const v = nl_syntax_node_view(i);
++            const NLCheckedNodeId id = v->kind == NL_SYNTAX_STATEMENT
++                                           ? source_statement(&branch, v)
++                                           : source_binding(&branch, v);
++            branch.block_previous = id;
++            passed = id && branch.status == NL_CHECK_OK && !branch.terminated &&
++                     !branch.custody_pending && !branch.bound_allocation;
++            if (i == last)
++                break;
++        }
++        if (branch.status == NL_CHECK_OUT_OF_MEMORY)
++            status = branch.status;
++        else if (passed && !paths->limited && !paths->sites->changed &&
++                 !nl_control_exits_count(branch.artifact->exits) &&
++                 !nl_control_exits_count(branch.artifact->loop_returns)) {
++            if (*first) {
++                status = nl_sem_same_open(check->context, *first,
++                                          branch.context, closed);
++                if (proto_mode() == 2)
++                    *closed = true;
++            } else {
++                status = nl_sem_clone(branch.context, first);
++                *closed = status == NL_CHECK_OK;
++            }
++        }
++    }
++    nl_h_custody_discard(check->artifact, branch.artifact, &mark);
++    return host(check, status, span);
++}
++
++/* Find the first statement after which nothing tells the paths apart. */
++static bool open_range(Check *check, const NLSyntaxNode *item, ItemRange *range)
++{
++    PathSites *const sites = check->paths->sites;
++    const NLSourceSpan span = nl_syntax_node_view(item)->span;
++    for (const NLSyntaxNode *j = item; j; j = nl_syntax_next_argument(j)) {
++        const NLSyntaxView *const v = nl_syntax_node_view(j);
++        if (!plain_item(v))
++            break;
++        if (v->kind != NL_SYNTAX_STATEMENT ||
++            (proto_mode() == 2 && !releases(check, v)))
++            continue;
++        Paths paths = {.sites = sites, .impossible = check->paths->impossible};
++        bool closed = false;
++        nl_semantic_destroy(range->end);
++        range->end = NULL;
++        for (size_t worlds = 1;; ++worlds) {
++            if (++sites->trials > PATH_TRIALS) {
++                check->paths->limited = true;
++                fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++                     "CONTROL-PATH-LIMIT",
++                     "too many paths of single calls are checked");
++                return false;
++            }
++            if (!item_trial(check, item, j, &paths, &range->end, &closed))
++                return false;
++            if (worlds == 1)
++                range->first = paths;
++            if (!closed || worlds == PATH_WORLDS || !next_path(&paths))
++                break;
++            paths.used = 0;
++            paths.impossible = check->paths->impossible;
++            closed = false;
++        }
++        if (sites->changed || check->status != NL_CHECK_OK)
++            return check->status == NL_CHECK_OK;
++        if (!closed)
++            continue;
++        if (!host(check, nl_sem_clone(check->context, &range->entry), span))
++            return false;
++        range->last = j;
++        range->first.used = 0;
++        range->first.impossible = check->paths->impossible;
++        range->outer = check->paths;
++        check->paths = &range->first;
++        ++proto_closed;
++        return true;
++    }
++    if (sites->rounds < PATH_ROUNDS)
++        learn_site(sites, nl_syntax_node_view(item), SITE_SPLIT);
++    else
++        check->paths->limited = true;
++    return true;
++}
++
++static bool close_range(Check *check, ItemRange *range, NLSourceSpan span)
++{
++    const Paths first = range->first;
++    bool same = false;
++    check->paths = range->outer;
++    range->last = NULL;
++    if (!host(check,
++              nl_sem_same_open(range->entry, range->end, check->context, &same),
++              span))
++        return false;
++    nl_semantic_destroy(range->entry);
++    nl_semantic_destroy(range->end);
++    range->entry = range->end = NULL;
++    same |= proto_mode() == 2;
++    if (!same || first.limited || first.used != first.known) {
++        check->paths->limited = true;
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++             "CONTROL-PATH-LIMIT", "a repeated item ends differently");
++        return false;
++    }
++    return true;
++}
++
+ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+ {
++    ItemRange range = {0};
+     NLSemanticContext *c = check->context;
+     const size_t previous_floor = check->binding_floor;
+     const NLSyntaxView *saved_block = check->current_block;
+@@ -8341,6 +8532,18 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+         const size_t exits = nl_control_exits_count(check->artifact->exits);
+         const size_t loop_returns =
+             nl_control_exits_count(check->artifact->loop_returns);
++        PathCall active = {.site = v, .item = true};
++        Paths *const paths = open_paths(check);
++        const bool ranged = proto_mode() && paths && plain_item(v) &&
++                            check->in_function_body && !check->bound_allocation;
++        if (ranged) {
++            active.outer = paths->sites->call;
++            paths->sites->call = &active;
++            if (!range.last && !paths->sites->changed && !check->owner_choice &&
++                path_site(paths->sites, v) == SITE_CLOSED &&
++                !open_range(check, item, &range))
++                goto cleanup;
++        }
+         const NLCheckedNodeId child =
+             starts_trial && pending.match
+                 ? start_bound_allocation(check, &pending, v)
+@@ -8352,8 +8555,12 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+         check->ptr_value_demand = saved_demand;
+         check->integer_guard_item = NULL;
+         check->normal_integer_guard = NULL;
++        if (ranged)
++            paths->sites->call = active.outer;
+         if (child == 0)
+             goto cleanup;
++        if (range.last == item && !close_range(check, &range, v->span))
++            goto cleanup;
+         if (check->bound_allocation &&
+             (check->terminated ||
+              exits != nl_control_exits_count(check->artifact->exits) ||
+@@ -8437,6 +8644,10 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+         view(check, id)->returned = check->returned;
+     }
+ cleanup:
++    if (range.last)
++        check->paths = range.outer;
++    nl_semantic_destroy(range.entry);
++    nl_semantic_destroy(range.end);
+     if (check->status == NL_CHECK_OK && check->bound_allocation == &pending)
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
+              "ALLOCATED-LIVE-OUTCOME",
+@@ -20601,7 +20812,11 @@ static NLCheckStatus check_fragment_paths(LoopRoutes *routes,
+                                             &artifact, &walk.diagnostic, entry);
+         nl_checked_destroy(artifact);
+         nl_semantic_destroy(world);
++        ++proto_walks;
+     } while (another_path(&walk, &joined, &worlds));
++    if (getenv("NLSTAT"))
++        fprintf(stderr, "STAT walks=%zu trials=%zu closed=%zu rounds=%zu\n",
++                proto_walks, proto_trials, proto_closed, sites.rounds);
+     if (walk.status == NL_CHECK_OK) {
+         paths = (Paths){.sites = &sites};
+         walk.status = check_fragment_by(routes, walk.paths, context, tree, out,
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index d68b229..45c2246 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -418,6 +418,9 @@ NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
+                                        NLValueId left,
+                                        const NLSemanticContext *b,
+                                        NLValueId right, bool *same);
++NLCheckStatus nl_sem_same_open(const NLSemanticContext *entry,
++                               const NLSemanticContext *a,
++                               const NLSemanticContext *b, bool *same);
+ NLCheckStatus nl_sem_compound(NLSemanticContext *, NLSemanticTypeKind, NLTypeId,
+                               NLAccessSyntax, bool, NLTypeId *);
+ NLCheckStatus nl_sem_new_value(NLSemanticContext *, NLSemanticValueView,
