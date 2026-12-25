@@ -29,7 +29,7 @@ class World:
         if not s.live[h[0]][0]: raise Hole("double release")
         s.live[h[0]][0] = False
 
-def trace(rng, off, future):
+def trace(rng, off, future, focus=False, coarse=False):
     w = World(); stat = collections.Counter()
     LIM = 16                                    # pretend object-size limit
     def alloc(big=False):
@@ -51,7 +51,7 @@ def trace(rng, off, future):
         return p[0] == q[0] or (loose and "future:callee-alias" not in off)
     def spans(f): return [s for g in ([f] if f["param"] else frames) for s in g["spans"]]
     for _ in range(rng.randint(8, 26)):
-        f = frames[-1]; op = rng.choice(["loan","loan","call","pop","spanA","spanW","use","use","use",
+        f = frames[-1]; op = rng.choice(["loan","call","call","pop","spanA","spanA","use","use","rep","rep","alloc"] if focus else ["loan","loan","call","pop","spanA","spanW","use","use","use",
               "put","put","rep","rep","swap","move","alloc","release","big","append","append","pspan","puse","puse","fill","wat","wat","wat","rat","setf","resize"])
         if op == "loan" and not f["param"]:
             k = rng.choice("xy")
@@ -61,6 +61,7 @@ def trace(rng, off, future):
             eff = {e for e in "AW" if rng.random() < .5} & f["effects"] if future else set()
             pas = rng.sample(spans(f), min(len(spans(f)), rng.randint(0, 1)))
             bad = any(may((a[1], e), s[1]) for a in args for e in eff for s in spans(f))
+            if coarse: bad = bool(eff and spans(f))        # any live range from any HeapArray blocks it
             if bad and "future:caller-check" not in off: continue
             frames.append(dict(refs=[(a[0], ("p", len(frames), i)) for i, a in enumerate(args)], effects=eff, lent=[], param=True,
                                spans=[(h, (("s", len(frames)), p[1])) for h, p in pas])); stat["call"] += 1
@@ -85,7 +86,9 @@ def trace(rng, off, future):
             elif not future or fld not in f["effects"]: continue
             else:
                 place = (r[1], fld)
-                if any(may(place, p) for _h, p in spans(f)): continue
+                if coarse and "future:callee-alias" not in off:
+                    if spans(f): continue
+                elif any(may(place, p) for _h, p in spans(f)): continue
             old = st[r[0]][fld]; st[r[0]][fld] = owners.pop(); stat["replace"] += 1
             if old: w.free(old)
         elif op == "swap" and "no-replace" in off and len(f["refs"]) > 1:
@@ -148,11 +151,14 @@ def trace(rng, off, future):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("-n", type=int, default=40000)
+    ap.add_argument("--focus", action="store_true", help="only the operations around replace and calls")
+    ap.add_argument("--coarse", action="store_true", help="replace needs that no range from any HeapArray is live")
     a = ap.parse_args()
-    for future in (False, True):
-        for off in [None] + [r for r in RULES if r.startswith("future") <= future]:
+    for future in ((True,) if a.focus else (False, True)):
+        for off in [None] + [r for r in RULES if r.startswith("future") <= future and
+                             (not a.focus or r.startswith("future") or r in ("no-replace", "lent-local", "span-scope"))]:
             holes = collections.Counter(); tot = collections.Counter()
             for seed in range(a.n):
-                try: tot += trace(random.Random(seed), {off} if off else set(), future)
+                try: tot += trace(random.Random(seed), {off} if off else set(), future, a.focus, a.coarse)
                 except Hole as e: holes[str(e)] += 1
             print("replace-with-dependency-check" if future else "proposal", "| off:", off, "| holes:", sum(holes.values()), dict(holes), dict(tot) if not off else "")
