@@ -2,6 +2,12 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## PR 2505（範囲の引数）は可（2026-12-25）
+
+- `add807da` を可と判定した（#2495）。mergeの前に負例2つ（`first-only`、`start-zero`）を足すよう頼んだ。断られる正しい例は2つ（長さ0の配列、要素の `ref` と `Option` の範囲を一緒に渡す形）。
+- 道具：`f2495/alias.py` と `f2495/span-review/`。
+- **次：「関係を運ぶ」候補（#2493）を、2504・2505 と合わせた差分で審査する。** `arm-leak/mutants.sh` の5つと、`span-review` の弱め方で。未使用の種：`alias.py` は 70000〜、`arm2.py` は 100000〜、`rel.py` は 70000〜。
+
 ## 最優先 · mainの誤受理（#2493、2026-12-25）
 
 - main `5c5ecc33`／`5aaca263` は範囲外を読むプログラムを受理する（第9回の PR 2500 から）。原因は `integer_guard.c` の `linear_inquiry` が、使う所で必ず計算したとは限らない値の定義と範囲を、全体の事実へ足すこと。点検の表は #2495 issuecomment-8053630971。
