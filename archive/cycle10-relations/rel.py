@@ -57,7 +57,7 @@ put('join_room_small_guarded','room','join','通る','表4（どちらの辺で�
 put('join_room_small_guarded_BAD','room','join','','',prog('','let v = if (off <= usize(4)) { usize(5) } else { usize(8) - off }; '+I))
 put('join_room_unguarded_BAD','room','join','','',prog('','let v = if (c) { usize(8) - off } else { usize(0) }; read(element(s, off + i))'))
 W='let v = if (off <= usize(8)) { usize(8) - off } else { usize(0) }; '
-put('inner_room','room','inner','断ってよい','確認が片方の腕の中だけ。0の辺では off <= 8 が言えない。i < v がその辺を除く',prog('',W+I,None))
+put('inner_room','room','inner','正しいが条件外','確認が片方の腕の中だけ。0の辺では off <= 8 が言えない。i < v がその辺を除く',prog('',W+I,None))
 put('inner_room_BAD','room','inner','','',prog('',W+G('i <= v','read(element(s, off + i))'),None))
 put('inner_count_BAD','count','inner','','',prog('',W+Q,None))
 put('inner_room_one_BAD','room','inner','','',prog('',W.replace('usize(0)','usize(1)')+I,None))
