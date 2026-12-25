@@ -6,7 +6,7 @@
 
 | 試料 | 固定した人と時点 | 結果（候補 `ba224ea3`） |
 | --- | --- | --- |
-| 独立原本37件（#2519） | R。13:13:45Z、候補の公開（13:17:31Z）より前。SHA-256で固定 | [基線](https://github.com/wakairo/NewLang_Compiler/issues/2519#issuecomment-8067243502) 正例0/23 → [候補](https://github.com/wakairo/NewLang_Compiler/issues/2519#issuecomment-8078482168) 19/23、止まるべき呼出し5/5件、誤受理0。原本の公開は依頼中で、場所は #2519 に書く |
+| 独立原本37件（#2519） | R。13:13:45Z、候補の公開（13:17:31Z）より前。SHA-256で固定 | [基線](https://github.com/wakairo/NewLang_Compiler/issues/2519#issuecomment-8067243502) 正例0/23 → [候補](https://github.com/wakairo/NewLang_Compiler/issues/2519#issuecomment-8078482168) 19/23、止まるべき呼出し5/5件、誤受理0。[原本と期待値](https://github.com/wakairo/NewLang_Evidence/tree/7291b2539cbbbcb3ddda5a6b1aad71c9b08707d2/archive/cycle12-r-originals)は公開済みで、85ファイルのSHA-256は固定時の値と一致。**もう隠した試料としては使えない** |
 | 入口149宣言・2,082対、くり返し1,355対（#2517） | T。候補より先。半分は非公開 | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2517#issuecomment-8069974618) 誤受理0、mainからの減少0 |
 | `copy_elements` 347対 | T。候補の後、流す前に、仕様の文だけから作って固定 | 同上。347対とも正誤を見分けた |
 | くり返し `loops.py` 1,425本と基準（#2516） | F。候補より先 | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2516#issuecomment-8069321359) 危険な1,058本を全部断り、正しい247本を受理 |
