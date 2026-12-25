@@ -28,6 +28,23 @@
 3. **並行する欠陥の例は、自分の新しい形に書き換えて流す。** #2504 の3つの漏れは、範囲の引数でも全部起きた。
 4. 残り：配列まるごとの store、範囲の要素のfieldの ref、行への store、`Option<Array>`。
 
+## #2489 分解で受け取る名前を変える形（2026-12-24、第10回の準備、採用前の記録）
+
+候補は Compiler Draft [#2501](https://github.com/wakairo/NewLang_Compiler/pull/2501) の `d0791cc0`。結果は [#2489](https://github.com/wakairo/NewLang_Compiler/issues/2489#issuecomment-8049243540) 、道具は NewLang_Evidence の branch `claude/project-thread-31rtar` の `p2489/`。第9回の締めには入れない。
+
+1. **断っていた構文を受理するときは、C単体試験の「断る例」を先に探す。** 既存の .nl は1件も変わらなかったが、`p5_parser.unit` が落ち、最初の候補のCIを止めた。
+2. **構文の追加は、既存の全例を新しい形へ書き換えて、生成Cまで比べるのが速くて広い。** 2,152件が約5秒で終わる。
+3. **壊した版が1つ生き残ったら、別の道がある。** 適用型のmainには決まった形だけの道があり、その形の例を足すまで気付けなかった。
+
+## #2493 片付いた呼出しの選択を経路に数えない（2026-12-24、採用前の記録）
+
+候補は `c9bf65c5`（統合は [#2500](https://github.com/wakairo/NewLang_Compiler/pull/2500) ）。数字、表から変えた点、残件は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8048200236) 、道具は NewLang_Evidence の branch `claude/project-thread-31rtar` の `p2493/`。
+
+1. **測定用の例1つで合格にしない。** Tの `call/closed` は初版で通ったが、呼ぶ側のリストを元へ戻す普通の形は5回で止まった。自分で残す試験を書いて初めて分かった。
+2. **高い費用の処理は、今までの方法で足りないときだけ動かす。** 初版は、通っていた深い入れ子を11倍遅くした。順番を替えただけで、時間も判定も元と同じになった。
+3. **検査を1つずつ外した版を、公開前に作る。** 外しても試験が気付かない比較（リンク先）があった。経路の上限を越えた後だけ動く処理では、誤りを「後で調べる経路」に置かないと届かない。
+4. **branchの先端を他のTrackが見る。** 候補の投稿より先に、審査と統合が進んだ。候補になった時点で、先にSHAだけを書く。
+
 ## #2492 確かめた範囲を使い道まで運ぶ（2026-12-24、採用前の記録）
 
 候補は Compiler Draft [#2498](https://github.com/wakairo/NewLang_Compiler/pull/2498) の `0016445f`。数字、予測の答え合わせ、残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8046638209) 、道具と #2493 との結び目は [Evidence p2492](https://github.com/wakairo/NewLang_Evidence/tree/1f7fbad52eda8b46b4d4a9a7832aece051c019f0/p2492) 。
@@ -376,3 +393,18 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - 所見ごとに最初の失敗層と短い根拠を残す。「意味論上必要な条件の漏れ」「既存契約の解釈」「独立な機能間の干渉」「試験・観測」のどれが関わったかを記録する。#2294 の正常合流と早期 Return 再検査は値の事実の再計算も論点だった。次回は初版前の検出、独立審査で初めて出た所見、固定公開版・修復巡数、production 差分を確認する。干渉が反復する箇所は設計改善の候補にする。採否は現行仕様と凍結済みの能力・安全性で判断する。[合流の実測](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7757754212) · [再検査の実測](https://github.com/wakairo/NewLang_Compiler/issues/2290#issuecomment-7758607967) · [C の着手時裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-7755896898)
 - 行5を扱う場合は、初期値と到達可能なすべての `Continue` で同じ header の事実を保てることを先に検証する。既存の責務をその契約で代替できる範囲を実測し、`ordinary_scalar` の退役範囲を判断する。[行5の B 評価](https://github.com/wakairo/NewLang_Compiler/issues/2291#issuecomment-7755975137)
 - HANDOFF／STOP を区切りに、P が所有する使い終えた worktree・clone・ビルド生成物を棚卸しする。原証拠は Evidence で復元照合してから不要なローカルコピーを整理し、空き容量と inode を確認する。[ディスク運用方針](https://github.com/wakairo/NewLang_Compiler/blob/c6ff814902310d1c22f786c1105f7122059e8738/docs/NewLang_Evidence_Archive_and_Codex_Cloud_Disk_Policy.md)
+
+## #2476：積型を返す関数の内部エラー（PR #2499、2026-12-24）
+
+- PR #2497（解放のregionの照合、終了コード3と4の区別）は main `19ef2688` に入った。
+- `P3-INTERNAL` の原因は2つ。Copyの記録（`copy_body.c`）が対象外の積の束縛まで取り込んでいたことと、封印した結果の値に呼出し側の `retain_integer_proof` が事実を後から足していたこと。
+- **封印した後に同じ値をもう一度記録しても、内容が変わらないこと**が要る。`main` の結果はちょうどこの順になる。値の事実を増やすときは、2回記録して同じになるかを見る。
+- 1つ直して同じ診断が残ったら、別の原因を疑う。今回は、表示の `error(internal)` と `error(precision)` の違いが手がかりになった。
+- 専用の経路の周りは、fieldの数と型、返す型、置き場所の小さな総当たり（約2千形、数秒）で洗える。道具は Evidence の branch `claude/project-thread-90ny58` の `p2476/product-results/`。
+- `main` が `u8` などを返すプログラムは、CHECKは受理し、生成は未対応（4）。以前からの制限。
+
+## #2476：確保の選択を続けたときの時間（第10回、2026-12-25）
+
+- PR #2499 の中身は統合版 #2500 で main `5c5ecc33` に入った。旧経路の11件は第11回のサブの候補で、第10回は測定だけ。
+- 11件の試作（Evidence `p2476/before-cycle9/owner-exit-probe.patch`）は `5c5ecc33` にもそのまま当たる。ただし同じ関数の中で選択を続けると道が倍々に増え、5つ目で断られる。1つの関数に閉じ込めて呼ぶ形は増えない。先に、解放した所で選択を終わらせる方法を試す。
+- 未修正の内部エラー：確保の選択から解放までを関数に入れて `main` から呼ぶと、main で `P3-INTERNAL`（`p2476/choices/helper-internal.nl`）。封印した呼出しの記録（`call_nodes_valid`）と、増えた `main` の記録の食い違いと見ている。
