@@ -2,6 +2,13 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
+## 引き継ぎ（2026-12-25、#2520 の3：C相当まで削れるか）
+
+- **添字と計算は `assert` と `--contracts=assume` で、確認の無いCと同じ速さになる。** 足りないのは、約束を場所ごとに選ぶ書き方と、埋めない確保。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2520#issuecomment-8067275075) · [例と道具](https://github.com/wakairo/NewLang_Evidence/tree/2469e8a4875c972f442d984c1a602cdd537ed6f0/b2520)
+- 確認を残した `loop` は、ベクトル化が止まって9〜30倍遅い例がある。逆に、確認を消すとClangで遅くなる例もある（Cでも同じ）。
+- 生成Cは32ビットの割り算を64ビットで行う（GCCで約1.67倍）。仕様ではなく出力の問題。
+- 教訓：確保の比較では、C版も `malloc` を `volatile` の関数ポインタで呼ぶ。直接呼ぶとコンパイラが確保ごと消し、差が数百倍に見えた。小さな個数の1〜3割の差は、同じ組み方のCを足して切り分ける。
+
 ## 引き継ぎ（2026-12-24、#2480 動的に伸び縮みするリスト）
 
 - **`loop` の検査は「この値は、この集合の生きたノードを指す」だけで済んだ。** 小さな検査器でVのS1〜S4と変更3種が全件一致。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2480#issuecomment-8023258944) · [試作](https://github.com/wakairo/NewLang_Evidence/tree/c89eee13100adf50b5b29fcec7a6948d4524358a/b2480)
