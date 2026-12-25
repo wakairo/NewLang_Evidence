@@ -4,7 +4,9 @@
 
 ## 引き継ぎ（2026-12-25 UTC、第10回）
 
-- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 候補 PR #2505（`add807da`）の[測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8054414845) まで済み。原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。SHAがまた変わったら `v2496/cycle10/candidate/` の `adler32.txt` と183行を流し直す。
+- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）は締めた：** main `077e340f` に入った PR #2505（最後に測ったのは `646175cd`、[記録](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8055717430) ）で、原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。残るのは、オーナーが始める読解の予備だけ。
+  - **第11回の見積もり（[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8056378049) 、未測定）：** バッファの最小形で8→10（z32、z39）。「改善」に一番近いのは z32。**候補が出る前に、写す関数を行数に含めるかと、入れる誤りの一覧を固定する。**
+  - 教訓：「この書き方はできない」と書く前に、確認を足した形も試す。`adler32` で、できないと書いて訂正した。
   - 統合版 `cd2a31ab` でも[変わった行は0](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8055502361) 。「繰り返す1行を関数に出せない」は誤りと訂正した。関数の中で確かめ直せば通る（`step.nl`、84行、多くは1.05〜1.25倍）。
   - [`adler32` の契約](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053113996) と[数え方](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/cycle10/adler32/CONTRACT.md) は固定済み。`adler32.nl` を変えずに全部の長さで通れば8/40、一部だけなら7のまま。`compare.sh` でzlibと比べ、`neg/` の8つが断られることも見る。
   - [40関数の表](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053161704) ：提言の12と15は、照合すると10と11。バッファの次は `struct` の中の配列が一番増える（12）。候補が出たら `cycle10/table/` の `caps.txt` と `fns.txt` を作り直す。
