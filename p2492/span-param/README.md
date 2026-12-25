@@ -1,9 +1,9 @@
-# span の引数の試作（途中、2026-12-24。第10回の準備）
+# span の引数の道具（#2492、第10回）
 
-第9回には入れない。基点は PR #2500 の `6ecb120c`。`git apply span.patch` で当てる。
+実装と試験は Compiler の `tests/p2492/span_parameters.py`。途中の試作の patch は commit `371a8553` にある。
 
-- **動く**: `span<mode,T>` の引数。`examples/` の two、weak、relay、er、ew は実行まで通り、alias、alias2、effect、out、ret、field、nested、optel、loan は拒否される。
-- **重なりの対**: `spanarg-guard.py` は Track F の `f2495/spanarg.py` に `GUARD=1`（本体の先頭で長さを確かめる）を足したもの。`FORM=new GUARD=1 COMPILER=… python3 spanarg-guard.py`。同じ場所の `lib.py` が要る。壊した例の受理は0。正しい例のうち5つ（elem-ref、elem-write、whole-array、field-ref、nested-row）は通らない。`FORM=now` でも同じ5つが通らない。`FORM=now` は試作のcompilerで流した結果で、元のcompilerとの比較はしていない。
-- **途中**: `Option<span<mode,T>>`。型、`None`／`Some`、`match`、C17の出力まで書いた。`op`（`None` の呼出しの後の P8-EXIT-DEPENDENCY）と `none`（`Some` の腕の SPAN-ELEMENT-BOUNDS）はまだ拒否される。
-- **条件2の読み方が未決**: `ref` の引数と span の重なりは、本体1回の検査でなく、実際の値での呼出しごとの検査で見る。Cの条件の文は本体の中でも求めている。
-- **まだ無い**: 仕様の文、CTest、ASan、前後比較、乱数、速さの測定。
+- `spanfuzz.py`：範囲を1〜3個受け取る関数の乱数（`span`、`Option`、配列の `ref`、`subspan`、関数から関数へ、同じ配列と別の配列）。Pythonの評価器が答えと範囲外を決め、受理した例は全部ASan/UBSanで動かして答えを比べる。`python3 spanfuzz.py 0 9000 newlangc`（約1分）。`show 種` でソースを出す。`NATIVE=0` は判定だけ。出力先は `/tmp/w/r`。
+  - 使った種は 0〜9000。危険な例2,943件の受理0、受理1,548件の答えの違い0。
+  - 検出力：`linear_element_range` で範囲の引数の添字を無条件に認める版は、種 0〜3000 の危険な981件のうち904件を受理した。
+- `spanarg-guard.py`：Track F の `f2495/spanarg.py` に `GUARD=1` を足したもの。同じ場所の `lib.py` が要る。
+- `speed.py` と `bench.nl`：最大値、検索、写しを、手で書いた C の `(ptr,len)` と比べる。`newlangc bench.nl > /tmp/sp.c` の `main` を `pank_main` に変えてから流す。

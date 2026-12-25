@@ -1,0 +1,4 @@
+fn sum(s: span<read,u32>) -> u32 { loop (i = usize(0), t = u32(0)) { if (i < len(s)) { let v = read(element(s, i)); let m = if (v > t) { v } else { t }; continue(i + usize(1), m); } else { return t; } } }
+fn find(s: span<read,u8>, x: u8) -> usize { loop (i = usize(0)) { if (i < len(s)) { if (read(element(s, i)) == x) { return i; } else { continue(i + usize(1)); } } else { return len(s); } } }
+fn copy(d: span<write,u8>, s: span<read,u8>) -> usize { loop (i = usize(0)) { if (i < len(s)) { if (i < len(d)) { let x = read(element(s, i)); store(element(d, i), x); continue(i + usize(1)); } else { return i; } } else { return i; } } }
+fn main() -> unit { let a = Array<u32,2>{u32(1),u32(2)}; let b = Array<u8,2>{u8(1),u8(2)}; let x = loan_read(a) { |r| sum(array_span(r)) }; let y = loan_read(b) { |r| find(array_span(r), u8(3)) }; let c = Array<u8,2>{u8(1),u8(2)}; let z = loan_write(c) { |w| loan_read(b) { |r| copy(array_span(w), array_span(r)) } }; unit }
