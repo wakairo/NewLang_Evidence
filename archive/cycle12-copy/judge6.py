@@ -1,7 +1,10 @@
 """judge6.py: judge5.py with copy_elements (section 25.6a, Evidence af705b8b). No compiler is used.
 
 The two lengths are compared when the call runs ('length'); the values are read before the first write."""
-import judge5
+import os
+import sys
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cycle11-heap-array'))
+import judge5  # noqa: E402
 from judge5 import *  # noqa: F401,F403
 _call, _ex = judge5.Static.call, judge5.Run.ex
 

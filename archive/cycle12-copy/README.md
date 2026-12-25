@@ -13,3 +13,8 @@
 - 流し方: `../cycle11-heap-array/measure6.py` と `../cycle11-loops-fields/uncalled.py`。長さの違いの診断の番号は、候補を見てから足す。
 
 隠した分の束のSHA-256: `99e08e6a410f58dbdac022298ac4c3f6188d75d712361062479cf911c2d45e31`
+
+## 候補の後に足したもの（2026-12-25）
+- `measure6.py` に、候補の診断の番号 `SPAN-COPY-LENGTH`（長さ）と `SPAN-COPY-WRITE`（`read` の範囲へ書く）を足した。
+- `split_main.py`: 「重なり」の63対は、試験の `main` に呼出しが約50回あり、安全な側が経路の数の上限（`P3-RESOURCE-LIMIT`）で断られた。`copy_elements` とは関係が無い。呼出しと `assert` を変えずに、6回ずつ別の関数へ分ける。元の結果も残す。
+- `loop_copy.py`: loopで数えた長さの分を写す形と、loopの中で写す形の5対。

@@ -12,6 +12,8 @@ import sys
 from multiprocessing import Pool
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import judge5  # noqa: E402
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'cycle12-copy'))
+import judge6  # noqa: E402,F401  adds copy_elements to judge5
 
 judge5.DEAD = True
 NL, SEED, N = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
@@ -85,8 +87,11 @@ def work(a):
             C['accepted, not judged: ' + type(e).__name__ + ' ' + str(e)[:30]] += 1
             continue
         C['accepted ' + v['verdict']] += 1
-        if v['verdict'] == 'unsafe' and v['errors'][0]['kind'] != 'assert':  # a failed assert ends the program as the language says
-            bad.append((v['errors'][0]['kind'], v['errors'][0]['line'], t))
+        W = [x for x in v['errors'] if x['kind'] != 'assert']  # a failed assert ends the program as the language says
+        if v['verdict'] == 'unsafe':
+            C['accepted unsafe: ' + ('only a failed assert' if not W else 'WRONG')] += 1
+        if W:
+            bad.append((W[0]['kind'], W[0]['line'], t))
     return C, bad
 
 

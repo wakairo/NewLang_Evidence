@@ -22,6 +22,8 @@ import measure as m9  # noqa: E402  the same runs of check, C17, -O2, ASan/UBSan
 m9.TARGET['read-only'] = {'P3-TYPE-MISMATCH'}
 m9.TARGET['loan-conflict'] = {'P3-REF-CONFLICT'}  # the code of the candidate e77ffc07; it was an empty set when the pairs were fixed
 # A request just under PTRDIFF_MAX is legal and fails at run time. ASan ends the program there unless it is told to return null, as calloc does.
+m9.TARGET['read-only'] |= {'SPAN-COPY-WRITE'}
+m9.TARGET['length'] = {'SPAN-COPY-LENGTH'}  # copy_elements (#2517)
 m9.TARGET['use-after-move'] = m9.TARGET['use-after-move'] | {'FIELD-STALE-BASE'}  # the same check, for t@data after t was moved
 m9.ENV = {'ASAN_OPTIONS': 'allocator_may_return_null=1'}
 
