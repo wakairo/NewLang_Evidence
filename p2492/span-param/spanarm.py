@@ -1,4 +1,5 @@
-"""The span form of p2493/relations/armfuzz.py: the length is that of a span parameter.
+"""The span form of p2493/relations/armfuzz.py: the length is that of a span parameter,
+and `last` is one less. LOOP=1 makes only loops that can leave before their body ends.
 Random programs whose arms, loops, matches and helpers check and compute values of their own
 before they join. A fact that holds only on one path must not reach the code after it.
 Every accepted program is evaluated here, without the compiler, on many inputs.
@@ -12,6 +13,8 @@ MAX, SIZE = 2**64-1, 6
 class Bad(Exception): pass
 class Stop(Exception): pass
 class Leave(Exception): pass
+class Left(Exception): pass
+RESULT = __import__("os").environ.get("LOOP")   # programs about a loop that can leave before its body ends
 class G:
     def __init__(g, r): g.r = r; g.k = 0; g.fns = []
     def new(g, p): g.k += 1; return f'{p}{g.k}'
@@ -55,9 +58,29 @@ class G:
             g.fns.append((f, ps, g.value(ps, depth-1, 'return'))); out.append(('call', x, f, [g.num(e) for _ in ps]))
         else: out.append(('let', x, g.num(e)))
         e.append(x); return out
+    def early(g, e):
+        """A loop that leaves on some paths before the values of its body are made."""
+        x, i, inner, b, near = g.new('n'), g.new('i'), list(e), [], g.r.choice('pqr')
+        for _ in range(g.r.choice([1, 1, 2])):
+            if g.r.random() < .3: b += g.let(inner, 1, 'break')
+            b.append(('left', g.cond(inner), g.num(inner)))
+            k = ('c', g.r.choice([SIZE - 1, SIZE - 1, SIZE, SIZE + 1])); a = ('v', near if g.r.random() < .8 else g.r.choice(inner))
+            b.append(('assert', ('cmp', '<=', a, k)))
+            y, d = g.new('y'), ('-', k, a); q = g.r.random()
+            if q < .6: b.append(('if', y, ('bv', g.r.choice('cd')), ([], d), ([], d if g.r.random() < .7 else g.num(inner))))
+            else: z = g.new('z'); b += [('let', z, d), ('let', y, ('/', ('v', z), ('c', 2)))]
+            inner.append(y)
+        e.append(x); return [('early', x, i, g.r.choice([0, 1, 2]), (b, ('v', inner[-1]) if g.r.random() < .6 else g.num(inner)))], near, x
     def program(g):
         e = ['p', 'q', 'r']; b = []
         if g.r.random() < .7: b.append(('guard', ('cmp', '<=', ('v', 'q'), ('c', SIZE))))
+        if RESULT:
+            if g.r.random() < .3: b += g.let(e, 1, 'return unit')
+            loop, near, x = g.early(e); b += loop
+            if g.r.random() < .4: b.append(('assert', ('cmp', '<=', ('v', near), ('c', SIZE - 1))))
+            b.append(('guard', ('cmp', g.r.choice(['<', '<=', '>']), ('v', x), g.num(e))))
+            b.append(('use', ('v', near)) if g.r.random() < .7 else ('let', g.new('z'), ('-', ('c', SIZE - 1), ('v', near))))
+            return b
         for _ in range(g.r.randint(1, 3)): b += g.let(e, 2, 'return unit')
         for _ in range(g.r.randint(1, 2)):
             if g.r.random() < .25: h = g.new('h'); b.append(('letb', h, g.cond(e), g.value(e, 1, 'return unit')[0], g.check(e), g.value(e, 1, 'return unit')[0], g.check(e))); b.append(('guard', ('bv', h)))
@@ -68,7 +91,7 @@ class G:
             elif q < .85: b.append(('sub', g.new('s'), a, d))
             else: b.append(('use2', a, d))
         return b
-def n(x): return 'len(t)' if x == ('c', SIZE) else f'usize({x[1]})' if x[0] == 'c' else x[1] if x[0] == 'v' else f'{n(x[1])} {x[0]} {n(x[2])}'
+def n(x): return 'len(t)' if x == ('c', SIZE) else 'last' if x == ('c', SIZE - 1) else f'usize({x[1]})' if x[0] == 'c' else x[1] if x[0] == 'v' else f'{n(x[1])} {x[0]} {n(x[2])}'
 def cn(c): return c[1] if c[0] == 'bv' else f'{cn(c[1])} && {cn(c[2])}' if c[0] == 'and' else f'{cn(c[1])} || {cn(c[2])}' if c[0] == 'or' else f'{n(c[2])} {c[1]} {n(c[3])}'
 def vb(v, w=''): return ' '.join(st(t) for t in v[0]) + (' ' if v[0] else '') + (f'break {n(v[1])};' if w else n(v[1]))
 def st(t):
@@ -79,6 +102,8 @@ def st(t):
     if z == 'if': return f'let {t[1]} = if ({cn(t[2])}) {{ {vb(t[3])} }} else {{ {vb(t[4])} }};'
     if z == 'match': return f'let o{t[1]} = if ({cn(t[2])}) {{ Option<usize>::Some({n(t[3])}) }} else {{ Option<usize>::None }}; let {t[1]} = match o{t[1]} {{ Some({t[4]}) => {{ {vb(t[5])} }}, None => {{ {vb(t[6])} }}, }};'
     if z == 'loop': return f'let {t[1]} = loop ({t[2]} = usize(0)) {{ if ({t[2]} < usize({t[3]})) {{ continue({t[2]} + usize(1)); }} else {{ {vb(t[4], 1)} }} }};'
+    if z == 'left': return f'if ({cn(t[1])}) {{ break {n(t[2])}; }} else {{ unit }};'
+    if z == 'early': return f'let {t[1]} = loop ({t[2]} = usize(0)) {{ {vb(t[4], 1)} }};'
     if z == 'call': return f'let {t[1]} = {t[2]}({", ".join(map(n, t[3]))}, c, d, len(t));'
     if z == 'letb': return f'let {t[1]} = if ({cn(t[2])}) {{ {" ".join(map(st, t[3]))} {cn(t[4])} }} else {{ {" ".join(map(st, t[5]))} {cn(t[6])} }};'
     if z == 'sub': return f'let {t[1]} = subspan(t, {n(t[2])}, {n(t[3])});'
@@ -92,7 +117,7 @@ def T(b, i):
     return o + p + 'unit\n'
 def ev(b, v, fns, live):
     def m(x):
-        if x[0] == 'c': return LEN[0] if x[1] == SIZE else x[1]
+        if x[0] == 'c': return LEN[0] if x[1] == SIZE else LEN[0] - 1 if x[1] == SIZE - 1 else x[1]
         if x[0] == 'v': return v[x[1]]
         a, d = m(x[1]), m(x[2])
         if x[0] in '/%' and not d: raise Bad(x)
@@ -122,6 +147,12 @@ def ev(b, v, fns, live):
         elif z == 'loop':
             try: v[t[1]] = val(t[4])
             except Leave: v[t[1]] = 0
+        elif z == 'left':
+            if c(t[1]): raise Left(m(t[2]))
+        elif z == 'early':
+            try: v[t[1]] = val(t[4])
+            except Left as left: v[t[1]] = left.args[0]
+            except Leave: v[t[1]] = 0
         elif z == 'call':
             f, ps, body = fns[t[2]]; w = dict(zip(ps, map(m, t[3])), c=v['c'], d=v['d'])
             def go():
@@ -145,14 +176,14 @@ def check(comp, p):
 def program(i):
     g = G(random.Random(SEED*1000003+i)); b = g.program()
     src = 'fn see(x: u8) -> unit { unit }\n' + ''.join(f'fn {f}({", ".join(a+": usize" for a in ps)}, c: bool, d: bool, len0: usize) -> usize {{ {vb(v).replace("len(t)", "len0")} }}\n' for f, ps, v in g.fns)
-    return src + f'fn f(t: span<read,u8>, p: usize, q: usize, r: usize, c: bool, d: bool) -> unit {{\n{T(b, 1)}}}\nfn main() -> unit {{ unit }}\n', b, {f: (f, ps, v) for f, ps, v in g.fns}
+    return src + f'fn f(t: span<read,u8>, p: usize, q: usize, r: usize, c: bool, d: bool) -> unit {{\n    if (usize(0) < len(t)) {{\n    let last = len(t) - usize(1);\n{T(b, 1)}    }} else {{ unit }}\n}}\nfn main() -> unit {{ unit }}\n', b, {f: (f, ps, v) for f, ps, v in g.fns}
 def one(i):
     src, b, fns = program(i)
     with tempfile.TemporaryDirectory() as d:
         p = pathlib.Path(d, 'x.nl'); p.write_text(src); code, err = check(C, p); old = check(BASE, p)[0] if BASE else None
     wrong, rr, live = None, random.Random(i), set()
     for _ in range(300):
-        LEN[0] = rr.choice([0, 1, 2, 4, 5, 6, 7, 9])
+        LEN[0] = rr.choice([1, 2, 4, 5, 6, 7, 9])
         v = {x: rr.choice([0, 1, 2, 3, 4, 5, 6, 7, 8, MAX]) for x in 'pqr'}; v['c'], v['d'] = rr.random() < .5, rr.random() < .5; s = dict(v)
         try: ev(b, v, fns, live)
         except Bad as e: wrong = (LEN[0], s, e.args[0]); break

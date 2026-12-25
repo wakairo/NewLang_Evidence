@@ -9,6 +9,7 @@
 - `spanrel.py`、`spanarm.py`：#2493 の `relfuzz.py`、`armfuzz.py` の長さを、範囲の引数の `len(t)` に替えた版。`--check` の判定だけで、nativeでは動かさない。`python3 spanrel.py newlangc 12000 5101`、`python3 spanarm.py newlangc 12000 9100`（各約1分）。誤受理は `wrong ACCEPT` の行に出る。
   - `476b753a`：危険な3,002件と8,781件の受理0。
   - 検出力：`spanrel.py` は、和の値の合流で最初の腕だけを見る版（`integer_guard.c` の `possible++ ? joined : answer`）の誤受理を、6,000件で20件見つける。`spanarm.py` は、`linear_evaluated` が辺の上でいつも真を返す版の誤受理を、12,000件で5件見つける。逆の組は、`spanrel.py` が後の版を見つけなかった。
+  - `LOOP=1 python3 spanarm.py …` は、途中で抜けるloopだけを作る（元は #2493 の同じ形）。種31の8,000件で誤受理0。`linear_evaluated` の「loopの本体の値は、loopの後では使わない」を外した版は、5,000件中335件を誤受理する。長さから1を引いた `last` を足したので、種 9100 の例は、上の数を出した commit `b2cbd9d8` の版と同じではない。
 - `spanarg-guard.py`：Track F の `f2495/spanarg.py` に `GUARD=1` を足したもの。同じ場所の `lib.py` が要る。
 - `speed.c` と `bench.nl`：最大値、検索、写しの速さ。`p_` は `add807da` が `bench.nl` から出したC、`c_` は同じ条件の順に手で書いた `(ptr,len)` のC、`d_` は `c_` の写し。3つを交互に301回測り、比の中央値を出す。括弧は同じCどうし（`d_`/`c_`）で、測り方の誤差を示す。最初に出した「最小値の比」の表は、同じ機械語でも1.4倍などの差が出たので使わない。
   - Clang 23.1.3：全部1.04以下。GCC 14 `-O3`：全部1.01以下。
