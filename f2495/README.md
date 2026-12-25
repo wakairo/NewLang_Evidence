@@ -34,3 +34,8 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 - `rel.py`：値どうしの関係を、field・Option・直和・分岐・loop・書換えで運ぶ乱数。`SEC=秒 python3 rel.py 開始 終了 compiler [旧compiler]`。`FORM=span` で範囲の引数の形。使った種：main 0〜8000、試作 20000〜28000。
 - `spanarg-guard.py`：Track Pが足した版（パスだけ直した）。
 - 使ったcompiler：main 相当の `6ecb120c`、Track Pの試作（Evidence `371a8553` の `span.patch`）。
+
+## mainの誤受理の点検（2026-12-25、main `5aaca263`）
+
+- `arm.py`：片方の腕でだけ本当な事実（比較、余り、割り算、値の範囲）を、`if`・`match`・`loop` の `break`・呼出しを通して合流させる乱数。`SEC=秒 python3 arm.py 開始 終了 newlangc…`。使った種：0〜6000、10000〜24000（`match`・`loop`・`subspan` を足す前の版）、30000〜40000（今の版）。
+- `arm-leak/`：mainが誤って受理する例。`p1` はTrack P、残りはTrack F。`trial.patch` は「使う所までに必ず計算した値だけを全体の事実へ足す」条件を試した使い捨ての差分で、採用する直しではない。

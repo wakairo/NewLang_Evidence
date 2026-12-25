@@ -1,0 +1,57 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 37d915d..34b0fc7 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -2657,6 +2657,24 @@ static bool linear_goal(NLIntegerLinear *l, const LinearGoal *goal,
+                              nl_linear_add(out, &form, -1));
+ }
+ 
++/* TRACK F EXPERIMENT: the atom was computed on every path to the use. */
++static bool surely_evaluated(const NLCheckedFragment *use,
++                             const NLCheckedFragment *owner)
++{
++    for (size_t i = 0; owner && i < NL_SEMANTIC_MAX_DEPTH; ++i) {
++        const NLCheckedFragment *f = use;
++        for (size_t j = 0; f && j < NL_SEMANTIC_MAX_DEPTH; ++j) {
++            if (f == owner)
++                return true;
++            f = range_parent(f);
++        }
++        if (range_parent(owner))
++            return false;
++        owner = owner->value_caller;
++    }
++    return false;
++}
++
+ /* The one reader of comparisons between several values on the current path.
+  * CHECK and the C17 replay differ only in how they walk that path. */
+ static bool linear_inquiry(NLIntegerLinear *l, const LinearGoal *wanted,
+@@ -2667,7 +2685,8 @@ static bool linear_inquiry(NLIntegerLinear *l, const LinearGoal *wanted,
+     if (!linear_goal(l, wanted, &goal) || !path.facts(path.context, l))
+         return false;
+     for (size_t i = 0; i < l->atom_count && !l->failed; ++i)
+-        linear_definition(l, i);
++        if (surely_evaluated(wanted->fragment, l->atoms[i].owner))
++            linear_definition(l, i);
+     const NLLinearFact *const facts = linear_strict(l, l->facts);
+     if (l->failed)
+         return false;
+@@ -2678,13 +2697,16 @@ static bool linear_inquiry(NLIntegerLinear *l, const LinearGoal *wanted,
+     }
+     const NLLinearFact *carried = facts;
+     for (size_t i = 0; i < l->atom_count; ++i)
+-        carried = linear_carried(l, i, carried);
++        if (surely_evaluated(wanted->fragment, l->atoms[i].owner))
++            carried = linear_carried(l, i, carried);
+     carried = linear_strict(l, carried);
+     if (l->failed || !linear_proves(l, carried, &goal))
+         return false;
+     if (linear_contradicts(l, carried)) {
+         carried = facts;
+         for (size_t i = 0; i < l->atom_count; ++i) {
++            if (!surely_evaluated(wanted->fragment, l->atoms[i].owner))
++                continue;
+             const NLLinearFact *const more = linear_carried(l, i, carried);
+             if (more != carried && !linear_contradicts(l, more))
+                 carried = more;
