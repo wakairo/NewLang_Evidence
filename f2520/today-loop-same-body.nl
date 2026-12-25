@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>, x: ref<write,usize>) -> u8 { store(x, usize(0)); if (usize(0) < len(s)) { loop (i = usize(0)) { let v = read(element(s, read(x))); store(x, usize(99)); if (i < usize(3)) { continue(i + usize(1)); } else { break v; } } } else { u8(0) } } fn main() -> unit { unit }

@@ -1,0 +1,1 @@
+struct S { d: HeapArray<u8>, n: usize } fn f(a: ref<read,S>, b: ref<write,S>) -> usize { store(b@n, usize(1)); read(a@n) } fn g(s: S) -> S { loan_write(s) { |w| f(w, w); unit }; s } fn main() -> unit { unit }

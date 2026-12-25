@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>, x: ref<write,usize>) -> u8 { store(x, usize(0)); if (usize(0) < len(s)) { let z = u8(1); loan_write(z) { |w| let v = read(element(s, read(x))); store(x, usize(99)); v } } else { u8(0) } } fn main() -> unit { unit }
