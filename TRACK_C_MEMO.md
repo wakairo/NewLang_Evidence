@@ -4,9 +4,9 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-25 JST）
 
-- main は言語実装 [`077e340f`](https://github.com/wakairo/NewLang_Compiler/commit/077e340f36412663fc3f73638d0a68ff152636be)（PR #2505）。全件試験は16件すべて成功（39分47秒。前回は約31分で、延びた原因は未調査）。
-- 10回目のサイクルまで完了。達成・未達・11回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8056469381) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8056462350) 。11回目はオーナーの指示で始める。
-- 11回目の土台：バッファの最小形の文案（[#2491](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8053104261)）、`w@field` の見積もり（[#2493](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8056374851)）、40関数の見積もりと行数の数え方（#2496）、旧経路の11件と内部エラー（#2476）。
+- main は [`4be6b586`](https://github.com/wakairo/NewLang_Compiler/commit/4be6b5865c51e4da9712732defc1b66e1b08cb8e)（PR #2511、`HeapArray`）。全件試験の結果は #2136 の締めの裁定への追記を見る。
+- 11回目のサイクルまで完了。達成・未達・12回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8063756173) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8063747326) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/e678245a33522ccbeb67b53f6f4ee78632600704/archive/cycle11) 。12回目はオーナーの指示で始める。
+- 12回目の土台：くり返しの長さの関係の作りかけ（`p2506/loop-next`、索引から）、CからPankを呼ぶ入口の案（[#2491](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8053152480)）、旧経路の11件（#2476）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
 
 7回目までの詳しい経過と引き継ぎは、[この版より前のメモ](https://github.com/wakairo/NewLang_Evidence/blob/2cdf54543cb439af63d17e5534fb88544627b4ff/TRACK_C_MEMO.md) にある。
@@ -26,6 +26,15 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 今はスクラップアンドビルドもあり得る段階。何が問題で、どう直すとよいかがある程度分かるまでは、ぐちゃぐちゃな応急手当をせず、mainの穴が開いたままでもよい。
 - 締めは、mainの全件試験を待たない（2026-12-25）。裁定に「実行中」と書いて閉じ、合格なら1行追記、失敗なら開き直す。Cが足した条件：結果が出るまで次のmergeはしない。
 - 保全が要るファイルは NewLang_Evidence へ移し、GitHubから復元できる不要なファイルは消す。後回しにしない。
+
+## 11回目のサイクルから（2026-12-25）
+
+- **乱数の件数より、形の種類。** 16万本と904対が0と報告した版に、`loop` を `if` の腕に置くだけの手書き1例で誤受理が出た。採用の前に、差分を読んで「この守りが見ていない置き場所」を手で書く。
+- **負例は `main` を空にしても数える。** 定義は受理され、具体的な呼出しで初めて断られていた例を、「止まった」と数えていた。
+- **CHECKが受理しC17が断るのは、誤受理として数える。** 2回目の証明を1枚目の代わりにしない。
+- **収まらない半分は外して閉じる。** 関係の直しを外し、残りの3つを予定どおり入れた。作りかけと反例を残せば、次の回はそこから始まる。
+- **例のコードは、流してから投稿する。** 確かめていない `assert` の行を2度投稿し、2度とも直した。表を作る時に `tail` で行を落としたことも1度ある。
+- **原因の見立ても、流してから書く。** CHECKとC17の食い違いを設計のせいと公開で書いたが、別の直しのせいだった。
 
 ## 10回目のサイクルから（2026-12-25）
 
