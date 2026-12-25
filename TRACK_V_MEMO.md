@@ -4,7 +4,8 @@
 
 ## 引き継ぎ（2026-12-25 UTC、第10回）
 
-- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 残りは、Track Pの候補（spanの引数の統合版）の測り直し。
+- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 候補 PR #2505（`add807da`）の[測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8054414845) まで済み。原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。SHAが変わったら `v2496/cycle10/candidate/` の `adler32.txt` と183行を流し直す。
+  - 次の壁の候補：関数に「呼ぶ側が満たす条件」を書けず、繰り返す1行を関数に出せない。短く書くと約2倍遅く、速く書くと2.2倍長い。
   - [`adler32` の契約](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053113996) と[数え方](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/cycle10/adler32/CONTRACT.md) は固定済み。`adler32.nl` を変えずに全部の長さで通れば8/40、一部だけなら7のまま。`compare.sh` でzlibと比べ、`neg/` の8つが断られることも見る。
   - [40関数の表](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053161704) ：提言の12と15は、照合すると10と11。バッファの次は `struct` の中の配列が一番増える（12）。候補が出たら `cycle10/table/` の `caps.txt` と `fns.txt` を作り直す。
   - [読解の予備](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053458848) ：準備済み、**未実行。オーナーが自分のPC（WSL）で始める。** [一式](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/reading/pilot/README.md) 。予備の6題材は調整だけに使い、本番は `items_main.py`。結果のファイルが来たら `runs/` をEvidenceに置き、20%の線で判定する。
