@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-26 JST）
 
-- main は [`fb4fdf46`](https://github.com/wakairo/NewLang_Compiler/commit/fb4fdf46786330fbc5faffdc7bafcf24e0b5e110)（PR #2522。CからPankを呼ぶ入口、`copy_elements`、くり返しの関係）。全件試験の結果は、下の締めの裁定への追記を見る。
+- main は [`fb4fdf46`](https://github.com/wakairo/NewLang_Compiler/commit/fb4fdf46786330fbc5faffdc7bafcf24e0b5e110)（PR #2522。CからPankを呼ぶ入口、`copy_elements`、くり返しの関係）。全件試験は16件すべて成功（約41分）。
 - 12回目のサイクルまで完了。達成・未達・13回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8078570337) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8078563891) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/030da183e8cc0fa52e13dcbef9227f14adf1e3c6/archive/cycle12) 。13回目はオーナーの指示で始める。
 - 13回目の土台：確定して未実装の仕様（整数の3つの文、`HeapPrefix`、`unchecked assert`）は #2520。移行の実験の設計と題材は #2518（固定済み、変えない。取り置きは開かない）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
