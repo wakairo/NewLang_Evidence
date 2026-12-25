@@ -54,8 +54,9 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 
 ## 関係を運ぶ候補の審査（2026-12-25、`287614a8`）
 
-- `relation-review/carry.py`：1つの関係 `x = 8 - off` を、写し、fieldの書換え、直和、合流、loop、関数の戻りに混ぜて運ぶ乱数。判定はPython。`SEC= J= python3 carry.py 開始 終了 newlangc…`、終了を開始+1にすると例を表示。使った種 0〜53621、130000〜約135000。
+- `relation-review/carry.py`：1つの関係 `x = 8 - off` を、写し、fieldの書換え、直和、合流、loop、関数の戻りに混ぜて運ぶ乱数。判定はPython。`SEC= J= python3 carry.py 開始 終了 newlangc…`、終了を開始+1にすると例を表示。`FORM=span`（長さが `len(s)`）、`BOX=1`（定数・余り・商を混ぜる）。使った種 0〜53621、130000〜約135000、300000〜約314000、340000〜約353000、400000〜約416000。
 - `relation-review/cp.py`：写した後に元や写しを書き換える23組。
-- `relation-review/mutants.sh`、`detect.py`：守りを弱めた版（`/tmp/r3` が元のworktree）と、乱数の検出力。`arm2.py` と `cp.py` を同じ場所に置いて使う。
+- `relation-review/mutants.sh`、`detect.py`：守りを弱めた版（`/tmp/r4` が元のworktree。`tests-on-mutants.sh` は付いている試験を弱めた版で流す）と、乱数の検出力。`arm2.py` と `cp.py` を同じ場所に置いて使う。
 - `arm-leak/loop_other_break.nl`：危険な例。「loopの本体の値を外で使わない」守りを外した版だけが受理する。乱数ではこの形は出ない。
 - `rep.py` の種 600000〜 も使用。
+- `all.sh` の使った種：300000〜、320000〜（統合版 `476b753a`、`646175cd`）。次は 500000〜。

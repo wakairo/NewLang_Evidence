@@ -3,6 +3,7 @@
 import sys,os,random,time,subprocess,itertools,collections
 from concurrent.futures import ThreadPoolExecutor
 class Out(Exception): pass
+SPAN,BOX=os.environ.get('FORM')=='span',os.environ.get('BOX')
 FN='''struct R { m: usize, l: usize, o: usize }
 sum W { L(usize), N(usize) }
 fn pick(c: bool, x: usize, y: usize) -> usize { if (c) { x } else { y } }
@@ -32,10 +33,17 @@ class G:
         if g.r.random()<.6: v=g.b(); return v,lambda e:e[v]
         x,y=g.u(),g.r.choice(g.U+['i']); return f'{x} <= {y}',lambda e:e[x]<=e[y]
     def leaf(g):   # a value on one edge
+        if BOX and g.r.random()<.6:
+            x=g.u(); k=g.r.randint(0,9); t=g.r.randrange(5)
+            if t==0: return f'usize({k})',lambda e:k
+            if t==1: return f'{x} % usize({k+1})',lambda e:e[x]%(k+1)
+            if t==2: return f'{x} / usize({k+1})',lambda e:e[x]//(k+1)
+            if t==3: return f'pick({"cd"[k%2]}, usize({k}), {x})',lambda e:k if e['cd'[k%2]] else e[x]
+            return f'room(usize({k}), {x})',lambda e:room(k,e[x])
         t=g.r.random(); x,y=g.u(),g.u()
         if t<.5: return x,lambda e:e[x]
         if t<.62: return 'usize(0)',lambda e:0
-        if t<.74: return 'usize(8) - off',lambda e:8-e['off']
+        if t<.74: return ('n' if SPAN else 'usize(8)')+' - off',lambda e:e['n']-e['off']
         if t<.86: return f'if ({x} <= {y}) {{ {x} }} else {{ {y} }}',lambda e:small(e[x],e[y])
         return f'if ({x} <= {y}) {{ {y} - {x} }} else {{ {x} }}',lambda e:e[y]-e[x] if e[x]<=e[y] else e[x]
     def setu(g,v): g.U.append(v); g.last=v
@@ -93,20 +101,23 @@ def gen(seed):
     if g.last is None or g.last=='x0':
         L.append(g.st())
     v=g.last or r.choice(g.U); m=r.random()
-    if m<.6: U,ok=f'if (i < {v}) {{ read(element(s, off + i)) }} else {{ u8(0) }}',lambda e:not e['i']<e[v] or e['off']+e['i']<8
-    elif m<.8: U,ok=f'let q = subspan(s, off, {v}); u8(0)',lambda e:e['off']+e[v]<=8
-    else: U,ok=f'let z = usize(8) - {v}; u8(0)',lambda e:e[v]<=8
-    src=FN+'fn f(a: ref<read,Array<u8,8>>, off: usize, i: usize, w: usize, c: bool, d: bool) -> u8 {\n let s = array_span(a); if (off <= usize(8)) { unit } else { return u8(0); }; if (w <= usize(9)) { unit } else { return u8(0); };\n let x0 = usize(8) - off;\n '+'\n '.join(t for t,_ in L)+f'\n {U}\n}}\nfn main() -> unit {{ unit }}\n'
+    if m<.6: U,ok=f'if (i < {v}) {{ read(element(s, off + i)) }} else {{ u8(0) }}',lambda e:not e['i']<e[v] or e['off']+e['i']<e['n']
+    elif m<.8: U,ok=f'let q = subspan(s, off, {v}); u8(0)',lambda e:e['off']+e[v]<=e['n']
+    else: U,ok=f'let z = {"n" if SPAN else "usize(8)"} - {v}; u8(0)',lambda e:e[v]<=e['n']
+    N='n' if SPAN else 'usize(8)'
+    head='fn f(s: span<read,u8>, off: usize, i: usize, w: usize, c: bool, d: bool) -> u8 {\n let n = len(s);' if SPAN else 'fn f(a: ref<read,Array<u8,8>>, off: usize, i: usize, w: usize, c: bool, d: bool) -> u8 {\n let s = array_span(a);'
+    src=FN+head+f' if (off <= {N}) {{ unit }} else {{ return u8(0); }}; if (w <= usize(9)) {{ unit }} else {{ return u8(0); }};\n let x0 = {N} - off;\n '+'\n '.join(t for t,_ in L)+f'\n {U}\n}}\nfn main() -> unit {{ unit }}\n'
     hit=False; bad=None
-    for off,i,w in itertools.product((0,1,3,7,8),(0,1,2,7),(0,1,5,8,9)):
+    for n,off,i,w in itertools.product((0,1,5,8,9) if SPAN else (8,),(0,1,3,7,8),(0,1,2,7),(0,1,5,8,9)):
+        if off>n: continue
         for c in (0,1):
             for d in (0,1):
-                e=dict(off=off,i=i,w=w,c=c,d=d,x0=8-off)
+                e=dict(off=off,i=i,w=w,c=c,d=d,n=n,x0=n-off)
                 try:
                     for _,f in L: f(e)
                 except Out: continue
                 hit=True
-                if not ok(e): bad=(off,i,w,c,d); break
+                if not ok(e): bad=(n,off,i,w,c,d); break
             if bad: break
         if bad: break
     return src,'bad' if bad else 'good' if hit else 'nohit',bad
