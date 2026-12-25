@@ -1,7 +1,7 @@
 """採点。python3 -I score.py items.json answers.jsonl OUT.tsv
 answers.jsonl の1行：{"item","language","stage","repeat","answer":{…}|null,"input_tokens","output_tokens","seconds","files_read","tool_calls","rejected"}
 answer が null は「答えなし」（拒否、途中で切れた、形が違う）。見逃しにも誤警報にも入れず、別に数える。人の読みは入れない。"""
-import collections, json, pathlib, random, statistics, sys
+import collections, itertools, json, pathlib, random, statistics, sys
 
 
 def grade(theme, item, answer, language, stage, rejected):
@@ -23,11 +23,15 @@ def grade(theme, item, answer, language, stage, rejected):
     }
 
 
-def interval(pairs, seed=2496):
-    """項目を単位にした差（C − Pank）の平均と95%の幅。繰返しは項目の中で平均済み"""
+def interval(themes, seed=2496):
+    """題材ごとの差（C − Pank）の一覧の束。平均、題材を引き直した95%の幅、題材ごとに符号を入れ替える検定（全通り）の両側p。
+    同じ題材の項目は似るので、項目や回を独立とは数えない。繰返しは項目の中で平均済み"""
     r = random.Random(seed)
-    draws = sorted(statistics.fmean(r.choices(pairs, k=len(pairs))) for _ in range(4000))
-    return statistics.fmean(pairs), draws[100], draws[3899]
+    mean = lambda ts: statistics.fmean(x for t in ts for x in t)
+    draws = sorted(mean(r.choices(themes, k=len(themes))) for _ in range(4000))
+    sums = [sum(t) for t in themes]
+    flips = [abs(sum(s * x for s, x in zip(signs, sums))) >= abs(sum(sums)) - 1e-9 for signs in itertools.product((1, -1), repeat=len(sums))]
+    return mean(themes), draws[100], draws[3899], sum(flips) / len(flips)
 
 
 def main(items_path, answers_path, out_path):
@@ -47,13 +51,17 @@ def main(items_path, answers_path, out_path):
             if value is not None:
                 group = "正しい変更" if item["correct"] else f"重大度{item['severity']}"
                 cells[r["stage"], group, name, r["item"], r["language"]].append(value)
-    lines = ["段階\t項目の組\t指標\tC\tPank\t差（C−Pank）\t95%の幅\t項目数"]
+    lines = ["段階\t項目の組\t指標\tC\tPank\t差（C−Pank）\t題材を単位にした95%の幅\t検定のp\t項目数\t題材ごとの差"]
     for stage, group, name in sorted({k[:3] for k in cells}):
         ids = sorted({k[3] for k in cells if k[:3] == (stage, group, name)})
-        both = [(statistics.fmean(cells[stage, group, name, i, "c"]), statistics.fmean(cells[stage, group, name, i, "pank"])) for i in ids if cells.get((stage, group, name, i, "c")) and cells.get((stage, group, name, i, "pank"))]
+        both = [(i.split("-")[0], statistics.fmean(cells[stage, group, name, i, "c"]), statistics.fmean(cells[stage, group, name, i, "pank"])) for i in ids if cells.get((stage, group, name, i, "c")) and cells.get((stage, group, name, i, "pank"))]
         if both:
-            mean, low, high = interval([c - p for c, p in both])
-            lines.append(f"{stage}\t{group}\t{name}\t{statistics.fmean(c for c, _ in both):.2f}\t{statistics.fmean(p for _, p in both):.2f}\t{mean:+.2f}\t{low:+.2f}〜{high:+.2f}\t{len(both)}")
+            by_theme = collections.defaultdict(list)
+            for t, c, p in both:
+                by_theme[t].append(c - p)
+            mean, low, high, p_value = interval(list(by_theme.values()))
+            each = " ".join(f"{t}:{statistics.fmean(d):+.2f}" for t, d in by_theme.items())
+            lines.append(f"{stage}\t{group}\t{name}\t{statistics.fmean(c for _, c, _ in both):.2f}\t{statistics.fmean(p for *_, p in both):.2f}\t{mean:+.2f}\t{low:+.2f}〜{high:+.2f}\t{p_value:.3f}\t{len(both)}\t{each}")
     for (stage, language, f), v in sorted(cost.items()):
         lines.append(f"{stage}\t費用\t{f}（中央値）\t{language}\t{statistics.median(v):.0f}\t合計{sum(v):.0f}\t\t{len(v)}回")
     for (stage, language), n in sorted(empty.items()):

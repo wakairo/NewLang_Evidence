@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory() as d:
     (d / "i").write_text(json.dumps(T)), (d / "a").write_text("\n".join(map(json.dumps, rows)))
     out = score.main(d / "i", d / "a", d / "o")
     row = next(x for x in out if x.startswith("2\t重大度1\tmissed")).split("\t")
-    assert row[3:6] == ["1.00", "0.00", "+1.00"] and row[7] == str(sum(not i["correct"] and i["severity"] == 1 for t in T.values() for i in t["items"])), row
+    assert row[3:6] == ["1.00", "0.00", "+1.00"] and row[8] == str(sum(not i["correct"] and i["severity"] == 1 for t in T.values() for i in t["items"])), row
     assert any("答えなし" in x for x in out)
 print("合格")
 print({s: sum(not i["correct"] and i["severity"] == s for t in T.values() for i in t["items"]) for s in (1, 2)})
