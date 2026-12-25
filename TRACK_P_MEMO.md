@@ -19,9 +19,9 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
-## #2515 くり返しをまたぐ長さの証明（2026-12-25、審査中）
+## #2515 くり返しをまたぐ長さの証明（2026-12-25 採用）
 
-候補は Compiler [#2522](https://github.com/wakairo/NewLang_Compiler/pull/2522) の `ba224ea3`（#2521 の `93776a1f` を含む統合版）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2515#issuecomment-8068732553) 、道具は Evidence の branch `claude/project-thread-31rtar` の `p2515/`。
+候補は Compiler [#2522](https://github.com/wakairo/NewLang_Compiler/pull/2522) の `ba224ea3`（#2521 の `93776a1f` を含む統合版）で、main `fb4fdf46` に採用。[Cの記録と残件](https://github.com/wakairo/NewLang_Compiler/pull/2522#issuecomment-8078539985) 。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2515#issuecomment-8068732553) 、道具は Evidence の branch `claude/project-thread-31rtar` の `p2515/`。
 
 1. **位置を比べて除く代わりに、その時点の条件を持たせる。** 例外を2つ重ねた前の版は、置き場所を変えるたびに穴が出た。写しを持つ形では、例外が要らなくなった。
 2. **「定義は通るのに呼出しで断られる」数も数える。** 自分の集合では0だったが、Fの例で4本、Tの新しい集合で9本出た。
