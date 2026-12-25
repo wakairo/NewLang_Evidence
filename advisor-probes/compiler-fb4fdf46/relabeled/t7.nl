@@ -1,0 +1,2 @@
+fn ins(d: span<write,u8>, n: usize) -> unit { if (n >= len(d)) { return unit; } else { unit }; loop (i = n) { if (i > len(d)) { return unit; } else { unit }; if (i > usize(0)) { let x = read(element(d, i - usize(1))); let y = read(element(d, i)); if (x > y) { store(element(d, i), x); store(element(d, i - usize(1)), y); continue(i - usize(1)); } else { return unit; } } else { return unit; } } }
+export(c) fn f(nonnull d: span<write,u8>) -> unit { loop (i = usize(0)) { if (i < len(d)) { ins(d, i); continue(i + usize(1)); } else { return unit; } } }

@@ -1,0 +1,1 @@
+export(c) fn f(nonnull d: span<write,u8>, at: usize, n: usize) -> usize { if (at > len(d)) { return len(d); } else { unit }; let left = len(d) - at; if (n > left) { return len(d); } else { unit }; let tail = left - n; copy_elements(subspan(d, at, tail), subspan(d, at + n, tail)); at + tail }

@@ -1,0 +1,1 @@
+export(c) fn f(nonnull s: span<read,u8>, nonnull p: span<read,u8>) -> bool { if (len(p) > len(s)) { return false; } else { unit }; let o = len(s) - len(p); loop (i = usize(0)) { if (i < len(p)) { if (read(element(s, o + i)) != read(element(p, i))) { return false; } else { continue(i + usize(1)); } } else { return true; } } }

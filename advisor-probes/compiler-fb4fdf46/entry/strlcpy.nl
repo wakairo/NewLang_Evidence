@@ -1,0 +1,1 @@
+export(c) fn f(nonnull d: span<write,u8>, nonnull cstr s: span<read,u8>) -> usize { if (len(d) == usize(0)) { return len(s); } else { unit }; let room = len(d) - usize(1); let n = if (len(s) < room) { len(s) } else { room }; copy_elements(subspan(d, usize(0), n), subspan(s, usize(0), n)); store(element(d, n), u8(0)); len(s) }

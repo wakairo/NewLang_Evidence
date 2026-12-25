@@ -1,0 +1,1 @@
+export(c) fn f(nonnull cstr s: span<read,u8>, x: u8, nonnull out: ref<write,usize>) -> bool { loop (i = usize(0)) { if (i < len(s)) { if (read(element(s, i)) == x) { store(out, i + usize(1)); return true; } else { continue(i + usize(1)); } } else { return false; } } }

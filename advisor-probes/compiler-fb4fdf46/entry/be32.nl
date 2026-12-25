@@ -1,0 +1,1 @@
+export(c) fn f(nonnull s: span<read,u8>, o: usize) -> usize { if (o > len(s)) { return usize(0); } else { unit }; let left = len(s) - o; if (left < usize(4)) { return usize(0); } else { unit }; let a = usize(read(element(s, o))); let b = usize(read(element(s, o + usize(3)))); a + b }

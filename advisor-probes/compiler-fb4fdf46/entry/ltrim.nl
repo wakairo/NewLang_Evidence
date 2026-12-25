@@ -1,0 +1,1 @@
+export(c) fn f(nonnull cstr s: span<read,u8>) -> usize { loop (i = usize(0)) { if (i == len(s)) { return i; } else { unit }; if (read(element(s, i)) == u8(32)) { continue(i + usize(1)); } else { return i; } } }

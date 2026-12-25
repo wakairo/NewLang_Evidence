@@ -1,0 +1,1 @@
+export(c) fn f(nonnull d: span<write,u8>, h: usize, nonnull n: ref<write,usize>, x: u8) -> bool { if (h >= len(d)) { return false; } else { unit }; let c = read(n); if (c >= len(d)) { return false; } else { unit }; let room = len(d) - h; let at = if (c < room) { h + c } else { c - room }; store(element(d, at), x); store(n, c + usize(1)); true }

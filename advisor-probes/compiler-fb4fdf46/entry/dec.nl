@@ -1,0 +1,1 @@
+export(c) fn f(nonnull d: span<write,u8>, v: usize) -> usize { loop (i = len(d), r = v) { if (i == usize(0)) { return i; } else { unit }; let q = r % usize(10); let j = i - usize(1); if (q == usize(3)) { store(element(d, j), u8(51)); } else { store(element(d, j), u8(48)); }; let m = r / usize(10); if (m == usize(0)) { return j; } else { continue(j, m); } } }
