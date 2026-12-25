@@ -1,0 +1,2 @@
+fn fill(to: span<write,u8>) -> unit { loop (i = usize(0), x = u32(3)) { if (i < len(to)) { let y = x % u32(251); store(element(to, i), u8(x % u32(251))); continue(i + usize(1), y + u32(7)); } else { return unit; } } }
+fn main() -> unit { let w = Array<u8,1>{u8(0)}; loan_write(w) { |p| fill(array_span(p)) }; let g = loan_read(w) { |q| read(element(array_span(q), usize(0))) }; assert(g == u8(3)); unit }

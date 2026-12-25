@@ -38,7 +38,7 @@ SHORT = "#define put_short(s, w) { \\\n    put_byte(s, (uch)((w) & 0xff)); \\\n 
 assert SHORT in trees
 U39 = T39 + PUT + SHORT + cut(trees, "local void bi_flush(").replace("local ", "", 1)
 
-ALLOC = "    unsigned char *{0} = malloc({1});\n    if (!{0}) return 2;\n"
+ALLOC = "    unsigned char *{0} = malloc({1});\n    if (!{0}) abort();\n"
 
 
 def m32(have=8, nxt=3, size=8, room=8, dic="d", end="    free(d);\n    free(w);\n"):
