@@ -19,23 +19,25 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
-## #2493 値どうしの関係を運ぶ（2026-12-25、統合前の記録）
+## #2493 値どうしの関係を運ぶ（2026-12-25 採用）
 
-誤受理の修正は Compiler [#2504](https://github.com/wakairo/NewLang_Compiler/pull/2504)（採用済み）。関係の候補は `005d043b`（mainへは #2492 の候補と合わせた1本で入る）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8055278593)、道具は Evidence の [p2493/relations](https://github.com/wakairo/NewLang_Evidence/tree/8b18647e856759e5a3efe53b7d0c13a1a4707973/p2493/relations)。
+誤受理の修正は Compiler [#2504](https://github.com/wakairo/NewLang_Compiler/pull/2504)（採用済み）。関係の`005d043b` で、#2505 に合わせて採用済み。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8055278593)、道具は Evidence の [p2493/relations](https://github.com/wakairo/NewLang_Evidence/tree/8b18647e856759e5a3efe53b7d0c13a1a4707973/p2493/relations)。
 
 1. **事実には「どの道で本当か」を付ける。** 値の定義を全体の一覧へ入れると、通らなかった腕の事実で範囲外を読める。例外を足さず、道を引数に取る形にしたら、断っていた形も通った。
 2. **壊した版が生き残ったら、試験の穴か、不要な守りかを、例を書いて決める。** `loop` の本体の守りは、乱数4種で誤受理0に見えたが、手で書いた1例で誤受理になった。その形に絞った乱数は、5,000本中422本を見つけた。
 3. **統合する相手には、SHAだけでなく「新しい行が必ず通すべき関数」を伝える。**
 4. **長い試験は、時間切れで切らない。** 切ると、残ったファイルで後の回が落ち、最初の回の合否の記録も消える。
 
-## #2492 範囲の引数（2026-12-25、採用前の記録）
+## #2492 範囲の引数（2026-12-25 採用）
 
-候補は Compiler [#2505](https://github.com/wakairo/NewLang_Compiler/pull/2505)（#2504 が土台）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8054234964)、道具は Evidence の p2492/span-param/。
+Compiler [#2505](https://github.com/wakairo/NewLang_Compiler/pull/2505) の `646175cd`（#2493 の関係の直しと合わせた1本）で、main `077e340f` に採用。[Cの最終判定](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8056330720) 、道具は [Evidence](https://github.com/wakairo/NewLang_Evidence/tree/32b67a477/p2492/span-param) 。
 
 1. **呼出しごとの検査に、渡した長さを使わない。** 使うと、入らない枝の確認が事実と矛盾し、「矛盾からは何も言わない」規則で正しい関数が断られる。使うのは、どの配列かだけ。
 2. **試験は、同じ関数を何度も呼ぶ形でも時間を測る。** 1回なら0.6秒、10回で2分16秒だった。原因は、検査済みの記録を問合せごとに全部調べ直すこと。
 3. **並行する欠陥の例は、自分の新しい形に書き換えて流す。** #2504 の3つの漏れは、範囲の引数でも全部起きた。
-4. 残り：配列まるごとの store、範囲の要素のfieldの ref、行への store、`Option<Array>`。
+4. **SHAを知らせる前に、足した試験を最後まで流し、終了コードを見る。** 新しい試験の最後の正例が落ちていたのに合格と扱い、誤ったSHAを2回知らせた。落ちた行の後の負例2つも、流れていなかった。
+5. **速さの比べ方は、同じ機械語どうしの差で確かめる。** 最初の表は、同じ関数の写しにも1.42倍と出ていた。
+6. 残り：通らない正しい例は #2505 の本文。速さは GCC 14 `-O2` と Clang 18 で未達（生成Cの `loop` の形が次の候補）。関数を何度も呼ぶ形で、CHECKの計算量が36%増える。`Option<Array>` は未対応。
 
 ## #2489 分解で受け取る名前を変える形（2026-12-24、第10回の準備、採用前の記録）
 
