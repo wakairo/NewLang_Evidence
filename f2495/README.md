@@ -44,3 +44,8 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 
 - `arm2.py`：`arm.py` に、呼ばれた関数の早い `return` と、`loop` の本体の中で `break`・`continue` で抜ける形を足した版。使った種：50000〜58000、60000〜66000、70000〜84000。
 - `arm-leak/mutants.sh`：直しを1つずつ弱めた5つの版を作る。`cr*.nl` と `br1.nl` は危険な例、`ok1.nl` は受理が正しい例。
+
+## PR 2505（範囲の引数、`add807da`）の審査（2026-12-25）
+
+- `alias.py`：重なりうる仮引数（配列の `ref`、要素の `ref`、範囲3つ、`Option` の範囲）へ乱数で読み書きする本体。書いた値を後で添字に使い、答えはPythonが決める。受理した例は、呼出しの後の配列の中身をnativeで照合する。`NAT=1 SEC=秒 J=並列 python3 alias.py 開始 終了 newlangc`。使った種：0〜4000、10000〜40000（危険な例だけ、弱めた版で）、50000〜60000。
+- `span-review/shapes.py`：手で書いた対（`Option` を `if` などで作る形、行、長さの取り違え）。`mutants1.sh`・`mutants2.sh`：弱めた版（`mutants1.sh` の `empty-first` は組み立てられない）。`first-only_bad.nl`・`start-zero_bad.nl`：今の試験に足りない負例。`zero-array.nl`・`e+o.nl`：断られる正しい例。
