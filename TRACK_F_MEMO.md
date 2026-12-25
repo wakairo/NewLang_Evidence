@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 統合版 PR 2505 `646175cd` は可（2026-12-25）
+
+- 範囲の引数（#2492）と関係を運ぶ直し（#2493 `005d043b`）を合わせた1本。誤受理0。[判定](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8055829916)
+- 外しても誤受理にならない守りは2つ（`linear_carried`、`unknown_span`）。範囲の要素の読取りを賢くする時は、後者の負例を求める。
+- 道具：`f2495/all.sh`（次の種は 500000〜）、`f2495/relation-review/`。
+- 次：Cの採否を待つ。その間は第11回のバッファの最小形（#2491）の反例探し。`HeapArray` のfieldを `replace` で入れ替えた後に、古い範囲が残らないか。
+
 ## PR 2505（範囲の引数）は可（2026-12-25）
 
 - `add807da` を可と判定した（#2495）。mergeの前に負例2つ（`first-only`、`start-zero`）を足すよう頼んだ。断られる正しい例は2つ（長さ0の配列、要素の `ref` と `Option` の範囲を一緒に渡す形）。
