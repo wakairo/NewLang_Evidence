@@ -1,0 +1,16 @@
+struct ByteClass { prints: bool, in_word: bool }
+fn byte_class(isprint: span<read,bool>, isspace: span<read,bool>, wide_char: u32, single_byte: bool, out: ref<write,ByteClass>) -> bool {
+    if (single_byte) {
+        let i = usize(wide_char);
+        store(out@prints, read(element(isprint, i)));
+        let space = read(element(isspace, i));
+        store(out@in_word, if (space) { false } else { true });
+        true
+    } else { false }
+}
+fn main() -> unit {
+    let t = Array<bool,256>{false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false, false};
+    let o = ByteClass { prints: false, in_word: false };
+    let r = loan_read(t) { |a| loan_write(o) { |x| byte_class(array_span(a), array_span(a), u32(1), true, x) } };
+    unit
+}
