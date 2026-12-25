@@ -1,0 +1,94 @@
+diff --git a/docs/NewLang_Design_Intent_Ledger.md b/docs/NewLang_Design_Intent_Ledger.md
+index e57cd3d1..1781ce83 100644
+--- a/docs/NewLang_Design_Intent_Ledger.md
++++ b/docs/NewLang_Design_Intent_Ledger.md
+@@ -777,3 +777,16 @@ allocator の具体的な選択を ordinary source で表せる範囲は表層
+ - **新しい P は足さない：** §8.4 と同じにして、確認ありと確認なしを、`unchecked` の有無だけで切り替えられるようにする。
+ - **使う順：** 確認を外へまとめ、測ってから約束に替える。確認を消すと遅くなる例もある。`contracts=assume` を速さの既定の勧めにしない。
+ - **DEFER：** 関数や block をまとめて `unchecked` にする形、関数呼出しを含む P。
++
++<a id="di-056"></a>
++
++### DI-056 — 整数の3つ：`<<` の実装、ビット演算、同じ幅の `uN`／`mN` 変換（Issue #2520）
++
++- **状態：** 第13回の候補。採否は未決。 [依頼の元](https://github.com/wakairo/NewLang_Compiler/issues/2520#issuecomment-8067217812)
++- **`<<`：** §5.5 は変えない。旧 Draft 17.49 §5.5 から同じ意味で、実装だけが無い。
++- **ビット演算：** 旧 Draft 17.49 に `uN` のビット演算の規定は無く、新しく足す。`usize` と `mN` に置かない判断（§§5.2、5.3）は保つ。
++- **`mN` に置かない理由：** `mN` は環の演算だけの型とし、変換を費用0にして行き来する。型が2つの意味を持つことを避ける。
++- **変換を `reinterpret_bits` にしない理由：** 値の対応が一意に決まるので、`byte`／`u8` と同じ `T(x)` で足りる。符号付きの再解釈は Deferred のまま。
++- **優先順位を定めない：** C の `a & b == c` の読み違いを、書けないことで防ぐ。
++- **実装の注意：** `u8` と `u16` は C で `int` に広がる。`<<` と `~` の結果は、必ず元の幅に戻してから使う。戻し忘れると、捨てるはずの上位桁が残り、`~` は負の値になる。
++- **DEFER：** 回転、立っている桁の数、先頭と末尾の0の数、`usize` のビット演算。
+diff --git a/docs/reference/NewLang_v0_spec.md b/docs/reference/NewLang_v0_spec.md
+index 1aa1bb39..3d3f7a7a 100644
+--- a/docs/reference/NewLang_v0_spec.md
++++ b/docs/reference/NewLang_v0_spec.md
+@@ -1238,7 +1238,7 @@ shift / bitwise operationは`usize`のv0 core requirementとしない。
+ - `==`
+ - `!=`
+ 
+-division / remainder / ordering / shift / bitwise / rotation は v0 では原則として追加しない。
++division / remainder / ordering / shift / bitwise / rotation は v0 では原則として追加しない。必要な時は、§5.6 の同じ幅の変換で `uN` に移して計算する。
+ 
+ ## 5.4 division / remainder
+ 
+@@ -1288,6 +1288,21 @@ signed shift は v0 では提供しない。
+ 
+ `usize` の shift は v0 では提供しない。
+ 
++## 5.5a ビット演算
++
++```text
++uN & uN -> uN
++uN | uN -> uN
++uN ^ uN -> uN
++~ uN    -> uN
++```
++
++`uN` の値を N 桁の2進数とみなし、桁ごとに AND、OR、XOR、反転を求める。二項の演算は、同じ厳密な `uN` 型どうしに限る。どれも前提を持たず、全ての値で定義する。`~x` は `x` の型の最大値から `x` を引いた値に等しい。
++
++`iN`、`mN`、`usize`、`byte`、`bool` には提供しない。`bool` には `&&`、`||` を使う。
++
++二項の演算は、`+` などと同じく、一つの式に一つだけ書ける。優先順位は定めず、組み合わせる時は `let` で受ける。`~` は、括弧を使わない一つの名前、literal、呼出しの直前に置き、二項の演算より強く結合する。`{ |x| … }` の束縛の区切りの `|` は、この演算ではない。
++
+ ## 5.6 conversion と reinterpretation
+ 
+ ### value conversion
+@@ -1324,6 +1339,28 @@ let b2 = byte(n)
+ このruleはimplicit numeric conversion、candidate ranking、bit reinterpretation、raw-memory accessを追加しない。
+ `byte`自体にarithmeticを追加するものでもない。
+ 
++### 同じ幅の `uN` / `mN` conversion
++
++```text
++uN(x: mN) -> uN
++mN(x: uN) -> mN
++```
++
++`mN(x)` は `x` を含む剰余類を返す。`uN(x)` は、剰余類 `x` に属する、0以上 `2^N` 未満のただ一つの整数を返す。どちらも全ての値で定義し、往復すると元の値に戻る。ビット列は変わらない。
++
++幅の異なる `uN` と `mN` の間、`iN` 又は `usize` と `mN` の間には提供しない。`uN` を経由して、それぞれの変換を明示する。公開 source は `T(x)` の形を使い、暗黙の変換は導入しない。
++
++```newlang
++fn step(h: u32, b: u8) -> u32 {
++    let w = u32(b);
++    let x = h ^ w;
++    let y = m32(x) * m32(16777619);
++    u32(y)
++}
++```
++
++桁あふれを許す掛け算は `m32` で行い、ビット演算は `u32` で行う。
++
+ ### bit reinterpretation
+ 
+ ```text
+@@ -8688,7 +8725,7 @@ module、import、visibility、別コンパイル、安定した semantic artifa
+ | 規則 | 意味論 | 静的保証 | v0 の解析能力 | 精度不足時の手段 |
+ | --- | --- | --- | --- | --- |
+ | 型付き literal と値を保つ変換（§§5.1、5.6、6） | 数学値を対象の範囲に入れる。`byte` と `u8` の対応は全256値で定義する。 | 実型、対象の範囲、元の値の事実を確認する。整数と住所・権限を別に扱う。 | 範囲が分かる実型、定数、明示比較による上下限、既に評価した同値の不変 Copy を扱う。 | 実値を比較・分岐するか、§8.4 の有効な `assert` で値域を示す。変換専用の `try_*`／`unchecked` は Deferred。 |
+-| 算術と shift（§§5.2–5.5） | 通常算術は表現可能な数学値を返す。modular 算術の該当操作は剰余環に従う。除数は非ゼロで、signed の商には `MIN / -1` の除外がある。同じ組合せ `MIN % -1` の結果は0。shift は §5.5 の型と回数に従う。 | 該当する各前提を到達可能な実行辺について確認する。checked output では target 上でも同じ演算結果と前提を保つ。 | 定数、実型の範囲、明示比較で分岐ごとに確かな非ゼロ・範囲・除外値を使う。Copy や不変束縛が同じ評価済み値を運ぶなら同じ事実を使う。既知の上下限から局所の結果範囲を確認し、普通の実引数等へ値を渡す際にも対応を保つ。到達する各辺で成立する共通の事実を使い、新しい値や失効した memory の事実は再証明する。 | 同じ実値の範囲・除数・shift count を guard 又は §8.4 の有効な `assert` で示す。選択済み modular 型はその数学的契約で使う。 |
++| 算術と shift（§§5.2–5.5） | 通常算術は表現可能な数学値を返す。modular 算術の該当操作は剰余環に従う。除数は非ゼロで、signed の商には `MIN / -1` の除外がある。同じ組合せ `MIN % -1` の結果は0。shift は §5.5 の型と回数に従う。ビット演算（§5.5a）と同じ幅の `uN`／`mN` の変換（§5.6）は、全ての値で定義する。 | 該当する各前提を到達可能な実行辺について確認する。checked output では target 上でも同じ演算結果と前提を保つ。 | 定数、実型の範囲、明示比較で分岐ごとに確かな非ゼロ・範囲・除外値を使う。Copy や不変束縛が同じ評価済み値を運ぶなら同じ事実を使う。既知の上下限から局所の結果範囲を確認し、`a & b` では、結果がどちらの operand の上限も超えないことを使う。普通の実引数等へ値を渡す際にも対応を保つ。到達する各辺で成立する共通の事実を使い、新しい値や失効した memory の事実は再証明する。 | 同じ実値の範囲・除数・shift count を guard 又は §8.4 の有効な `assert` で示す。選択済み modular 型はその数学的契約で使う。 |
+ 
+ §5.2 の同型 `iN`／`uN`／`usize` の比較は、実値の関係を返す。既存の解析が扱う範囲・非ゼロの事実を、比較の到達辺又は有効な assertion に結びつける。比較演算の追加の結果から、§34.1 の共通規則を越える推論や新たな解析下限は生じない。
+ 

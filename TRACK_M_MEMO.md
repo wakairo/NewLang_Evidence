@@ -154,3 +154,6 @@
 - **Fの審査の後（#2520、2026-12-25）**：patchを当てる順は `m2491_c_entry/spec`、`m2491_c_entry/migration`、`m2491_copy_elements/spec`、`m2520_heap_prefix/spec`、`m2520_guards/spec`、`m2520_unchecked_assert/spec`（main 4be6b586）。`HeapPrefix` は伸ばさない形だけにし（DI-053）、`resize` と飛び飛びの書込みは `LATER_STAGES.md` に分けた。`m2520_guards` は「今から守ること」6つ（DI-054）。`m2520_unchecked_assert` は、1か所だけ確認を省く `unchecked assert(P)`（§8.4a、DI-055）。
 - 教訓：本体を持つ操作は「何回動くものとして検査するか」を必ず書く。「inlineのブロック」とだけ書くと、ちょうど1回と読まれ、本体での解放と、1回目だけ正しい事実が通る。
 - 模型 `m2520_heap_prefix/model.py`：`fill_next`、`loop` の持ち回り、`resize` を含む。4万本で違反0、`--stage 1` でも0。`f(w, w)` の事実は偶然では当たらず、`model_alias.py` で狙って確かめた。
+- **第12回の結果**：`HeapPrefix` 第1段と `unchecked assert` は確定（#2520 issuecomment-8067751842、実装は第13回の候補。仕様書への反映は実装のPRと一緒）。
+- **第13回の準備**：整数の3つは `m2520_integers/spec.patch`（上の6つの後に当てる。§§5.5a、5.6、DI-056、採否は未決）。普通の関数で約束にできない条件の数は `m2520_requires/`：40関数中15、24題材中12以上。呼ぶ側だけの条件は11で、どれも入口で1回確かめれば済む。残りは、構造体に入れた値の約束と、呼び先の結果の範囲。
+- 訂正の記録：「`u16` を15桁左へ送ると `int` をあふれる」と書きかけたが誤り（2147450880 で収まる）。Cの桁あふれの注意は、動かしてから書く。
