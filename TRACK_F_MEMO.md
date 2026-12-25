@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 最優先 · mainの誤受理（#2493、2026-12-25）
+
+- main `5c5ecc33`／`5aaca263` は範囲外を読むプログラムを受理する（第9回の PR 2500 から）。原因は `integer_guard.c` の `linear_inquiry` が、使う所で必ず計算したとは限らない値の定義と範囲を、全体の事実へ足すこと。点検の表は #2495 issuecomment-8053630971。
+- 道具：`claude/project-thread-rtu8lt` の `f2495/arm.py` と `arm-leak/`（試作の差分つき）。mainは197件を誤受理、試作は0。
+- **次：Pの直しの差分を審査する。** 比較だけでなく、割り算・余りの定義と値の範囲も止めているかを見る。`arm.py` は未使用の種（50000〜）で。
+- 教訓：0件を報告する前に、守りを外した版で乱数が見つけることを確かめる。全体へ事実を足す行ごとに「計算しなかった実行でも本当か」を問う。
+
 ## 第10回 · 統合版の審査の準備（2026-12-25）
 
 - 途中の確認を #2495 に投稿した（「候補が出る前の確認」）。呼出しごとの検査に反例なし。要素の型が違う範囲どうしと、将来のCからの入口を条件に足すよう頼んだ。
