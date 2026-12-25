@@ -19,6 +19,15 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2507 `HeapArray` の最小形（2026-12-25 採用）
+
+候補は Compiler [#2511](https://github.com/wakairo/NewLang_Compiler/pull/2511) の `e77ffc07` で、main `4be6b586` に採用。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2507#issuecomment-8063070384)、道具は Evidence の [p2507](https://github.com/wakairo/NewLang_Evidence/tree/502d30be2bb6b254a9b220d718b5926464cb888f/p2507)。残件はPRの本文とCのmerge記録。
+
+1. **後で `replace` を足す時は、`keep_heap_lengths` と `edge_keeps` を先に見直す。** 場所に残る持ち主の長さは変わらない、という前提で動く。
+2. **出口の検査は、名前の付いた値だけでなく、評価の途中の値も見る。** `f(b, return …)` の `b` の漏れは、自分の乱数でなくTrack Fが見つけた。mainの `OneBacking` にも同じ穴があった。
+3. **速さを比べる長さは `volatile` から読む。** 定数だとGCCが判定を消し、2〜3倍の差が1.00に見えた。
+4. **「使われない補助関数」と「結果の型が0」は、手元のGCCでは見えない。** draft PRを早く出し、CIのClangとsanitizerに見せる。
+
 ## #2506 fieldの直接読みと、確保を選ぶ関数の修復（2026-12-25 採用）
 
 候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7` で、main `c28d3087` に採用。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2506/loop-next/`（宿題はそのREADME）。
