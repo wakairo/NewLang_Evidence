@@ -4,6 +4,9 @@
 
 ## 現在地 · 第11回（#2508、2026-12-25）
 
+- 2026-12-25 08:45Z: `loop` の関係は第12回へ。1本目（PR 2512）は `w@field`、内部エラーの修復、費用だけになり、新しいSHA待ち。途中の結果は #2508 issuecomment-8061193946。`721e4144` は、選ぶ関数の結果を引数に直接書くとコンパイラが落ちる（f2508/chooser-as-argument.nl）。直り版は、これと choose.py、fields.py、carry.py（DIRECT=1）で確かめる。2本目は 4bdaed06 まで誤受理0。残りは合わせた版の最終判定。
+- 教訓: 乱数 looprand.py は、既知の穴も見つけなかった。検出力は守りを外した版で先に測る。世界を丸ごと入れ替える変更は、ASanつきのコンパイラで手書きの形を流す。
+
 - 済み：[6つの基準](https://github.com/wakairo/NewLang_Compiler/issues/2508#issuecomment-8057837601)、[HeapArray の文案への反例](https://github.com/wakairo/NewLang_Compiler/issues/2508#issuecomment-8057837915)（穴2つ、直しは2行）。反例24組は Evidence `f2508/heap.py`（まだどのコンパイラでも動かしていない）。
 - 次：1本目（#2506、fieldの直接読みと `loop` の関係）の候補のSHAを待つ。`f2495/all.sh`（種 500000〜）、`relation-review/`、`continue` の1本だけが破る形と本体の後ろの行の書換えの乱数を足す。その後、2本目（#2507）に `heap.py`。
 - **PR 2511（HeapArray）`65ac4ce0` の先行審査：漏れの誤受理が1種類。** 式の途中で `return`・`break` すると、評価済みの持ち主が数えられない（#2508 issuecomment-8060229563 と、その次の投稿）。直った版で `f2508/temps.py` と `heaprand.py`（種 10000〜、30000〜、新しい種は 50000〜）を流し、`leak-mid` の受理が0になるかを見る。
