@@ -6,4 +6,5 @@
 - `cycle10/adler32/`：第10回の8件目の契約（候補の前に固定）。入口は `CONTRACT.md`
 - `cycle10/table/`：40関数の表と数え直し。入口は `TABLE.md`
 - `cycle10/candidate/`：第10回の候補 PR #2505 の測り直し。入口は `RESULTS.md`
+- `cycle11/candidate/`：第11回の候補 PR #2511 の測定。入口は `RESULTS.md`
 - `reading/PLAN2.md`、`reading/PLAN3.md`、`reading/pilot/`：読解の計画の変更と、予備の一式（APIのクレジットで、オーナーが走らせる。まだ走らせていない）
