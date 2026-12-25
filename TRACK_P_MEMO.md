@@ -19,6 +19,15 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2492 範囲の引数（2026-12-25、採用前の記録）
+
+候補は Compiler [#2505](https://github.com/wakairo/NewLang_Compiler/pull/2505)（#2504 が土台）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8054234964)、道具は Evidence の p2492/span-param/。
+
+1. **呼出しごとの検査に、渡した長さを使わない。** 使うと、入らない枝の確認が事実と矛盾し、「矛盾からは何も言わない」規則で正しい関数が断られる。使うのは、どの配列かだけ。
+2. **試験は、同じ関数を何度も呼ぶ形でも時間を測る。** 1回なら0.6秒、10回で2分16秒だった。原因は、検査済みの記録を問合せごとに全部調べ直すこと。
+3. **並行する欠陥の例は、自分の新しい形に書き換えて流す。** #2504 の3つの漏れは、範囲の引数でも全部起きた。
+4. 残り：配列まるごとの store、範囲の要素のfieldの ref、行への store、`Option<Array>`。
+
 ## #2492 確かめた範囲を使い道まで運ぶ（2026-12-24、採用前の記録）
 
 候補は Compiler Draft [#2498](https://github.com/wakairo/NewLang_Compiler/pull/2498) の `0016445f`。数字、予測の答え合わせ、残る停止は [結果](https://github.com/wakairo/NewLang_Compiler/issues/2492#issuecomment-8046638209) 、道具と #2493 との結び目は [Evidence p2492](https://github.com/wakairo/NewLang_Evidence/tree/1f7fbad52eda8b46b4d4a9a7832aece051c019f0/p2492) 。
