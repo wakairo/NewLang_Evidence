@@ -77,6 +77,8 @@ def trim(t, n=6000):
 
 def compile_pank(d):
     c = os.environ.get("NEWLANGC", "/opt/newlangc")
+    if not os.access(c, os.X_OK):
+        print(f"コンパイラが無い：{c}", file=sys.stderr); sys.exit(2)
     for f in ("port.c", "port.h"):
         (d / f).unlink(missing_ok=True)
     return sh(f"{c} --emit-c-library port port.nl", d, limit=60)
@@ -156,8 +158,16 @@ if __name__ == "__main__":
         it = Item(name)
         d.mkdir(parents=True, exist_ok=True)
         (d / it.d["show_as"]).write_bytes(it.view(it.source(r[0])).encode("utf-8", "surrogateescape"))
+        for h in it.tree.rglob("*.h"):  # 型を見るためのヘッダ。生成物と、部品として取り込まれた別のプロジェクトは除く
+            f = str(h.relative_to(it.tree))
+            if re.match(r"(_b|subprojects|tests?|testsuite|testenv|gnulib|gnulib-tests|lib|m4|build-aux|pc|debuginfod)/", f) or h.stat().st_size > 400_000:
+                continue
+            to = d / "include" / it.swap(f).replace("/", "__")
+            to.parent.mkdir(exist_ok=True)
+            m = re.match(r"\s*/\*.*?\*/\n", t := h.read_text(errors="replace"), re.S)
+            to.write_text(it.swap(LICENSE + t[m.end():] if m else t))
     elif k == "check":
-        ok, text = check(name, d, "--c" in r)
+        ok, text = check(name, d, "--c" in r)  # 道具の故障は 0 と 1 以外で終わり、断られた扱いにしない
         print(text); sys.exit(not ok)
     elif k == "grade":
         ok, stage, log = grade(name, d)
