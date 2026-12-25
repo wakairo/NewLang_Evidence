@@ -51,3 +51,11 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 - `span-review/shapes.py`：手で書いた対（`Option` を `if` などで作る形、行、長さの取り違え）。`mutants1.sh`・`mutants2.sh`：弱めた版（`mutants1.sh` の `empty-first` は組み立てられない）。`first-only_bad.nl`・`start-zero_bad.nl`：今の試験に足りない負例。`zero-array.nl`・`e+o.nl`：断られる正しい例。
 - `all.sh`：統合版の審査で一度に流す入口。`bash all.sh newlangc 未使用の種`（約3分）。誤って受理した例だけを出す。PR 2505 で種200000を使った。
 - `span-review/none_empty.py`：`None` と長さ0の範囲の対。`none-twice.nl`：断られる正しい例。`empty-keeps.nl`：呼ぶ側の事実が余分に消える例。`trap.patch`・`trap.py`：再検査を省いた所で、省かずに調べ、食い違えば止まる版。
+
+## 関係を運ぶ候補の審査（2026-12-25、`287614a8`）
+
+- `relation-review/carry.py`：1つの関係 `x = 8 - off` を、写し、fieldの書換え、直和、合流、loop、関数の戻りに混ぜて運ぶ乱数。判定はPython。`SEC= J= python3 carry.py 開始 終了 newlangc…`、終了を開始+1にすると例を表示。使った種 0〜53621、130000〜約135000。
+- `relation-review/cp.py`：写した後に元や写しを書き換える23組。
+- `relation-review/mutants.sh`、`detect.py`：守りを弱めた版（`/tmp/r3` が元のworktree）と、乱数の検出力。`arm2.py` と `cp.py` を同じ場所に置いて使う。
+- `arm-leak/loop_other_break.nl`：危険な例。「loopの本体の値を外で使わない」守りを外した版だけが受理する。乱数ではこの形は出ない。
+- `rep.py` の種 600000〜 も使用。
