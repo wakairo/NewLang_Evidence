@@ -27,3 +27,10 @@ Pの候補（#2493、#2492）を見る前に固定した。基線は main `32df9
 - `payarg.py`：直和の中身から借りたものを渡したまま親を置き換える道。`PAY=u8`（今動く形）、`PAY=arr`（配列。今は `Option<Array>` 自体が未対応）。
 - `spanjoin.py`：選んだ範囲、loop が運ぶ範囲。
 - 使ったcompiler：PR #2500 の `6ecb120c`。
+
+## 第10回の準備（2026-12-25、候補が出る前）
+
+- `ovl.py`：`ref` と範囲が同じ配列を指す負例を、呼び方ごとに（直接、Option、中間の関数、分岐、loop、subspan、2回目の呼出し、行の範囲）。本体で値を書いてから読むので、本体だけの検査では受理される形。`COMPILER=` に newlangc。
+- `rel.py`：値どうしの関係を、field・Option・直和・分岐・loop・書換えで運ぶ乱数。`SEC=秒 python3 rel.py 開始 終了 compiler [旧compiler]`。`FORM=span` で範囲の引数の形。使った種：main 0〜8000、試作 20000〜28000。
+- `spanarg-guard.py`：Track Pが足した版（パスだけ直した）。
+- 使ったcompiler：main 相当の `6ecb120c`、Track Pの試作（Evidence `371a8553` の `span.patch`）。
