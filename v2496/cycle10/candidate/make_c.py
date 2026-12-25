@@ -28,7 +28,7 @@ cases = {  # 名前: (中身, main の本体)
     "call_past_end": (unit, D3 + "    return adler32(1, t + 4, 0) == 0;\n"),
     "call_escape": (unit, "    const uint8_t *s;\n    {\n        uint8_t t[3] = {97, 98, 99};\n        s = t;\n    }\n    return adler32(1, s, 3) == 0;\n"),
     "none_missing": (bad("    if (buf == Z_NULL)\n        return 1L;\n", ""), "    return adler32(300286872, NULL, 0) != 1;\n"),
-    "one_unchecked": (bad("if (len == 1) {", "if (adler == 1) {"), "    uint8_t *t = malloc(1);\n    if (!t) return 2;\n    unsigned long r = adler32(1, t + 1, 0);\n    free(t);\n    return r != 1;\n"),
+    "one_unchecked": (bad("if (len == 1) {", "if (adler == 1) {"), heap(40) + "    unsigned long r = adler32(1, t + 40, 0);\n    free(t);\n    return r != 1;\n"),
     "tail_off_by_one": (bad("        while (len--) {\n            adler += *buf++;", "        for (z_size_t i = 0; i <= len; i++) {\n            adler += buf[i];"), call(15, 1, want(15, 1))),
     "block_too_early": (bad("while (len >= 16) {", "while (len >= 15) {"), call(31, 1, want(31, 1))),
     "no_reduction": (bad("        MOD(sum2);\n    }\n\n    /* do remaining", "    }\n\n    /* do remaining"), call(20000, 1, want(20000, 1))),
