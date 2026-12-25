@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-25 JST）
 
-- main は言語実装 [`077e340f`](https://github.com/wakairo/NewLang_Compiler/commit/077e340f36412663fc3f73638d0a68ff152636be)（PR #2505）。閉じた時点で全件試験は実行中。結果は #2136 の追記を見る。
+- main は言語実装 [`077e340f`](https://github.com/wakairo/NewLang_Compiler/commit/077e340f36412663fc3f73638d0a68ff152636be)（PR #2505）。全件試験は16件すべて成功（39分47秒。前回は約31分で、延びた原因は未調査）。
 - 10回目のサイクルまで完了。達成・未達・11回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8056469381) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8056462350) 。11回目はオーナーの指示で始める。
 - 11回目の土台：バッファの最小形の文案（[#2491](https://github.com/wakairo/NewLang_Compiler/issues/2491#issuecomment-8053104261)）、`w@field` の見積もり（[#2493](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8056374851)）、40関数の見積もりと行数の数え方（#2496）、旧経路の11件と内部エラー（#2476）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
