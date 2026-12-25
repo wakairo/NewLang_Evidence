@@ -4,12 +4,13 @@
 
 ## 引き継ぎ（2026-12-25 UTC、第10回）
 
-- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 候補 PR #2505（`add807da`）の[測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8054414845) まで済み。原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。SHAが変わったら `v2496/cycle10/candidate/` の `adler32.txt` と183行を流し直す。
-  - 次の壁の候補：関数に「呼ぶ側が満たす条件」を書けず、繰り返す1行を関数に出せない。短く書くと約2倍遅く、速く書くと2.2倍長い。
+- **第10回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 候補 PR #2505（`add807da`）の[測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8054414845) まで済み。原形8/40、15/18、2/18、`adler32` は得失あり、「改善」0。SHAがまた変わったら `v2496/cycle10/candidate/` の `adler32.txt` と183行を流し直す。
+  - 統合版 `cd2a31ab` でも[変わった行は0](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8055502361) 。「繰り返す1行を関数に出せない」は誤りと訂正した。関数の中で確かめ直せば通る（`step.nl`、84行、多くは1.05〜1.25倍）。
   - [`adler32` の契約](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053113996) と[数え方](https://github.com/wakairo/NewLang_Evidence/blob/2676cbece3bc4b67777c4761e711704a6933425d/v2496/cycle10/adler32/CONTRACT.md) は固定済み。`adler32.nl` を変えずに全部の長さで通れば8/40、一部だけなら7のまま。`compare.sh` でzlibと比べ、`neg/` の8つが断られることも見る。
   - [40関数の表](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8053161704) ：提言の12と15は、照合すると10と11。バッファの次は `struct` の中の配列が一番増える（12）。候補が出たら `cycle10/table/` の `caps.txt` と `fns.txt` を作り直す。
   - [読解の予備](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8055258744) ：準備済み、**未実行。オーナーが自分のPC（WSL）で始める。** Maxに付くAPIクレジットを使い、Batches APIへ直接出す（[計画の変更](https://github.com/wakairo/NewLang_Evidence/blob/46af7f42f5672dbbedb16dd8c9e757fcd05f09f6/v2496/reading/PLAN3.md) 、[手順](https://github.com/wakairo/NewLang_Evidence/blob/46af7f42f5672dbbedb16dd8c9e757fcd05f09f6/v2496/reading/pilot/README.md) ）。予備の6題材は調整だけに使い、本番は `items_main.py`。結果のファイルが来たら `runs/` をEvidenceに置き、20%の線で判定し、`cost3.py` を実際のトークン数で計算し直す。
   - `claude -p` 版は消した（commit `2676cbec` にある）。結果を混ぜない。
+  - 2つ目のモデル（OpenAI `gpt-6.2-sol`）の[予備の計画](https://github.com/wakairo/NewLang_Evidence/blob/0c4c82d6ad4e251a9ccccf44a730585d30320c90/v2496/reading/PLAN_OPENAI.md) と `run_openai.py`：準備だけ。オーナーは未決定。結果を見てもClaude側は変えない。
 - **第9回（[#2496](https://github.com/wakairo/NewLang_Compiler/issues/2496) ）：** 仕事1〜3は投稿済み。AIの読解は、オーナーの了承待ち。
   - [候補 PR #2500（`bffee6af`）の測り直し](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8048287954) 、[証拠](https://github.com/wakairo/NewLang_Evidence/blob/7a90dfe131cbb2c7ece5c62da4d6d07055f1a2be/v2496/candidate/RESULTS.md) ：**原形は7/40のまま（目標14に未達）、正しい別の書き方の拒否は6→2/18、「改善」の行は0、経済価値は未測定。**
   - 数nsの核の速さの判定はCPUで入れ替わる。次は、生成Cが前と同じかを先に比べ、256要素以上でも測る。2017-9502 の核は、余分な確認があると `-O3` でCの16.4倍、無いと1.11倍だった。
