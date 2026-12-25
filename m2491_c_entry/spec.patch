@@ -1,5 +1,5 @@
 diff --git a/docs/NewLang_Design_Intent_Ledger.md b/docs/NewLang_Design_Intent_Ledger.md
-index b01e0e89..8c2247cd 100644
+index b01e0e89..14df786e 100644
 --- a/docs/NewLang_Design_Intent_Ledger.md
 +++ b/docs/NewLang_Design_Intent_Ledger.md
 @@ -717,3 +717,16 @@ allocator の具体的な選択を ordinary source で表せる範囲は表層
@@ -16,11 +16,11 @@ index b01e0e89..8c2247cd 100644
 +- **INTENTIONALLY REPLACE：** §§31、34.6 の「公開の FFI は Deferred」を、この入口についてだけ開く。
 +- **`NULL`：** 既定は `Option`。`nonnull` は作者が書く前提で、破れれば止まる。`Option` の範囲では、`NULL` なら長さを見ずに `None` とする。`NULL` の時に長さを無視する既存の契約（zlib の `adler32`）を保ち、確保に失敗した番地と元の長さが来ても、作者の書いた `None` の処理に入るため。
 +- **確認を消さない：** 境目の値は Pank の外から来るので、`contracts=assume` の対象にしない。
-+- **重なり：** 番地で比べられるので、型が違っても確かめる。同じ要素型の `span` どうしだけは、§25.11 が重なりを許すので止めない。
++- **重なりと番地の並び：** 番地で決まるので、型が違っても確かめる。呼び元のある Pank の関数では呼出しごとの検査が断る形を、入口では実行時に止める。 [反例](https://github.com/wakairo/NewLang_Compiler/issues/2516#issuecomment-8066940544) 同じ要素型の `span` どうしだけは、§25.11 が重なりを許すので止めない。
 +- **開けておくもの：** `export(c)` の括弧は、ほかの言語のために空けてある。内部の `Option` や `span` の並びは公開しない。
 +- **DEFER：** 並びを約束した積、持ち主の受渡し、Pank から C、`NULL` のありうる `ref<write,…>`、`NULL`と0の組を長さ0とみなす印、C の名前の指定。
 diff --git a/docs/reference/NewLang_v0_spec.md b/docs/reference/NewLang_v0_spec.md
-index da7be5d4..17fdab9d 100644
+index da7be5d4..c78c6aa0 100644
 --- a/docs/reference/NewLang_v0_spec.md
 +++ b/docs/reference/NewLang_v0_spec.md
 @@ -4382,6 +4382,8 @@ ordinary function declarationは§28.2のsingle ordinary lexical namespaceに属
@@ -60,7 +60,7 @@ index da7be5d4..17fdab9d 100644
  - その他 specification で precondition violation と定義されたもの
  
  ordinary safe API を合法的に使用した caller は、その API 内部の unchecked obligation の責任を負わない。
-@@ -8243,7 +8246,138 @@ v0 native core semantics は C ABI に合わせて歪めない。
+@@ -8243,7 +8246,143 @@ v0 native core semantics は C ABI に合わせて歪めない。
  - compatibility frontend / generated shimがtarget C compilerへexact ABI loweringを委ねることを許す
  
  C ABI aggregate compatibility、stable native ABI、direct target-specific aggregate classifierは v0 core の必須要件ではない。
@@ -86,7 +86,7 @@ index da7be5d4..17fdab9d 100644
 +
 +### C の形
 +
-+C の関数名は、Pank の関数名と同じ綴りとする。C の仮引数は、Pank の仮引数の順に、次の表のとおり並べる。C の形は宣言の名前、仮引数の型と印、結果の型だけで決まり、本体には依存しない。
++C の関数名は、Pank の関数名と同じ綴りとする。C の仮引数は、Pank の仮引数の順に、次の表のとおり並べる。C の仮引数の名前は Pank と同じとし、`span` の個数には、その名前に `_len` を付ける。C の形は宣言の名前、仮引数の名前、型と印、結果の型だけで決まり、本体には依存しない。
 +
 +| Pank の仮引数 | C の仮引数 | 入口で `NULL` が来た時 |
 +| --- | --- | --- |
@@ -125,8 +125,11 @@ index da7be5d4..17fdab9d 100644
 +2. `NULL` でない範囲の大きさ（個数と要素の大きさの、数学上の積）が、target の `PTRDIFF_MAX` を超える。
 +3. `NULL` でない範囲の先頭の番地に大きさを足すと、target の番地の上限を超える。
 +4. 二つの引数の範囲が1バイト以上重なり、少なくとも一方が `write` である。ただし、両方が同じ要素型の `span` である時を除く。
++5. 長さ0でない範囲の先頭の番地が、要素の型の、target の alignment に合わない。
 +
-+4 の範囲は、`span` と `cstr` ではその全要素、`ref` では指す値の全体とする。長さ0の範囲は何とも重ならない。`Option<V>` の引数は、1 から 4 の確認の後に値を読み終えるので、4 の対象にしない。除いた組、つまり同じ要素型の二つの `span` は重なってよく、§25.11 の規則に従う。
++どれも、桁あふれで結果が変わらないように判定する。2、3、5 は、`Option<V>` の `NULL` でない引数にも、`V` 一つの範囲として適用する。
++
++4 の範囲は、`span` と `cstr` ではその全要素、`ref` では指す値の全体とする。長さ0の範囲は何とも重ならず、端が接するだけの二つの範囲も重ならない。`None` になる引数は範囲を持たない。`Option<V>` の引数は、確認の後、本体の前に値を読み終えるので、4 の対象にしない。除いた組、つまり同じ要素型の二つの `span` は重なってよく、§25.11 の規則に従う。
 +
 +診断は、関数、引数、上のどの番号かを示す。二つ以上が成り立つ時に、どれを示すかは定めない。
 +
@@ -136,11 +139,11 @@ index da7be5d4..17fdab9d 100644
 +
 +次は境目で確かめられない。呼ぶ側の C がすべて守る。
 +
-+1. 範囲の全体が、要素の型で読める、生きた、初期化済みの領域であり、番地の並びが要素の型に合う。`write` では書込みもできる。`bool` の要素は0か1である。`Option<V>` の `NULL` でない引数でも同じとする。
++1. 範囲の全体が、要素の型で読める、生きた、初期化済みの領域である。`write` では書込みもできる。`bool` の要素は0か1である。`Option<V>` の `NULL` でない引数でも同じとする。
 +2. `cstr` の引数は、終わりの0まで読める。
 +3. 呼出しの間、ほかのスレッドや signal handler が、その領域を解放せず、書き換えない。`write` の領域は、読みもしない。
 +4. 同じ記憶を、別の番地の二つの引数として渡さない。
-+5. 生成されたヘッダの宣言を通して呼ぶ。
++5. 生成されたヘッダの宣言を通し、その仮引数の型のポインタで呼ぶ。型の違うポインタの警告を、キャストで消さない。
 +
 +約束に反する呼出しは未定義動作とし、Pank の保証に含めない。約束を守った呼出しについては、普通の Pank の関数と同じ保証が成り立つ。§20.4 の普通の関数の責任は、この入口でも変わらない。`export(c)` の関数は、上の約束のほかに、呼ぶ側だけが知る条件を前提にできない。
 +
@@ -148,7 +151,7 @@ index da7be5d4..17fdab9d 100644
 +
 +境目から得た `ref` と `span` は、呼出しの間だけ有効な借りた範囲である。持ち主、`BackingRegion` の権利、解放の責務は渡らない。§§11、25.11 の、結果や保存位置へ出せない規則がそのまま適用される。
 +
-+`export(c)` の関数は、Pank の中に呼出しが無くても、境目の確認を通るすべての引数について検査する。ある呼出し元の事実を使わなければ成り立たない本体や、許される重なりのどれかで成り立たない本体は拒否する。
++`export(c)` の関数は、Pank の中に呼出しが無くても、境目の確認を通るすべての引数について検査する。`cstr` の範囲に値0の要素が無いことは、本体の検査に使わない。ある呼出し元の事実を使わなければ成り立たない本体や、許される重なりのどれかで成り立たない本体は拒否する。
 +
 +### 名前と生成物
 +
@@ -159,9 +162,11 @@ index da7be5d4..17fdab9d 100644
 +- `main`
 +- C17 又は C23 の予約語
 +- `_` で始まる名前と、`nl_` で始まる名前
-+- C17 の標準ライブラリが外部の名前として定める関数及び object の名前
++- C17 の標準ライブラリが定める関数、object、型、macro の名前
 +
-+それ以外の C の関数やほかのライブラリとの名前の重なりは、作者が避ける。
++仮引数の名前が C17 若しくは C23 の予約語又は C17 の標準ライブラリの macro の名前である宣言、及び、`_len` を付けた名前が別の仮引数と重なる宣言も拒否する。
++
++それ以外の C の関数やほかのライブラリとの名前の重なりは、作者が避ける。ヘッダにも、対象の環境の関数と同じ名前を避けることを示す。
 +
 +ヘッダは、関数ごとに、C の宣言、引数と Pank の仮引数の対応、`NULL` の扱い、境目で確かめること、C の側の約束を示す。
 +
@@ -200,7 +205,7 @@ index da7be5d4..17fdab9d 100644
  
  ---
  
-@@ -8381,10 +8515,11 @@ target layout の公開 query API（`Layout<T>` 等）と、将来の zero-sized
+@@ -8381,10 +8520,11 @@ target layout の公開 query API（`Layout<T>` 等）と、将来の zero-sized
  | 裁定 | 内容 |
  | --- | --- |
  | v0 で選ぶ | 現 whole raw の `storage_len`、scalar byte read/write、overlap-safe copy（§24）。適格な Copy 固定 Array の構築・ordinary local・全体 Copy・非 generic 関数の値 parameter／result（§§18.1、25.2b）、実 lexical loan 由来の span と element／subspan（§25.9）、普通の非 generic 関数の span 仮引数と `Option<span<mode,T>>` 仮引数（§25.11）、既に得た Array 値の `consume_array`（§25.2a）。 |
