@@ -151,3 +151,6 @@
 - **#2520（2026-12-25、オーナーの追加の依頼）**：一括コピーの点検、棚卸し（`m2520_c_special/`）、埋めない確保 `HeapPrefix` の文（`m2520_heap_prefix/spec.patch`、§3.2d、DI-053。Fの反例待ち）。`put_if_none` は入れず、`fill_next` を足した。
 - 教訓：ref越しの `push` のくり返しはCの3〜28倍（確認と個数の更新が残り、ベクトル化しない）。範囲を先に1回だけ確かめる形ならCと同じ。`unchecked` で確認を消すより、確認を1回にまとめる方が効く。
 - 訂正：前の案の「約束を破っても範囲外は起きない」は言い過ぎ。未初期化の値は、読むたびに違う値として扱われうるので、後の確認も当てにならない。
+- **Fの審査の後（#2520、2026-12-25）**：patchを当てる順は `m2491_c_entry/spec`、`m2491_c_entry/migration`、`m2491_copy_elements/spec`、`m2520_heap_prefix/spec`、`m2520_guards/spec`、`m2520_unchecked_assert/spec`（main 4be6b586）。`HeapPrefix` は伸ばさない形だけにし（DI-053）、`resize` と飛び飛びの書込みは `LATER_STAGES.md` に分けた。`m2520_guards` は「今から守ること」6つ（DI-054）。`m2520_unchecked_assert` は、1か所だけ確認を省く `unchecked assert(P)`（§8.4a、DI-055）。
+- 教訓：本体を持つ操作は「何回動くものとして検査するか」を必ず書く。「inlineのブロック」とだけ書くと、ちょうど1回と読まれ、本体での解放と、1回目だけ正しい事実が通る。
+- 模型 `m2520_heap_prefix/model.py`：`fill_next`、`loop` の持ち回り、`resize` を含む。4万本で違反0、`--stage 1` でも0。`f(w, w)` の事実は偶然では当たらず、`model_alias.py` で狙って確かめた。
