@@ -107,7 +107,22 @@ class G:
         k = g.r.choice([1, 1, 2]); wraps = []
         for _ in range(k):
             if g.r.random() < .6: out.append(('early', g.r.choice([('cmp', '>', ('v', 'n'), ('len', 's')), ('cmp', '>=', ('v', 'n'), ('len', 's')), ('cmp', '==', ('len', 's'), ('c', 0)), ('cmp', '>', ('len', 's'), ('len', 't')), g.cond(e)])))
-            g.loop(e, out)
+            place = g.r.random()
+            if place < .45: g.loop(e, out)
+            else:
+                # the loop stands in an arm, in a match, in a loan or in a block
+                f, a = list(e), []; g.loop(f, a); x = g.new('y'); kind = 'in' if place < .75 else g.r.choice(['match', 'loan', 'block'])
+                q = ('v', a[-1][1])
+                if g.r.random() < .2: a = [('in', g.new('y'), g.cond(e), a, q, None)]; q = ('v', a[0][1])
+                other = None if kind != 'in' or g.r.random() < .3 else ('v', g.pick(e)) if g.r.random() < .3 else ('c', 0)
+                out.append((kind, x, g.cond(e), a, q, other)); e.append(x)
+            if g.r.random() < .5:
+                # one arm checks what a use needs, and sometimes the same use stands after it
+                k = ('v', e[-1]); m = g.r.choice(['len', 'el']); lim = g.r.choice(['s', 's', 't'])
+                u = ('-', ('len', lim), k) if m == 'len' else ('el', lim, k)
+                w = ('v', g.r.choice(['n', 'z', e[-1]])); x, y = g.new('x'), g.new('y')
+                out.append(('arm', y, ('cmp', g.r.choice(['<', '<', '<=']), w, ('len', lim)), [('let', x, u)], ('v', x))); e.append(y)
+                if g.r.random() < .4: z = g.new('x'); out.append(('let', z, u)); e.append(z)
             if g.r.random() < .5: out.append(('early', g.cond(e)))
             if g.r.random() < .35:
                 f = list(e); a = []; g.use(f, a); x = g.new('y'); out.append(('arm', x, g.cond(e), a, ('v', f[-1]))); e.append(x)
@@ -131,6 +146,10 @@ def st(t):
     if k == 'sel': return f'let {t[1]} = if ({cn(t[2])}) {{ {n(t[3])} }} else {{ {n(t[4])} }};'
     if k == 'early': return f'if ({cn(t[1])}) {{ return usize(77); }} else {{ unit }};'
     if k == 'arm': return f'let {t[1]} = if ({cn(t[2])}) {{ {" ".join(map(st, t[3]))} {n(t[4])} }} else {{ usize(0) }};'
+    if k == 'in': return f'let {t[1]} = if ({cn(t[2])}) {{ {" ".join(map(st, t[3]))} {n(t[4])} }} else {{ {n(t[5]) if t[5] else "return usize(76);"} }};'
+    if k == 'match': return f'let o{t[1]} = Option<usize>::Some(n); let {t[1]} = match o{t[1]} {{ None => {{ usize(0) }}, Some(w{t[1]}) => {{ {" ".join(map(st, t[3]))} {n(t[4])} }}, }};'
+    if k == 'loan': return f'let a{t[1]} = Array<u8,2>{{u8(1), u8(2)}}; let {t[1]} = loan_read(a{t[1]}) {{ |r| {" ".join(map(st, t[3]))} {n(t[4])} }};'
+    if k == 'block': return f'let {t[1]} = {{ {" ".join(map(st, t[3]))} {n(t[4])} }};'
     if k == 'ifx': return f'if ({cn(t[1])}) {{ {" ".join(map(st, t[2]))} }} else {{ {" ".join(map(st, t[3]))} }}'
     if k == 'cont': return f'continue({", ".join(map(n, t[1]))});'
     if k == 'brk': return f'break {n(t[1])};'
@@ -171,6 +190,11 @@ def ev(b, v, live):
         elif k == 'arm':
             if c(t[2]): ev(t[3], v, live); v[t[1]] = m(t[4])
             else: v[t[1]] = 0
+        elif k == 'in':
+            if c(t[2]): ev(t[3], v, live); v[t[1]] = m(t[4])
+            elif t[5]: v[t[1]] = m(t[5])
+            else: raise Ret
+        elif k in ('match', 'loan', 'block'): ev(t[3], v, live); v[t[1]] = m(t[4])
         elif k == 'ifx': ev(t[2] if c(t[1]) else t[3], v, live)
         elif k == 'cont': raise Again([m(x) for x in t[1]])
         elif k == 'brk': raise Out(m(t[1]))
@@ -191,6 +215,16 @@ def one(i):
     b = G(random.Random(SEED*1000003+i)).program(); src = text(b)
     with tempfile.TemporaryDirectory() as d:
         p = pathlib.Path(d, 'x.nl'); p.write_text(src); code, err = check(C, p); old = check(BASE, p)[0] if BASE else None
+    emit = ''
+    if not code:
+        called = src.replace('fn main() -> unit { unit }', 'fn main() -> unit { let a = Array<usize,4>{usize(2), usize(9), usize(0), usize(3)}; let b = Array<usize,2>{usize(1), usize(3)};\n'
+            '    let n = loan_read(a) { |x| let i = read(element(array_span(x), usize(3))); read(element(array_span(x), if (i < usize(4)) { i } else { usize(0) })) };\n'
+            '    let r = loan_read(a) { |x| loan_read(b) { |y| f(array_span(x), array_span(y), n, n, true) } }; unit }')
+        with tempfile.TemporaryDirectory() as d:
+            p = pathlib.Path(d, 'x.nl'); p.write_text(called)
+            if not check(C, p)[0]:
+                q = subprocess.run([C, p], capture_output=True, text=True, timeout=60); emit = 'EMITTED' if not q.returncode else 'NOT-EMITTED'
+            else: emit = 'CALL-REFUSED'
     wrong, r, live, runs = None, random.Random(i), set(), 0
     for _ in range(400):
         s = [r.choice([0, 1, 2, 3, 4, 9, MAX]) for _ in range(r.choice([0, 0, 1, 2, 3, 4]))]; t = [r.choice([0, 1, 2, 3, 4, 9, MAX]) for _ in range(r.choice([0, 1, 2, 3, 4]))]
@@ -199,13 +233,15 @@ def one(i):
         try: ev(b, v, live); runs += 1
         except Bad as e: wrong = (given, e.args); break
         except (Stop, Ret, RecursionError): pass
-    return src, code, wrong, err, old, len(live)
+    return src, code, wrong, err, old, len(live), emit
 if __name__ == '__main__':
     t = collections.Counter(); out = pathlib.Path(os.environ.get('OUT', 'out')); out.mkdir(exist_ok=True); new = lost = 0; first = None
     with cf.ProcessPoolExecutor(4) as ex:
-        for i, (src, code, wrong, err, old, h) in enumerate(ex.map(one, range(N), chunksize=20)):
+        for i, (src, code, wrong, err, old, h, emit) in enumerate(ex.map(one, range(N), chunksize=20)):
             key = ('wrong' if wrong else 'fine', code or 'ACCEPT'); t[key] += 1
             gone = bool(code) and old == ''; new += bool(old) and not code; lost += gone
+            if emit: t[('accepted', emit)] += 1
+            if emit == 'NOT-EMITTED': (out/f'emit-{i}.nl').write_text(src)
             if key == ('wrong', 'ACCEPT') and first is None: first = i
             if key == ('wrong', 'ACCEPT') or 'CRASH' in code or 'INTERNAL' in code or code == 'SLOW' or not code.endswith(('BOUNDS', 'PRECISION', '')) or code[:2] in ('P5', 'P1', 'P3') or gone:
                 (out/f'{"lost" if gone else key[0]}-{code or "ACCEPT"}-{i}.nl').write_text(src+f'// {wrong}\n// '+err.replace('\n', '\n// '))

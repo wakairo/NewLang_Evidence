@@ -35,7 +35,10 @@ M={
 'one-falls-alone':[(CL,DROP%'i - 1')],
 'one-falls-alone-recheck-rest':[(CL,DROP%'(size_t)-1')],
 'any-atom':[('        if (!own && !before_loop(body, atom))\n            return false;\n','        (void)before_loop;\n')],
-'guards-after':[('    if (l->before && !guard_precedes(l, g))\n        return true;\n','    (void)guard_precedes;\n')],
+'guards-after':[('    if (l->before && !guard_precedes(l->before, g))\n        return true;\n','    (void)guard_precedes;\n')],
+'guard-whole-only':[('    return condition && condition->span.end_byte <= loop->start;','    (void)condition; return false;')],
+'guard-ignores-condition':[('    return condition && condition->span.end_byte <= loop->start;','    return condition && n->span.start_byte <= loop->start;')],
+'contradiction-proves':[('            linear_contradicts(l, facts) && !linear_agreed(l, facts, &goal);','            false && linear_agreed(l, facts, &goal);')],
 'no-refusals':[('LOOP_REFUSALS = 8 ','LOOP_REFUSALS = 0 ')],
 'two-refusals':[('LOOP_REFUSALS = 8 ','LOOP_REFUSALS = 2 ')],
 'no-replay':[('CC',RP,'    const NLCheckStatus relations = NL_CHECK_OK;')],
@@ -59,6 +62,5 @@ if __name__=='__main__':
     for n in (sys.argv[1:] or M):
         build(n)
         r=subprocess.run([sys.executable,'/tmp/lt.py',f'/home/user/w/mut/bin/{n}'],capture_output=True,text=True)
-        l=[' '.join(x.split()[:6]) for x in r.stdout.splitlines() if ' want ' in x]
-        q=subprocess.run([sys.executable,T,f'/home/user/w/mut/bin/{n}','gcc-14','none'],capture_output=True,text=True)
-        print(n,'| test',q.returncode,'|',len(l),l[:9],r.stderr[-200:],flush=True)
+        l=[x.split()[0] for x in r.stdout.splitlines() if ' want ' in x]
+        print(n,len(l),l[:6],r.stderr[-200:],flush=True)
