@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>, a: usize) -> u8 { let n = len(s); loop (i = a) { if (usize(0) < i) { assert(i < n); let v = read(element(s, i)); continue(i - usize(1)); } else { break read(element(s, i)); } } } fn main() -> unit { unit }

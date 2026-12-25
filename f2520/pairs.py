@@ -14,9 +14,9 @@ C={
 # the same owner changes while the body runs
 'alias-block':(1,F('let ok = loan_write(p) { |w| loan_write(p) { |v| fill_next(w, n, { |i| %s u8(1) }) } };',', n: usize'),('let k = push(v, u8(2));','')),
 'alias-callee':(1,ST+'fn g(b: ref<write,S>) -> bool { push(b@d, u8(2)) }\nfn f(a: ref<write,S>, b: ref<write,S>, n: usize) -> bool { fill_next(a@d, n, { |i| %s u8(1) }) }\n'+O,('let k = g(b);','')),
-# facts about the written count
+# facts about the written count. push-false/ok is safe, but the specification does not require it (#2520)
 'count-after-push':(1,F('let ok = loan_write(p) { |w| loan_read(p) { |r| let m = len(array_span(r)); let k = push(w, u8(1)); if (m == n) { if (n <= len(s)) { if (usize(0) < %s) { let v = read(element(s, n - usize(1))); k } else { k } } else { k } } else { k } } };',', s: span<read,u8>, n: usize'),('len(array_span(r))','n')),
-'count-is-capacity':(1,F('let v = loan_read(p) { |r| if (usize(0) < %s) { read(element(array_span(r), usize(0))) } else { u8(0) } };'),('capacity(r)','len(array_span(r))')),
+'count-is-capacity':(1,F('let v = loan_read(p) { |r| let z = array_span(r); if (usize(0) < %s) { read(element(z, usize(0))) } else { u8(0) } };'),('capacity(r)','len(z)')),
 'push-false':(1,F(W('let k = push(w, u8(1)); if (%s) { let v = read(element(array_span(w), usize(0))); k } else { k }')),('true','k')),
 # owners
 'fill-rest-twice':(1,'fn f(p: HeapPrefix<u8>) -> unit { let a = fill_rest(p); release_heap(a); %s }\n'+O,('release_heap(p)','unit')),

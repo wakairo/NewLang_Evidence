@@ -1,0 +1,1 @@
+struct S { a: usize, b: usize } fn f(s: span<read,u8>, x: usize) -> u8 { let n = len(s); let q = S { a: x, b: n }; assert(q@a < n); let z = loan_write(q) { |w| store(w@a, usize(999)); unit }; read(element(s, q@a)) } fn main() -> unit { unit }

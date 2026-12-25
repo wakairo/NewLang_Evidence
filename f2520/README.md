@@ -7,3 +7,5 @@
   - `today-body-alone` 受理、`today-body-called` 拒否：関数の本体は、呼出しごとの検査があって初めて安全。
   - `today-push-name` 受理、`today-store-name` 拒否：核の名前を増やすと、既存の関数名とぶつかることがある。
 - `realloc0.c`：`realloc(p, 0)` の `NULL` を失敗と読むと二重解放（gcc-14 とglibc、ASan）。
+- `pairs.py` の `push-false/ok` は、受理しても安全だが必須ではない（仕様 `b98d2390`）。`count-is-capacity/ok` は、範囲を1回だけ取る形に直した（評価のたびに長さが別の値になるため）。
+- `assert/`：`assert` の事実が、別の枝、`loop` の別の枝、矛盾、書換えの後、利用者が定義した `assert` へ漏れないか。main `4be6b586` では `arms`（両方の枝で約束）だけ受理、ほかは拒否。`unchecked assert` の実装にも同じ形を流す。
