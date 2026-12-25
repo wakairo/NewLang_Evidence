@@ -1,6 +1,6 @@
 # One relation (x = 8 - off) is carried through copies, writes, sums, joins, loops and calls. Python decides.
 # SEC= J= python3 carry.py start end newlangc [old newlangc]
-import sys,os,random,time,subprocess,itertools,collections
+import re,sys,os,random,time,subprocess,itertools,collections
 from concurrent.futures import ThreadPoolExecutor
 class Out(Exception): pass
 SPAN,BOX=os.environ.get('FORM')=='span',os.environ.get('BOX')
@@ -107,6 +107,7 @@ def gen(seed):
     N='n' if SPAN else 'usize(8)'
     head='fn f(s: span<read,u8>, off: usize, i: usize, w: usize, c: bool, d: bool) -> u8 {\n let n = len(s);' if SPAN else 'fn f(a: ref<read,Array<u8,8>>, off: usize, i: usize, w: usize, c: bool, d: bool) -> u8 {\n let s = array_span(a);'
     src=FN+head+f' if (off <= {N}) {{ unit }} else {{ return u8(0); }}; if (w <= usize(9)) {{ unit }} else {{ return u8(0); }};\n let x0 = {N} - off;\n '+'\n '.join(t for t,_ in L)+f'\n {U}\n}}\nfn main() -> unit {{ unit }}\n'
+    if os.environ.get('DIRECT'): src=re.sub(r'let R \{ m: (\w+), l: (\w+), o: (\w+) \} = (\w+);',r'let \1 = \4@m; let \2 = \4@l; let \3 = \4@o;',src)   # 分解の代わりに w@field
     hit=False; bad=None
     for n,off,i,w in itertools.product((0,1,5,8,9) if SPAN else (8,),(0,1,3,7,8),(0,1,2,7),(0,1,5,8,9)):
         if off>n: continue
