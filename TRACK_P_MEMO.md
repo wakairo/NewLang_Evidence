@@ -19,6 +19,16 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2506 fieldの直接読みと、確保を選ぶ関数の修復（2026-12-25、採用前の記録）
+
+候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7`。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2506/loop-next/`（宿題はそのREADME）。
+
+1. **「CHECKは通りC17で止まる」数を、乱数で数える。** 誤受理0の乱数が見せなかった欠陥を2種類見つけた。
+2. **事実の順番に左右される処理を足さない。** CHECKとC17の前の証明は、同じ事実を違う順番で並べる。矛盾する腕では、証明に使った事実だけを見る。
+3. **原因を決めてから範囲を決める。** 食い違いはloopの関係のせいに見えたが、縮めて調べると、p2430の直しの側だった。
+4. **世界を入れ替える処理を足したら、入れ替えをまたいで持つ写しを探す。** 構造体の写しでも、中のポインタは古い世界を指す。
+5. **定義の負例は、関数を呼ばない `main` と組にする。**
+
 ## #2493 値どうしの関係を運ぶ（2026-12-25 採用）
 
 誤受理の修正は Compiler [#2504](https://github.com/wakairo/NewLang_Compiler/pull/2504)（採用済み）。関係の候補は `005d043b` で、#2505 に合わせて採用済み。残りは、structの値を `w@field` で読む形（小さい見込み。[見積もり](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8056374851)）、参照の先のfield、配列の要素。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2493#issuecomment-8055278593)、道具は Evidence の [p2493/relations](https://github.com/wakairo/NewLang_Evidence/tree/8b18647e856759e5a3efe53b7d0c13a1a4707973/p2493/relations)。
