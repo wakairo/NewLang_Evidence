@@ -5,7 +5,7 @@ F=sorted(subprocess.run("git -C /tmp/r2 ls-files '*.nl'",shell=True,capture_outp
 def one(f):
     if time.time()-t0>400: return None
     r=[]
-    for k in ('/tmp/b1p/newlangc','/tmp/st/b/newlangc'):
+    for k in ('/tmp/bh/newlangc','/tmp/st/b/newlangc'):
         try: q=subprocess.run([k,'--check','/tmp/r2/'+f],capture_output=True,text=True,env=env,timeout=60)
         except subprocess.TimeoutExpired: r.append(('TIME','')); continue
         m=re.search(r'\[([A-Z0-9-]+)\]',q.stderr); s=re.search(r'SUMMARY.*|runtime error.*',q.stderr); r.append((q.returncode,s.group(0) if s else m.group(1) if m else ''))
