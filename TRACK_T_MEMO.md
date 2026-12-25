@@ -8,6 +8,15 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 第10回：関係の運び方とspanの引数（#2503、2026-12-25）
+
+基点は main `5c5ecc33`。3つとも、Track Pの候補より前に固定した。
+- **関係の13通り。** 115件。`8 - off` の関係はmainで4/13、直す対象は5通り。[道具](archive/cycle10-relations) · [結果](https://github.com/wakairo/NewLang_Compiler/issues/2503#issuecomment-8053061052)
+- **spanの引数。** 400対（半分は非公開）と、置けない場所の14対。mainで動くのは直接の形だけで、公開28対・非公開24対。その誤りは全部、目的の検査で止まった。[道具](archive/cycle10-span-args)
+- **規模。** 範囲を渡す呼出しと、1,024要素までの読取り・書込み・写し。[道具](archive/cycle10-scale)
+- 候補が出たら: `measure3.py`（公開と、共有フォルダの track-t-2503-private）、`rules.py`、`scale10.py`、第8回・第9回の集合の順に測る。
+- 学んだこと: 正負の対を1か所だけ変えて作ると、「止まった」が証拠になるかを対で数えられる。判定器の「貸出は1つだけ」という思い込みは、mainの受理と仕様（`loan_write` は排他でない）を見て直した。集合を固定する前に試し測りをして、mainと食い違う例を読む。
+
 ## 第9回：規模の指標と新しい集合（#2494、2026-12-24）
 
 - **規模の指標。** 15の軸で、最初に断られる大きさを測る（`scale.py`、約1分）。main `32df9c81` では、閉じた関数の呼出し5回、値の配列17要素、条件つきのリンク5本で断られる。 [結果](https://github.com/wakairo/NewLang_Compiler/issues/2494#issuecomment-8039102178) · [道具](https://github.com/wakairo/NewLang_Evidence/tree/2e101270a1a204e739eb9105a362a47db60bb9aa/archive/cycle9-scale)

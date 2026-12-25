@@ -319,7 +319,7 @@ class Static:
         if k in('loan_read','loan_write','loan_exclusive_read'):
             t,i=s.look(env,e[2],p)
             if i in g: raise Bad('use-after-move',p,e[2])
-            ex=k!='loan_read'; had=s.loans.get(i)
+            ex=k=='loan_exclusive_read'; had=s.loans.get(i)
             if had and (ex or had=='x'): raise Bad('loan-conflict',p,e[2])
             if t!='LifetimeDomain' if k=='loan_exclusive_read' else not(t=='LifetimeDomain' and k=='loan_read' or s.copy(t) and not s.hasref(t) and t!='unit'): raise Unsupported('loan of '+str(t))
             s.loans[i]='x' if ex else 'r'; lp=s.loop; s.loop=None
@@ -401,6 +401,7 @@ class Static:
             need(*[t for _,t in f]); return r,g
         raise Unsupported(f'call {n} at {p}')
 # ---- dynamic pass
+def cp(v): return [cp(x) for x in v] if type(v) is list else v # arrays are values; a product is never changed in place
 class Ret(Exception): pass
 class Brk(Exception): pass
 class Cont(Exception): pass
@@ -438,7 +439,7 @@ class Run:
         k,p=e[0],e[1]; s.steps+=1
         if s.steps>200000: raise Unsupported('steps')
         if k=='lit': return e[3]
-        if k=='id': v=s.look(env,e[2]); return list(v) if type(v) is list else v
+        if k=='id': v=s.look(env,e[2]); return cp(v)
         if k=='logic':
             for x in e[3]:
                 if s.ex(x,env)!=(e[2]=='&&'): return e[2]=='||'
@@ -494,8 +495,11 @@ class Run:
         if n=='ref_from_ptr':
             i=s.ex(args[1],env); d=s.ex(args[2],env); s.alive(i,d,p); return ('ref',i,None)
         a=[s.ex(x,env) for x in args]
-        if n=='array_span' and type(a[0][1]) is not list: raise Unsupported('array inside another object')
-        if n=='array_span': return ('span',a[0][1],0,len(a[0][1]))
+        if n=='array_span':
+            _,i,f=a[0]
+            if type(i) is not list or type(f) is tuple: raise Unsupported('array inside another object')
+            if f is not None: i=i[f] # a row; rows are overwritten in place, so this name stays right
+            return ('span',i,0,len(i))
         if n=='len': return a[0][3]
         if n=='element':
             if a[1]>=a[0][3]: s.err('bounds',p)
@@ -527,8 +531,11 @@ class Run:
                     old=i[f[0]][f[1]]
                     if n!='read': i[f[0]]={**i[f[0]],f[1]:a[1]}
                     return old if n!='store' else None
-                old=i[f]
-                if n!='read': i[f]=a[1]
+                old=cp(i if f is None else i[f])
+                if n!='read':
+                    if f is None: i[:]=cp(a[1])
+                    elif type(i[f]) is list: i[f][:]=cp(a[1])
+                    else: i[f]=a[1]
                 return old if n!='store' else None
             r=s.roots[i]
             if not r['live']: s.err('stale',p)
@@ -592,7 +599,7 @@ def judge(text,cap=200000,entry='main',watch=None):
             while todo:
                 pre=todo.pop(); n+=1
                 if n>cap or len(nxt)>cap: return {'verdict':'cap','errors':[],'paths':n}
-                r=Run(u,pre,sites); r.stack.append((entry,(0,0))); r.n=n0; r.dead=set(dead0); r.roots={a:dict(b) for a,b in roots0.items()}; env={a:list(b) if type(b) is list else b for a,b in env0.items()}
+                r=Run(u,pre,sites); r.stack.append((entry,(0,0))); r.n=n0; r.dead=set(dead0); r.roots={a:dict(b) for a,b in roots0.items()}; env={a:cp(b) for a,b in env0.items()}
                 try:
                     if it[0]=='let':
                         env[it[2]]=r.ex(it[3],[env])
