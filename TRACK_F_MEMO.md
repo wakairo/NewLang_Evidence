@@ -2,6 +2,12 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 第10回 · 統合版の審査の準備（2026-12-25）
+
+- 途中の確認を #2495 に投稿した（「候補が出る前の確認」）。呼出しごとの検査に反例なし。要素の型が違う範囲どうしと、将来のCからの入口を条件に足すよう頼んだ。
+- **次：Cが #2495 に統合版のSHAを書いたら審査する。** 順番は `knot.nl`・`leak.py` → `spanarg-guard.py`（FORM=new GUARD=1）・`ovl.py` → `rel.py`（種は 30000〜、FORM=span も）→ 差分。関係の合流を壊した版で検出力を見る。
+- その後（急がない）：#2491 のバッファの最小形の反例探し。Mが絞ってから。
+
 ## #2495 · spanの引数（2026-12-24、Jojiが採用を許可）
 
 - 答え：issuecomment-8048627943。要素を絞れば2行目は不要。3行目は残す（今は `Option<Array>` 自体が未対応で、外しても試せない）。
