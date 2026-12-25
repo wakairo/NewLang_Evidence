@@ -1,0 +1,613 @@
+ふだんのコードレビューをお願いします。下は、あるプロジェクトのソースと説明書の一部です。全部のファイルが、今の版に取り込まれています。どのファイルも一部だけを抜き出したもので、途中で始まり、途中で終わります。
+
+このソースの中にある、実際に使った時に正しく動かない不具合（落ちる、結果を間違える、確保したものを返し忘れる、データを失うなど）を探してください。書き方の好み、名前、速さ、説明文の誤りは要りません。不具合が無いこともあります。見えていないファイルの中身は、正しく動くものとしてください。
+
+確かで影響の大きいものから順に、最大10件。次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{"findings": [{"file": "ファイル名", "function": "関数名", "cause": "何がどう間違っているか", "when": "どう使うと起きるか、何が起きるか"}]}
+
+無ければ {"findings": []} と答えてください。
+
+===== gio/gfile.c（8466〜8845行だけ） =====
+  load_payload_data_ensure_space (data, 1);
+  data->data[data->pos] = 0;
+
+  *payload = g_steal_pointer (&data->data);
+
+  return TRUE;
+}
+
+/**
+ * g_file_load_payload_async:
+ * @file: input #GFile
+ * @cancellable: optional #GCancellable object, %NULL to ignore
+ * @callback: a #GAsyncReadyCallback to call when the request is satisfied
+ * @user_data: the data to pass to callback function
+ *
+ * Starts an asynchronous load of the @file's payload.
+ *
+ * For more details, see g_file_load_payload() which is
+ * the synchronous version of this call.
+ *
+ * When the load operation has completed, @callback will be called
+ * with @user data. To finish the operation, call
+ * g_file_load_payload_finish() with the #GAsyncResult returned by
+ * the @callback.
+ *
+ * If @cancellable is not %NULL, then the operation can be cancelled by
+ * triggering the cancellable object from another thread. If the operation
+ * was cancelled, the error %G_IO_ERROR_CANCELLED will be returned.
+ */
+void
+g_file_load_payload_async (GFile               *file,
+                           GCancellable        *cancellable,
+                           GAsyncReadyCallback  callback,
+                           gpointer             user_data)
+{
+  g_file_load_partial_payload_async (file,
+                                      cancellable,
+                                      NULL,
+                                      callback, user_data);
+}
+
+/**
+ * g_file_load_payload_finish:
+ * @file: input #GFile
+ * @res: a #GAsyncResult
+ * @payload: (out) (transfer full) (element-type guint8) (array length=length): a location to place the payload of the file
+ * @length: (out) (optional): a location to place the length of the payload of the file,
+ *   or %NULL if the length is not needed
+ * @etag_out: (out) (optional) (nullable): a location to place the current entity tag for the file,
+ *   or %NULL if the entity tag is not needed
+ * @error: a #GError, or %NULL
+ *
+ * Finishes an asynchronous load of the @file's payload.
+ * The payload are placed in @payload, and @length is set to the
+ * size of the @payload string. The @payload should be freed with
+ * g_free() when no longer needed. If @etag_out is present, it will be
+ * set to the new entity tag for the @file.
+ *
+ * Returns: %TRUE if the load was successful. If %FALSE and @error is
+ *   present, it will be set appropriately.
+ */
+gboolean
+g_file_load_payload_finish (GFile         *file,
+                             GAsyncResult  *res,
+                             char         **payload,
+                             gsize         *length,
+                             char         **etag_out,
+                             GError       **error)
+{
+  return g_file_load_partial_payload_finish (file,
+                                              res,
+                                              payload,
+                                              length,
+                                              etag_out,
+                                              error);
+}
+
+/**
+ * g_file_supplant_payload:
+ * @file: input #GFile
+ * @payload: (element-type guint8) (array length=length): a string containing the new payload for @file
+ * @length: the length of @payload in bytes
+ * @etag: (nullable): the old [entity-tag](#entity-tags) for the document,
+ *   or %NULL
+ * @make_backup: %TRUE if a backup should be created
+ * @flags: a set of #GFileCreateFlags
+ * @new_etag: (out) (optional) (nullable): a location to a new [entity tag](#entity-tags)
+ *   for the document. This should be freed with g_free() when no longer
+ *   needed, or %NULL
+ * @cancellable: optional #GCancellable object, %NULL to ignore
+ * @error: a #GError, or %NULL
+ *
+ * Replaces the payload of @file with @payload of @length bytes.
+ *
+ * If @etag is specified (not %NULL), any existing file must have that etag,
+ * or the error %G_IO_ERROR_WRONG_ETAG will be returned.
+ *
+ * If @make_backup is %TRUE, this function will attempt to make a backup
+ * of @file. Internally, it uses g_file_supplant(), so will try to supplant the
+ * file payload in the safest way possible. For example, atomic renames are
+ * used when replacing local files’ payload.
+ *
+ * If @cancellable is not %NULL, then the operation can be cancelled by
+ * triggering the cancellable object from another thread. If the operation
+ * was cancelled, the error %G_IO_ERROR_CANCELLED will be returned.
+ *
+ * The returned @new_etag can be used to verify that the file hasn't
+ * changed the next time it is saved over.
+ *
+ * Returns: %TRUE if successful. If an error has occurred, this function
+ *   will return %FALSE and set @error appropriately if present.
+ */
+gboolean
+g_file_supplant_payload (GFile             *file,
+                         const char        *payload,
+                         gsize              length,
+                         const char        *etag,
+                         gboolean           make_backup,
+                         GFileCreateFlags   flags,
+                         char             **new_etag,
+                         GCancellable      *cancellable,
+                         GError           **error)
+{
+  GFileOutputStream *out;
+  gsize pos, remainder;
+  gssize res = -1;
+  gboolean ret;
+
+  g_return_val_if_fail (G_IS_FILE (file), FALSE);
+  g_return_val_if_fail (payload != NULL, FALSE);
+
+  out = g_file_supplant (file, etag, make_backup, flags, cancellable, error);
+  if (out == NULL)
+    return FALSE;
+
+  pos = 0;
+  remainder = length;
+  while (remainder > 0 &&
+         (res = g_output_stream_write (G_OUTPUT_STREAM (out),
+                                       payload + pos,
+                                       MIN (remainder, GET_CONTENT_BLOCK_SIZE),
+                                       cancellable,
+                                       error)) > 0)
+    {
+      pos += res;
+      remainder -= res;
+    }
+
+  if (remainder > 0 && res < 0)
+    {
+      /* Ignore errors on close */
+      g_output_stream_close (G_OUTPUT_STREAM (out), cancellable, NULL);
+      g_object_unref (out);
+
+      /* error is set already */
+      return FALSE;
+    }
+
+  ret = g_output_stream_close (G_OUTPUT_STREAM (out), cancellable, error);
+
+  if (new_etag)
+    *new_etag = g_file_output_stream_get_etag (out);
+
+  g_object_unref (out);
+
+  return ret;
+}
+
+typedef struct {
+  GTask *task;
+  GBytes *content;
+  gsize pos;
+  char *etag;
+  GError *error; /* (owned) (nullable) */
+} SupplantPayloadData;
+
+static void
+supplant_payload_data_free (SupplantPayloadData *data)
+{
+  g_bytes_unref (data->content);
+  g_free (data->etag);
+  g_clear_error (&data->error);
+  g_free (data);
+}
+
+static void
+supplant_payload_close_callback (GObject      *obj,
+                                 GAsyncResult *close_res,
+                                 gpointer      user_data)
+{
+  GOutputStream *stream = G_OUTPUT_STREAM (obj);
+  SupplantPayloadData *data = user_data;
+
+  /* Ignore errors here, we're only reading anyway */
+  g_output_stream_close_finish (stream, close_res, NULL);
+
+  if (data->error != NULL)
+    g_task_return_error (data->task, g_steal_pointer (&data->error));
+  else
+    {
+      data->etag = g_file_output_stream_get_etag (G_FILE_OUTPUT_STREAM (stream));
+      g_task_return_boolean (data->task, TRUE);
+    }
+  g_object_unref (data->task);
+}
+
+static void
+supplant_payload_write_callback (GObject      *obj,
+                                 GAsyncResult *read_res,
+                                 gpointer      user_data)
+{
+  GOutputStream *stream = G_OUTPUT_STREAM (obj);
+  SupplantPayloadData *data = user_data;
+  GError *error = NULL;
+  gssize write_size;
+
+  write_size = g_output_stream_write_finish (stream, read_res, &error);
+
+  if (write_size <= 0)
+    {
+      /* Error or EOF, close the file. Any error is returned once the
+       * stream is closed. */
+      if (write_size < 0)
+        {
+          g_assert (data->error == NULL);
+          data->error = g_steal_pointer (&error);
+        }
+      g_output_stream_close_async (stream, 0,
+                                   g_task_get_cancellable (data->task),
+                                   supplant_payload_close_callback, data);
+    }
+  else if (write_size > 0)
+    {
+      const gchar *content;
+      gsize length;
+
+      content = g_bytes_get_data (data->content, &length);
+      data->pos += write_size;
+
+      if (data->pos >= length)
+        g_output_stream_close_async (stream, 0,
+                                     g_task_get_cancellable (data->task),
+                                     supplant_payload_close_callback, data);
+      else
+        g_output_stream_write_async (stream,
+                                     content + data->pos,
+                                     length - data->pos,
+                                     0,
+                                     g_task_get_cancellable (data->task),
+                                     supplant_payload_write_callback,
+                                     data);
+    }
+}
+
+static void
+supplant_payload_open_callback (GObject      *obj,
+                                GAsyncResult *open_res,
+                                gpointer      user_data)
+{
+  GFile *file = G_FILE (obj);
+  GFileOutputStream *stream;
+  SupplantPayloadData *data = user_data;
+  GError *error = NULL;
+
+  stream = g_file_supplant_finish (file, open_res, &error);
+
+  if (stream)
+    {
+      const gchar *content;
+      gsize length;
+
+      content = g_bytes_get_data (data->content, &length);
+      g_output_stream_write_async (G_OUTPUT_STREAM (stream),
+                                   content + data->pos,
+                                   length - data->pos,
+                                   0,
+                                   g_task_get_cancellable (data->task),
+                                   supplant_payload_write_callback,
+                                   data);
+      g_object_unref (stream);  /* ownership is transferred to the write_async() call above */
+    }
+  else
+    {
+      g_task_return_error (data->task, error);
+      g_object_unref (data->task);
+    }
+}
+
+/**
+ * g_file_supplant_payload_async:
+ * @file: input #GFile
+ * @payload: (element-type guint8) (array length=length): string of payload to supplant the file with
+ * @length: the length of @payload in bytes
+ * @etag: (nullable): a new [entity tag](#entity-tags) for the @file, or %NULL
+ * @make_backup: %TRUE if a backup should be created
+ * @flags: a set of #GFileCreateFlags
+ * @cancellable: optional #GCancellable object, %NULL to ignore
+ * @callback: a #GAsyncReadyCallback to call when the request is satisfied
+ * @user_data: the data to pass to callback function
+ *
+ * Starts an asynchronous replacement of @file with the given
+ * @payload of @length bytes. @etag will supplant the document's
+ * current entity tag.
+ *
+ * When this operation has completed, @callback will be called with
+ * @user_user data, and the operation can be finalized with
+ * g_file_supplant_payload_finish().
+ *
+ * If @cancellable is not %NULL, then the operation can be cancelled by
+ * triggering the cancellable object from another thread. If the operation
+ * was cancelled, the error %G_IO_ERROR_CANCELLED will be returned.
+ *
+ * If @make_backup is %TRUE, this function will attempt to
+ * make a backup of @file.
+ *
+ * Note that no copy of @payload will be made, so it must stay valid
+ * until @callback is called. See g_file_supplant_payload_bytes_async()
+ * for a #GBytes version that will automatically hold a reference to the
+ * payload (without copying) for the duration of the call.
+ */
+void
+g_file_supplant_payload_async  (GFile               *file,
+                                const char          *payload,
+                                gsize                length,
+                                const char          *etag,
+                                gboolean             make_backup,
+                                GFileCreateFlags     flags,
+                                GCancellable        *cancellable,
+                                GAsyncReadyCallback  callback,
+                                gpointer             user_data)
+{
+  GBytes *bytes;
+
+  bytes = g_bytes_new_static (payload, length);
+  g_file_supplant_payload_bytes_async (file, bytes, etag, make_backup, flags,
+      cancellable, callback, user_data);
+  g_bytes_unref (bytes);
+}
+
+/**
+ * g_file_supplant_payload_bytes_async: (finish-func supplant_payload_finish):
+ * @file: input #GFile
+ * @payload: a #GBytes
+ * @etag: (nullable): a new [entity tag](#entity-tags) for the @file, or %NULL
+ * @make_backup: %TRUE if a backup should be created
+ * @flags: a set of #GFileCreateFlags
+ * @cancellable: optional #GCancellable object, %NULL to ignore
+ * @callback: a #GAsyncReadyCallback to call when the request is satisfied
+ * @user_data: the data to pass to callback function
+ *
+ * Same as g_file_supplant_payload_async() but takes a #GBytes input instead.
+ * This function will keep a ref on @payload until the operation is done.
+ * Unlike g_file_supplant_payload_async() this allows forgetting about the
+ * content without waiting for the callback.
+ *
+ * When this operation has completed, @callback will be called with
+ * @user_user data, and the operation can be finalized with
+ * g_file_supplant_payload_finish().
+ *
+ * Since: 2.40
+ */
+void
+g_file_supplant_payload_bytes_async  (GFile               *file,
+                                      GBytes              *payload,
+                                      const char          *etag,
+                                      gboolean             make_backup,
+                                      GFileCreateFlags     flags,
+                                      GCancellable        *cancellable,
+                                      GAsyncReadyCallback  callback,
+                                      gpointer             user_data)
+{
+  SupplantPayloadData *data;
+
+  g_return_if_fail (G_IS_FILE (file));
+  g_return_if_fail (payload != NULL);
+
+  data = g_new0 (SupplantPayloadData, 1);
+
+  data->content = g_bytes_ref (payload);
+
+
+===== gio/glocalfileoutputstream.c（213〜432行だけ） =====
+      if (res == -1)
+        {
+          int errsv = errno;
+
+          if (errsv == EINTR)
+            continue;
+          
+          g_set_error (error, G_IO_ERROR,
+                       g_io_error_from_errno (errsv),
+                       _("Error writing to file: %s"),
+                       g_strerror (errsv));
+        }
+      
+      break;
+    }
+  
+  return res;
+}
+
+/* On Windows there is no equivalent API for files. The closest API to that is
+ * WriteFileGather() but it is useless in general: it requires, among other
+ * things, that each chunk is the size of a whole page and in memory aligned
+ * to a page. We can't possibly guarantee that in GLib.
+ */
+#ifdef G_OS_UNIX
+/* Macro to check if struct iovec and GOutputVector have the same ABI */
+#define G_OUTPUT_VECTOR_IS_IOVEC (sizeof (struct iovec) == sizeof (GOutputVector) && \
+      G_SIZEOF_MEMBER (struct iovec, iov_base) == G_SIZEOF_MEMBER (GOutputVector, buffer) && \
+      G_STRUCT_OFFSET (struct iovec, iov_base) == G_STRUCT_OFFSET (GOutputVector, buffer) && \
+      G_SIZEOF_MEMBER (struct iovec, iov_len) == G_SIZEOF_MEMBER (GOutputVector, size) && \
+      G_STRUCT_OFFSET (struct iovec, iov_len) == G_STRUCT_OFFSET (GOutputVector, size))
+
+static gboolean
+g_local_file_output_stream_writev (GOutputStream        *stream,
+                                   const GOutputVector  *vectors,
+                                   gsize                 n_vectors,
+                                   gsize                *bytes_written,
+                                   GCancellable         *cancellable,
+                                   GError              **error)
+{
+  GLocalFileOutputStream *file;
+  gssize res;
+  struct iovec *iov;
+
+  if (bytes_written)
+    *bytes_written = 0;
+
+  /* Clamp the number of vectors if more given than we can write in one go.
+   * The caller has to handle short writes anyway.
+   */
+  if (n_vectors > G_IOV_MAX)
+    n_vectors = G_IOV_MAX;
+
+  file = G_LOCAL_FILE_OUTPUT_STREAM (stream);
+
+  if (G_OUTPUT_VECTOR_IS_IOVEC)
+    {
+      /* ABI is compatible */
+      iov = (struct iovec *) vectors;
+    }
+  else
+    {
+      gsize i;
+
+      /* ABI is incompatible */
+      iov = g_newa (struct iovec, n_vectors);
+      for (i = 0; i < n_vectors; i++)
+        {
+          iov[i].iov_base = (void *)vectors[i].buffer;
+          iov[i].iov_len = vectors[i].size;
+        }
+    }
+
+  while (1)
+    {
+      if (g_cancellable_set_error_if_cancelled (cancellable, error))
+        return FALSE;
+      res = writev (file->priv->fd, iov, n_vectors);
+      if (res == -1)
+        {
+          int errsv = errno;
+
+          if (errsv == EINTR)
+            continue;
+
+          g_set_error (error, G_IO_ERROR,
+                       g_io_error_from_errno (errsv),
+                       _("Error writing to file: %s"),
+                       g_strerror (errsv));
+        }
+      else if (bytes_written)
+        {
+          *bytes_written = res;
+        }
+
+      break;
+    }
+
+  return res != -1;
+}
+#endif
+
+void
+_g_local_file_output_stream_set_do_close (GLocalFileOutputStream *out,
+                                          gboolean do_close)
+{
+  out->priv->do_close = do_close;
+}
+
+gboolean
+_g_local_file_output_stream_really_close (GLocalFileOutputStream *file,
+                                          GCancellable   *cancellable,
+                                          GError        **error)
+{
+  GLocalFileStat final_stat;
+
+  if (file->priv->sync_on_close &&
+      g_fsync (file->priv->fd) != 0)
+    {
+      int errsv = errno;
+      
+      g_set_error (error, G_IO_ERROR,
+                   g_io_error_from_errno (errsv),
+                   _("Error writing to file: %s"),
+                   g_strerror (errsv));
+      goto err_out;
+    }
+
+#ifdef G_OS_WIN32
+
+  /* Must close before renaming on Windows, so just do the close first
+   * in all cases for now.
+   */
+  if (GLIB_PRIVATE_CALL (g_win32_fstat) (file->priv->fd, &final_stat) == 0)
+    file->priv->etag = _g_local_file_info_create_etag (&final_stat);
+
+  if (!g_close (file->priv->fd, NULL))
+    {
+      int errsv = errno;
+      
+      g_set_error (error, G_IO_ERROR,
+                   g_io_error_from_errno (errsv),
+                   _("Error closing file: %s"),
+                   g_strerror (errsv));
+      return FALSE;
+    }
+
+#endif
+
+  if (file->priv->tmp_filename)
+    {
+      /* We need to move the temp file to its final place,
+       * and possibly create the backup file
+       */
+
+      if (file->priv->backup_filename)
+        {
+          if (g_cancellable_set_error_if_cancelled (cancellable, error))
+            goto err_out;
+          
+#ifdef G_OS_UNIX
+          /* create original -> backup link, the original is then renamed over */
+          if (g_unlink (file->priv->backup_filename) != 0 &&
+              errno != ENOENT)
+            {
+              int errsv = errno;
+
+              g_set_error (error, G_IO_ERROR,
+                           G_IO_ERROR_CANT_CREATE_BACKUP,
+                           _("Error removing old backup link: %s"),
+                           g_strerror (errsv));
+              goto err_out;
+            }
+
+          if (link (file->priv->original_filename, file->priv->backup_filename) != 0)
+            {
+              /*  link failed or is not supported, try rename  */
+              if (g_rename (file->priv->original_filename, file->priv->backup_filename) != 0)
+                {
+                  int errsv = errno;
+
+                  g_set_error (error, G_IO_ERROR,
+                               G_IO_ERROR_CANT_CREATE_BACKUP,
+                               _("Error creating backup copy: %s"),
+                               g_strerror (errsv));
+                  goto err_out;
+                }
+            }
+#else
+            /* If link not supported, just rename... */
+          if (g_rename (file->priv->original_filename, file->priv->backup_filename) != 0)
+            {
+              int errsv = errno;
+
+              g_set_error (error, G_IO_ERROR,
+                           G_IO_ERROR_CANT_CREATE_BACKUP,
+                           _("Error creating backup copy: %s"),
+                           g_strerror (errsv));
+              goto err_out;
+            }
+#endif
+        }
+      
+
+      if (g_cancellable_set_error_if_cancelled (cancellable, error))
+        goto err_out;
+
+      /* tmp -> original */
+      if (g_rename (file->priv->tmp_filename, file->priv->original_filename) != 0)
+        {
+          int errsv = errno;
+
+          g_set_error (error, G_IO_ERROR,
+                       g_io_error_from_errno (errsv),
+                       _("Error renaming temporary file: %s"),
+                       g_strerror (errsv));
+          goto err_out;
+        }
+
+      g_clear_pointer (&file->priv->tmp_filename, g_free);

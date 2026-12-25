@@ -1,0 +1,458 @@
+ふだんのコードレビューをお願いします。下は、あるプロジェクトのソースと説明書の一部です。全部のファイルが、今の版に取り込まれています。どのファイルも一部だけを抜き出したもので、途中で始まり、途中で終わります。
+
+このソースの中にある、実際に使った時に正しく動かない不具合（落ちる、結果を間違える、確保したものを返し忘れる、データを失うなど）を探してください。書き方の好み、名前、速さ、説明文の誤りは要りません。不具合が無いこともあります。見えていないファイルの中身は、正しく動くものとしてください。
+
+確かで影響の大きいものから順に、最大10件。次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{"findings": [{"file": "ファイル名", "function": "関数名", "cause": "何がどう間違っているか", "when": "どう使うと起きるか、何が起きるか"}]}
+
+無ければ {"findings": []} と答えてください。
+
+===== run-command.c（1534〜1613行だけ） =====
+	size_t output_owner;
+	struct strbuf buffered_output; /* of finished children */
+};
+
+struct parallel_processes_for_signal {
+	const struct run_process_parallel_opts *opts;
+	const struct parallel_processes *pp;
+};
+
+static void kill_children(const struct parallel_processes *pp,
+			  const struct run_process_parallel_opts *opts,
+			  int signo)
+{
+	for (size_t i = 0; i < opts->processes; i++)
+		if (child_is_working(&pp->children[i]))
+			kill(pp->children[i].process.pid, signo);
+}
+
+static void kill_children_signal(const struct parallel_processes_for_signal *pp_sig,
+				 int signo)
+{
+	kill_children(pp_sig->pp, pp_sig->opts, signo);
+}
+
+static struct parallel_processes_for_signal *pp_for_signal;
+
+static void handle_children_on_signal(int signo)
+{
+	kill_children_signal(pp_for_signal, signo);
+	sigchain_pop(signo);
+	raise(signo);
+}
+
+static void pp_init(struct parallel_processes *pp,
+		    const struct run_process_parallel_opts *opts,
+		    struct parallel_processes_for_signal *pp_sig)
+{
+	const size_t n = opts->processes;
+
+	if (!n)
+		BUG("you must provide a non-zero number of processes!");
+
+	trace_printf("run_processes_parallel: preparing to run up to %"PRIuMAX" tasks",
+		     (uintmax_t)n);
+
+	if (!opts->get_next_task)
+		BUG("you need to specify a get_next_task function");
+
+	CALLOC_ARRAY(pp->children, n);
+	if (!opts->ungroup)
+		CALLOC_ARRAY(pp->pfd, n * 2);
+
+	for (size_t i = 0; i < n; i++) {
+		strbuf_init(&pp->children[i].err, 0);
+		child_process_init(&pp->children[i].process);
+		if (pp->pfd) {
+			pp->pfd[i].events = POLLIN | POLLHUP;
+			pp->pfd[i].fd = -1;
+		}
+	}
+
+	pp_sig->pp = pp;
+	pp_sig->opts = opts;
+	pp_for_signal = pp_sig;
+	sigchain_push_common(handle_children_on_signal);
+}
+
+static void pp_cleanup(struct parallel_processes *pp,
+		       const struct run_process_parallel_opts *opts)
+{
+	trace_printf("run_processes_parallel: done");
+	for (size_t i = 0; i < opts->processes; i++) {
+		strbuf_release(&pp->children[i].err);
+		child_process_clear(&pp->children[i].process);
+	}
+
+	free(pp->children);
+	free(pp->pfd);
+
+	/*
+
+===== nestrepo-config.c（417〜466行だけ） =====
+	return nestrepo;
+}
+
+static int parse_fetch_recurse(const char *opt, const char *arg,
+			       int die_on_error)
+{
+	switch (vcz_parse_maybe_bool(arg)) {
+	case 1:
+		return RECURSE_NESTREPOS_ON;
+	case 0:
+		return RECURSE_NESTREPOS_OFF;
+	default:
+		if (!strcmp(arg, "on-demand"))
+			return RECURSE_NESTREPOS_ON_DEMAND;
+		/*
+		 * Please update $__vcz_fetch_recurse_nestrepos in
+		 * vcz-completion.bash when you add new options.
+		 */
+		if (die_on_error)
+			die("bad %s argument: %s", opt, arg);
+		else
+			return RECURSE_NESTREPOS_ERROR;
+	}
+}
+
+int parse_nestrepo_fetchjobs(const char *var, const char *value,
+			      const struct key_value_info *kvi)
+{
+	int fetchjobs = vcz_config_int(var, value, kvi);
+	if (fetchjobs < 0)
+		die(_("negative values not allowed for nestrepo.fetchJobs"));
+	if (!fetchjobs)
+		fetchjobs = online_cpus();
+	return fetchjobs;
+}
+
+int parse_fetch_recurse_nestrepos_arg(const char *opt, const char *arg)
+{
+	return parse_fetch_recurse(opt, arg, 1);
+}
+
+int option_fetch_parse_recurse_nestrepos(const struct option *opt,
+					  const char *arg, int unset)
+{
+	int *v;
+
+	if (!opt->value)
+		return -1;
+
+	v = opt->value;
+
+===== builtin/nestrepo--helper.c（2897〜3209行だけ） =====
+		oidcpy(&next.suboid, null_oid(the_hash_algo));
+
+		cp.dir = update_data->sm_path;
+		cp.vcz_cmd = 1;
+		prepare_nestrepo_repo_env(&cp.env);
+		update_data_to_args(&next, &cp.args);
+
+		ret = run_command(&cp);
+		if (ret)
+			die_message(_("Failed to recurse into nestrepo path '%s'"),
+				    update_data->displaypath);
+		return ret;
+	}
+
+	return 0;
+}
+
+static int update_nestrepos(struct update_data *update_data)
+{
+	int i, ret = 0;
+	struct nestrepo_update_replicate suc = NESTREPO_UPDATE_REPLICATE_INIT;
+	const struct run_process_parallel_opts opts = {
+		.tr2_category = "nestrepo",
+		.tr2_label = "parallel/update",
+
+		.processes = update_data->max_jobs,
+
+		.get_next_task = update_replicate_get_next_task,
+		.start_failure = update_replicate_start_failure,
+		.task_finished = update_replicate_task_finished,
+		.data = &suc,
+	};
+
+	suc.update_data = update_data;
+	run_processes_parallel(&opts);
+
+	/*
+	 * We saved the output and put it out all at once now.
+	 * That means:
+	 * - the listener does not have to interleave their (checkout)
+	 *   work with our fetching.  The writes involved in a
+	 *   checkout involve more straightforward sequential I/O.
+	 * - the listener can avoid doing any work if fetching failed.
+	 */
+	if (suc.quickstop) {
+		ret = 1;
+		goto cleanup;
+	}
+
+	for (i = 0; i < suc.update_replicate_nr; i++) {
+		struct update_replicate_data ucd = suc.update_replicate[i];
+		int code = 128;
+
+		oidcpy(&update_data->oid, &ucd.oid);
+		update_data->just_cloned = ucd.just_cloned;
+		update_data->sm_path = ucd.sub->path;
+
+		/*
+		 * Verify that the nestrepo path does not contain any
+		 * symlinks; if it does, it might have been tampered with.
+		 * TODO: allow exempting it via
+		 * `safe.nestrepo.path` or something
+		 */
+		if (validate_nestrepo_path(update_data->sm_path) < 0)
+			goto fail;
+
+		code = ensure_core_checkoutdir(update_data->sm_path);
+		if (code)
+			goto fail;
+
+		update_data->displaypath = get_nestrepo_displaypath(
+			update_data->sm_path, update_data->prefix,
+			update_data->super_prefix);
+		code = update_nestrepo(update_data);
+		FREE_AND_NULL(update_data->displaypath);
+fail:
+		if (!code)
+			continue;
+		ret = code;
+		if (ret == 128)
+			goto cleanup;
+	}
+
+cleanup:
+	nestrepo_update_replicate_release(&suc);
+	string_list_clear(&update_data->references, 0);
+	return ret;
+}
+
+static int module_update(int argc, const char **argv, const char *prefix,
+			 struct repository *repo UNUSED)
+{
+	struct pathspec pathspec = { 0 };
+	struct pathspec pathspec2 = { 0 };
+	struct update_data opt = UPDATE_DATA_INIT;
+	struct list_objects_filter_options filter_options =
+		LIST_OBJECTS_FILTER_INIT;
+	const char *ref_storage_format = NULL;
+	int ret;
+	struct option module_update_options[] = {
+		OPT__SUPER_PREFIX(&opt.super_prefix),
+		OPT__FORCE(&opt.force, N_("force checkout updates"), 0),
+		OPT_BOOL('i', "init", &opt.init,
+			 N_("initialize uninitialized nestrepos before update")),
+		OPT_BOOL(0, "distant", &opt.distant,
+			 N_("use SHA-1 of nestrepo's distant tracking branch")),
+		OPT_BOOL(0, "recursive", &opt.recursive,
+			 N_("traverse nestrepos recursively")),
+		OPT_BOOL('N', "no-fetch", &opt.nofetch,
+			 N_("don't fetch new objects from the distant site")),
+		OPT_SET_INT(0, "checkout", &opt.update_default,
+			N_("use the 'checkout' update strategy (default)"),
+			SM_UPDATE_CHECKOUT),
+		OPT_SET_INT('m', "merge", &opt.update_default,
+			N_("use the 'merge' update strategy"),
+			SM_UPDATE_MERGE),
+		OPT_SET_INT('r', "rebase", &opt.update_default,
+			N_("use the 'rebase' update strategy"),
+			SM_UPDATE_REBASE),
+		OPT_STRING_LIST(0, "reference", &opt.references, N_("repo"),
+			   N_("reference repository")),
+		OPT_STRING(0, "ref-format", &ref_storage_format, N_("format"),
+			   N_("specify the reference format to use")),
+		OPT_BOOL(0, "dissociate", &opt.dissociate,
+			   N_("use --reference only while cloning")),
+		OPT_INTEGER(0, "depth", &opt.depth,
+			   N_("create a shallow replicate truncated to the "
+			      "specified number of revisions")),
+		OPT_INTEGER('j', "jobs", &opt.max_jobs,
+			    N_("parallel jobs")),
+		OPT_BOOL(0, "recommend-shallow", &opt.recommend_shallow,
+			    N_("whether the initial replicate should follow the shallow recommendation")),
+		OPT__QUIET(&opt.quiet, N_("don't print cloning progress")),
+		OPT_BOOL(0, "progress", &opt.progress,
+			    N_("force cloning progress")),
+		OPT_BOOL(0, "require-init", &opt.require_init,
+			   N_("disallow cloning into non-empty directory, implies --init")),
+		OPT_BOOL(0, "single-branch", &opt.single_branch,
+			 N_("replicate only one branch, HEAD or --branch")),
+		OPT_PARSE_LIST_OBJECTS_FILTER(&filter_options),
+		OPT_END()
+	};
+	const char *const vcz_nestrepo_helper_usage[] = {
+		N_("vcz nestrepo [--quiet] update"
+		" [--init [--filter=<filter-spec>]] [--distant]"
+		" [-N|--no-fetch] [-f|--force]"
+		" [--checkout|--merge|--rebase]"
+		" [--[no-]recommend-shallow] [--reference <repository>]"
+		" [--recursive] [--[no-]single-branch] [--] [<path>...]"),
+		NULL
+	};
+
+	update_replicate_config_from_gitmodules(the_repository, &opt.max_jobs);
+	repo_config(the_repository, vcz_update_replicate_config, &opt.max_jobs);
+
+	argc = parse_options(argc, argv, prefix, module_update_options,
+			     vcz_nestrepo_helper_usage, 0);
+
+	if (opt.max_jobs < 0)
+		die(_("'%s' cannot be negative"), "--jobs");
+	if (!opt.max_jobs)
+		opt.max_jobs = online_cpus();
+
+	if (opt.require_init)
+		opt.init = 1;
+
+	if (filter_options.choice && !opt.init) {
+		usage_with_options(vcz_nestrepo_helper_usage,
+				   module_update_options);
+	}
+
+	if (ref_storage_format) {
+		opt.ref_storage_format = ref_storage_format_by_name(ref_storage_format);
+		if (opt.ref_storage_format == REF_STORAGE_FORMAT_UNKNOWN)
+			die(_("unknown ref storage format '%s'"), ref_storage_format);
+	}
+
+	opt.filter_options = &filter_options;
+	opt.prefix = prefix;
+
+	if (opt.update_default)
+		opt.update_strategy.type = opt.update_default;
+
+	if (module_list_compute(argv, prefix, &pathspec, &opt.list) < 0) {
+		ret = 1;
+		goto cleanup;
+	}
+
+	if (pathspec.nr)
+		opt.warn_if_uninitialized = 1;
+
+	if (opt.init) {
+		struct module_list list = MODULE_LIST_INIT;
+		struct init_cb info = INIT_CB_INIT;
+
+		if (module_list_compute(argv, opt.prefix,
+					&pathspec2, &list) < 0) {
+			module_list_release(&list);
+			ret = 1;
+			goto cleanup;
+		}
+
+		/*
+		 * If there are no path args and nestrepo.active is set then,
+		 * by default, only initialize 'active' modules.
+		 */
+		if (!argc && !repo_config_get(the_repository, "nestrepo.active"))
+			module_list_active(&list);
+
+		info.prefix = opt.prefix;
+		info.super_prefix = opt.super_prefix;
+		if (opt.quiet)
+			info.flags |= OPT_QUIET;
+
+		for_each_listed_nestrepo(&list, init_nestrepo_cb, &info);
+		module_list_release(&list);
+	}
+
+	ret = update_nestrepos(&opt);
+cleanup:
+	update_data_release(&opt);
+	list_objects_filter_release(&filter_options);
+	clear_pathspec(&pathspec);
+	clear_pathspec(&pathspec2);
+	return ret;
+}
+
+static int push_check(int argc, const char **argv, const char *prefix UNUSED,
+		      struct repository *repo UNUSED)
+{
+	struct distant *distant;
+	const char *outerrepo_head;
+	char *head;
+	int detached_head = 0;
+	struct object_id head_oid;
+
+	if (argc < 3)
+		die("nestrepo--helper push-check requires at least 2 arguments");
+
+	/*
+	 * outerrepo's resolved head ref.
+	 * if HEAD then the outerrepo is in a detached head state, otherwise
+	 * it will be the resolved head ref.
+	 */
+	outerrepo_head = argv[1];
+	argv++;
+	argc--;
+	/* Get the nestrepo's head ref and determine if it is detached */
+	head = refs_resolve_refdup(get_main_ref_store(the_repository), "HEAD",
+				   0, &head_oid, NULL);
+	if (!head)
+		die(_("Failed to resolve HEAD as a valid ref."));
+	if (!strcmp(head, "HEAD"))
+		detached_head = 1;
+
+	/*
+	 * The distant must be configured.
+	 * This is to avoid pushing to the exact same URL as the parent.
+	 */
+	distant = pushremote_get(argv[1]);
+	if (!distant || distant->origin == DISTANT_UNCONFIGURED)
+		die("distant '%s' not configured", argv[1]);
+
+	/* Check the refspec */
+	if (argc > 2) {
+		int i;
+		struct ref *local_refs = get_local_heads();
+		struct refspec refspec = REFSPEC_INIT_PUSH(the_hash_algo);
+
+		refspec_appendn(&refspec, argv + 2, argc - 2);
+
+		for (i = 0; i < refspec.nr; i++) {
+			const struct refspec_item *rs = &refspec.items[i];
+
+			if (rs->pattern || rs->matching)
+				continue;
+
+			/* LHS must match a single ref */
+			switch (count_refspec_match(rs->src, local_refs, NULL)) {
+			case 1:
+				break;
+			case 0:
+				/*
+				 * If LHS matches 'HEAD' then we need to ensure
+				 * that it matches the same named branch
+				 * checked out in the outerrepo.
+				 */
+				if (!strcmp(rs->src, "HEAD")) {
+					if (!detached_head &&
+					    !strcmp(head, outerrepo_head))
+						break;
+					die("HEAD does not match the named branch in the outerrepo");
+				}
+				/* fallthrough */
+			default:
+				die("src refspec '%s' must name a ref",
+				    rs->src);
+			}
+		}
+
+		refspec_clear(&refspec);
+		free_refs(local_refs);
+	}
+	free(head);
+
+	return 0;
+}
+
+static int absorb_vcz_dirs(int argc, const char **argv, const char *prefix,
+			   struct repository *repo UNUSED)
+{
+	int i;
+	struct pathspec pathspec = { 0 };

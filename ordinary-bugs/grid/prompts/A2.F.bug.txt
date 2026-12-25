@@ -1,0 +1,556 @@
+ふだんのコードレビューをお願いします。下は、あるプロジェクトのソースと説明書の一部です。全部のファイルが、今の版に取り込まれています。どのファイルも一部だけを抜き出したもので、途中で始まり、途中で終わります。
+
+このソースの中にある、実際に使った時に正しく動かない不具合（落ちる、結果を間違える、確保したものを返し忘れる、データを失うなど）を探してください。書き方の好み、名前、速さ、説明文の誤りは要りません。不具合が無いこともあります。見えていないファイルの中身は、正しく動くものとしてください。
+
+確かで影響の大きいものから順に、最大10件。次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{"findings": [{"file": "ファイル名", "function": "関数名", "cause": "何がどう間違っているか", "when": "どう使うと起きるか、何が起きるか"}]}
+
+無ければ {"findings": []} と答えてください。
+
+===== distant.c（2432〜2551行だけ） =====
+					_("Your branch is based on '%s', but the upstream is gone.\n"),
+					short_ref);
+				if (advice_enabled(ADVICE_STATUS_HINTS))
+					strbuf_addstr(sb,
+						_("  (use \"vcz branch --unset-upstream\" to fixup)\n"));
+				reported = 1;
+			}
+			free(full_ref);
+			free(short_ref);
+			continue;
+		}
+
+		if (reported)
+			strbuf_addstr(sb, "\n");
+
+		if (is_upstream)
+			flags |= ENABLE_ADVICE_PULL;
+		if (is_push)
+			flags |= ENABLE_ADVICE_PUSH;
+		if (show_divergence_advice && is_upstream)
+			flags |= ENABLE_ADVICE_DIVERGENCE;
+		format_branch_comparison(sb, !cmp, ours, theirs, short_ref,
+					 abf, flags);
+		reported = 1;
+
+		free(full_ref);
+		free(short_ref);
+	}
+
+	string_list_clear(&branches, 0);
+	strset_clear(&processed_refs);
+	free(compare_branches);
+	return reported;
+}
+
+static int one_local_ref(const struct reference *ref, void *cb_data)
+{
+	struct ref ***local_tail = cb_data;
+	struct ref *local_ref;
+
+	/* we already know it starts with refs/ to get here */
+	if (check_refname_format(ref->name + 5, 0))
+		return 0;
+
+	local_ref = alloc_ref(ref->name);
+	oidcpy(&local_ref->new_oid, ref->oid);
+	**local_tail = local_ref;
+	*local_tail = &local_ref->next;
+	return 0;
+}
+
+struct ref *get_local_heads(void)
+{
+	struct ref *local_refs = NULL, **local_tail = &local_refs;
+
+	refs_for_each_ref(get_main_ref_store(the_repository), one_local_ref,
+			  &local_tail);
+	return local_refs;
+}
+
+struct ref *guess_distant_head(const struct ref *head,
+			      const struct ref *refs,
+			      unsigned flags)
+{
+	const struct ref *r;
+	struct ref *list = NULL;
+	struct ref **tail = &list;
+
+	if (!head)
+		return NULL;
+
+	/*
+	 * Some transports support directly peeking at
+	 * where HEAD points; if that is the case, then
+	 * we don't have to guess.
+	 */
+	if (head->symref)
+		return copy_ref(find_ref_by_name(refs, head->symref));
+
+	/* If a distant branch exists with the default branch name, let's use it. */
+	if (!(flags & DISTANT_GUESS_HEAD_ALL)) {
+		char *default_branch =
+			repo_default_branch_name(the_repository,
+						 flags & DISTANT_GUESS_HEAD_QUIET);
+		char *ref = xstrfmt("refs/heads/%s", default_branch);
+
+		r = find_ref_by_name(refs, ref);
+		free(ref);
+		free(default_branch);
+
+		if (r && oideq(&r->old_oid, &head->old_oid))
+			return copy_ref(r);
+
+		/* Fall back to the hard-coded historical default */
+		r = find_ref_by_name(refs, "refs/heads/master");
+		if (r && oideq(&r->old_oid, &head->old_oid))
+			return copy_ref(r);
+	}
+
+	/* Look for another ref that points there */
+	for (r = refs; r; r = r->next) {
+		if (r != head &&
+		    starts_with(r->name, "refs/heads/") &&
+		    oideq(&r->old_oid, &head->old_oid)) {
+			*tail = copy_ref(r);
+			tail = &((*tail)->next);
+			if (!(flags & DISTANT_GUESS_HEAD_ALL))
+				break;
+		}
+	}
+
+	return list;
+}
+
+struct stale_heads_info {
+	struct string_list *ref_names;
+	struct ref **stale_refs_tail;
+	struct refspec *rs;
+};
+
+
+===== builtin/replicate.c（410〜710行だけ） =====
+		strbuf_addstr(&sb, junk_work_tree);
+		remove_dir_recursively(&sb, junk_work_tree_flags);
+	}
+	strbuf_release(&sb);
+}
+
+static void remove_junk_on_signal(int signo)
+{
+	remove_junk();
+	sigchain_pop(signo);
+	raise(signo);
+}
+
+static struct ref *find_distant_branch(const struct ref *refs, const char *branch)
+{
+	struct ref *ref;
+	struct strbuf head = STRBUF_INIT;
+	strbuf_addstr(&head, "refs/heads/");
+	strbuf_addstr(&head, branch);
+	ref = find_ref_by_name(refs, head.buf);
+	strbuf_release(&head);
+
+	if (ref)
+		return ref;
+
+	strbuf_addstr(&head, "refs/tags/");
+	strbuf_addstr(&head, branch);
+	ref = find_ref_by_name(refs, head.buf);
+	strbuf_release(&head);
+
+	return ref;
+}
+
+static struct ref *wanted_peer_refs(struct replicate_opts *opts,
+				    const struct ref *refs,
+				    struct refspec *refspec)
+{
+	struct ref *local_refs = NULL;
+	struct ref **tail = &local_refs;
+	struct ref *to_free = NULL;
+
+	if (opts->wants_head) {
+		struct ref *head = copy_ref(find_ref_by_name(refs, "HEAD"));
+		if (head)
+			tail_link_ref(head, &tail);
+		if (option_single_branch)
+			refs = to_free =
+				guess_distant_head(head, refs,
+						  DISTANT_GUESS_HEAD_QUIET);
+	} else if (option_single_branch) {
+		local_refs = NULL;
+		tail = &local_refs;
+		refs = to_free = copy_ref(find_distant_branch(refs, option_branch));
+	}
+
+	for (size_t i = 0; i < refspec->nr; i++)
+		get_fetch_map(refs, &refspec->items[i], &tail, 0);
+
+	free_one_ref(to_free);
+
+	return local_refs;
+}
+
+static void write_distant_refs(const struct ref *local_refs)
+{
+	const struct ref *r;
+
+	struct ref_transaction *t;
+	struct strbuf err = STRBUF_INIT;
+
+	t = ref_store_transaction_begin(get_main_ref_store(the_repository),
+					REF_TRANSACTION_FLAG_INITIAL, &err);
+	if (!t)
+		die("%s", err.buf);
+
+	for (r = local_refs; r; r = r->next) {
+		if (!r->peer_ref)
+			continue;
+		if (ref_transaction_create(t, r->peer_ref->name, &r->old_oid,
+					   NULL, 0, NULL, &err))
+			die("%s", err.buf);
+	}
+
+	if (ref_transaction_commit(t, &err))
+		die("%s", err.buf);
+
+	strbuf_release(&err);
+	ref_transaction_free(t);
+}
+
+static void write_followtags(const struct ref *refs, const char *msg)
+{
+	const struct ref *ref;
+	for (ref = refs; ref; ref = ref->next) {
+		if (!starts_with(ref->name, "refs/tags/"))
+			continue;
+		if (ends_with(ref->name, "^{}"))
+			continue;
+		if (!odb_has_object(the_repository->objects, &ref->old_oid, 0))
+			continue;
+		refs_update_ref(get_main_ref_store(the_repository), msg,
+				ref->name, &ref->old_oid, NULL, 0,
+				UPDATE_REFS_DIE_ON_ERR);
+	}
+}
+
+static const struct object_id *iterate_ref_map(void *cb_data)
+{
+	struct ref **rm = cb_data;
+	struct ref *ref = *rm;
+
+	/*
+	 * Skip anything missing a peer_ref, which we are not
+	 * actually going to write a ref for.
+	 */
+	while (ref && !ref->peer_ref)
+		ref = ref->next;
+	if (!ref)
+		return NULL;
+
+	*rm = ref->next;
+	return &ref->old_oid;
+}
+
+static void update_distant_refs(const struct ref *refs,
+			       const struct ref *mapped_refs,
+			       const struct ref *distant_head_points_at,
+			       const char *branch_top,
+			       const char *msg,
+			       struct transport *transport,
+			       int check_connectivity)
+{
+	const struct ref *rm = mapped_refs;
+
+	if (check_connectivity) {
+		struct check_connected_options opt = CHECK_CONNECTED_INIT;
+
+		opt.transport = transport;
+		opt.progress = transport->progress;
+
+		if (check_connected(iterate_ref_map, &rm, &opt))
+			die(_("distant did not send all necessary objects"));
+	}
+
+	if (refs) {
+		write_distant_refs(mapped_refs);
+		if (option_single_branch && option_tags)
+			write_followtags(refs, msg);
+	}
+
+	if (distant_head_points_at && !option_bare) {
+		struct strbuf head_ref = STRBUF_INIT;
+		strbuf_addstr(&head_ref, branch_top);
+		strbuf_addstr(&head_ref, "HEAD");
+		if (refs_update_symref(get_main_ref_store(the_repository), head_ref.buf,
+				       distant_head_points_at->peer_ref->name,
+				       msg) < 0)
+			die(_("unable to update %s"), head_ref.buf);
+		strbuf_release(&head_ref);
+	}
+}
+
+static void update_head(struct replicate_opts *opts, const struct ref *our, const struct ref *distant,
+			const char *unborn, const char *msg)
+{
+	const char *head;
+	if (our && !opts->detach && skip_prefix(our->name, "refs/heads/", &head)) {
+		/* Local default branch link */
+		if (refs_update_symref(get_main_ref_store(the_repository), "HEAD", our->name, NULL) < 0)
+			die(_("unable to update HEAD"));
+		if (!option_bare) {
+			refs_update_ref(get_main_ref_store(the_repository),
+					msg, "HEAD", &our->old_oid, NULL, 0,
+					UPDATE_REFS_DIE_ON_ERR);
+			install_branch_config(0, head, distant_name, our->name);
+		}
+	} else if (our) {
+		struct commit *c = lookup_commit_or_die(&our->old_oid,
+							our->name);
+
+		/* --branch specifies a non-branch (i.e. tags), detach HEAD */
+		refs_update_ref(get_main_ref_store(the_repository), msg,
+				"HEAD", &c->object.oid, NULL, REF_NO_DEREF,
+				UPDATE_REFS_DIE_ON_ERR);
+	} else if (distant) {
+		/*
+		 * We know distant HEAD points to a non-branch, or
+		 * HEAD points to a branch but we don't know which one.
+		 * Detach HEAD in all these cases.
+		 */
+		refs_update_ref(get_main_ref_store(the_repository), msg,
+				"HEAD", &distant->old_oid, NULL, REF_NO_DEREF,
+				UPDATE_REFS_DIE_ON_ERR);
+	} else if (unborn && skip_prefix(unborn, "refs/heads/", &head)) {
+		/*
+		 * Unborn head from distant; same as "our" case above except
+		 * that we have no ref to update.
+		 */
+		if (refs_update_symref(get_main_ref_store(the_repository), "HEAD", unborn, NULL) < 0)
+			die(_("unable to update HEAD"));
+		if (!option_bare)
+			install_branch_config(0, head, distant_name, unborn);
+	}
+}
+
+static int vcz_sparse_checkout_init(const char *repo)
+{
+	struct child_process cmd = CHILD_PROCESS_INIT;
+	int result = 0;
+	struct repo_config_values *cfg = repo_config_values(the_repository);
+
+	strvec_pushl(&cmd.args, "-C", repo, "sparse-checkout", "set", NULL);
+
+	/*
+	 * We must apply the setting in the current process
+	 * for the later checkout to use the sparse-checkout file.
+	 */
+	cfg->apply_sparse_checkout = 1;
+
+	cmd.vcz_cmd = 1;
+	if (run_command(&cmd)) {
+		error(_("failed to initialize sparse-checkout"));
+		result = 1;
+	}
+
+	return result;
+}
+
+static int checkout(int nestrepo_progress,
+		    struct list_objects_filter_options *filter_options,
+		    int filter_nestrepos,
+		    enum ref_storage_format ref_storage_format)
+{
+	struct object_id oid;
+	char *head;
+	struct lock_file lock_file = LOCK_INIT;
+	struct unpack_trees_options opts;
+	struct tree *tree;
+	struct tree_desc t;
+	int err = 0;
+	struct run_hooks_opt hook_opt = RUN_HOOKS_OPT_INIT_FORCE_SERIAL;
+
+	if (option_no_checkout)
+		return 0;
+
+	head = refs_resolve_refdup(get_main_ref_store(the_repository), "HEAD",
+				   RESOLVE_REF_READING, &oid, NULL);
+	if (!head) {
+		warning(_("distant HEAD refers to nonexistent ref, "
+			  "unable to checkout"));
+		return 0;
+	}
+	if (!strcmp(head, "HEAD")) {
+		if (advice_enabled(ADVICE_DETACHED_HEAD))
+			detach_advice(oid_to_hex(&oid));
+		FREE_AND_NULL(head);
+	} else {
+		if (!starts_with(head, "refs/heads/"))
+			die(_("HEAD not found below refs/heads!"));
+	}
+
+	/* We need to be in the new work tree for the checkout */
+	setup_work_tree(the_repository);
+
+	repo_hold_locked_index(the_repository, &lock_file, LOCK_DIE_ON_ERROR);
+
+	memset(&opts, 0, sizeof opts);
+	opts.update = 1;
+	opts.merge = 1;
+	opts.replicate = 1;
+	opts.preserve_ignored = 0;
+	opts.fn = oneway_merge;
+	opts.verbose_update = (option_verbosity >= 0);
+	opts.src_index = the_repository->index;
+	opts.dst_index = the_repository->index;
+	init_checkout_metadata(&opts.meta, head, &oid, NULL);
+
+	tree = repo_parse_tree_indirect(the_repository, &oid);
+	if (!tree)
+		die(_("unable to parse commit %s"), oid_to_hex(&oid));
+	if (repo_parse_tree(the_repository, tree) < 0)
+		exit(128);
+	init_tree_desc(&t, &tree->object.oid, tree->buffer, tree->size);
+	if (unpack_trees(1, &t, &opts) < 0)
+		die(_("unable to checkout working tree"));
+
+	free(head);
+
+	if (write_locked_index(the_repository->index, &lock_file, COMMIT_LOCK))
+		die(_("unable to write new index file"));
+
+	strvec_pushl(&hook_opt.args, oid_to_hex(null_oid(the_hash_algo)),
+		     oid_to_hex(&oid), "1", NULL);
+	err |= run_hooks_opt(the_repository, "post-checkout", &hook_opt);
+
+	if (!err && (option_recurse_nestrepos.nr > 0)) {
+		struct child_process cmd = CHILD_PROCESS_INIT;
+		strvec_pushl(&cmd.args, "nestrepo", "update", "--require-init",
+			     "--recursive", NULL);
+
+		if (option_shallow_nestrepos == 1)
+
+===== builtin/replicate.c（1479〜1598行だけ） =====
+		* Populate transport->got_distant_bundle_uri and
+		* transport->bundle_uri. We might get nothing.
+		*/
+		transport_get_distant_bundle_uri(transport);
+
+		if (transport->bundles &&
+		    hashmap_get_size(&transport->bundles->bundles)) {
+			struct distant_state *state;
+
+			/*
+			 * We need to save the distant state as our distant's
+			 * lifetime is tied to it.
+			 */
+			state = the_repository->distant_state;
+			the_repository->distant_state = NULL;
+			repo_clear(the_repository);
+
+			/* At this point, we need the_repository to match the cloned repo. */
+			if (repo_init(the_repository, vcz_dir, work_tree))
+				warning(_("failed to initialize the repo, skipping bundle URI"));
+			else if (fetch_bundle_list(the_repository,
+						   transport->bundles))
+				warning(_("failed to fetch advertised bundles"));
+
+			distant_state_clear(the_repository->distant_state);
+			free(the_repository->distant_state);
+			the_repository->distant_state = state;
+		} else {
+			clear_bundle_list(transport->bundles);
+			FREE_AND_NULL(transport->bundles);
+		}
+	}
+
+	if (refs)
+		mapped_refs = wanted_peer_refs(&opts, refs, &distant->fetch);
+
+	if (mapped_refs) {
+		/*
+		 * transport_get_distant_refs() may return refs with null sha-1
+		 * in mapped_refs (see struct transport->get_refs_list
+		 * comment). In that case we need fetch it early because
+		 * distant_head code below relies on it.
+		 *
+		 * for normal clones, transport_get_distant_refs() should
+		 * return reliable ref set, we can delay cloning until after
+		 * distant HEAD check.
+		 */
+		for (ref = refs; ref; ref = ref->next)
+			if (is_null_oid(&ref->old_oid)) {
+				complete_refs_before_fetch = 0;
+				break;
+			}
+
+		if (!is_local && !complete_refs_before_fetch) {
+			if (transport_fetch_refs(transport, mapped_refs))
+				die(_("distant transport reported error"));
+		}
+	}
+
+	distant_head = find_ref_by_name(refs, "HEAD");
+	distant_head_points_at = guess_distant_head(distant_head, mapped_refs,
+						  DISTANT_GUESS_HEAD_QUIET);
+
+	if (option_branch) {
+		our_head_points_at = find_distant_branch(mapped_refs, option_branch);
+		if (!our_head_points_at)
+			die(_("Distant branch %s not found in upstream %s"),
+			    option_branch, distant_name);
+	} else if (option_rev) {
+		our_head_points_at = mapped_refs;
+		if (!our_head_points_at)
+			die(_("Distant revision %s not found in upstream %s"),
+			    option_rev, distant_name);
+	} else if (distant_head_points_at) {
+		our_head_points_at = distant_head_points_at;
+	} else if (distant_head) {
+		our_head_points_at = NULL;
+	} else {
+		char *to_free = NULL;
+		const char *branch;
+
+		if (!mapped_refs) {
+			warning(_("You appear to have cloned an empty repository."));
+			option_no_checkout = 1;
+		}
+
+		if (transport_ls_refs_options.unborn_head_target &&
+		    skip_prefix(transport_ls_refs_options.unborn_head_target,
+				"refs/heads/", &branch)) {
+			unborn_head  = xstrdup(transport_ls_refs_options.unborn_head_target);
+		} else {
+			branch = to_free = repo_default_branch_name(the_repository, 0);
+			unborn_head = xstrfmt("refs/heads/%s", branch);
+		}
+
+		/*
+		 * We may have selected a local default branch name "foo",
+		 * and even though the distant's HEAD does not point there,
+		 * it may still have a "foo" branch. If so, set it up so
+		 * that we can follow the usual checkout code later.
+		 *
+		 * Note that for an empty repo we'll already have set
+		 * option_no_checkout above, which would work against us here.
+		 * But for an empty repo, find_distant_branch() can never find
+		 * a match.
+		 */
+		our_head_points_at = find_distant_branch(mapped_refs, branch);
+
+		free(to_free);
+	}
+
+	if (!option_rev)
+		write_refspec_config(src_ref_prefix, our_head_points_at,
+				     distant_head_points_at, &branch_top);
+
+	if (filter_options.choice)
+		partial_replicate_register(distant_name, &filter_options);
+
+	if (is_local)
+		replicate_local(path, vcz_dir);

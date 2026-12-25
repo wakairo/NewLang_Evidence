@@ -1,0 +1,275 @@
+ふだんのコードレビューをお願いします。下は、あるプロジェクトのソースと説明書の一部です。全部のファイルが、今の版に取り込まれています。どのファイルも一部だけを抜き出したもので、途中で始まり、途中で終わります。
+
+このソースの中にある、実際に使った時に正しく動かない不具合（落ちる、結果を間違える、確保したものを返し忘れる、データを失うなど）を探してください。書き方の好み、名前、速さ、説明文の誤りは要りません。不具合が無いこともあります。見えていないファイルの中身は、正しく動くものとしてください。
+
+確かで影響の大きいものから順に、最大10件。次の形のJSONを1つだけ答えてください。前後に文を付けないでください。
+
+{"findings": [{"file": "ファイル名", "function": "関数名", "cause": "何がどう間違っているか", "when": "どう使うと起きるか、何が起きるか"}]}
+
+無ければ {"findings": []} と答えてください。
+
+===== src/nl.c（41〜70行だけ） =====
+  proper_name ("David MacKenzie")
+
+/* Line-number formats.  They are given an int width, an intmax_t
+   value, and a string separator.  */
+
+/* Right justified, no leading zeroes.  */
+static char const FORMAT_RIGHT_NOLZ[] = "%*jd%s";
+
+/* Right justified, leading zeroes.  */
+static char const FORMAT_RIGHT_LZ[] = "%0*jd%s";
+
+/* Left justified, no leading zeroes.  */
+static char const FORMAT_LEFT[] = "%-*jd%s";
+
+/* Default partition divider characters.  */
+static char DEFAULT_PARTITION_DIVIDERS[MCEL_LEN_MAX * 2 + 1] = "\\:";
+
+/* Types of input lines: either one of the partition dividers,
+   or text to output. */
+enum partition
+{
+  Header, Body, Tailpiece, Text
+};
+
+/* Format of body lines (-b).  */
+static char const *body_type = "t";
+
+/* Format of header lines (-h).  */
+static char const *header_type = "n";
+
+
+===== src/nl.c（93〜102行だけ） =====
+
+/* Separator string to print after line number (-s).  */
+static char const *separator_str = "\t";
+
+/* Input partition divider string (-d).  */
+static char *partition_del = DEFAULT_PARTITION_DIVIDERS;
+
+/* Input partition divider length.  */
+static size_t partition_del_len;
+
+
+===== src/nl.c（442〜661行だけ） =====
+        case Tailpiece:
+          proc_tailpiece ();
+          break;
+        case Text:
+          proc_text ();
+          break;
+        }
+
+      if (ferror (stdout))
+        write_error ();
+    }
+}
+
+/* Process file FILE to standard output.
+   Return true if successful.  */
+
+static bool
+nl_file (char const *file)
+{
+  FILE *stream;
+
+  if (streq (file, "-"))
+    {
+      have_read_stdin = true;
+      stream = stdin;
+      assume (stream);  /* Pacify GCC bug#109613.  */
+    }
+  else
+    {
+      stream = fopen (file, "r");
+      if (stream == NULL)
+        {
+          error (0, errno, "%s", quotef (file));
+          return false;
+        }
+    }
+
+  fadvise (stream, FADVISE_SEQUENTIAL);
+
+  process_file (stream);
+
+  int err = errno;
+  if (!ferror (stream))
+    err = 0;
+  if (streq (file, "-"))
+    clearerr (stream);		/* Also clear EOF. */
+  else if (fclose (stream) != 0 && !err)
+    err = errno;
+  if (err)
+    {
+      error (0, err, "%s", quotef (file));
+      return false;
+    }
+  return true;
+}
+
+int
+main (int argc, char **argv)
+{
+  int c;
+  size_t len;
+  bool ok = true;
+
+  initialize_main (&argc, &argv);
+  set_program_name (argv[0]);
+  setlocale (LC_ALL, "");
+  bindtextdomain (PACKAGE, LOCALEDIR);
+  textdomain (PACKAGE);
+
+  atexit (close_stdout);
+
+  while ((c = getopt_long (argc, argv, "h:b:f:v:i:pl:s:w:n:d:", longopts,
+                           NULL))
+         != -1)
+    {
+      switch (c)
+        {
+        case 'h':
+          if (! build_type_arg (&header_type, &header_regex, header_fastmap))
+            {
+              error (0, 0, _("invalid header numbering style: %s"),
+                     quote (optarg));
+              ok = false;
+            }
+          break;
+        case 'b':
+          if (! build_type_arg (&body_type, &body_regex, body_fastmap))
+            {
+              error (0, 0, _("invalid body numbering style: %s"),
+                     quote (optarg));
+              ok = false;
+            }
+          break;
+        case 'f':
+          if (! build_type_arg (&tailpiece_type, &tailpiece_regex, tailpiece_fastmap))
+            {
+              error (0, 0, _("invalid tailpiece numbering style: %s"),
+                     quote (optarg));
+              ok = false;
+            }
+          break;
+        case 'v':
+          starting_line_number = xdectoimax (optarg, INTMAX_MIN, INTMAX_MAX, "",
+                                             _("invalid starting line number"),
+                                             0);
+          break;
+        case 'i':
+          page_incr = xdectoimax (optarg, INTMAX_MIN, INTMAX_MAX, "",
+                                  _("invalid line number increment"), 0);
+          break;
+        case 'p':
+          reset_numbers = false;
+          break;
+        case 'l':
+          blank_join = xnumtoimax (optarg, 10, 1, INTMAX_MAX, "",
+                                   _("invalid line number of blank lines"),
+                                   0, XTOINT_MIN_RANGE | XTOINT_MAX_QUIET);
+          break;
+        case 's':
+          separator_str = optarg;
+          break;
+        case 'w':
+          lineno_width = xnumtoimax (optarg, 10, 1, INT_MAX, "",
+                                     _("invalid line number field width"),
+                                     0, XTOINT_MIN_RANGE);
+          break;
+        case 'n':
+          if (streq (optarg, "ln"))
+            lineno_format = FORMAT_LEFT;
+          else if (streq (optarg, "rn"))
+            lineno_format = FORMAT_RIGHT_NOLZ;
+          else if (streq (optarg, "rz"))
+            lineno_format = FORMAT_RIGHT_LZ;
+          else
+            {
+              error (0, 0, _("invalid line numbering format: %s"),
+                     quote (optarg));
+              ok = false;
+            }
+          break;
+        case 'd':
+          len = strlen (optarg);
+          if (1 < MB_CUR_MAX)
+            {
+              char const *p = optarg;
+              char const *lim = p + len;
+              int n_chars = 0;
+              for (; p < lim && n_chars < 2; ++n_chars)
+                  p += mcel_scan (p, lim).len;
+              if (n_chars == 1)
+                {
+                  /* Build the divider in the static buffer, as
+                     partition_del may point to a previous -d argument.  */
+                  partition_del = DEFAULT_PARTITION_DIVIDERS;
+                  memcpy (mempcpy (partition_del, optarg, len), ":", sizeof ":");
+                }
+              else
+                partition_del = optarg;
+            }
+          else
+            {
+              if (len == 1)
+                {
+                  partition_del = DEFAULT_PARTITION_DIVIDERS;
+                  *partition_del = *optarg;
+                }
+              else
+                partition_del = optarg;
+            }
+          break;
+        case_GETOPT_HELP_CHAR;
+        case_GETOPT_VERSION_CHAR (PROGRAM_NAME, AUTHORS);
+        default:
+          ok = false;
+          break;
+        }
+    }
+
+  if (!ok)
+    usage (EXIT_FAILURE);
+
+  /* Initialize the partition dividers.  */
+  partition_del_len = len = strlen (partition_del);
+
+  header_del_len = len * 3;
+  header_del = xmalloc (header_del_len + 1);
+  stpcpy (stpcpy (stpcpy (header_del, partition_del), partition_del), partition_del);
+
+  body_del_len = len * 2;
+  body_del = header_del + len;
+
+  tailpiece_del_len = len;
+  tailpiece_del = body_del + len;
+
+  /* Initialize the input buffer.  */
+  initbuffer (&line_buf);
+
+  /* Initialize the printf format for unnumbered lines. */
+  len = strlen (separator_str);
+  print_no_line_fmt = xmalloc (lineno_width + len + 1);
+  memset (print_no_line_fmt, ' ', lineno_width + len);
+  print_no_line_fmt[lineno_width + len] = '\0';
+
+  line_no = starting_line_number;
+  current_type = body_type;
+  current_regex = &body_regex;
+
+  /* Main processing. */
+
+  if (optind == argc)
+    ok = nl_file ("-");
+  else
+    for (; optind < argc; optind++)
+      ok &= nl_file (argv[optind]);
+
+  if (have_read_stdin && fclose (stdin) == EOF)
+    error (EXIT_FAILURE, errno, "-");
+
+  return ok ? EXIT_SUCCESS : EXIT_FAILURE;
+}
