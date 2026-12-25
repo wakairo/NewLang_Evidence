@@ -140,9 +140,10 @@ def self_test(name):
         it.restore(); it.put(t)
         a, sa, la = it.run("exist")
         b, sb, lb = grade(name, HERE, t, False)
+        skip = re.findall(r"^(?:SKIP: (\S+)|(ok \d+.*# SKIP.*))", la + "\n" + lb, re.M)  # 道具が無いと、試験は飛ばされて「通る」になる
         good = a and sb == "test" and b == (v == "fixed")
         ok &= good
-        print(f"{name} {v}: 既存 {'通る' if a else '落ちる'}（{sa}）　回帰 {'通る' if b else '落ちる'}（{sb}）　{'よし' if good else 'だめ'}", flush=True)
+        print(f"{name} {v}: 既存 {'通る' if a else '落ちる'}（{sa}）　回帰 {'通る' if b else '落ちる'}（{sb}）　{'よし' if good else 'だめ'}" + (f"　飛ばした試験 {len(skip)}：{', '.join(x or y for x, y in skip)[:300]}" if skip else ""), flush=True)
         if not good:
             print(trim(la if not a else lb, 1800))
     it.restore()

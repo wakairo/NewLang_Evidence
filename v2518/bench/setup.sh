@@ -9,7 +9,7 @@ quiet() { "$@" > /tmp/log 2>&1 || { tail -40 /tmp/log; exit 1; }; }
 case $1 in
 packages)
   apt-get update -q
-  quiet apt-get install -y gcc-14 g++-14 git make cmake python3-pip autoconf autoconf-archive automake libtool autopoint gettext gperf bison flex ninja-build texinfo help2man rsync pkg-config gawk zstd wget lzip xz-utils bzip2 locales fonts-dejavu-core gtk-doc-tools python3-dev \
+  quiet apt-get install -y gcc-14 g++-14 git make cmake python3-pip autoconf autoconf-archive zip unzip automake libtool autopoint gettext gperf bison flex ninja-build texinfo help2man rsync pkg-config gawk zstd wget lzip xz-utils bzip2 locales fonts-dejavu-core gtk-doc-tools python3-dev \
     libexpat1-dev libfreetype-dev libpng-dev libglib2.0-dev libharfbuzz-dev libfribidi-dev libcairo2-dev libxft-dev libthai-dev libgmp-dev libmpfr-dev libreadline-dev libjansson-dev libedit-dev libidn2-dev libpsl-dev libpcre2-dev libbz2-dev liblzma-dev libzstd-dev libarchive-dev libmicrohttpd-dev libcurl4-openssl-dev libjson-c-dev libxml2-dev libssl-dev uuid-dev
   quiet pip install --break-system-packages meson==1.13.1 pytest==9.1.1
   localedef -i en_US -f UTF-8 en_US.UTF-8
