@@ -19,6 +19,15 @@
 3. 普通の生成器は、解放のAllocationとStorageのregionを照合していない。CHECKだけが守っている。
 4. `--check` が0で生成が3になるのは、旧い読みの断りが先に報告されるため。生成の未対応を数えるときは、終了コードだけで分けない。
 
+## #2515 くり返しをまたぐ長さの証明（2026-12-25、審査中）
+
+候補は Compiler [#2522](https://github.com/wakairo/NewLang_Compiler/pull/2522) の `ba224ea3`（#2521 の `93776a1f` を含む統合版）。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2515#issuecomment-8068732553) 、道具は Evidence の branch `claude/project-thread-31rtar` の `p2515/`。
+
+1. **位置を比べて除く代わりに、その時点の条件を持たせる。** 例外を2つ重ねた前の版は、置き場所を変えるたびに穴が出た。写しを持つ形では、例外が要らなくなった。
+2. **「定義は通るのに呼出しで断られる」数も数える。** 自分の集合では0だったが、Fの例で4本、Tの新しい集合で9本出た。
+3. **足すより、使う事実を減らして直せないかを先に見る。** 上の欠陥は、`break` の証明で呼出しだけの値を使わないようにして消えた。
+4. 残り：loopの結果を次のloopへ渡す形、B06、`P14-CONTINUE-COPY` と `P14-CONTINUE-RANGE`（前からあるしくみ）が先に断る形、`break` で抜けた後の条件。
+
 ## #2507 `HeapArray` の最小形（2026-12-25 採用）
 
 候補は Compiler [#2511](https://github.com/wakairo/NewLang_Compiler/pull/2511) の `e77ffc07` で、main `4be6b586` に採用。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2507#issuecomment-8063070384)、道具は Evidence の [p2507](https://github.com/wakairo/NewLang_Evidence/tree/502d30be2bb6b254a9b220d718b5926464cb888f/p2507)。残件はPRの本文とCのmerge記録。
@@ -30,7 +39,7 @@
 
 ## #2506 fieldの直接読みと、確保を選ぶ関数の修復（2026-12-25 採用）
 
-候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7` で、main `c28d3087` に採用。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2506/loop-next/`（宿題はそのREADME）。
+候補は Compiler [#2512](https://github.com/wakairo/NewLang_Compiler/pull/2512) の `83200cf7` で、main `c28d3087` に採用。loopの関係は第12回へ送り、作りかけは Evidence の branch `claude/project-thread-31rtar` の `p2515/`（#2515 で作り直した）。
 
 1. **「CHECKは通りC17で止まる」数を、乱数で数える。** 誤受理0の乱数が見せなかった欠陥を2種類見つけた。
 2. **事実の順番に左右される処理を足さない。** CHECKとC17の前の証明は、同じ事実を違う順番で並べる。矛盾する腕では、証明に使った事実だけを見る。
