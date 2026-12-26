@@ -1,0 +1,2 @@
+f=$1; t=$(mktemp -d); $A "$f" >$t/a 2>$t/ae; ra=$?; $B "$f" >$t/b 2>$t/be; rb=$?
+if [ $ra != $rb ]; then echo "rc$ra->$rb $f"; elif [ $ra = 0 ]; then cmp -s $t/a $t/b && echo same || echo "C-differs $f"; else ca=$(grep -o '\[[A-Z0-9-]*\]' $t/ae|head -1); cb=$(grep -o '\[[A-Z0-9-]*\]' $t/be|head -1); [ "$ca" = "$cb" ] && { cmp -s $t/ae $t/be && echo same || echo "diag-place"; } || echo "code$ca->$cb $f"; fi; rm -r $t

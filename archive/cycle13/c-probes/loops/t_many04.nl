@@ -1,0 +1,3 @@
+export(c) fn f(nonnull s: span<read,u8>, nonnull t: span<read,u8>, n: usize) -> usize {
+let z0 = n % usize(2); if (z0 <= len(t)) { unit } else { return usize(0); }; let z1 = n % usize(3); if (z1 <= len(t)) { unit } else { return usize(0); }; let z2 = n % usize(4); if (z2 <= len(t)) { unit } else { return usize(0); }; let z3 = n % usize(5); if (z3 <= len(t)) { unit } else { return usize(0); }; let m = loop (i = usize(0)) { if (i < len(s)) { if (read(element(s, i)) == u8(0)) { break i; } else { continue(i + usize(1)); } } else { break i; } }; loop (j = m) { if (usize(0) < j) { let d = j - usize(1); let e = read(element(s, d)); continue(d); } else { break m; } }
+}

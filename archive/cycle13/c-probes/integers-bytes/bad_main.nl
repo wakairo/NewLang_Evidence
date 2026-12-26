@@ -1,0 +1,2 @@
+fn sw(s: span<write,usize>, i: usize, j: usize) -> unit { if (i < len(s)) { if (j < len(s)) { swap(element(s,i), element(s,j)); } else { unit } } else { unit } }
+fn main() -> unit { let a = Array<usize,2>{usize(0), usize(5)}; let b = Array<u8,1>{u8(7)}; loan_write(a) { |r| loan_read(b) { |q| let s = array_span(r); sw(s, usize(0), usize(1)); let z = read(element(array_span(q), read(element(s, usize(0))))); }; }; }
