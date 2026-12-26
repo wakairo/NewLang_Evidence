@@ -10,7 +10,7 @@ import sys
 import tempfile
 D = os.path.dirname(os.path.abspath(__file__))
 FORMS = (('one-push', '1回だけ追加する（関数へ抽出）', '中（追加のA群）'), ('stages', '段を19並べる（最長 524,288）', '中'), ('count-first', '先に数えて1回だけ確保する', '中'),
-         ('recursion', '再帰で持ち主を渡す', '中（§18.1。ただし精度で断ってよい、とある）'), ('nested-loop', '入れ子のくり返し', '持ち主を回す所が外（§3.2c）'),
+         ('recursion', '再帰で持ち主を渡す', '中（§13.5c。ただし精度で断ってよい、とある）'), ('nested-loop', '入れ子のくり返し', '持ち主を回す所が外（§3.2c）'),
          ('owner-in-loop-variable', 'くり返しの変数で持ち主を回す', '外（§3.2c、Deferred）'), ('owner-exchanged-in-field', '欄の中の持ち主を取り替える', '外（§3.2c、Deferred）'))
 
 
