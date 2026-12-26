@@ -134,6 +134,13 @@
 
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
+## 第14回（#2535、2026-12-26）
+- **現在地。** 統合版 `e0939c0e`（PR 2541）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088578542) · 証拠は `archive/cycle14-results/`。必須CIへの提案（405本）は `archive/cycle14-required-ci/`、[本文](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088734724)。Cの判断待ち。
+- 固定した集合は `archive/cycle14-sets/`（READMEが入口）。非公開の半分は、共有フォルダの track-t-2535-private。
+- 毎回の後退の確認は、`verdict.py` より `same_output.py` が良い。判定、診断、生成Cが同じなら、前の集合の実行結果をそのまま使える。
+- 時間は `quantiles.py`（`REPS=2 EVERY=4` で約5分）。機械が空いている時に流す。
+- **教訓。** (1) worktreeごとに `FETCH_HEAD` は別。別の所でfetchした後は、commitのhashでcheckoutし、`git rev-parse HEAD` を見る（一度、古い版を測り直していた）。(2) 新しい構文の集合は、固定の後に試作で綴りだけを確かめ、直した所と時刻を書く。(3) 仕様が「実行時に止める」とする形を、CHECKの拒否として期待しない。
+
 ## 第13回（#2528、2026-12-26）
 - 固定した集合: `archive/cycle13-consistency/`（判定の一貫性と、診断の行）。候補ごとに `consistency.py`（functions と callers）、`lines.py`、`hosts.py` を、公開分と非公開分（共有フォルダの track-t-2528-private）で流す。
 - 毎回測り直す物: 入れ替わる2つの状態の72対（cycle12-loops の shapes、`place` が two states that swap）と、一括コピーの63対を**分けない**まま（cycle12-copy、分ける前284/347、分けた後347/347）。報告は「見分けた／別の所で止まった／証拠なし」の3つ。
