@@ -81,7 +81,7 @@ class Gen:
                 b+= [s for s in g.block(env,3,1)]
                 if any(s[0]=='call' for s in b): break
         if g.has3 and r.random()<.5: # 定数の添字の要素は値を覚える。どれか分からない要素への書き込みと呼出しが、それを消すか
-            b=[]; R=('f','e3',r.choice('ab'))
+            b=[]; env['vals']=[('n',)]; R=('f','e3',r.choice('ab'))
             for _ in range(r.randint(1,2)):
                 b.append(('store',R,('c',5))); mid=[]
                 for _ in range(20):
