@@ -8,3 +8,4 @@
 - `counts/`：Vが書いた条件の型（Compiler #2526 issuecomment-8080204904）をそのまま写したもの（`reach`＝入る、`stop`＝止まる見込み）と、「渡した物の中を指す番地を返す」を `ret` として分けた版（`*_ret`）。
 - `header_check/cond_owner.c`：「成功した時だけ持ち主が移る」を、結果の直和として組む手書きのC。gcc-14 `-O2` で手書きの分岐と同じ仕事になる。clang 18 でも命令数は同じ。
 - `probes/`：main fb4fdf46 の `newlangc --check`。`plain.nl` だけ通り、`Allocation`、`HeapArray`、それを含む積を運ぶ直和は `SUM-PAYLOAD-PROFILE` で断られる。
+- `header_check/pointer_field_missed.c`：`gen.c` と同じ「大きさと符号」の照合は、ポインタの欄を `u64` と書いた宣言を見逃す（gcc-14、clang 18）。`pointer_field_stopped.c` の `_Generic` の形なら、どちらも止める。
