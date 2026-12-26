@@ -1,0 +1,51 @@
+diff -u /home/user/m/s/1/p2/entry_p2.c /home/user/m/s/2/p2/entry_p2.c
+--- /home/user/m/s/1/p2/entry_p2.c	2026-12-26 15:53:43.021047017 +0000
++++ /home/user/m/s/2/p2/entry_p2.c	2026-12-26 15:54:58.229650410 +0000
+@@ -61,7 +61,7 @@
+ 	uint8_t none = 0;
+ 	size_t size = 0, rest = 0;
+ 	int r = phr_decode_pk(buf ? (uint8_t *)buf : &none, *bufsz, &d->bytes_left_in_chunk, d->consume_trailer != 0,
+-	                      (uint8_t *)&d->_hex_count, (uint8_t *)&d->_state, &size, &rest);
++	                      (uint8_t *)&d->_hex_count, (uint8_t *)&d->_state, &d->_total_read, &d->_total_overhead, &size, &rest);
+ 	*bufsz = size;
+ 	return r ? r : (ssize_t)rest;
+ }
+diff -u /home/user/m/s/1/p2/p2.nl /home/user/m/s/2/p2/p2.nl
+--- /home/user/m/s/1/p2/p2.nl	2026-12-26 15:53:43.054610389 +0000
++++ /home/user/m/s/2/p2/p2.nl	2026-12-26 15:55:03.082350813 +0000
+@@ -329,7 +329,7 @@
+     store(rest, left_over)
+ }
+ // 0 at the end of the text, -1 if it is wrong, -2 to go on.
+-export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,usize>, trailer: bool, nonnull digits: ref<write,u8>, nonnull state: ref<write,u8>, nonnull size: ref<write,usize>, nonnull rest: ref<write,usize>) -> i32 {
++fn decode(b: span<write,u8>, left: ref<write,usize>, trailer: bool, digits: ref<write,u8>, state: ref<write,u8>, size: ref<write,usize>, rest: ref<write,usize>) -> i32 {
+     loop (dst = usize(0), src = usize(0), now = state_of(read(state))) {
+         if (src >= len(b)) { stop(b, dst, src, size, rest); return i32(-2); } else { unit };
+         // What was decoded is never longer than what was read.
+@@ -384,4 +384,26 @@
+         }
+     }
+ }
++// Is most of what came so far not text? At least 100 KB of it, and more than 3/4.
++fn too_much_overhead(total: u64, overhead: u64) -> bool {
++    assert(overhead <= total);
++    overhead >= u64(102400) && { total - overhead } < { total / u64(4) }
++}
++export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,usize>, trailer: bool, nonnull digits: ref<write,u8>, nonnull state: ref<write,u8>, nonnull total: ref<write,u64>, nonnull overhead: ref<write,u64>, nonnull size: ref<write,usize>, nonnull rest: ref<write,usize>) -> i32 {
++    let n = u64(len(b));
++    let t = read(total);
++    let t_room = u64(18446744073709551615) - n;
++    assert(t <= t_room);
++    store(total, t + n);
++    let r = decode(b, left, trailer, digits, state, size, rest);
++    if (r != i32(-2)) { return r; } else { unit };
++    let text = u64(read(size));
++    assert(text <= n);
++    let more = n - text;
++    let o = read(overhead);
++    let o_room = u64(18446744073709551615) - more;
++    assert(o <= o_room);
++    store(overhead, o + more);
++    if (too_much_overhead(t + n, o + more)) { i32(-1) } else { i32(-2) }
++}
+ export(c) fn phr_is_in_data_pk(state: u8) -> bool { state == u8(2) }

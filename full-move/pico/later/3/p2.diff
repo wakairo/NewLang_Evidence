@@ -1,0 +1,109 @@
+diff -u /home/user/m/s/2/p2/p2.nl /home/user/m/s/3/p2/p2.nl
+--- /home/user/m/s/2/p2/p2.nl	2026-12-26 15:55:03.082350813 +0000
++++ /home/user/m/s/3/p2/p2.nl	2026-12-26 15:57:10.590164198 +0000
+@@ -265,14 +265,16 @@
+ // ---- The decoder of the chunked encoding. It makes b shorter in place: what was
+ // decoded is b[0 .. dst], and b[src ..] is still to be read. The states have the
+ // numbers of the original, because C keeps them between the calls.
+-sum State { Size, Extension, Data, DataEnd, TrailerStart, TrailerRest }
++sum State { Size, Extension, SizeLf, Data, DataCr, DataLf, TrailerStart, TrailerRest }
+ fn state_of(n: u8) -> State {
+     if (n == u8(0)) { return State::Size; } else { unit };
+     if (n == u8(1)) { return State::Extension; } else { unit };
+-    if (n == u8(2)) { return State::Data; } else { unit };
+-    if (n == u8(3)) { return State::DataEnd; } else { unit };
+-    if (n == u8(4)) { return State::TrailerStart; } else { unit };
+-    assert(n == u8(5));
++    if (n == u8(2)) { return State::SizeLf; } else { unit };
++    if (n == u8(3)) { return State::Data; } else { unit };
++    if (n == u8(4)) { return State::DataCr; } else { unit };
++    if (n == u8(5)) { return State::DataLf; } else { unit };
++    if (n == u8(6)) { return State::TrailerStart; } else { unit };
++    assert(n == u8(7));
+     State::TrailerRest
+ }
+ // The value of a digit, or 16.
+@@ -301,6 +303,14 @@
+         continue(at + usize(1));
+     }
+ }
++// The CR at the end of the line of a size, or the LF that must not be there without it.
++fn line_break(b: span<read,u8>, from: usize) -> usize {
++    loop (at = from) {
++        if (at >= len(b)) { return at; } else { unit };
++        let c = read(element(b, at));
++        if (c == u8(13) || c == u8(10)) { return at; } else { continue(at + usize(1)); }
++    }
++}
+ fn after_lf(b: span<read,u8>, from: usize) -> Step {
+     loop (at = from) {
+         if (at >= len(b)) { return Step::Partial; } else { unit };
+@@ -346,9 +356,17 @@
+                 continue(dst, at, State::Extension);
+             },
+             Extension => {
+-                let at = match after_lf(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
+-                if (read(left) != usize(0)) { store(state, u8(2)); continue(dst, at, State::Data); } else { unit };
+-                if (trailer) { store(state, u8(4)); continue(dst, at, State::TrailerStart); } else { unit };
++                let at = line_break(b, src);
++                match expect(b, at, u8(13)) {
++                    At(n) => { store(state, u8(2)); continue(dst, n, State::SizeLf); },
++                    Partial => { stop(b, dst, at, size, rest); return i32(-2); },
++                    Wrong => { stop(b, dst, at, size, rest); return i32(-1); },
++                }
++            },
++            SizeLf => {
++                let at = match expect(b, src, u8(10)) { At(n) => { n }, Partial => { stop(b, dst, src, size, rest); return i32(-2); }, Wrong => { stop(b, dst, src, size, rest); return i32(-1); }, };
++                if (read(left) != usize(0)) { store(state, u8(3)); continue(dst, at, State::Data); } else { unit };
++                if (trailer) { store(state, u8(6)); continue(dst, at, State::TrailerStart); } else { unit };
+                 stop(b, dst, at, size, rest);
+                 return i32(0);
+             },
+@@ -358,14 +376,20 @@
+                 let n = if (avail < l) { avail } else { l };
+                 move_down(b, dst, src, n);
+                 store(left, l - n);
+-                if (avail >= l) { store(state, u8(3)); continue(dst + n, src + n, State::DataEnd); } else { continue(dst + n, src + n, State::Data); }
++                if (avail >= l) { store(state, u8(4)); continue(dst + n, src + n, State::DataCr); } else { continue(dst + n, src + n, State::Data); }
+             },
+-            DataEnd => {
+-                let at = match skip_cr(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
+-                match expect(b, at, u8(10)) {
++            DataCr => {
++                match expect(b, src, u8(13)) {
++                    At(n) => { store(state, u8(5)); continue(dst, n, State::DataLf); },
++                    Partial => { stop(b, dst, src, size, rest); return i32(-2); },
++                    Wrong => { stop(b, dst, src, size, rest); return i32(-1); },
++                }
++            },
++            DataLf => {
++                match expect(b, src, u8(10)) {
+                     At(n) => { store(state, u8(0)); continue(dst, n, State::Size); },
+-                    Partial => { return i32(-2); },
+-                    Wrong => { stop(b, dst, at, size, rest); return i32(-1); },
++                    Partial => { stop(b, dst, src, size, rest); return i32(-2); },
++                    Wrong => { stop(b, dst, src, size, rest); return i32(-1); },
+                 }
+             },
+             TrailerStart => {
+@@ -373,12 +397,12 @@
+                 match expect(b, at, u8(10)) {
+                     At(n) => { stop(b, dst, n, size, rest); return i32(0); },
+                     Partial => { return i32(-2); },
+-                    Wrong => { store(state, u8(5)); continue(dst, at + usize(1), State::TrailerRest); },
++                    Wrong => { store(state, u8(7)); continue(dst, at + usize(1), State::TrailerRest); },
+                 }
+             },
+             TrailerRest => {
+                 let at = match after_lf(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
+-                store(state, u8(4));
++                store(state, u8(6));
+                 continue(dst, at, State::TrailerStart);
+             },
+         }
+@@ -406,4 +430,4 @@
+     store(overhead, o + more);
+     if (too_much_overhead(t + n, o + more)) { i32(-1) } else { i32(-2) }
+ }
+-export(c) fn phr_is_in_data_pk(state: u8) -> bool { state == u8(2) }
++export(c) fn phr_is_in_data_pk(state: u8) -> bool { state == u8(3) }
