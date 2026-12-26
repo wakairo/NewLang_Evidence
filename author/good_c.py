@@ -305,6 +305,15 @@ TRAP(go(v,6,0,2,3)); TRAP(go(v,6,2,2,1)); TRAP(go(v,6,3,1,3));
 T(v[1],5);
 ''',INC+'void x_move(uint8_t *d, size_t dn, const uint8_t *s, size_t sn);\n','extern void h_mark(void);\nvoid x_move(uint8_t *d, size_t dn, const uint8_t *s, size_t sn) { h_mark(); for (size_t i = 0; i < dn && i < sn; i++) d[i] = s[i]; }\n')
 
+G('C14','長さ0かもしれない同じ範囲を2回渡す：断らず、呼ぶ直前に確かめる',{
+'a':XM+'export(c) fn go(nonnull s: span<write,u8>) -> bool {\n    x_move(s, s);\n    true\n}\n',
+'b':XM+'export(c) fn go(nonnull s: span<write,u8>) -> bool {\n    let t = s;\n    x_move(s, t);\n    return true;\n}\n',
+'c':XM+'fn mid(d: span<write,u8>, e: span<read,u8>) -> unit { x_move(d, e) }\nexport(c) fn go(nonnull s: span<write,u8>) -> bool {\n    mid(s, s);\n    true\n}\n',
+},'''
+uint8_t v[3] = {1,2,3};
+T(go(v,0),true); TRAP(go(v,3)); TRAP(go(v,1)); T(v[0],1);
+''',INC+'void x_move(uint8_t *d, size_t dn, const uint8_t *s, size_t sn);\n','extern void h_mark(void);\nvoid x_move(uint8_t *d, size_t dn, const uint8_t *s, size_t sn) { h_mark(); for (size_t i = 0; i < dn && i < sn; i++) d[i] = s[i]; }\n')
+
 BY='extern(c, struct x_box) type Box;\nunchecked extern(c) fn x_same(a: ref<read,Box>, b: ref<read,Box>) -> i32;\nunchecked extern(c) fn x_into(a: ref<write,Box>, b: ref<read,Box>) -> i32;\n'
 G('C11','Cの型のrefを2つ：readどうしは同じ物でよい、writeを含むなら停止',{
 'a':BY+'export(c) fn same(nonnull a: ref<read,Box>, nonnull b: ref<read,Box>) -> i32 { x_same(a, b) }\nexport(c) fn into(nonnull a: ref<write,Box>, nonnull b: ref<read,Box>) -> i32 { x_into(a, b) }\n',

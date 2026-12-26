@@ -1,8 +1,8 @@
 # 第14回 Track R の原本（issue #2537）
 
-- 仕様：NewLang_Evidence 2c72f7c1da0f567829c874956503521b8a2986b8 の `archive/cycle14/spec/NewLang_v0_spec.md`（SHA-256 f1d30a8b9a69be2ca89d2e9ae1abd99825f10a971331436a8638accc7ae87d3a）と `NewLang_C_Migration.md`（SHA-256 954512e4fbf60e79745408e0860e4598c45e9bd2f3a3a62970dce4323a85b9cc）。
-- `good/組/変種.nl`：正しい例35組98本。同じ組の変種は同じ意味で、同じ `driver.c` の同じ期待（値、成功した確保の数、解放の数、停止）を使う。`ext.h`／`ext.c` は自分で書いたCの側。H＝持ち主、C＝Cを呼ぶ形、M＝合わせた物、W＝普通のプログラム6本。
-- `bad/組/変種.nl`：悪い例51組139本。`変種.empty.nl` は `main` を空にした版。悪い行は `manifest.json` の `line`（操作は `op`）、合流や出口など同じ誤りを指してよい別の行は `also`。
+- 仕様：NewLang_Evidence f9053eecc589bb1252d1d0ed4f3e8f3b9c3ca653 の `archive/cycle14/spec/NewLang_v0_spec.md`（SHA-256 82cad151ebabce287a1e6a7f49fb2dbe6df06e08da8762c7b0b301b8b24ad731）と `NewLang_C_Migration.md`（SHA-256 954512e4fbf60e79745408e0860e4598c45e9bd2f3a3a62970dce4323a85b9cc）。
+- `good/組/変種.nl`：正しい例36組101本。同じ組の変種は同じ意味で、同じ `driver.c` の同じ期待（値、成功した確保の数、解放の数、停止）を使う。`ext.h`／`ext.c` は自分で書いたCの側。H＝持ち主、C＝Cを呼ぶ形、M＝合わせた物、W＝普通のプログラム6本。
+- `bad/組/変種.nl`：悪い例51組140本。`変種.empty.nl` は `main` を空にした版。悪い行は `manifest.json` の `line`（操作は `op`）、合流や出口など同じ誤りを指してよい別の行は `also`。
 - `header/組/変種.nl` と `.h`：宣言とCのヘッダの食い違い8組18本。Cのコンパイルか、作る操作が止めるはずの物。
 - `author/`：上を書き出した元。期待と悪い行は手で書いた。コンパイラの出力から作った期待は無い。
 - `harness/`、`measure.py`：測る道具。
@@ -18,3 +18,11 @@
 ## 固定の前に main 926f45d で確かめたこと
 
 書き方だけを確かめた。`extern(c)` は中身が定数の普通の関数に、持ち主を運ぶ直和は Copy の積に置き換えて CHECK にかけ、書き間違いを直した。`src/` と `tests/` は読んでいない。main で動く H の11本では、道具が全条件で期待どおりに動くことを確かめた。W01 の変種 b は、main では loop の中から直和を `return` する所で精度の拒否になるが、仕様上は正しいので残した。
+
+## 2回目の固定（仕様書の差し替えに合わせた）
+
+1回目の固定 f485f4d は、差し替え前の仕様書（2c72f7c）で書いた。差し替えで変わったのは次だけ。候補はまだ見ていない。
+
+- BC08 b：長さの分からない範囲を2回渡す形は、断る物でなくなった。長さの分かる固定 Array に書き直し、重なる部分範囲の d を足した。
+- C14：長さ0かもしれない同じ範囲を2回渡す正しい例を足した。
+- `HeapArray` を2つ持つ積は、「ほかに責務を持つ field」を Allocation・Storage・LifetimeDomain と読み（§3.2c と「この版で選ばないもの」による）、持ち主の値として残した。

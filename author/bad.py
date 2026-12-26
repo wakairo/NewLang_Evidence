@@ -803,10 +803,24 @@ B('BC08','重なると分かる2つを渡す',{
     v
 }
 ''',M('bad(i32(1))')),
-'b':(SW+'''fn bad(s: span<write,u8>) -> unit {
-    x_copy(s, s) @@
+'b':(SW+'''fn bad(x: u8) -> u8 {
+    let a = Array<u8,3>{x, x, x};
+    loan_write(a) { |w|
+        let s = array_span(w);
+        x_copy(s, s); @@
+    };
+    x
 }
-''',MS),
+''',M('bad(u8(1))')),
+'d':(SW+'''fn bad(x: u8) -> u8 {
+    let a = Array<u8,3>{x, x, x};
+    loan_write(a) { |w|
+        let s = array_span(w);
+        x_copy(subspan(s, usize(0), usize(2)), subspan(s, usize(1), usize(2))); @@
+    };
+    x
+}
+''',M('bad(u8(1))')),
 'c':('extern(c, struct x_box) type Box;\nunchecked extern(c) fn x_into(a: ref<write,Box>, b: ref<read,Box>) -> i32;\n'+'''fn bad(b: ref<write,Box>) -> i32 {
     x_into(b, b) @@
 }
