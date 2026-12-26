@@ -1,0 +1,1 @@
+fn main() -> unit { let d = lifetime_domain(); loop (i = usize(0), a = d) { if (i < usize(3)) { finalize_domain(a); let b = lifetime_domain(); continue(i + usize(1), b); } else { finalize_domain(a); break unit; } } }

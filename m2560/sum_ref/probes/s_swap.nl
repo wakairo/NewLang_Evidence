@@ -1,0 +1,1 @@
+fn f(a: ref<write,Option<u8>>, b: ref<write,Option<u8>>) -> unit { swap(a, b) } fn main() -> unit { let a = Option<u8>::Some(u8(3)); let b = Option<u8>::None; loan_write(a) { |x| loan_write(b) { |y| f(x, y) } }; unit }

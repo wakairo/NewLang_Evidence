@@ -1,0 +1,1 @@
+fn bad(slot: ref<write,Option<u8>>, g: ref<write,Option<u8>>) -> u8 { match slot { None => { u8(0) }, Some(v) => { store(g, Option<u8>::None); read(v) }, } } fn via(x: ref<write,Option<u8>>, y: ref<write,Option<u8>>) -> u8 { bad(x, y) } fn main() -> unit { let a = Option<u8>::Some(u8(3)); let q = loan_write(a) { |w| via(w, w) }; unit }

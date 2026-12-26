@@ -1,0 +1,1 @@
+struct S { o: Option<u8>, n: u8 } fn f(e: ref<write,Option<u8>>) -> u8 { match e { None => { u8(0) }, Some(v) => { read(v) }, } } fn main() -> unit { let a = S { o: Option<u8>::Some(u8(1)), n: u8(2) }; let x = loan_write(a) { |w| f(w@o) }; unit }

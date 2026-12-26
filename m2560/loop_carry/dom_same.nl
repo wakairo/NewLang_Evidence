@@ -1,0 +1,1 @@
+fn go(l: LifetimeDomain, n: usize) -> LifetimeDomain { loop (i = usize(0), a = l) { if (i < n) { continue(i + usize(1), a); } else { break a; } } } fn main() -> unit { let d = lifetime_domain(); let e = go(d, usize(3)); finalize_domain(e) }

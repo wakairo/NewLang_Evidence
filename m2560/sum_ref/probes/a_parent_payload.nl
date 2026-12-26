@@ -1,0 +1,1 @@
+fn f(e: ref<write,Option<u8>>, k: ref<write,u8>) -> u8 { match e { None => { u8(0) }, Some(v) => { let o = read(v); if (o == u8(5)) { store(k, u8(0)); let d = u8(10) / o; d } else { u8(0) } }, } } fn main() -> unit { let a = Option<u8>::Some(u8(5)); let x = loan_write(a) { |w| match w { None => { u8(0) }, Some(v) => { f(w, v) }, } }; unit }

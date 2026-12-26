@@ -1,0 +1,1 @@
+sum G { No, One(u8), Two(P), }  struct P { a: u8, b: u32 } fn f(e: ref<write,G>) -> u8 { match e { No => { u8(0) }, One(v) => { read(v) }, Two(p) => { store(p@a, u8(4)); read(p@a) }, } } fn main() -> unit { let a = G::Two(P { a: u8(1), b: u32(2) }); let x = loan_write(a) { |w| f(w) }; unit }

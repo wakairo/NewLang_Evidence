@@ -1,0 +1,1 @@
+fn g(e: ref<read,Option<u8>>) -> u8 { match e { None => { u8(0) }, Some(v) => { read(v) }, } } fn f(e: ref<read,Option<u8>>) -> u8 { g(e) } fn main() -> unit { let a = Option<u8>::Some(u8(3)); let x = loan_read(a) { |w| f(w) }; unit }

@@ -1,0 +1,1 @@
+fn f(e: ref<write,Option<u8>>) -> u8 { match e { None => { u8(0) }, Some(v) => { read(v) }, } } fn main() -> unit { let a = Array<Option<u8>,2>{Option<u8>::None, Option<u8>::Some(u8(3))}; let q = loan_write(a) { |x| f(element(array_span(x), usize(1))) }; unit }

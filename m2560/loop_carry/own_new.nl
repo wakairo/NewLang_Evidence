@@ -1,0 +1,1 @@
+fn g(d: HeapArray<u8>, n: usize) -> HeapArray<u8> { match try_heap_array<u8>(n) { None => { d }, Some(e) => { release_heap(d); e }, } } fn f(d: HeapArray<u8>, n: usize) -> unit { loop (i = usize(0), a = d) { if (i < n) { let b = g(a, i); continue(i + usize(1), b); } else { release_heap(a); break unit; } } } fn main() -> unit { unit }

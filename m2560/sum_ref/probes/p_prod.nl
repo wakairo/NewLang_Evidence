@@ -1,0 +1,1 @@
+struct P { a: u8, b: u8 } fn f(a: ref<write,Option<P>>) -> u8 { match a { None => { u8(0) }, Some(v) => { let p = read(v); store(v, P { a: u8(7), b: p@b }); p@a }, } } fn main() -> unit { let a = Option<P>::Some(P { a: u8(1), b: u8(2) }); let q = loan_write(a) { |x| f(x) }; unit }

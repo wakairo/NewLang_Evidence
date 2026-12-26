@@ -1,0 +1,1 @@
+sum G { No, One(u8), } fn f(e: ref<write,Option<G>>) -> u8 { match e { None => { u8(0) }, Some(v) => { match v { No => { u8(1) }, One(k) => { read(k) }, } }, } } fn main() -> unit { let a = Option<G>::Some(G::One(u8(3))); let x = loan_write(a) { |w| f(w) }; unit }

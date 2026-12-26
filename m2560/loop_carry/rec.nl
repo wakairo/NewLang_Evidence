@@ -1,0 +1,1 @@
+struct V { data: HeapArray<u8>, used: usize } fn grow(v: V, n: usize) -> V { if (n == usize(0)) { v } else { let V { data, used } = v; grow(V { data: data, used: used }, n - usize(1)) } } fn main() -> unit { unit }
