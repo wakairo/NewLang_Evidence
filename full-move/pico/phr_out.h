@@ -16,4 +16,8 @@ static inline void phr_put_value(struct phr_out *to, size_t i, size_t at, size_t
 	to->headers[i].value = to->buf + at;
 	to->headers[i].value_len = size;
 }
+static inline void phr_put_header(struct phr_out *to, size_t i, bool named, size_t name, size_t name_len, size_t value, size_t value_len)
+{
+	to->headers[i] = (struct phr_header){named ? to->buf + name : NULL, name_len, to->buf + value, value_len};
+}
 #endif

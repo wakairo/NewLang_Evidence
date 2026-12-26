@@ -25,6 +25,8 @@ fn no_token(ret: i32) -> Token { Token { at: usize(0), ret: ret, start: usize(0)
 fn char_at(b: span<read,u8>, at: usize) -> u8 { let n = len(b); assert(at < n); read(element(b, at)) }
 fn next(at: usize) -> usize { assert(at < usize(18446744073709551615)); at + usize(1) }
 
+// IS_PRINTABLE_ASCII
+fn is_printable(c: u8) -> bool { c >= u8(32) && c <= u8(126) }
 fn is_ctl(c: u8) -> bool { { c < u8(32) && c != u8(9) } || c == u8(127) }
 // token_char_map
 fn is_token_char(c: u8) -> bool {
@@ -57,15 +59,17 @@ fn advance_token(b: span<read,u8>, from: usize) -> Token {
         if (at < len(b)) {
             let c = read(element(b, at));
             if (c == u8(32)) { assert(at >= from); return Token { at: at, ret: i32(0), start: from, size: at - from }; } else { unit };
-            if (c < u8(32) || c == u8(127)) { return no_token(i32(-1)); } else { unit };
-            continue(at + usize(1));
+            if (is_printable(c)) { continue(at + usize(1)); } else { unit };
+            if (c < u8(32) || c == u8(127)) { return no_token(i32(-1)); } else { continue(at + usize(1)); }
         } else { return no_token(i32(-2)); }
     }
 }
 fn find_ctl(b: span<read,u8>, from: usize) -> usize {
     loop (at = from) {
         if (at < len(b)) {
-            if (is_ctl(read(element(b, at)))) { return at; } else { continue(at + usize(1)); }
+            let c = read(element(b, at));
+            if (is_printable(c)) { continue(at + usize(1)); } else { unit };
+            if (is_ctl(c)) { return at; } else { continue(at + usize(1)); }
         } else { return at; }
     }
 }
