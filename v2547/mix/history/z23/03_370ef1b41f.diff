@@ -1,0 +1,70 @@
+--- a
++++ b
+@@ -1,56 +1,60 @@
+ local int gz_decomp(gz_statep state) {
+     int ret = Z_OK;
+     unsigned had;
+     z_streamp strm = &(state->strm);
+ 
+     /* fill output buffer up to end of deflate stream */
+     had = strm->avail_out;
+     do {
+         /* get more input for inflate() */
+-        if (strm->avail_in == 0 && gz_avail(state) == -1)
+-            return -1;
++        if (strm->avail_in == 0 && gz_avail(state) == -1) {
++            ret = state->err;
++            break;
++        }
+         if (strm->avail_in == 0) {
+             gz_error(state, Z_BUF_ERROR, "unexpected end of file");
+             break;
+         }
+ 
+         /* decompress and handle errors */
+         ret = inflate(strm, Z_NO_FLUSH);
+         if (strm->avail_out < had)
+             /* any decompressed data marks this as a real gzip stream */
+             state->junk = 0;
+         if (ret == Z_STREAM_ERROR || ret == Z_NEED_DICT) {
+             gz_error(state, Z_STREAM_ERROR,
+                      "internal error: inflate stream corrupt");
+-            return -1;
++            break;
+         }
+         if (ret == Z_MEM_ERROR) {
+             gz_error(state, Z_MEM_ERROR, "out of memory");
+-            return -1;
++            break;
+         }
+         if (ret == Z_DATA_ERROR) {              /* deflate stream invalid */
+             if (state->junk == 1) {             /* trailing garbage is ok */
+                 strm->avail_in = 0;
+                 state->eof = 1;
+                 state->how = LOOK;
++                ret = Z_OK;
+                 break;
+             }
+             gz_error(state, Z_DATA_ERROR,
+                      strm->msg == NULL ? "compressed data error" : strm->msg);
+-            return -1;
++            break;
+         }
+     } while (strm->avail_out && ret != Z_STREAM_END);
+ 
+     /* update available output */
+     state->x.have = had - strm->avail_out;
+     state->x.next = strm->next_out - state->x.have;
+ 
+     /* if the gzip stream completed successfully, look for another */
+     if (ret == Z_STREAM_END) {
+         state->junk = 0;
+         state->how = LOOK;
++        return 0;
+     }
+ 
+-    /* good decompression */
+-    return 0;
++    /* return decompression status */
++    return ret != Z_OK ? -1 : 0;
+ }

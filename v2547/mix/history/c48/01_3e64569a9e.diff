@@ -1,0 +1,43 @@
+--- a
++++ b
+@@ -0,0 +1,40 @@
++static CURLcode ws_send_raw_blocking(CURL *data, struct websocket *ws,
++                                     const char *buffer, size_t buflen)
++{
++  CURLcode result = CURLE_OK;
++  size_t nwritten;
++
++  (void)ws;
++  while(buflen) {
++    result = Curl_xfer_send(data, buffer, buflen, FALSE, &nwritten);
++    if(result)
++      return result;
++    DEBUGASSERT(nwritten <= buflen);
++    buffer += nwritten;
++    buflen -= nwritten;
++    if(buflen) {
++      curl_socket_t sock = data->conn->sock[FIRSTSOCKET];
++      timediff_t left_ms;
++      int ev;
++
++      CURL_TRC_WS(data, "ws_send_raw_blocking() partial, %zu left to send",
++                  buflen);
++      left_ms = Curl_timeleft(data, NULL, FALSE);
++      if(left_ms < 0) {
++        failf(data, "Timeout waiting for socket becoming writable");
++        return CURLE_SEND_ERROR;
++      }
++
++      /* POLLOUT socket */
++      if(sock == CURL_SOCKET_BAD)
++        return CURLE_SEND_ERROR;
++      ev = Curl_socket_check(CURL_SOCKET_BAD, CURL_SOCKET_BAD, sock,
++                             left_ms? left_ms : 500);
++      if(ev < 0) {
++        failf(data, "Error while waiting for socket becoming writable");
++        return CURLE_SEND_ERROR;
++      }
++    }
++  }
++  return result;
++}
