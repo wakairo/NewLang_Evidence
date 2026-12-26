@@ -1,0 +1,161 @@
+struct Entry { name: u8, value: u32 }
+struct Table { rows: HeapArray<Entry>, used: usize }
+struct Cur { pos: usize }
+sum Item { End, Got(Entry), Bad(usize), }
+sum Parsed { Good(usize), Syntax(usize), Full(usize), }
+
+fn peek(s: span<read,u8>, c: ref<write,Cur>) -> Option<u8> {
+    let i = read(c@pos);
+    if (i < len(s)) { Option<u8>::Some(read(element(s, i))) } else { Option<u8>::None }
+}
+
+fn eat(s: span<read,u8>, c: ref<write,Cur>, want: u8) -> bool {
+    let i = read(c@pos);
+    if (i < len(s)) {
+        if (read(element(s, i)) == want) {
+            store(c@pos, i + usize(1));
+            return true;
+        } else {
+            return false;
+        }
+    } else {
+        return false;
+    }
+}
+
+fn number(s: span<read,u8>, c: ref<write,Cur>) -> Option<u32> {
+    let start = read(c@pos);
+    loop (i = start, v = u32(0)) {
+        if (i < len(s) && v <= u32(1000)) {
+            let d = read(element(s, i));
+            if (d >= u8(48) && d <= u8(57)) {
+                let ten = v * u32(10);
+                continue(i + usize(1), ten + u32(d - u8(48)));
+            } else {
+                if (i == start) {
+                    return Option<u32>::None;
+                } else {
+                    store(c@pos, i);
+                    return Option<u32>::Some(v);
+                }
+            }
+        } else {
+            return Option<u32>::None;
+        }
+    }
+}
+
+fn item(s: span<read,u8>, c: ref<write,Cur>) -> Item {
+    let name = match peek(s, c) {
+        None => { return Item::End; },
+        Some(b) => { b },
+    };
+    if (eat(s, c, name)) {
+        if (eat(s, c, u8(61))) {
+            match number(s, c) {
+                None => { return Item::Bad(read(c@pos)); },
+                Some(v) => {
+                    if (eat(s, c, u8(59))) {
+                        return Item::Got(Entry { name: name, value: v });
+                    } else {
+                        return Item::Bad(read(c@pos));
+                    }
+                },
+            }
+        } else {
+            return Item::Bad(read(c@pos));
+        }
+    } else {
+        return Item::Bad(read(c@pos));
+    }
+}
+
+fn insert(t: ref<write,Table>, e: Entry) -> bool {
+    let d = array_span(t@rows);
+    let at = read(t@used);
+    if (at < len(d)) {
+        store(element(d, at), e);
+        store(t@used, at + usize(1));
+        true
+    } else {
+        false
+    }
+}
+
+fn parse(s: span<read,u8>, c: ref<write,Cur>, t: ref<write,Table>) -> Parsed {
+    loop (n = usize(0)) {
+        match item(s, c) {
+            End => { return Parsed::Good(n); },
+            Bad(at) => { return Parsed::Syntax(at); },
+            Got(e) => {
+                if (insert(t, e) && n < len(s)) {
+                    continue(n + usize(1));
+                } else {
+                    return Parsed::Full(n);
+                }
+            },
+        }
+    }
+}
+
+fn sum_values(s: span<read,Entry>) -> u64 {
+    loop (i = usize(0), acc = u64(0)) {
+        if (i < len(s)) {
+            let e = element(s, i);
+            continue(i + usize(1), add(acc, u64(read(e@value))));
+        } else {
+            return acc;
+        }
+    }
+}
+
+export(c) fn t(k: usize) -> u64 {
+    match try_heap_array<Entry>(usize(2)) {
+        None => { u64(7777) },
+        Some(h) => {
+            let tab = Table { rows: h, used: usize(0) };
+            let cur = Cur { pos: usize(0) };
+            let good = Array<u8,10>{u8(97), u8(61), u8(49), u8(48), u8(48), u8(59), u8(98), u8(61), u8(57), u8(59)};
+            let wrong = Array<u8,10>{u8(97), u8(61), u8(49), u8(97), u8(59), u8(59), u8(98), u8(61), u8(57), u8(59)};
+            let many = Array<u8,12>{u8(97), u8(61), u8(49), u8(59), u8(98), u8(61), u8(50), u8(59), u8(99), u8(61), u8(51), u8(59)};
+            let p = loan_write(tab) { |w|
+                loan_write(cur) { |c|
+                    if (k == usize(0)) {
+                        loan_read(good) { |r| parse(array_span(r), c, w) }
+                    } else {
+                        if (k == usize(1)) {
+                            loan_read(wrong) { |r| parse(array_span(r), c, w) }
+                        } else {
+                            loan_read(many) { |r| parse(array_span(r), c, w) }
+                        }
+                    }
+                }
+            };
+            let total = loan_read(tab) { |r| sum_values(array_span(r@rows)) };
+            let Table { rows, used } = tab;
+            release_heap(rows);
+            match p {
+                Good(n) => {
+                    let high = mul(u64(n), u64(1000));
+                    let sum = add(high, total);
+                    add(sum, u64(3))
+                },
+                Syntax(at) => { add(u64(500), u64(at)) },
+                Full(n) => { add(u64(600), u64(n)) },
+            }
+        },
+    }
+}
+
+fn main() -> unit {
+    let seen = t(usize(0));
+    unit
+}
+
+fn add(a: u64, b: u64) -> u64 {
+    if (a <= u64(1000000000) && b <= u64(1000000000)) { a + b } else { u64(999999999999) }
+}
+
+fn mul(a: u64, b: u64) -> u64 {
+    if (a <= u64(1000000000) && b <= u64(1000000000)) { a * b } else { u64(999999999999) }
+}
