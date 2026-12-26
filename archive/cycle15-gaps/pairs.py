@@ -3,6 +3,7 @@
 
 right: allowed by Pank Minus 0.7 and its errata, or by a later addition where the row says so. wrong: one place differs and it must be refused.
 Prints, for each, the verdict of --check and of the generation of C."""
+import os
 import re
 import subprocess
 import sys
@@ -19,6 +20,24 @@ P = {
     'G2 old value named in a loop': (
         'struct S { a: u8, b: u8 }\nfn go() -> unit { let o = S { a: u8(1), b: u8(2) }; let r = loop (p = usize(0)) { if (p < usize(4)) { let v = if (p < usize(2)) { u8(6) } else { u8(9) }; let old = loan_write(o@b) { |w| replace(w, v) }; continue(p + usize(1)); } else { break p; } }; unit }\nfn main() -> unit { go() }\n',
         'struct S { a: u8, b: u8 }\nfn go() -> unit { let o = S { a: u8(1), b: u8(2) }; let r = loop (p = usize(0)) { if (p < usize(4)) { let v = if (p < usize(2)) { u8(6) } else { u8(9) }; let old = loan_write(o@b) { |w| replace(w, v) }; let z = u8(3) - old; continue(p + usize(1)); } else { break p; } }; unit }\nfn main() -> unit { go() }\n'),
+    'G4 a ptr to a local value, kept': (
+        'fn main() -> unit { let m = u8(38); let q = u32(3); let t = loan_read(m) { |o| ptr_from_ref(o) }; unit }\n',
+        'fn main() -> unit { let m = u8(38); let q = u32(3); let t = loan_read(m) { |o| ptr_from_ref(o) }; read(t); unit }\n'),
+    'G5 a unit carried by a loop': (
+        'fn f() -> u8 { loop (n = u8(1), o = unit) { if (n == u8(1)) { continue(u8(3), unit); } else { break n; } } }\nfn main() -> unit { let r = f(); assert(r == u8(3)); unit }\n',
+        'fn f() -> u8 { loop (n = u8(1), o = unit) { if (n == u8(1)) { continue(u8(3), u8(1)); } else { break n; } } }\nfn main() -> unit { let r = f(); assert(r == u8(3)); unit }\n'),
+    'G6 an operator after if': (
+        'fn main() -> unit { let c = usize(2) < usize(3); let x = if (c) { u8(1) } else { u8(2) } + u8(1); assert(x == u8(2)); unit }\n',
+        'fn main() -> unit { let c = usize(2) < usize(3); let x = if (c) { u8(1) } else { u8(2) } + u8(255); assert(x == u8(0)); unit }\n'),
+    'R9 between usize and mN': (
+        'fn f(x: usize) -> m32 { if (x < usize(9)) { m32(x) } else { m32(0) } }\n' + M,
+        'fn f(x: usize) -> m8 { if (x < usize(999)) { m8(x) } else { m8(0) } }\n' + M),
+    'R10 addr in a function': (
+        'fn same(p: ptr<u8>, q: ptr<u8>) -> bool { let a = addr(p); let b = addr(q); a == b }\n' + M,
+        'fn same(p: ptr<u8>, q: u8) -> bool { let a = addr(p); let b = addr(q); a == b }\n' + M),
+    'X1b a loop inside a loop, only left': (
+        'fn f() -> u8 { loop () { loop () { break unit; }; break u8(3); } }\nfn main() -> unit { let r = f(); assert(r == u8(3)); unit }\n',
+        'fn f() -> u8 { loop () { loop () { break unit; }; break usize(3); } }\nfn main() -> unit { let r = f(); assert(r == u8(3)); unit }\n'),
     'R1 return of a sum in a loop': (
         'fn find(s: span<read,u8>, k: u8) -> Option<usize> { loop (i = usize(0)) { if (i < len(s)) { let e = read(element(s, i)); if (e == k) { return Option<usize>::Some(i); } else { unit }; continue(i + usize(1)); } else { return Option<usize>::None; } } }\n' + M,
         'fn find(s: span<read,u8>, k: u8) -> Option<usize> { loop (i = usize(0)) { if (i <= len(s)) { let e = read(element(s, i)); if (e == k) { return Option<usize>::Some(i); } else { unit }; continue(i + usize(1)); } else { return Option<usize>::None; } } }\n' + M),
@@ -37,11 +56,11 @@ P = {
     'R3b the same, a conversion': (
         'fn f(s: i32, m: usize) -> usize { if (s > i32(0) && usize(s) < m) { m - usize(s) } else { usize(0) } }\n' + M,
         'fn f(s: i32, m: usize) -> usize { if (s > i32(0) && usize(s) < m) { usize(s) - m } else { usize(0) } }\n' + M),
-    'R5 shift to the left': (
+    'R4 shift to the left': (
         'fn f(x: u32) -> u32 { x << usize(3) }\n' + M, 'fn f(x: u32) -> u32 { x << usize(32) }\n' + M),
-    'R6 minus of mN': (
+    'R5 minus of mN': (
         'fn f(x: m32) -> m32 { -x }\n' + M, 'fn f(x: u32) -> u32 { -x }\n' + M),
-    'R7 a struct inside a struct, through a ref': (
+    'R6 a struct inside a struct, through a ref': (
         AB + 'fn g(a: ref<write,A>) -> unit { store(a@x, u8(3)) }\nfn f(b: ref<write,B>) -> unit { g(b@a) }\n' + M,
         AB + 'fn g(a: ref<write,A>) -> unit { store(a@x, u8(3)) }\nfn f(b: ref<read,B>) -> unit { g(b@a) }\n' + M),
     'A1 a name of a type': (
@@ -60,6 +79,7 @@ P = {
     'X5 two operators in one expression': (
         'fn f(a: u8, b: u8) -> bool { if (a < u8(9) && b < u8(9)) { a + b < u8(12) } else { false } }\n' + M,
         'fn f(a: u8, b: u8) -> bool { a + b < u8(12) }\n' + M),
+    'R8 one of the same owner, from both arms': tuple(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f'r8-{x}.nl')).read() for x in ('right', 'wrong')),
 }
 
 
