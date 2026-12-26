@@ -1,0 +1,27 @@
+| set | candidate | programs | accepted by the base | lost | newly accepted | other code | other text | other C |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| tests | p2563 | 2846 | 1706 | 0 | 0 | 0 | 0 | 0 |
+| docs | p2563 | 1 | 1 | 0 | 0 | 0 | 0 | 0 |
+| evidence | p2563 | 17 | 12 | 0 | 0 | 0 | 0 | 0 |
+| old-hidden.jsonl | p2563 | 720 | 576 | 0 | 0 | 0 | 0 | 0 |
+| old-public.jsonl | p2563 | 720 | 576 | 0 | 0 | 0 | 0 | 0 |
+| ret-hidden.jsonl | p2563 | 1020 | 510 | 0 | 0 | 0 | 0 | 0 |
+| ret-public.jsonl | p2563 | 1020 | 510 | 0 | 0 | 0 | 0 | 0 |
+| styles-hidden.jsonl | p2563 | 315 | 315 | 0 | 0 | 0 | 0 | 0 |
+| styles-public.jsonl | p2563 | 315 | 315 | 0 | 0 | 0 | 0 | 0 |
+| elems-hidden.jsonl | p2563 | 770 | 69 | 0 | 277 | 251 | 0 | 0 |
+| elems-public.jsonl | p2563 | 772 | 74 | 0 | 265 | 283 | 0 | 0 |
+| elems-same-hidden.jsonl | p2563 | 802 | 112 | 0 | 578 | 112 | 0 | 0 |
+| elems-same-public.jsonl | p2563 | 831 | 196 | 0 | 513 | 122 | 0 | 0 |
+| exits-hidden.jsonl | p2563 | 652 | 291 | 0 | 0 | 0 | 0 | 0 |
+| exits-public.jsonl | p2563 | 652 | 288 | 0 | 0 | 0 | 0 | 0 |
+| exits-same-hidden.jsonl | p2563 | 914 | 802 | 0 | 0 | 0 | 0 | 0 |
+| exits-same-public.jsonl | p2563 | 907 | 809 | 0 | 0 | 0 | 0 | 0 |
+| defs-public.jsonl | p2563 | 124 | 62 | 0 | 0 | 0 | 0 | 0 |
+| public.jsonl | p2563 | 1540 | 356 | 0 | 0 | 0 | 0 | 0 |
+| public.jsonl | p2563 | 400 | 151 | 0 | 5 | 3 | 0 | 0 |
+| heap-public.jsonl | p2563 | 568 | 284 | 0 | 0 | 0 | 0 | 0 |
+| fields-public.jsonl | p2563 | 486 | 227 | 0 | 0 | 0 | 0 | 0 |
+| loops-public.jsonl | p2563 | 904 | 317 | 0 | 0 | 0 | 0 | 0 |
+| places-public.jsonl | p2563 | 960 | 432 | 0 | 0 | 0 | 0 | 0 |
+| copy-public.jsonl | p2563 | 348 | 142 | 0 | 0 | 0 | 0 | 0 |
