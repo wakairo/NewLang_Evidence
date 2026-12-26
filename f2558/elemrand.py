@@ -85,7 +85,7 @@ class Gen:
             for _ in range(r.randint(1,2)):
                 b.append(('store',R,('c',5))); mid=[]
                 for _ in range(20):
-                    mid=[s for s in g.block(dict(env,refs=[('e1','P',True),('e2','P',True)]),2,1) if s[0]!='ret']
+                    mid=g.block(dict(env,refs=[('e1','P',True),('e2','P',True)],vals=list(env['vals'])),2,1)
                     if any(s[0]=='call' for s in mid) or r.random()<.1: break
                 b+=mid+[('use',R)]
         g.body=b
