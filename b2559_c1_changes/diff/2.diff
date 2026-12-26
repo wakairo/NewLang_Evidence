@@ -1,0 +1,44 @@
+--- 1/c1/picohttpparser.c
++++ 2/c1/picohttpparser.c
+@@ -406,6 +406,8 @@
+     ssize_t ret = INCOMPLETE;
+     struct phr_chunked_decoder d = *decoder; /* a copy that writes to `buf` cannot alias */
+ 
++    d._total_read += len;
++
+     /* every turn either consumes input or moves on to the next state */
+     while (ret == INCOMPLETE && src != len) {
+         const char c = buf[src];
+@@ -486,6 +488,13 @@
+     if (dst != src)
+         memmove(buf + dst, buf + src, len - src);
+     *bufsz = dst;
++
++    /* give up on a body that is mostly chunked encoding: at least 100 KB of it, and less than a quarter of the input is data */
++    if (ret == INCOMPLETE) {
++        d._total_overhead += len - dst;
++        if (d._total_overhead >= 100 * 1024 && d._total_read - d._total_overhead < d._total_read / 4)
++            ret = MALFORMED;
++    }
+     *decoder = d;
+     return ret;
+ }
+--- 1/c1/picohttpparser.h
++++ 2/c1/picohttpparser.h
+@@ -27,6 +27,7 @@
+ #ifndef picohttpparser_h
+ #define picohttpparser_h
+ 
++#include <stdint.h>
+ #include <sys/types.h>
+ 
+ #ifdef _MSC_VER
+@@ -64,6 +65,8 @@
+     char consume_trailer;       /* if trailing headers should be consumed */
+     char _hex_count;
+     char _state;
++    uint64_t _total_read;
++    uint64_t _total_overhead;
+ };
+ 
+ /* the function rewrites the buffer given as (buf, bufsz) removing the chunked-

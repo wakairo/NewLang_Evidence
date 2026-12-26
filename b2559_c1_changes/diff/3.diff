@@ -1,0 +1,72 @@
+--- 2/c1/picohttpparser.c
++++ 3/c1/picohttpparser.c
+@@ -378,12 +378,14 @@
+     return (int)(in.pos - buf);
+ }
+ 
+-/* What the next byte of the chunked body belongs to. A CR before a newline is skipped as part of the state it is found in. */
++/* What the next byte of the chunked body belongs to. Chunks need CRLF; a trailer line may also end with a bare LF. */
+ enum {
+     CHUNKED_IN_CHUNK_SIZE,
+-    CHUNKED_IN_CHUNK_EXT,  /* from the end of the size to the newline */
++    CHUNKED_IN_CHUNK_EXT, /* from the end of the size to the CR */
++    CHUNKED_IN_CHUNK_HEADER_EXPECT_LF,
+     CHUNKED_IN_CHUNK_DATA, /* bytes_left_in_chunk != 0 */
+-    CHUNKED_IN_CHUNK_CRLF, /* the newline after the data */
++    CHUNKED_IN_CHUNK_DATA_EXPECT_CR,
++    CHUNKED_IN_CHUNK_DATA_EXPECT_LF,
+     CHUNKED_IN_TRAILERS_LINE_HEAD,
+     CHUNKED_IN_TRAILERS_LINE_MIDDLE
+ };
+@@ -433,8 +435,19 @@
+         }
+         case CHUNKED_IN_CHUNK_EXT:
+             /* RFC 7230 A.2 "Line folding in chunk extensions is disallowed" */
+-            ++src;
+             if (c == '\n') {
++                ret = MALFORMED;
++            } else {
++                ++src;
++                if (c == '\r')
++                    d._state = CHUNKED_IN_CHUNK_HEADER_EXPECT_LF;
++            }
++            break;
++        case CHUNKED_IN_CHUNK_HEADER_EXPECT_LF:
++            if (c != '\n') {
++                ret = MALFORMED;
++            } else {
++                ++src;
+                 if (d.bytes_left_in_chunk != 0)
+                     d._state = CHUNKED_IN_CHUNK_DATA;
+                 else if (d.consume_trailer)
+@@ -453,17 +466,23 @@
+             dst += n;
+             d.bytes_left_in_chunk -= n;
+             if (d.bytes_left_in_chunk == 0)
+-                d._state = CHUNKED_IN_CHUNK_CRLF;
++                d._state = CHUNKED_IN_CHUNK_DATA_EXPECT_CR;
+             break;
+         }
+-        case CHUNKED_IN_CHUNK_CRLF:
+-            if (c == '\n') {
+-                d._state = CHUNKED_IN_CHUNK_SIZE;
+-                ++src;
+-            } else if (c == '\r') {
+-                ++src;
++        case CHUNKED_IN_CHUNK_DATA_EXPECT_CR:
++            if (c != '\r') {
++                ret = MALFORMED;
+             } else {
++                ++src;
++                d._state = CHUNKED_IN_CHUNK_DATA_EXPECT_LF;
++            }
++            break;
++        case CHUNKED_IN_CHUNK_DATA_EXPECT_LF:
++            if (c != '\n') {
+                 ret = MALFORMED;
++            } else {
++                ++src;
++                d._state = CHUNKED_IN_CHUNK_SIZE;
+             }
+             break;
+         case CHUNKED_IN_TRAILERS_LINE_HEAD:
