@@ -1,6 +1,6 @@
 # #2531: calling functions of C from Pank
 
-`logs/` is of the candidate for main: branch `claude/project-thread-90ny58` of NewLang_Compiler, 84e1a7d4, from main 926f45df.
+`logs/` is of the candidate for main: branch `claude/project-thread-90ny58` of NewLang_Compiler, of PR 2541, from main 926f45df (`unchanged` and `exported` of 84e1a7d4, the others of 0e2f0629).
 The logs of the prototype a3e7f9f0 are in b8fd1598. The rules are section 31.2 of f9053eec, `archive/cycle14/spec/spec.patch`.
 The pairs to refuse and to accept are now `tests/p2531/pairs.py` of the Compiler. `logs/track-f.txt` is of `f2535/` in d7a499da.
 

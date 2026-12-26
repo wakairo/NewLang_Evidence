@@ -28,7 +28,7 @@ CASES = [
  ("u64 to double", "int f(double v);", "(v: u64) -> i32", "stop"),
  ("i8 span to char", "int f(const char *s, size_t n);", "(s: span<read,i8>) -> i32", "ok"),
  ("u8 span to void", "int f(const void *s, size_t n);", "(s: span<read,u8>) -> i32", "ok"),
- ("u32 span to int", "int f(const int *s, size_t n);", "(s: span<read,u32>) -> i32", "ok"),
+ ("u32 span to int", "int f(const int *s, size_t n);", "(s: span<read,u32>) -> i32", "stop"),
  ("u64 span to int", "int f(const int *s, size_t n);", "(s: span<read,u64>) -> i32", "stop"),
  ("u16 span to char", "int f(const char *s, size_t n);", "(s: span<read,u16>) -> i32", "stop"),
  ("span to pointer to pointer", "int f(const char **s, size_t n);", "(s: span<read,u8>) -> i32", "stop"),

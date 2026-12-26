@@ -1,6 +1,6 @@
 // The four loops of lib/mbsalign.c that decode a string (util-linux b865051, candidate 269).
 extern(c) type mbstate_t;
-unchecked extern(c) fn mbrtowc(to: ref<write,u32>, from: span<read,u8>, state: ref<write,mbstate_t>) -> usize;
+unchecked extern(c) fn mbrtowc(to: ref<write,i32>, from: span<read,u8>, state: ref<write,mbstate_t>) -> usize;
 unchecked extern(c) fn mbs_restart(state: ref<write,mbstate_t>) -> unit;
 unchecked extern(c) fn iswprint(c: u32) -> bool;
 unchecked extern(c) fn wcwidth(c: i32) -> i32;
@@ -15,9 +15,9 @@ fn add(width: i64, n: i64) -> i64 {
     width + n
 }
 fn count(n: usize) -> i64 { assert(n < usize(1000000000000000)); i64(n) }
-fn cells(c: u32) -> i64 {
-    if (c > u32(2147483647)) { return i64(0); } else { unit };
-    let n = wcwidth(i32(c));
+fn cells(c: i32) -> i64 {
+    if (c < i32(0)) { return i64(0); } else { unit };
+    let n = wcwidth(c);
     if (n < i32(0)) { i64(-1) } else { i64(n) }
 }
 // p[0] is a backslash and p[1] is an x
@@ -66,13 +66,13 @@ fn ansi_escape(p: span<read,u8>) -> usize {
 // the number of bytes and the cells of one character; no bytes at the end of the string, cells -2 when it is not valid
 struct Char { bytes: usize, cells: i64, printable: bool }
 fn decode(p: span<read,u8>, state: ref<write,mbstate_t>) -> Char {
-    let wc = u32(0);
+    let wc = i32(0);
     let used = loan_write(wc) { |w| mbrtowc(w, p, state) };
     if (used > len(p)) {
         mbs_restart(state);
         return Char { bytes: usize(1), cells: i64(-2), printable: false };
     } else { unit };
-    Char { bytes: used, cells: cells(wc), printable: iswprint(wc) }
+    Char { bytes: used, cells: cells(wc), printable: if (wc < i32(0)) { false } else { iswprint(u32(wc)) } }
 }
 
 export(c) fn mbs_nwidth_core(nonnull s: span<read,u8>, nonnull state: ref<write,mbstate_t>) -> i64 {
