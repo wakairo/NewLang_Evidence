@@ -27,3 +27,4 @@
 - `facts/remember.c`：候補の `linear_facts.c` を直接呼び、問いを1か所ずつ変えては戻して、記憶の有る無しを比べる。
 - 影の版の作り方：`search_once` の `return known->answer;` の前で `search_all(search, goal, MAX_COMBINATIONS)` をやり直し、同じなら `@@same`、違えば `@@DIFF` を標準エラーへ出す。短い探索で終わった時も同じ。傾けた版は `SHORT_COMBINATIONS` を1か2、`MEMORY_ANSWERS` を1、`MEMORY_WORDS` を 1<<12 にする。
 - 使った種：loopret の乱数 3000〜4500、loopmut 920000〜925500、bounds 9400〜9450、crand 100040〜100080、ownrand 100200〜100500、remember 0〜5100。
+- `exits.py`、`exitsrun.py`：全部の出口が `return` で、呼ぶ側の場所へ書いてから直和・Option を返す形（PR 2551 の `d4417b05`）。`exitsrun.py` は、受理した正しい例を確保の失敗を入れて動かす。`retlink.py` の `all-*`、`if-*` は、節をつなぐか切ってから返す形。`never` は、死んだ節を使う腕に決して入らない例。

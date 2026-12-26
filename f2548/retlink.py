@@ -28,14 +28,20 @@ WR={'sum':('sum Found { At(Option<ptr<Node>>), No }\n','Found::At(%s)','Found::N
 'opt':('','Option<Option<ptr<Node>>>::Some(%s)','Option<Option<ptr<Node>>>::None','match t { None => { unit }, Some(x) => { %s }, };\n','x')}
 FF={'if':'if (on) { return Q; } else { unit }; N','loop':L('if (on) { return Q; } else { unit };','break unit;')+'; N','loop-all':L('if (on) { return Q; } else { unit };','return N;'),
 'loop-two':L('if (i == usize(1)) { return P; } else { unit }; if (i == usize(4)) { return Q; } else { unit };','break unit;')+'; N',
-'loop-cut':L('if (on) { link(p, %s, stable); return Q; } else { unit };'%N,'break unit;')+'; N'}
+'loop-cut':L('if (on) { link(p, %s, stable); return Q; } else { unit };'%N,'break unit;')+'; N',
+# 全部の出口が return で、節をつなぐか切る（d4417b05 で新しく通る所）
+'all-cut':L('if (on) { link(p, %s, stable); return Q; } else { unit };'%N,'return N;'),'if-cut':'if (on) { link(p, %s, stable); return Q; } else { return N; }'%N,
+'all-cut-both':L('if (on) { link(p, %s, stable); return Q; } else { unit };'%N,'link(p, %s, stable); return N;'%N),'if-cut-both':'if (on) { link(p, %s, stable); return Q; } else { link(p, %s, stable); return N; }'%(N,N),
+'all-link':L('if (on) { link(p, %s(q), stable); return N; } else { unit };'%SO,'return N;'),'if-give':'if (on) { link(p, %s(q), stable); return Q; } else { return N; }'%SO,'if-give-both':'if (on) { link(p, %s(q), stable); return Q; } else { link(p, %s(q), stable); return N; }'%(SO,SO),'if-give-other':'if (on) { link(q, %s(p), stable); return Q; } else { link(q, %s(p), stable); return P; }'%(SO,SO),'if-none':'if (on) { return N; } else { return N; }','if-link':'if (on) { link(p, %s(q), stable); return N; } else { return N; }'%SO,
+'all-link-cut':L('if (on) { link(p, %s(q), stable); return N; } else { unit };'%SO,'link(p, %s, stable); return N;'%N),'if-link-cut':'if (on) { link(p, %s(q), stable); return N; } else { link(p, %s, stable); return N; }'%(SO,N)}
 def wrapped():
     for w,(d,mk,no,m,x) in WR.items():
         ty=no.rsplit('::',1)[0]
         for f,b in FF.items():
             b=b.replace('return Q','return '+mk%(SO+'(q)')).replace('return P','return '+mk%(SO+'(p)')); b=b[:-1]+no if b.endswith('N') else b.replace('return N;',f'return {no};')
+            both='both' in f
             use=m%(U.replace('match t ',f'match {x} ')[:-2])
-            for c,(pre,post,e) in {'alive/ok':(V+use,'',None),'stale-q/bad':(V,use,1),'stale-p':(V,use,0),'hold/ok':(V+m%'unit','',None),'cut-q/bad':(K+V,W,1)}.items():
+            for c,(pre,post,e) in {'alive/ok':(V+use,'',None),('stale-q/never' if f in('if-link','if-link-cut','all-link','all-link-cut','if-none') else 'stale-q/bad'):(V,use,1),'stale-p':(V,use,0),'hold/ok':(V+m%'unit','',None),('cut-q/ok' if both and 'cut' in f else 'cut-q/bad'):(K+V,W,1),**({'link-q/bad':(V,W,1),'link-alive/ok':(V+W,'',None)} if 'link' in f or f in('if-give','if-give-both') else {})}.items():
                 yield f'{w}/{f}/{c}',l.program(2,d+f'fn find({S}) -> {ty} {{ {b} }}\n',pre,post,e)
 if __name__=='__main__':
     R={k:{n:run(k,t) for n,t in wrapped()} for k in sys.argv[2:]}
