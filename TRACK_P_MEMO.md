@@ -502,3 +502,10 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - **必須CIと `.nl` の比較が緑でも、全CTestで18件落ちた。** 古い試験は、例をPythonの中で作る。`p2524/shim_newlangc.py` をコンパイラとして渡すと、その例まで比べられる。候補と呼ぶ前に、全CTest（約15分）を流す。
 - 「決まった形の `main` でないから断る」ことを期待する古い試験がある。「受理」へ替える時は、1件ごとに仕様の節と、動かして確かめた値を書く。
 - 残件：`main` の名前だけを変えると、1,663本のうち209本を `--check` が断る（`MIXED-UNIT-MAIN-PROFILE` 182 ほか）。`source_current_loop` が `tests/p1364/N-extra-main.nl` の呼出しを断る（PR 2532 の後は未確認）。どちらも、決まった形の専用の扱いの整理でまとめて直す。
+
+## #2531：PankからCを呼ぶ形を、mainへ入れる（第14回の1本目、2026-12-26）
+
+- 候補は [PR #2539](https://github.com/wakairo/NewLang_Compiler/pull/2539)（`84e1a7d4`、基点 `926f45df`、draft）。結果は [#2531](https://github.com/wakairo/NewLang_Compiler/issues/2531#issuecomment-8087708191)、道具はEvidenceの branch `claude/project-thread-90ny58` の `p2531/`。
+- 反例は、作った人の対だけでは足りない。Fの104例が、実行時に決まる要素を `write` で渡す形でコンパイラの異常終了を見つけた。自分の対は、添字が定数の形しか無かった。
+- `extern(c)` の関数には、入力のソースに本体が無い。`function.body` を読む所を足す時は、NULLの場合を書く。
+- 警告の少ない生成Cは、入口の形ごとに小さなプログラムで確かめる。未使用の補助は、Clangだけが `-Wunused-function` で知らせる。
