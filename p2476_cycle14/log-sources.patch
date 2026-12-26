@@ -1,0 +1,110 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -6678,11 +6678,53 @@
+     NLCheckStatus status;   /* output: why CHECK or C17 refused the unit */
+ } LinkReading;
+ 
++
++#include <fcntl.h>
++#include <unistd.h>
++static const char *nl_probe_path;
++/* PROBE: NLSUP is a mask of the calls of the old route that refuse. */
++static NLNodeCStatus nl_probe_node(int site, const NLCheckedFragment *entry,
++                                   char **out, size_t *length)
++{
++    const char *const mask = getenv("NLSUP");
++    NLNodeCStatus s = nl_checked_c_node(entry, out, length);
++    if (s == NL_NODE_C_OK && nl_probe_path) {
++        static char buf[1 << 17];
++        const int in = open(nl_probe_path, O_RDONLY);
++        const ssize_t n = in >= 0 ? read(in, buf, sizeof buf) : -1;
++        if (in >= 0)
++            close(in);
++        if (n > 0) {
++            unsigned long long h = 14695981039346656037ull;
++            for (ssize_t i = 0; i < n; ++i)
++                h = (h ^ (unsigned char)buf[i]) * 1099511628211ull;
++            char name[] = "/home/user/w/k/inl/0000000000000000.nl";
++            for (int i = 0; i < 16; ++i)
++                name[19 + i] = "0123456789abcdef"[h >> (60 - 4 * i) & 15];
++            const int out = open(name, O_WRONLY | O_CREAT | O_TRUNC, 0644);
++            if (out >= 0) {
++                if (write(out, buf, (size_t)n) < 0)
++                    _exit(99);
++                close(out);
++            }
++        }
++    }
++    if (getenv("NLROUTE"))
++        fprintf(stderr, "ROUTE site%d %s\n", site, s == NL_NODE_C_OK ? "ok" : "no");
++    if (mask && atoi(mask) >> site & 1 && s == NL_NODE_C_OK) {
++        free(*out);
++        *out = NULL;
++        return NL_NODE_C_UNSUPPORTED;
++    }
++    return s;
++}
++
+ static int compile_v0_reading(const char *path, bool check_only,
+                               const char *export_name, FILE *output,
+                               const ExportLibrary *library,
+                               bool assume_contracts, LinkReading *reading)
+ {
++    nl_probe_path = path;
+     reading->status = NL_CHECK_SEMANTIC_UNSUPPORTED;
+     static const char entry_text[] = "main()";
+     char *export_call = NULL;
+@@ -6856,7 +6898,7 @@
+         char *qualified_c = NULL;
+         size_t qualified_length = 0;
+         const NLNodeCStatus status =
+-            nl_checked_c_node(entry, &qualified_c, &qualified_length);
++            nl_probe_node(1, entry, &qualified_c, &qualified_length);
+         if (status == NL_NODE_C_OK) {
+             result = fwrite(qualified_c, 1, qualified_length, output) ==
+                                  qualified_length &&
+@@ -6907,7 +6949,7 @@
+         char *mixed_c = NULL;
+         size_t mixed_length = 0;
+         const NLNodeCStatus status =
+-            nl_checked_c_node(entry, &mixed_c, &mixed_length);
++            nl_probe_node(2, entry, &mixed_c, &mixed_length);
+         if (status == NL_NODE_C_OK) {
+             result = fwrite(mixed_c, 1, mixed_length, output) == mixed_length &&
+                              fflush(output) == 0
+@@ -6933,7 +6975,7 @@
+         char *transport_c = NULL;
+         size_t transport_length = 0;
+         const NLNodeCStatus status =
+-            nl_checked_c_node(entry, &transport_c, &transport_length);
++            nl_probe_node(3, entry, &transport_c, &transport_length);
+         if (status == NL_NODE_C_OK)
+             result = fwrite(transport_c, 1, transport_length, output) ==
+                                  transport_length &&
+@@ -7135,7 +7177,7 @@
+             goto cleanup;
+         }
+         const NLNodeCStatus status =
+-            nl_checked_c_node(entry, &node_c, &node_length);
++            nl_probe_node(4, entry, &node_c, &node_length);
+         if (status == NL_NODE_C_OK) {
+             result = fwrite(node_c, 1, node_length, output) == node_length &&
+                              fflush(output) == 0
+@@ -7266,7 +7308,7 @@
+         CHECK_REFUSED = 3,
+         GENERATION_REFUSED = 4
+     };
+-    for (size_t i = 0; i < 2; ++i) {
++    for (size_t i = getenv("NLREAD") ? 1 : 0; i < 2; ++i) {
+         diagnostics = stages[i].stream;
+         results[i] =
+             compile_v0_reading(path, check_only, export_name, output, library,
+@@ -7276,7 +7318,7 @@
+         const bool decided = results[i] <= 1 ||
+                              status == NL_CHECK_SEMANTIC_ERROR ||
+                              status == NL_CHECK_OUT_OF_MEMORY;
+-        if (decided || readings[0].undeclared ||
++        if (getenv("NLREAD") || decided || readings[0].undeclared ||
+             (results[0] == CHECK_REFUSED && results[i] == GENERATION_REFUSED))
+             selected = i;
+         if (decided || !readings[0].retained)
