@@ -1,0 +1,1 @@
+fn g(r: ref<read,Array<u8,2>>) -> u8 { read(element(array_span(r), usize(1))) } fn main() -> unit { match try_heap_array<Array<u8,2>>(usize(3)) { None => { unit }, Some(d) => { let x = loan_read(d) { |r| g(element(array_span(r), usize(2))) }; release_heap(d) }, } }

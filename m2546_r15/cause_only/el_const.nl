@@ -1,0 +1,1 @@
+fn bump(r: ref<write,u32>, by: u32) -> bool { let old = read(r); if (old <= u32(1000) && by <= u32(1000)) { store(r, old + by); true } else { false } } fn main() -> unit { let a = Array<u32,4>{u32(0),u32(0),u32(0),u32(0)}; let x = loan_write(a) { |w| bump(element(array_span(w), usize(1)), u32(1)) }; unit }

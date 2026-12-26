@@ -1,0 +1,1 @@
+fn main() -> unit { let a = Array<Option<u8>,2>{Option<u8>::None, Option<u8>::Some(u8(3))}; let x = loan_read(a) { |r| match element(array_span(r), usize(1)) { None => { u8(0) }, Some(v) => { read(v) }, } }; unit }

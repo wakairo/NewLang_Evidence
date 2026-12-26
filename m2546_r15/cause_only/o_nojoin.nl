@@ -1,0 +1,1 @@
+fn f(c: bool) -> u8 { match try_heap_array<u8>(usize(6)) { None => { u8(0) }, Some(d) => { let o = Option<HeapArray<u8>>::Some(d); match o { None => { u8(0) }, Some(e) => { let x = loan_read(e) { |r| read(element(array_span(r), usize(2))) }; release_heap(e); x }, } }, } } fn main() -> unit { unit }

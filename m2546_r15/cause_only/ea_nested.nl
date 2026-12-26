@@ -1,0 +1,1 @@
+fn main() -> unit { let a = Array<Array<u8,2>,3>{Array<u8,2>{u8(1),u8(1)},Array<u8,2>{u8(1),u8(1)},Array<u8,2>{u8(1),u8(1)}}; let x = loan_read(a) { |r| read(element(array_span(element(array_span(r), usize(2))), usize(1))) }; unit }

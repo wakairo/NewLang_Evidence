@@ -1,0 +1,1 @@
+fn g(r: ref<read,Array<u8,2>>) -> u8 { read(element(array_span(r), usize(1))) } fn main() -> unit { let a = Array<Array<u8,2>,3>{Array<u8,2>{u8(1),u8(1)},Array<u8,2>{u8(1),u8(1)},Array<u8,2>{u8(1),u8(1)}}; let x = loan_read(a) { |r| g(element(array_span(r), usize(2))) }; unit }

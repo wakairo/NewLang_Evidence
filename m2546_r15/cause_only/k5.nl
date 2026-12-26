@@ -1,0 +1,1 @@
+fn get(q: ref<write,usize>) -> Option<u8> { let c = read(q); if (c > usize(0)) { store(q, c - usize(1)); Option<u8>::Some(u8(1)) } else { Option<u8>::None } } fn main() -> unit { let a = usize(3); let g = loan_write(a) { |w| get(w) }; unit }

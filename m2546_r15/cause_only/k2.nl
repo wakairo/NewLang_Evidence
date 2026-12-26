@@ -1,0 +1,1 @@
+struct Ring { head: usize, count: usize } fn get(q: ref<write,Ring>) -> usize { let c = read(q@count); if (c > usize(0)) { store(q@count, c - usize(1)); usize(5) } else { usize(7) } } fn main() -> unit { unit }
