@@ -134,6 +134,11 @@
 
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
+## 第15回（#2548、2026-12-26）
+- **現在地。** 集合と合格の線は候補の前に固定した（[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091886371) 、`archive/cycle15-sets/`）。仕様との差分の表も出した（[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092011034) 、`archive/cycle15-gaps/`）。次は、統合した版ができたら1回測る。
+- 測る順: `same_output.py` で前の集合、`measure6.py` と `uncalled.py` で `ret`、`styles.py` で `styles` と `old`、`opaque.py --cc`、`toc.py`、`rules_ret.py`、`quantiles.py`、`lost.py`。非公開の半分は、共有フォルダの track-t-2548-private。
+- **教訓。** (1) 受理された物は、必ずCにして組み立てる。結果を `assert` で確かめる試験だけだと、Cの書き手が見つからない短い物を見逃す。(2) 「断られた数」は、使っている機能で分けてから原因と呼ぶ。`main` の名前の209本は、ほとんどがDeferredの `LiveTail` だった。
+
 ## 第14回（#2535、2026-12-26）
 - **現在地。** 統合版 `e0939c0e`（PR 2541）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088578542) · 証拠は `archive/cycle14-results/`。必須CIへの提案（405本）は `archive/cycle14-required-ci/`、[本文](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088734724)。Cが2つとも採用し、[PR 2542](https://github.com/wakairo/NewLang_Compiler/pull/2542) の `80b5fbbb` は main `3ec29202` に入った。#2535 は完了、残件は #2538。
 - 固定した集合は `archive/cycle14-sets/`（READMEが入口）。非公開の半分は、共有フォルダの track-t-2535-private。
