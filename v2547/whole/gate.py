@@ -16,9 +16,9 @@ P = {
  4: [(L, L.replace("        if (i < count)", "        let next = i + usize(1);\n        if (next < count)"))],
  5: [("least(max_speed, most) }", "least(max_speed, left) }"), (G2, "")], 6: [("least(max_speed, most) }", "least(max_speed, room) }"), (G1, "")],
  7: [("    let most = least(left, room);\n", "    assert(room <= usize(4611686018427387903)); let most = least(left, room + usize(1));\n"), (G2, "")],
- 8: [("    choose(want, open, differs,", "    choose(want, open, differs2,"), ("    let differs = if (agree)", "    let differs2 = match want_validity { None => { false }, Some(x) => { match open_validity { None => { false }, Some(y) => { if (exact(x, y)) { false } else { true } }, } }, };\n    let differs = if (agree)")],
+ 8: [("fn same(", "fn same_nocase("), ("{ same(w, o) }", "{ same_nocase(w, o) }")],   # 名前だけ新しい比べ方にして、validityは元の same のまま
  13: [("release_heap(out); Option<Text>::None", "Option<Text>::None")], 16: [("k * usize(18)", "k * usize(12)")]}
-EXACT = "fn exact(a: span<read,u8>, b: span<read,u8>) -> bool {\n    if (len(a) != len(b)) { return false; } else { unit };\n    loop (i = usize(0)) { if (i < len(a)) { if (i < len(b)) { let x = read(element(a, i)); let y = read(element(b, i)); if (x == y) { continue(i + usize(1)); } else { return false; } } else { return false; } } else { return true; } }\n}\n"
+EXACT = "fn same(a: span<read,u8>, b: span<read,u8>) -> bool {\n    if (len(a) != len(b)) { return false; } else { unit };\n    loop (i = usize(0)) { if (i < len(a)) { if (i < len(b)) { let x = read(element(a, i)); let y = read(element(b, i)); if (x == y) { continue(i + usize(1)); } else { return false; } } else { return false; } } else { return true; } }\n}\n"
 # 上の表を見てから足した誤り（別に集計する）。公開の試験が見ない所を選んだ。C が None：Pankにだけある形
 X = [
  ("A", "近道でも、かけらの数を0にする", "結果", ("  if(start > 1) {\n    end = start;\n", "  if(start > 1) {\n    end = start;\n    data[p->hdr + 7] = 0;\n"), ("if (start > usize(1)) { start }", "if (start > usize(1)) { store(element(d, hdr + usize(7)), u8(0)); start }")),
@@ -30,7 +30,7 @@ X = [
 ]
 XM = {17: [("    end = start;\n    goto", "    end = start;\n    data[p->hdr + 7] = 0;\n    goto")], 18: [("    s->next.left = 0;\n", "    s->next.left = 0;\n    s->max_speed = 0;\n")],
  19: [("  if(!quote_into(s, (uint8_t *)out, LIMIT, &used)) {\n    free(out);\n    return NULL;\n  }\n", "  quote_into(s, (uint8_t *)out, LIMIT, &used);\n")]}
-SAN = S.SAN + " -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc -std=gnu17 -g -O1 -DAFTER=1 -DPUBLIC -I."
+FLAGS = " -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc -std=gnu17 -g -O1 -DAFTER=1 -DPUBLIC -I."
 
 
 def swap(t, pairs):
@@ -66,12 +66,18 @@ def run(i, whole, text, test):
         else:
             (d / "unit.c").write_text(text)
         w = set().union(*(warn(f, d) for f in files.split() if whole != 1 or f == "port.c"))
-        flags, t = SAN, "" if whole == 1 and i == "B" else f"{test}.c"
+        flags, t = FLAGS, "" if whole == 1 and i == "B" else f"{test}.c"
         if test == "hidden": flags = flags.replace(" -DPUBLIC", "")
-        rc, log = S.sh(f"gcc-14 {flags} {t} {files} -o t", d)
-        if rc: raise SystemExit(log)
-        rc, log = S.sh("./t", d)
-        return "", w, "通る" if not rc and log.rstrip().endswith("tests passed") else "サニタイザー" if re.search("AddressSanitizer|LeakSanitizer|runtime error:", log) and "NEWLANG" not in log else "結果の違い" if "FAIL " in log else "Pankの確認", log
+        for san in (S.SAN, ""):   # ASanが標準の関数を自前の物に替えるので、サニタイザー無しでもう1回流す
+            rc, log = S.sh(f"gcc-14 {san} {flags} {t} {files} -o t", d)
+            if rc: raise SystemExit(log)
+            rc, log = S.sh("./t", d)
+            if "setlocale" in log: raise SystemExit("locale en_US.ISO-8859-1 が無い（localedef -i en_US -f ISO-8859-1 en_US.ISO-8859-1）")
+            if rc or not log.rstrip().endswith("tests passed"): break
+        else:
+            return "", w, "通る", log
+        kind = "サニタイザー" if re.search("AddressSanitizer|LeakSanitizer|runtime error:", log) and "NEWLANG" not in log else "結果の違い" if "FAIL " in log else "Pankの確認"
+        return "", w, kind + ("" if san else "（サニタイザー無しの回だけ）"), log
 
 
 def where(i, whole, text, base):
@@ -92,13 +98,17 @@ if __name__ == "__main__":
             no, w, pub, log = run(i, whole, t, "public"); hid = run(i, whole, t, "hidden")
             assert (no, pub, hid[2]) == ("", "通る", "通る"), (i, whole, no, pub, hid, log)
             good[i, whole] = t, w
+    # 関門の自分の確認：localeで変わる比べ方は、サニタイザー無しの回だけが見つける
+    base = (S.ITEMS / "C/good/c.c").read_text(); a, b = base.index("  for(;;"), base.index("static enum action choose")
+    lc = "#include <strings.h>\n" + base[:a] + "  return !strcasecmp(a, b);\n}\n\n" + base[b:]
+    got = run("C", 0, lc, "hidden")[2]; assert got == "結果の違い（サニタイザー無しの回だけ）", got
     print("題材\t誤り\t種類\t整理済みのC\t混在\t全部Pank\tCの詳細\t混在の詳細\tPankの詳細")
     for n, (i, what, kind, c, *q) in enumerate(ns["F"] + X):
         if n == 17: print("# 足した誤り")
         t, w = good[i, 0]; a = where(i, 0, swap(t, [c]), w) if c else ("—", "")
         t, w = good[i, 1]; pairs = P.get(n) or [x[-2:] for x in q]
         t = swap(t, pairs)
-        if n == 8: t = t.replace("fn same_if_both", EXACT + "fn same_if_both")
+        if n == 8: t = EXACT + t
         b = where(i, 1, t, w)
         unit, port = good[i, 2][0]
         if n == 21: e = ("—", "")   # 境界の確認の形がちがうので、混在には入れない
