@@ -479,3 +479,10 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - **「残り11件」は、旧経路の入口4つのうち1つだけを止めて数えた数だった。** 4つとも止めると、旧経路でしかCを書けない `.nl` は165本（`LiveTail` 148、`loan_read_ptr` 14、`unchecked ref_from_ptr` 3）。11件は普通の経路だけで既に通る。経路を消せるかは、呼出し元を全部止めて数える。
 - 関係のない関数を足すとCを書けなくなる7本は、`nl_transport_entry` が全関数に決まった役を求めるため。`LiveTail` は DI-042 で Deferred。普通の `struct` に置き換えると5本、`owner_package` を `nl_owner_product_type` まで広げる試しで7本とも通る。
 - 普通の経路に足りない機能の一覧と大きさは #2476 の第13回の記録、道具は Evidence の `p2476/cycle13/`。
+
+## #2531：PankからCの関数を呼ぶ試作（第13回と並行、2026-12-26）
+
+- 試作はCompilerの branch `claude/project-thread-90ny58`（a3e7f9f0、基点 fb4fdf46、PRなし）。道具と結果はEvidenceの同じ名前のbranchの `p2531/`。結果は [#2531](https://github.com/wakairo/NewLang_Compiler/issues/2531#issuecomment-8081439179)。
+- 3つの題材（z12、z24、269番）で手書きのCは減った。269番の誤りは静的に止まる。mainへ入れるのは、第14回の審査と独立の測定の後。
+- 残件：書くだけの範囲の指定（`read` に渡すバッファは初期化されていない）、Cの名前の別名（Cの `read` が組込みを隠す）、`--emit-c17-to` での対応、コンパイラ自身のCTest。
+- 第13回の2本と同じ所（`semantic_check.c`、`c17_copy_call_internal.h`）を触っている。合わせるのは第14回。
