@@ -134,6 +134,12 @@
 
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
+## 第13回（#2528、2026-12-26）
+- 固定した集合: `archive/cycle13-consistency/`（判定の一貫性と、診断の行）。候補ごとに `consistency.py`（functions と callers）、`lines.py`、`hosts.py` を、公開分と非公開分（共有フォルダの track-t-2528-private）で流す。
+- 毎回測り直す物: 入れ替わる2つの状態の72対（cycle12-loops の shapes、`place` が two states that swap）と、一括コピーの63対を**分けない**まま（cycle12-copy、分ける前284/347、分けた後347/347）。報告は「見分けた／別の所で止まった／証拠なし」の3つ。
+- 評価器は `judge7.py`（swap、byte、`export(c)` の印、LiveTail を足した）。
+- **教訓。** (1) 断られるのは「要素1つの配列で `swap` や `replace` をする関数」に集まる。(2) 診断の行は関数の名前の順で変わる。`main` より前の名前なら原因の行、後なら呼出しの行。(3) 値が違うと出たら、まず自分の期待値を疑う（今回の9件は、別の版の結果を期待値にした私の誤り）。
+
 ## 第12回（#2517、2026-12-25）
 - 固定した集合は2つ。`archive/cycle12-loops/`（くり返し 1,355対）と `archive/cycle12-entry/`（Cからの入口 149宣言、2,082対）。非公開の半分は、共有フォルダの track-t-2517-private。
 - くり返しの候補では、第11回の904対と960対、今回の1,355対を流し、**どれも `uncalled.py` を必ず通す**。`mutate6.py` は今回の集合にも使える。
