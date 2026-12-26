@@ -160,3 +160,8 @@
 
 - 固定 tree のクリーンな checkout で、基線と候補の CHECK、通常 C17、ネイティブ実行を別々に記録する。出力保全は既存の名前付きファイルと未作成パスの双方で確認する。成功経路は実値と各試行のサイズ・成否・元の解放順を追い、拒否は最初の診断が目的に届いたかを見る。検査済みグラフの数値 ID はその世界の中で照合する。実呼出しの証拠は actual と操作時点に結び、定義検査用の仮定は別に扱う。 [基線の不変条件](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8009519753) · [最新測定の再現手順](https://github.com/wakairo/NewLang_Evidence/blob/2b73927454c022676881e942634cd6922820906f/f2467/README.md)
 - `Track: F` の報告には SHA・tree・規範版、再現できる実行条件、最初の停止、確認範囲を記載する。候補の採否は C の裁定を参照する。公開済みの固定ソースには固定リンクを使い、固有の入力・生成物・生ログは NewLang_Evidence に保存する。HTTPS の別クローンで manifest の全ファイルを復元・照合してから、再生成可能な F の作業コピーやビルドを整理した。 [先行候補の保全](https://github.com/wakairo/NewLang_Evidence/tree/c77270d08d80926798586d751f2ed26d1531a5b2/f2467/provenance) · [統合候補の復元と整理](https://github.com/wakairo/NewLang_Evidence/tree/2ee4000c793deac260fbbcab134cbed2e9d63d38/f2467/provenance) · [最新候補の復元と整理](https://github.com/wakairo/NewLang_Evidence/tree/122424ecd1ec60d60c74973f9aed03232782747a/f2467/provenance)
+
+### 第16回の続き（2026-12-27 JST 02:40ごろ）
+- PR 2563 の `6c182a15` は可（#issuecomment-8098992758。条件だった、数の欄を指すポインタは直った）。PR 2564 の `36ddb009` も可。
+- PR 2565（#2554）の `e72a2447` は条件つき（#issuecomment-8098914821）。誤受理0、比較の数と順での入れ替わり0。`if (c) { usize(0) } else { usize(1) / usize(2) }` を添字に使う正しい形を新しく断る（12,000本で33）。直しの案は `f2558/doubtful.patch`（失う0、増える0）。
+- 残り：2565 の直し、上限を縮めると受理が増える3本（プログラム待ち）、統合した版。道具と種は `f2558/README.md`。joindiv は 0〜34000、limitrand は 0〜6200、loopmut13 は 83000〜91000、elemrand は 400000〜403000 を使った。
