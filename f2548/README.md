@@ -20,3 +20,10 @@
 - `limit/`：`refuse.patch`（上限で断る版）、`never.patch`（矛盾を一度も見つけない版）、`log.patch`（印を出す版）。`flip.nl` はmainが受理し、関係のない比較42本を除いた `refused.nl` は断る。
 - `limitsrc.py`（作った反例の表）、`limitrun2.py`（くり返し、値の入替え、呼出しの手書き）、`limitgood.py`（正しい例での損）、`limitrun.py`（4つの版の比較）。
 - 使った種：loopmut 902000〜912175、bounds 9100〜9400、crand 100000〜100040、ownrand 100000〜100200、looprand 2000〜2300、`../f2495/all.sh` 77100〜。
+
+候補の審査で足した物
+- `retkinds.py`：返せる型の端と、呼んだ側が信じてよい事。`retlink.py`：節へのポインタを、そのままか、直和・積・Optionに包んで返す形。
+- `shadow.py`：#2545。覚えた答えを毎回やり直して比べる版（README末尾の変え方で作る）と main の判定を比べる。
+- `facts/remember.c`：候補の `linear_facts.c` を直接呼び、問いを1か所ずつ変えては戻して、記憶の有る無しを比べる。
+- 影の版の作り方：`search_once` の `return known->answer;` の前で `search_all(search, goal, MAX_COMBINATIONS)` をやり直し、同じなら `@@same`、違えば `@@DIFF` を標準エラーへ出す。短い探索で終わった時も同じ。傾けた版は `SHORT_COMBINATIONS` を1か2、`MEMORY_ANSWERS` を1、`MEMORY_WORDS` を 1<<12 にする。
+- 使った種：loopret の乱数 3000〜4500、loopmut 920000〜925500、bounds 9400〜9450、crand 100040〜100080、ownrand 100200〜100500、remember 0〜5100。
