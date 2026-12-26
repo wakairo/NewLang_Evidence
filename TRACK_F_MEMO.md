@@ -7,6 +7,9 @@
 - **第15回（#2548）：候補の前に、基準・反例・「答えに効く入力」の一覧を固定した。** 基点は main `3ec29202`。[基準](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091970709) · [#2545 の設計の欠け](https://github.com/wakairo/NewLang_Compiler/issues/2545#issuecomment-8091992037)（256回で切ると `nl_linear_agreed` の「はい」が誤りうる） · [受理してCにならない100本](https://github.com/wakairo/NewLang_Compiler/issues/2543#issuecomment-8091992249) · 道具は NewLang_Evidence の branch `claude/project-thread-rtu8lt` の `f2548/`。次：候補のSHAが出たら、README の順に流す。#2545 は、毎回やり直して比べる版も作る。
 
 - **候補の判定：** [PR 2551 `e82029bb` は可](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092788260)（断られる正しい形が1つ残る） · [PR 2552 `813992ff` は可](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092788535)。次：合わせた版を同じ道具で流す。#2543（型の宣言とCの生成）の候補はまだ来ていない。
+- **統合した版 PR 2551 `26e6c8cb` は可**：[判定](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094232708)（誤受理0、後退0、2つの読み方の割れ1,300例ほども安全）。途中の `d4417b05` も可（8093029208）。SHAが変わったら差分を見て流し直す。
+- `struct` の範囲の文案（第16回の候補）の審査：#2546 の 8092842388。
+- 残り：最初の読み方の確かな誤りを優先する行を試す例が、まだ1本も無い。
 - **探索の上限の傾き：** [通らない腕の中だけで、断る物が受理に変わる](https://github.com/wakairo/NewLang_Compiler/issues/2538#issuecomment-8092267774)。動かして壊れる例は0。
 
 ## 第14回（#2535、2026-12-26）
