@@ -135,7 +135,7 @@
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
 ## 第15回（#2548、2026-12-26）
-- **現在地。** 統合版 `26e6c8cb`（PR 2551）は固定した集合で合格。誤受理0、後退0。証拠は `archive/cycle15-results/`（READMEが入口）。集合と線は[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091886371) 、差分の表は[直した表](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092309367) 。mainに入ったら、版の中で残る行を数え直す。
+- **現在地。** 統合版 `26e6c8cb`（PR 2551）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094119968) 。証拠は `archive/cycle15-results/`（READMEが入口）。集合と線は[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091886371) 、差分の表は[直した表](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092309367) 。mainに入ったら、版の中で残る行を数え直す。
 - 測る順: `identical.py` で前の集合（`shapes` が一番重いので最後に）、`measure6.py` と `uncalled.py` で `ret`、`styles.py` で `styles` と `old`、`opaque.py`、`toc.py`、`rules_ret.py`、`quantiles.py`、`lost.py`、`../cycle15-gaps/left.py`。非公開の半分は、共有フォルダの track-t-2548-private。
 - **教訓。** (1) 受理された物は、必ずCにして組み立てる。結果を `assert` で確かめる試験だけだと、Cの書き手が見つからない短い物を見逃す。(2) 「断られた数」は、使っている機能で分けてから原因と呼ぶ。`main` の名前の209本は、ほとんどがDeferredの `LiveTail` だった。
 
