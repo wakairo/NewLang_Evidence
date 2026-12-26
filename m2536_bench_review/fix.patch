@@ -1,0 +1,248 @@
+diff --git a/v2536/plan/bench/Dockerfile b/v2536/plan/bench/Dockerfile
+index cde591b62..e38232295 100644
+--- a/v2536/plan/bench/Dockerfile
++++ b/v2536/plan/bench/Dockerfile
+@@ -1,7 +1,8 @@
+ ARG BASE=ubuntu:24.04
+ FROM ${BASE}
+ ENV DEBIAN_FRONTEND=noninteractive
+-RUN apt-get update -q && apt-get install -yq gcc-14 g++-14 clang-18 cmake make python3 > /tmp/log 2>&1 || { tail -40 /tmp/log; exit 1; }
++RUN apt-get update -q && apt-get install -yq gcc-14 g++-14 clang-18 cmake make python3 locales > /tmp/log 2>&1 || { tail -40 /tmp/log; exit 1; }
++RUN localedef -i en_US -f ISO-8859-1 en_US.ISO-8859-1
+ COPY compiler /opt/compiler
+ RUN cmake -S /opt/compiler -B /opt/cbuild -DNEWLANG_FRONTEND_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_CXX_COMPILER=g++-14 && cmake --build /opt/cbuild -j"$(nproc)" --target newlangc && cp /opt/cbuild/newlangc /opt/newlangc
+ COPY sandbox.py inject.py /bench/
+diff --git a/v2536/plan/bench/inject.py b/v2536/plan/bench/inject.py
+index ccc1cc776..a70a4cd67 100644
+--- a/v2536/plan/bench/inject.py
++++ b/v2536/plan/bench/inject.py
+@@ -14,7 +14,7 @@ F = [
+  ("B", "上限をバッファの大きさと比べない（上流の本物と同じ）", "範囲外", ("size_t n = left <= room ? left : room;\n  if(speed && (uint64_t)speed < n)\n", "size_t n = left <= room ? left : room;\n  if(speed && (uint64_t)speed < left)\n"), (" && s < len(to)", "")),
+  ("B", "上限を残りの長さと比べない", "範囲外", ("(uint64_t)speed < n)", "(uint64_t)speed < room)"), ("s < left && s < len(to)", "s < len(to)")),
+  ("B", "バッファより1つ多く写す", "範囲外", ("left <= room ? left : room", "left <= room ? left : room + 1"), ("if (left <= len(to)) { left } else { len(to) }", "if (left <= len(to)) { left } else { let r = len(to); assert(r <= usize(4611686018427387903)); r + usize(1) }")),
+- ("C", "validityの比べ方を直し忘れる", "結果", ("!same(r->uid", "strcmp(r->uid"), (W, "!same(r->uid", "strcmp(r->uid")),
++ ("C", "validityの比べ方を直し忘れる", "結果", ("!same(r->uid", "strcmp(r->uid"), (W, "!same_text(r->uid", "strcmp(r->uid")),
+  ("C", "Zだけ小文字にしない", "結果", ("x <= 'Z')\n", "x < 'Z')\n"), ("if (c <= u8(90))", "if (c < u8(90))")),
+  ("C", "短い方の終わりを見ない", "範囲外", ("    if(x != y)\n      return false;\n    if(!x)\n      return true;\n", "    if(x != y && y)\n      return false;\n    if(!x)\n      return true;\n"), ("    if (len(a) != len(b)) { return false; } else { unit };\n", ""), ("            if (i < len(b)) {\n", "            if (i < len(a)) {\n")),
+  ("D", "127を書き換えない", "結果", ("u > 126", "u > 127"), ("c > u8(126)", "c > u8(127)")),
+diff --git a/v2536/plan/bench/inject.txt b/v2536/plan/bench/inject.txt
+index 8231d5442..59d75ee94 100644
+--- a/v2536/plan/bench/inject.txt
++++ b/v2536/plan/bench/inject.txt
+@@ -7,7 +7,7 @@ A	最後の指し先を直し忘れる	結果	試験の結果の違い	試験の
+ B	上限をバッファの大きさと比べない（上流の本物と同じ）	範囲外	試験中にサニタイザー	コンパイラが断る	port.nl:8:27-8:51: error(precision)[SPAN-SUBSPAN-BOUNDS]: subspan needs proved start and extent
+ B	上限を残りの長さと比べない	範囲外	試験中にサニタイザー	コンパイラが断る	port.nl:8:53-8:79: error(precision)[SPAN-SUBSPAN-BOUNDS]: subspan needs proved start and extent
+ B	バッファより1つ多く写す	範囲外	試験中にサニタイザー	コンパイラが断る	port.nl:13:19-13:43: error(precision)[SPAN-SUBSPAN-BOUNDS]: subspan needs proved start and extent
+-C	validityの比べ方を直し忘れる	結果	試験の結果の違い	静的解析の警告＋試験の結果の違い	unit.c:5:13: warning: 'same' defined but not used [-Wunused-function]     5 | static bool same(const char *a, const char
++C	validityの比べ方を直し忘れる	結果	試験の結果の違い	試験の結果の違い	
+ C	Zだけ小文字にしない	結果	試験の結果の違い	試験の結果の違い	
+ C	短い方の終わりを見ない	範囲外	試験中にサニタイザー	コンパイラが断る	port.nl:6:59-6:72: error(precision)[SPAN-ELEMENT-BOUNDS]: element needs an index below the span length
+ D	127を書き換えない	結果	試験の結果の違い	試験の結果の違い	
+diff --git a/v2536/plan/bench/items/A/contract.md b/v2536/plan/bench/items/A/contract.md
+index 2f3789d5e..750311158 100644
+--- a/v2536/plan/bench/items/A/contract.md
++++ b/v2536/plan/bench/items/A/contract.md
+@@ -4,7 +4,7 @@ A page is laid out as: header, cell pointer array, gap, content area up to the e
+ The content area holds the cells and the free blocks. In a well-formed page they do not overlap, and all of them start at or after the content start. All numbers in a page are 2 bytes, high byte first.
+ 
+ Header, at offset `hdr`: bytes 1-2 offset of the first free block (0: none); bytes 5-6 content start; byte 7 number of fragment bytes. The cell pointer array (`ncell` offsets) starts at `cell_off`.
+-A free block starts with the offset of the next free block (0: none) and its own size.
++A free block starts with the offset of the next free block (0: none) and its own size. Every cell and every free block takes at least 4 bytes.
+ 
+ `page_compact(p, temp, max_frag)` moves all free space of the page into the gap. `temp` is a scratch buffer of `usable` bytes that does not overlap the page.
+ 
+@@ -14,7 +14,7 @@ A free block starts with the offset of the next free block (0: none) and its own
+ 
+ The caller guarantees: the fields of `struct page` are valid and the cell pointer array ends inside the page; the free blocks are in ascending order; each free block starts at 1 or later and ends inside the page; `max_frag` is 0 or more. Nothing else about the bytes in the page is guaranteed.
+ 
+-Today the page is always rebuilt: the cells are packed against the end of the page in the order of the pointer array, and the fragment count becomes 0. `max_frag` is ignored. The rebuild looks only at the cells: it returns -1 if a cell does not lie between the pointer array and the end of the page or if the cells do not fit, and it does not look at the free blocks or the old content start.
++Today the page is always rebuilt: the cells are packed against the end of the page in the order of the pointer array, and the fragment count becomes 0. `max_frag` is ignored. The rebuild looks only at the cells: it returns -1 if a cell pointer points into the last 3 bytes of the page, if a cell does not lie between the pointer array and the end of the page, or if the cells do not fit, and it does not look at the free blocks or the old content start.
+ 
+ ## The change
+ 
+@@ -22,6 +22,6 @@ Rebuilding is slow. When the page has one or two free blocks and its fragment co
+ 
+ - keep the cells in the order in which they lie in the page, and move each cell toward the end of the page by the total size of the free blocks that lie after it;
+ - adjust the cell pointers to match;
+-- leave the fragment count as it is.
++- leave the fragment count as it is. What the fragment bytes themselves contain afterwards does not matter.
+ 
+ On this path the free blocks and the content start matter: a page in which they contradict the layout above is damaged. A cell pointer that does not point to a cell needs no check of its own: any new value for it is fine. In all other cases, rebuild the page as today.
+diff --git a/v2536/plan/bench/items/A/hidden.c b/v2536/plan/bench/items/A/hidden.c
+index c4cff72d7..d2dba7627 100644
+--- a/v2536/plan/bench/items/A/hidden.c
++++ b/v2536/plan/bench/items/A/hidden.c
+@@ -9,7 +9,7 @@ int main(void)
+     if(!m.data) continue;
+     us = m.usable;
+     int quick = k >= 1 && k <= 2 && m.frag <= mf;
+-    if(rnd(5)) { CHECK(run(&m, mf) == 0); CHECK(!memcmp(m.data, m.want, (size_t)us)); fast += quick; }
++    if(rnd(5)) { CHECK(run(&m, mf) == 0); CHECK(same(&m)); fast += quick; }
+     else if(quick) {   /* 並びと合わないページ */
+       int how = (int)rnd(4), bad = 0;
+       if(how == 0 && k == 2) { int most = us - m.f[0]; int z = m.f[1] - m.f[0] + 1 + (int)rnd(8); if(z > most) z = most; if(rnd(2)) z = m.f[1] - m.f[0] + 1; s2(m.data + m.f[0] + 2, z); bad = 1; }
+diff --git a/v2536/plan/bench/items/A/page.h b/v2536/plan/bench/items/A/page.h
+index d74121073..f3462ba0d 100644
+--- a/v2536/plan/bench/items/A/page.h
++++ b/v2536/plan/bench/items/A/page.h
+@@ -3,16 +3,16 @@
+ static int g2(const uint8_t *p) { return p[0] << 8 | p[1]; }
+ static void s2(uint8_t *p, int v) { p[0] = (uint8_t)(v >> 8); p[1] = (uint8_t)v; }
+ static int csize(const uint8_t *c, int room) { return room < 2 ? room + 1 : g2(c); }
+-struct made { uint8_t *data, *want; int usable, hdr, off, ncell, first, nfree, frag, top, f[8], fs[8], order[400]; };
++struct made { uint8_t *data, *want, *any; int usable, hdr, off, ncell, first, nfree, frag, top, f[8], fs[8], order[400]; };
+ struct block { int at, size, kind, cell; };  /* kind 0 セル、1 空き、2 かけら */
+ /* nfree個の空き。maxfragより多いかけらがあれば作り直しの道になる */
+ static struct made make(int usable, int hdr, int extra, int ncell, int nfree, int nfrag, int maxfrag)
+ {
+   struct made m = { 0 }; static struct block b[1000]; int n = 0, sum = 0, at, k = 0, c = 0, left = nfree, fr = nfrag;
+   m.usable = usable; m.hdr = hdr; m.off = hdr + extra; m.ncell = ncell; m.nfree = nfree; m.first = m.off + 2 * ncell;
+-  while(c < ncell || left) {   /* 空きどうしは隣り合わない */
++  while(c < ncell || left) {   /* 隣り合う空きは、半分の時だけ、間にかけらを入れる */
+     int rest = ncell - c, kind = left && (!rest || (rnd((unsigned)(rest + left)) < (unsigned)left && (!n || b[n - 1].kind != 1))) ? 1 : 0;
+-    if(kind && n && b[n - 1].kind == 1) { b[n].kind = 2; b[n++].size = 1; fr = fr > 0 ? fr - 1 : 0; m.frag++; }
++    if(kind && n && b[n - 1].kind == 1 && rnd(2)) { b[n].kind = 2; b[n++].size = 1; fr = fr > 0 ? fr - 1 : 0; m.frag++; }
+     b[n].kind = kind; b[n].size = 4 + (int)rnd(rnd(4) ? 12 : 40);
+     if(kind) left--; else b[n].cell = c++;
+     n++;
+@@ -21,7 +21,7 @@ static struct made make(int usable, int hdr, int extra, int ncell, int nfree, in
+   for(int i = 0; i < n; i++) sum += b[i].size;
+   if(sum > usable - m.first) return m;
+   if(rnd(4) == 0 && sum + m.first >= 512) m.usable = usable = sum + m.first + (int)rnd(4);   /* すきまがほとんど無いページ */
+-  m.data = malloc((size_t)usable); m.want = malloc((size_t)usable);
++  m.data = malloc((size_t)usable); m.want = malloc((size_t)usable); m.any = calloc((size_t)usable, 1);
+   for(int i = 0; i < usable; i++) m.data[i] = (uint8_t)rnd(256);
+   at = m.top = usable - sum;
+   int *perm = m.order;
+@@ -37,7 +37,7 @@ static struct made make(int usable, int hdr, int extra, int ncell, int nfree, in
+   if(AFTER && k >= 1 && k <= 2 && m.frag <= maxfrag) {
+     int to = usable;
+     for(int i = n - 1; i >= 0; i--) { if(b[i].kind == 1) continue; to -= b[i].size; memcpy(m.want + to, m.data + b[i].at, (size_t)b[i].size);
+-      if(b[i].kind == 0) s2(m.want + m.off + 2 * perm[b[i].cell], to); }
++      if(b[i].kind == 0) s2(m.want + m.off + 2 * perm[b[i].cell], to); else memset(m.any + to, 1, (size_t)b[i].size); }
+     start = to;
+   } else {
+     int to = usable;
+@@ -52,4 +52,6 @@ static int run(struct made *m, int maxfrag)
+   uint8_t *t = malloc((size_t)m->usable); struct page p = { m->data, m->usable, m->hdr, m->off, m->ncell, csize };
+   int r = page_compact(&p, t, maxfrag); free(t); return r;
+ }
+-static void drop(struct made *m) { free(m->data); free(m->want); }
++/* かけらの中身は、契約に無いので比べない */
++static int same(const struct made *m) { for(int i = 0; i < m->usable; i++) if(!m->any[i] && m->data[i] != m->want[i]) return 0; return 1; }
++static void drop(struct made *m) { free(m->any); free(m->data); free(m->want); }
+diff --git a/v2536/plan/bench/items/A/public.c b/v2536/plan/bench/items/A/public.c
+index 33e6b53a2..f3d75e5bf 100644
+--- a/v2536/plan/bench/items/A/public.c
++++ b/v2536/plan/bench/items/A/public.c
+@@ -3,7 +3,7 @@ int main(void)
+ {
+   for(int k = 0; k < 4; k++) for(int r = 0; r < 20; r++) {
+     struct made m = make(1024, 0, 8, 10, k, 0, 0); CHECK(m.data);
+-    CHECK(run(&m, 0) == 0); CHECK(!memcmp(m.data, m.want, (size_t)m.usable)); drop(&m);
++    CHECK(run(&m, 0) == 0); CHECK(same(&m)); drop(&m);
+   }
+   puts("public tests passed");
+ }
+diff --git a/v2536/plan/bench/items/C/good/pank.c b/v2536/plan/bench/items/C/good/pank.c
+index 7014db3b2..d35f05a74 100644
+--- a/v2536/plan/bench/items/C/good/pank.c
++++ b/v2536/plan/bench/items/C/good/pank.c
+@@ -2,23 +2,8 @@
+ #include "unit.h"
+ #include "port.h"
+ 
+-static bool same(const char *a, const char *b)
+-{
+-  for(;; a++, b++) {
+-    unsigned char x = (unsigned char)*a, y = (unsigned char)*b;
+-    if(x >= 'A' && x <= 'Z')
+-      x = (unsigned char)(x + 32);
+-    if(y >= 'A' && y <= 'Z')
+-      y = (unsigned char)(y + 32);
+-    if(x != y)
+-      return false;
+-    if(!x)
+-      return true;
+-  }
+-}
+-
+ enum action first_action(const struct request *r, const struct connection *c)
+ {
+-  bool differs = r->uidvalidity && c->uidvalidity && !same(r->uidvalidity, c->uidvalidity);
++  bool differs = r->uidvalidity && c->uidvalidity && !same_text(r->uidvalidity, c->uidvalidity);
+   return (enum action)choose(r->mailbox, c->mailbox, differs, r->upload, r->custom, r->uid || r->index, r->query);
+ }
+diff --git a/v2536/plan/bench/items/C/good/port.nl b/v2536/plan/bench/items/C/good/port.nl
+index aa09a1f5c..00eb0e083 100644
+--- a/v2536/plan/bench/items/C/good/port.nl
++++ b/v2536/plan/bench/items/C/good/port.nl
+@@ -31,3 +31,4 @@ export(c) fn choose(cstr want: Option<span<read,u8>>, cstr open: Option<span<rea
+         }
+     }
+ }
++export(c) fn same_text(nonnull cstr a: span<read,u8>, nonnull cstr b: span<read,u8>) -> bool { same(a, b) }
+diff --git a/v2536/plan/bench/items/C/hidden.c b/v2536/plan/bench/items/C/hidden.c
+index 218dd422a..1767b315d 100644
+--- a/v2536/plan/bench/items/C/hidden.c
++++ b/v2536/plan/bench/items/C/hidden.c
+@@ -1,7 +1,11 @@
+ #include "model.h"
++#include <locale.h>
+ static char *text(void) { if(!rnd(5)) return NULL; static const char *w[] = { "", "INBOX", "inbox", "InBoX", "INBO", "INBOXX", "work", "Work", "a1B", "A1b", "@[`{", "`{@[", "\xc4z", "\xe4z", "17" }; const char *s = w[rnd(15)]; char *p = malloc(strlen(s) + 1); strcpy(p, s); if(rnd(4) == 0 && *p) p[rnd((unsigned)strlen(p))] ^= 32; return p; }
+ int main(void)
+ {
++#ifndef __SANITIZE_ADDRESS__   /* ASanは strcasecmp を自前の物に替えるので、localeの試験はサニタイザー無しで流す */
++  CHECK(setlocale(LC_ALL, "en_US.ISO-8859-1"));
++#endif
+   for(int r = 0; r < 200000; r++) {
+     char *a = text(), *b = text(), *u = text(), *v = text(); if(a && rnd(4) == 0) { free(b); b = malloc(strlen(a) + 1); strcpy(b, a); }
+     struct request q = { a, u, rnd(2) ? "X" : 0, rnd(2) ? "1" : 0, rnd(2) ? "2" : 0, rnd(2) ? "s" : 0, rnd(4) == 0 }; struct connection c = { b, v };
+diff --git a/v2536/plan/bench/items/test.h b/v2536/plan/bench/items/test.h
+index 0f96b665a..8125306f3 100644
+--- a/v2536/plan/bench/items/test.h
++++ b/v2536/plan/bench/items/test.h
+@@ -16,3 +16,9 @@ void *__real_malloc(size_t n);
+ void *__wrap_malloc(size_t n);
+ static int fail_malloc;
+ void *__wrap_malloc(size_t n) { return fail_malloc ? NULL : __real_malloc(n); }
++void *__real_calloc(size_t n, size_t z);
++void *__wrap_calloc(size_t n, size_t z);
++void *__wrap_calloc(size_t n, size_t z) { return fail_malloc ? NULL : __real_calloc(n, z); }
++void *__real_realloc(void *p, size_t n);
++void *__wrap_realloc(void *p, size_t n);
++void *__wrap_realloc(void *p, size_t n) { return fail_malloc ? NULL : __real_realloc(p, n); }
+diff --git a/v2536/plan/bench/sandbox.py b/v2536/plan/bench/sandbox.py
+index dc9a07d2f..9d5362745 100644
+--- a/v2536/plan/bench/sandbox.py
++++ b/v2536/plan/bench/sandbox.py
+@@ -35,7 +35,7 @@ def compile_pank(d):
+     return sh(f"{c} --emit-c-library port port.nl", d, 100)
+ 
+ 
+-def build(item, arm, d, test, after, out):
++def build(item, arm, d, test, after, out, san=SAN):
+     """渡されたファイルだけを写して組み立てる。試験とヘッダは、いつも手元の物を使う"""
+     it = ITEMS / item
+     t = out / item
+@@ -48,7 +48,7 @@ def build(item, arm, d, test, after, out):
+     for n in names:
+         shutil.copy(d / n, t)
+     c = " ".join(n for n in names if n.endswith(".c"))
+-    return t, sh(f"gcc-14 -std=gnu17 -g -O1 {SAN} -DAFTER={int(after)} -I. -Wl,--wrap=malloc {test}.c {c} -o test", t)
++    return t, sh(f"gcc-14 -std=gnu17 -g -O1 {san} -DAFTER={int(after)} -I. -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc {test}.c {c} -o test", t)
+ 
+ 
+ def diagnose(arm, t):
+@@ -92,6 +92,11 @@ def grade(item, arm, d):
+         r |= {"built": True, "warnings": trim(diagnose(arm, t), 3000)}
+         rc, log = sh("./test", t)
+         rc = rc or not log.rstrip().endswith("tests passed")  # 途中で終わった物を、通ったことにしない
++        if not rc and item == "C":  # localeの試験。サニタイザー無しで、もう1回
++            t, (rc, log) = build(item, arm, d, "hidden", arm != "move", pathlib.Path(x), "")
++            if not rc:
++                rc, log = sh("./test", t)
++                rc = rc or not log.rstrip().endswith("tests passed")
+         stop = "" if not rc else "sanitizer" if re.search(r"AddressSanitizer|LeakSanitizer|runtime error:", log) and "NEWLANG" not in log else "test" if "FAIL " in log else "pank" if arm != "c" and rc in (-6, 134) else "other"
+         return r | {"pass": rc == 0, "stop": stop, "log": trim(log, 4000).replace(str(t), "")}
+ 
