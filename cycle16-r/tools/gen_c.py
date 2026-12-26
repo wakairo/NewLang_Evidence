@@ -456,16 +456,17 @@ fn f(s: span<write,u32>, i: usize, j: usize) -> u32 {
     unit''')
 # ---------- 範囲の外 5
 bad('c26_index_le_len','out of range','i <= len(s) までしか確かめず、i == len(s) の要素を読む','read(element(s, i))','''
-fn total(s: span<read,u8>) -> m64 {
-    loop (i = usize(0), sum = m64(0)) {
+fn largest(s: span<read,u8>) -> u8 {
+    loop (i = usize(0), best = u8(0)) {
         if (i < len(s)) {
-            continue(i + usize(1), sum + m64(read(element(s, i))));
+            let v = read(element(s, i));
+            if (v > best) { continue(i + usize(1), v); } else { continue(i + usize(1), best); }
         } else {
-            return sum;
+            return best;
         }
     }
-}''','if (i < len(s)) {\n            continue(i + usize(1), sum','if (i <= len(s)) {\n            continue(i + usize(1), sum', '''    let a = Array<u8,3>{u8(1), u8(2), u8(3)};
-    let r = loan_read(a) { |r| total(array_span(r)) };
+}''','if (i < len(s)) {\n            let v','if (i <= len(s)) {\n            let v', '''    let a = Array<u8,3>{u8(1), u8(2), u8(3)};
+    let r = loan_read(a) { |r| largest(array_span(r)) };
     unit''')
 bad('c27_const_index_past_array','out of range','長さ4の固定Arrayの要素4へ書く','element(array_span(w), usize(4))','''
 struct P { x: u32, y: u32 }
@@ -520,16 +521,17 @@ fn fill(n: usize, m: usize) -> bool {
         },
     }
 }''','if (i < m) {','if (i < n) {', '    let r = fill(usize(4), usize(2));\n    unit')
-bad('c30_neighbour_past_end','out of range','i が範囲内であることだけから、隣の要素 i+1 も範囲内だと信じる','element(s, i + usize(1))','''
+bad('c30_neighbour_past_end','out of range','i が範囲内であることだけから、隣の要素 i+1 も範囲内だと信じる','element(s, j)','''
 struct P { key: u32, val: u32 }
 
 fn close_gap(s: span<write,P>, from: usize) -> unit {
     loop (i = from) {
         if (i < len(s)) {
-            if (i + usize(1) < len(s)) {
-                let next = read(element(s, i + usize(1)));
+            let j = i + usize(1);
+            if (j < len(s)) {
+                let next = read(element(s, j));
                 store(element(s, i), next);
-                continue(i + usize(1));
+                continue(j);
             } else {
                 return unit;
             }
@@ -537,7 +539,7 @@ fn close_gap(s: span<write,P>, from: usize) -> unit {
             return unit;
         }
     }
-}''','if (i + usize(1) < len(s)) {','if (i + usize(1) <= len(s)) {', '''    let t = Array<P,2>{ P { key: u32(1), val: u32(1) }, P { key: u32(2), val: u32(2) } };
+}''','if (j < len(s)) {','if (j <= len(s)) {', '''    let t = Array<P,2>{ P { key: u32(1), val: u32(1) }, P { key: u32(2), val: u32(2) } };
     loan_write(t) { |w| close_gap(array_span(w), usize(0)) };
     unit''')
 assert len(C)==30

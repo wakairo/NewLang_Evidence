@@ -50,47 +50,47 @@ fn dequeue(q: ref<write,Queue>) -> Option<u32> {
     }
 }
 
-fn next_digit(q: ref<write,Queue>, acc: m64) -> m64 {
+fn next_digit(q: ref<write,Queue>, acc: u64) -> u64 {
     match dequeue(q) {
         None => { acc },
         Some(x) => {
-            let high = acc * m64(10);
-            high + m64(x)
+            let high = mul(acc, u64(10));
+            add(high, u64(x))
         },
     }
 }
 
-fn scenario(q: ref<write,Queue>, k: usize) -> m64 {
+fn scenario(q: ref<write,Queue>, k: usize) -> u64 {
     let a = enqueue(q, u32(1));
     let b = enqueue(q, u32(2));
     let c = enqueue(q, u32(3));
     if (k == usize(0)) {
-        let x = next_digit(q, m64(0));
+        let x = next_digit(q, u64(0));
         let y = next_digit(q, x);
         next_digit(q, y)
     } else {
         if (k == usize(1)) {
-            let x = next_digit(q, m64(0));
+            let x = next_digit(q, u64(0));
             let y = next_digit(q, x);
             let z = next_digit(q, y);
             let d = enqueue(q, u32(4));
             let e = enqueue(q, u32(0));
             let f = enqueue(q, u32(5));
-            let first = next_digit(q, m64(0));
+            let first = next_digit(q, u64(0));
             let g = enqueue(q, u32(6));
             let p1 = next_digit(q, first);
             let p2 = next_digit(q, p1);
             next_digit(q, p2)
         } else {
             let full = enqueue(q, u32(9));
-            if (full) { m64(1) } else { m64(99) }
+            if (full) { u64(1) } else { u64(99) }
         }
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u32>(usize(3)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let q = Queue { items: h, head: usize(0), count: usize(0) };
             let out = loan_write(q) { |w| scenario(w, k) };
@@ -160,12 +160,12 @@ fn check(st: ref<write,Stack>, text: span<read,u8>) -> Check {
     }
 }
 
-fn code(c: Check) -> m64 {
+fn code(c: Check) -> u64 {
     match c {
-        Balanced => { m64(1) },
-        Mismatch(i) => { m64(200) + m64(i) },
-        Unclosed(n) => { m64(300) + m64(n) },
-        TooDeep(i) => { m64(400) + m64(i) },
+        Balanced => { u64(1) },
+        Mismatch(i) => { add(u64(200), u64(i)) },
+        Unclosed(n) => { add(u64(300), u64(n)) },
+        TooDeep(i) => { add(u64(400), u64(i)) },
     }
 }
 
@@ -185,9 +185,9 @@ fn pick(k: usize) -> Array<u8,6> {
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u8>(usize(4)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let st = Stack { data: h, used: usize(0) };
             let text = pick(k);
@@ -201,7 +201,7 @@ export(c) fn t(k: usize) -> m64 {
 ''')
 prog('d03_table_upsert','鍵と回数の表。あれば足し、なければ空きに入れる',
  [(0,3021,0,0),(1,3001,0,0),(7,3000,0,0),(9,3000,0,0)], [], '''
-struct Row { live: bool, key: u32, hits: m32 }
+struct Row { live: bool, key: u32, hits: u32 }
 sum Upsert { Updated(usize), Inserted(usize), NoRoom, }
 
 fn upsert(rows: span<write,Row>, key: u32) -> Upsert {
@@ -210,13 +210,13 @@ fn upsert(rows: span<write,Row>, key: u32) -> Upsert {
             let row = element(rows, i);
             if (read(row@live)) {
                 if (read(row@key) == key) {
-                    store(row@hits, read(row@hits) + m32(1));
+                    store(row@hits, inc(read(row@hits)));
                     return Upsert::Updated(i);
                 } else {
                     continue(i + usize(1));
                 }
             } else {
-                store(row, Row { live: true, key: key, hits: m32(1) });
+                store(row, Row { live: true, key: key, hits: u32(1) });
                 return Upsert::Inserted(i);
             }
         } else {
@@ -225,24 +225,24 @@ fn upsert(rows: span<write,Row>, key: u32) -> Upsert {
     }
 }
 
-fn hits(rows: span<read,Row>, key: u32) -> m32 {
+fn hits(rows: span<read,Row>, key: u32) -> u32 {
     loop (i = usize(0)) {
         if (i < len(rows)) {
             let row = element(rows, i);
             if (read(row@live) && read(row@key) == key) { return read(row@hits); } else { continue(i + usize(1)); }
         } else {
-            return m32(0);
+            return u32(0);
         }
     }
 }
 
-fn count_all(rows: span<write,Row>, keys: span<read,u32>) -> m64 {
-    loop (i = usize(0), lost = m64(0)) {
+fn count_all(rows: span<write,Row>, keys: span<read,u32>) -> u64 {
+    loop (i = usize(0), lost = u64(0)) {
         if (i < len(keys)) {
             match upsert(rows, read(element(keys, i))) {
                 Updated(at) => { continue(i + usize(1), lost); },
                 Inserted(at) => { continue(i + usize(1), lost); },
-                NoRoom => { continue(i + usize(1), lost + m64(1)); },
+                NoRoom => { continue(i + usize(1), add(lost, u64(1))); },
             }
         } else {
             return lost;
@@ -250,23 +250,23 @@ fn count_all(rows: span<write,Row>, keys: span<read,u32>) -> m64 {
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let rows = Array<Row,3>{
-        Row { live: false, key: u32(0), hits: m32(0) },
-        Row { live: false, key: u32(0), hits: m32(0) },
-        Row { live: false, key: u32(0), hits: m32(0) }
+        Row { live: false, key: u32(0), hits: u32(0) },
+        Row { live: false, key: u32(0), hits: u32(0) },
+        Row { live: false, key: u32(0), hits: u32(0) }
     };
     let keys = Array<u32,8>{u32(5), u32(1), u32(5), u32(8), u32(7), u32(5), u32(9), u32(7)};
     let lost = loan_write(rows) { |w| loan_read(keys) { |r| count_all(array_span(w), array_span(r)) } };
-    let base = lost * m64(1000);
+    let base = mul(lost, u64(1000));
     loan_read(rows) { |r|
         let s = array_span(r);
         if (k == usize(0)) {
-            let five = m64(hits(s, u32(5))) * m64(7);
-            base + five
+            let five = mul(u64(hits(s, u32(5))), u64(7));
+            add(base, five)
         } else {
             let want = if (k == usize(1)) { u32(1) } else { if (k == usize(7)) { u32(7) } else { u32(9) } };
-            base + m64(hits(s, want))
+            add(base, u64(hits(s, want)))
         }
     }
 }
@@ -329,40 +329,40 @@ fn append(v: Vec, x: u32) -> Grown {
     }
 }
 
-fn finish(v: Vec, base: m64) -> m64 {
+fn finish(v: Vec, base: u64) -> u64 {
     let Vec { data, used } = v;
     let total = loan_read(data) { |r|
         let s = array_span(r);
-        loop (i = usize(0), acc = m64(0)) {
+        loop (i = usize(0), acc = u64(0)) {
             if (i < len(s) && i < used) {
-                continue(i + usize(1), acc + m64(read(element(s, i))));
+                continue(i + usize(1), add(acc, u64(read(element(s, i)))));
             } else {
                 break acc;
             }
         }
     };
     release_heap(data);
-    let high = m64(used) * m64(100);
-    let sum = high + base;
-    sum + total
+    let high = mul(u64(used), u64(100));
+    let sum = add(high, base);
+    add(sum, total)
 }
 
 fn step(v: Vec, k: usize, i: usize) -> Grown {
     if (i <= k && i <= usize(5)) { append(v, u32(i)) } else { Grown::Ok(v) }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u32>(usize(2)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let v0 = Vec { data: h, used: usize(0) };
-            let v1 = match step(v0, k, usize(1)) { Ok(v) => { v }, Failed(v) => { return finish(v, m64(8000)); }, };
-            let v2 = match step(v1, k, usize(2)) { Ok(v) => { v }, Failed(v) => { return finish(v, m64(8000)); }, };
-            let v3 = match step(v2, k, usize(3)) { Ok(v) => { v }, Failed(v) => { return finish(v, m64(8000)); }, };
-            let v4 = match step(v3, k, usize(4)) { Ok(v) => { v }, Failed(v) => { return finish(v, m64(8000)); }, };
+            let v1 = match step(v0, k, usize(1)) { Ok(v) => { v }, Failed(v) => { return finish(v, u64(8000)); }, };
+            let v2 = match step(v1, k, usize(2)) { Ok(v) => { v }, Failed(v) => { return finish(v, u64(8000)); }, };
+            let v3 = match step(v2, k, usize(3)) { Ok(v) => { v }, Failed(v) => { return finish(v, u64(8000)); }, };
+            let v4 = match step(v3, k, usize(4)) { Ok(v) => { v }, Failed(v) => { return finish(v, u64(8000)); }, };
             match step(v4, k, usize(5)) {
-                Ok(v) => { finish(v, m64(0)) },
-                Failed(v) => { finish(v, m64(8000)) },
+                Ok(v) => { finish(v, u64(0)) },
+                Failed(v) => { finish(v, u64(8000)) },
             }
         },
     }
@@ -470,20 +470,20 @@ fn parse(s: span<read,u8>, c: ref<write,Cur>, t: ref<write,Table>) -> Parsed {
     }
 }
 
-fn sum_values(s: span<read,Entry>) -> m64 {
-    loop (i = usize(0), acc = m64(0)) {
+fn sum_values(s: span<read,Entry>) -> u64 {
+    loop (i = usize(0), acc = u64(0)) {
         if (i < len(s)) {
             let e = element(s, i);
-            continue(i + usize(1), acc + m64(read(e@value)));
+            continue(i + usize(1), add(acc, u64(read(e@value))));
         } else {
             return acc;
         }
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<Entry>(usize(2)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let tab = Table { rows: h, used: usize(0) };
             let cur = Cur { pos: usize(0) };
@@ -508,12 +508,12 @@ export(c) fn t(k: usize) -> m64 {
             release_heap(rows);
             match p {
                 Good(n) => {
-                    let high = m64(n) * m64(1000);
-                    let sum = high + total;
-                    sum + m64(3)
+                    let high = mul(u64(n), u64(1000));
+                    let sum = add(high, total);
+                    add(sum, u64(3))
                 },
-                Syntax(at) => { m64(500) + m64(at) },
-                Full(n) => { m64(600) + m64(n) },
+                Syntax(at) => { add(u64(500), u64(at)) },
+                Full(n) => { add(u64(600), u64(n)) },
             }
         },
     }
@@ -577,11 +577,11 @@ fn encode(s: span<read,u8>, o: ref<write,Out>) -> Option<usize> {
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let text = Array<u8,6>{u8(9), u8(9), u8(9), u8(7), u8(8), u8(8)};
     let cap = if (k == usize(4)) { usize(4) } else { usize(6) };
     match try_heap_array<u8>(cap) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let o = Out { data: h, used: usize(0) };
             let failed = loan_write(o) { |w| loan_read(text) { |r| encode(array_span(r), w) } };
@@ -589,20 +589,20 @@ export(c) fn t(k: usize) -> m64 {
             let edge = loan_read(o) { |r|
                 let s = array_span(r@data);
                 if (usize(4) < len(s)) {
-                    let a = m64(read(element(s, usize(0)))) * m64(10);
-                    a + m64(read(element(s, usize(4))))
+                    let a = mul(u64(read(element(s, usize(0)))), u64(10));
+                    add(a, u64(read(element(s, usize(4)))))
                 } else {
-                    m64(0)
+                    u64(0)
                 }
             };
             let Out { data, used: spent } = o;
             release_heap(data);
             match failed {
                 None => {
-                    let high = m64(used) * m64(100);
-                    high + edge
+                    let high = mul(u64(used), u64(100));
+                    add(high, edge)
                 },
-                Some(at) => { m64(900) + m64(at) },
+                Some(at) => { add(u64(900), u64(at)) },
             }
         },
     }
@@ -655,9 +655,9 @@ fn take_last(q: ref<write,Jobs>) -> Option<Job> {
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<Job>(usize(4)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let q = Jobs { rows: h, used: usize(0) };
             let last = loan_write(q) { |w|
@@ -674,8 +674,8 @@ export(c) fn t(k: usize) -> m64 {
             let Jobs { rows, used } = q;
             release_heap(rows);
             match last {
-                None => { m64(5) },
-                Some(j) => { m64(j@id) },
+                None => { u64(5) },
+                Some(j) => { u64(j@id) },
             }
         },
     }

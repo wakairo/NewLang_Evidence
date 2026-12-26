@@ -12,15 +12,15 @@ def group(name, writes, returns, target, head, tail, forms, runs, fails=()):
 
 # ---- 01: refの先 / 整数 / 両方の出口が書く
 group('01_find_into_ref', 'both', 'integer', 'ref', '', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let data = Array<u8,4>{u8(5), u8(9), u8(12), u8(9)};
     let x = if (k == usize(0)) { u8(9) } else { if (k == usize(1)) { u8(7) } else { u8(5) } };
     let at = usize(77);
     let hit = loan_write(at) { |w|
         loan_read(data) { |r| find(array_span(r), x, w) }
     };
-    let high = m64(hit) * m64(100);
-    high + m64(at)
+    let high = mul(u64(hit), u64(100));
+    add(high, u64(at))
 }
 ''', {
 'ret': '''
@@ -107,20 +107,20 @@ fn find(s: span<read,u8>, x: u8, out: ref<write,usize>) -> u32 {
 
 # ---- 02: 積の欄 / 直和 / 両方
 group('02_next_token_cursor', 'both', 'sum', 'product field', '''
-struct Cur { pos: usize, line: m32 }
-sum Tok { End, Byte(u8), Newline(m32), }
+struct Cur { pos: usize, line: u32 }
+sum Tok { End, Byte(u8), Newline(u32), }
 ''', '''
-fn code(t: Tok) -> m64 {
+fn code(t: Tok) -> u64 {
     match t {
-        End => { m64(1) },
-        Byte(b) => { m64(100) + m64(b) },
-        Newline(n) => { m64(1000) + m64(n) },
+        End => { u64(1) },
+        Byte(b) => { add(u64(100), u64(b)) },
+        Newline(n) => { add(u64(1000), u64(n)) },
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let text = Array<u8,4>{u8(32), u8(65), u8(10), u8(32)};
-    let cur = Cur { pos: usize(0), line: m32(0) };
+    let cur = Cur { pos: usize(0), line: u32(0) };
     let a = loan_write(cur) { |w| loan_read(text) { |r| next(array_span(r), w) } };
     let b = loan_write(cur) { |w| loan_read(text) { |r| next(array_span(r), w) } };
     let c = loan_write(cur) { |w| loan_read(text) { |r| next(array_span(r), w) } };
@@ -133,8 +133,8 @@ export(c) fn t(k: usize) -> m64 {
             if (k == usize(2)) {
                 code(c)
             } else {
-                let high = m64(cur@pos) * m64(10);
-                high + m64(cur@line)
+                let high = mul(u64(cur@pos), u64(10));
+                add(high, u64(cur@line))
             }
         }
     }
@@ -151,7 +151,7 @@ fn next(s: span<read,u8>, c: ref<write,Cur>) -> Tok {
             } else {
                 store(c@pos, i + usize(1));
                 if (b == u8(10)) {
-                    let line = read(c@line) + m32(1);
+                    let line = inc(read(c@line));
                     store(c@line, line);
                     return Tok::Newline(line);
                 } else {
@@ -175,7 +175,7 @@ fn next(s: span<read,u8>, c: ref<write,Cur>) -> Tok {
             } else {
                 store(c@pos, i + usize(1));
                 if (b == u8(10)) {
-                    let line = read(c@line) + m32(1);
+                    let line = inc(read(c@line));
                     store(c@line, line);
                     break Tok::Newline(line);
                 } else {
@@ -194,7 +194,7 @@ fn next(s: span<read,u8>, c: ref<write,Cur>) -> Tok {
     loop (i = start, done = false, b = u8(0)) {
         if (done) {
             if (b == u8(10)) {
-                let line = read(c@line) + m32(1);
+                let line = inc(read(c@line));
                 store(c@line, line);
                 break Tok::Newline(line);
             } else {
@@ -220,7 +220,7 @@ fn next(s: span<read,u8>, c: ref<write,Cur>) -> Tok {
 fn accept(c: ref<write,Cur>, b: u8, after: usize) -> Tok {
     store(c@pos, after);
     if (b == u8(10)) {
-        let line = read(c@line) + m32(1);
+        let line = inc(read(c@line));
         store(c@line, line);
         Tok::Newline(line)
     } else {
@@ -248,14 +248,14 @@ fn next(s: span<read,u8>, c: ref<write,Cur>) -> Tok {
 # ---- 03: 範囲 / Option / 片方だけ
 def slot_head(): return 'struct Slot { used: bool, key: u32, val: u32 }'
 group('03_put_first_free', 'one', 'Option', 'span', slot_head(), '''
-fn code(r: Option<usize>) -> m64 {
+fn code(r: Option<usize>) -> u64 {
     match r {
-        None => { m64(99) },
-        Some(i) => { m64(i) },
+        None => { u64(99) },
+        Some(i) => { u64(i) },
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let tab = Array<Slot,3>{
         Slot { used: true, key: u32(10), val: u32(0) },
         Slot { used: false, key: u32(0), val: u32(0) },
@@ -269,8 +269,8 @@ export(c) fn t(k: usize) -> m64 {
         read(e@key)
     };
     let which = if (k == usize(0)) { code(a) } else { if (k == usize(1)) { code(b) } else { code(c) } };
-    let high = which * m64(1000);
-    high + m64(last)
+    let high = mul(which, u64(1000));
+    add(high, u64(last))
 }
 ''', {
 'ret': '''
@@ -352,19 +352,19 @@ fn put(t: span<write,Slot>, key: u32, val: u32) -> Option<usize> {
 
 # ---- 04: HeapArray(積の中, refの先) / unit / 両方
 group('04_stamp_heap_unit', 'both', 'unit', 'HeapArray', 'struct Buf { data: HeapArray<u8>, used: usize }', '''
-fn total(s: span<read,u8>) -> m64 {
-    loop (i = usize(0), sum = m64(0)) {
+fn total(s: span<read,u8>) -> u64 {
+    loop (i = usize(0), sum = u64(0)) {
         if (i < len(s)) {
-            continue(i + usize(1), sum + m64(read(element(s, i))));
+            continue(i + usize(1), add(sum, u64(read(element(s, i)))));
         } else {
             return sum;
         }
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u8>(usize(4)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let b = Buf { data: h, used: usize(0) };
             loan_write(b) { |w| stamp(w, k) };
@@ -372,8 +372,8 @@ export(c) fn t(k: usize) -> m64 {
             let sum = loan_read(b) { |r| total(array_span(r@data)) };
             let Buf { data, used: ignored } = b;
             release_heap(data);
-            let high = m64(used) * m64(10);
-            high + sum
+            let high = mul(u64(used), u64(10));
+            add(high, sum)
         },
     }
 }
@@ -458,9 +458,9 @@ fn stamp(b: ref<write,Buf>, stop: usize) -> unit {
 
 # ---- 05: HeapArray / HeapArrayを返す / 片方だけ
 group('05_mark_and_hand_back', 'one', 'HeapArray', 'HeapArray', '', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u32>(usize(3)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(b0) => {
             let b1 = mark(b0, u32(5));
             let b2 = mark(b1, u32(6));
@@ -471,7 +471,7 @@ export(c) fn t(k: usize) -> m64 {
                 if (k < len(s)) { read(element(s, k)) } else { u32(1000) }
             };
             release_heap(b4);
-            m64(v)
+            u64(v)
         },
     }
 }
@@ -600,25 +600,25 @@ group('06_put_run_owner_sum', 'both', 'owner sum', 'HeapArray', '''
 struct Buf { data: HeapArray<u8>, used: usize }
 sum Put { Kept(Buf), Full(Buf), }
 ''', '''
-fn close(base: m64, b: Buf) -> m64 {
+fn close(base: u64, b: Buf) -> u64 {
     let Buf { data, used } = b;
     let first = loan_read(data) { |r|
         let s = array_span(r);
         if (usize(0) < len(s)) { read(element(s, usize(0))) } else { u8(200) }
     };
     release_heap(data);
-    let mid = m64(used) * m64(10);
-    let sum = base + mid;
-    sum + m64(first)
+    let mid = mul(u64(used), u64(10));
+    let sum = add(base, mid);
+    add(sum, u64(first))
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u8>(usize(4)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             match put_run(Buf { data: h, used: usize(0) }, u8(3), k) {
-                Kept(b) => { close(m64(100), b) },
-                Full(b) => { close(m64(200), b) },
+                Kept(b) => { close(u64(100), b) },
+                Full(b) => { close(u64(200), b) },
             }
         },
     }
@@ -684,7 +684,7 @@ fn put_run(b: Buf, x: u8, count: usize) -> Put {
 
 # ---- 07: refの先 / Option / 片方だけ
 group('07_first_above_into_ref', 'one', 'Option', 'ref', '', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let data = Array<u8,3>{u8(3), u8(8), u8(20)};
     let low = if (k == usize(0)) { u8(5) } else { if (k == usize(1)) { u8(50) } else { u8(0) } };
     let note = u32(7);
@@ -692,11 +692,11 @@ export(c) fn t(k: usize) -> m64 {
         loan_write(note) { |w| first_above(array_span(r), low, w) }
     };
     let v = match got {
-        None => { m64(0) },
-        Some(x) => { m64(x) },
+        None => { u64(0) },
+        Some(x) => { u64(x) },
     };
-    let high = v * m64(1000);
-    high + m64(note)
+    let high = mul(v, u64(1000));
+    add(high, u64(note))
 }
 ''', {
 'ret': '''
@@ -772,18 +772,18 @@ fn first_above(s: span<read,u8>, low: u8, out: ref<write,u32>) -> Option<u8> {
 
 # ---- 08: 積の欄 / 整数 / 片方だけ
 group('08_draw_until_short', 'one', 'integer', 'product field',
- 'struct Acc { balance: u32, fails: m32 }', '''
-export(c) fn t(k: usize) -> m64 {
-    let acc = Acc { balance: u32(100), fails: m32(0) };
+ 'struct Acc { balance: u32, fails: u32 }', '''
+export(c) fn t(k: usize) -> u64 {
+    let acc = Acc { balance: u32(100), fails: u32(0) };
     let third = if (k == usize(0)) { u32(40) } else { u32(20) };
     let reqs = Array<u32,3>{u32(30), u32(50), third};
     let short = loan_write(acc) { |a|
         loan_read(reqs) { |r| draw(a, array_span(r)) }
     };
-    let high = m64(short) * m64(1000);
-    let mid = m64(acc@balance) * m64(10);
-    let sum = high + mid;
-    sum + m64(acc@fails)
+    let high = mul(u64(short), u64(1000));
+    let mid = mul(u64(acc@balance), u64(10));
+    let sum = add(high, mid);
+    add(sum, u64(acc@fails))
 }
 ''', {
 'ret': '''
@@ -796,7 +796,7 @@ fn draw(a: ref<write,Acc>, reqs: span<read,u32>) -> u32 {
                 store(a@balance, have - want);
                 continue(i + usize(1));
             } else {
-                store(a@fails, read(a@fails) + m32(1));
+                store(a@fails, inc(read(a@fails)));
                 return want;
             }
         } else {
@@ -814,7 +814,7 @@ fn draw(a: ref<write,Acc>, reqs: span<read,u32>) -> u32 {
                 store(a@balance, have - want);
                 continue(i + usize(1));
             } else {
-                store(a@fails, read(a@fails) + m32(1));
+                store(a@fails, inc(read(a@fails)));
                 break want;
             }
         } else {
@@ -827,7 +827,7 @@ fn draw(a: ref<write,Acc>, reqs: span<read,u32>) -> u32 {
 fn draw(a: ref<write,Acc>, reqs: span<read,u32>) -> u32 {
     loop (i = usize(0), stop = false, short = u32(0)) {
         if (stop) {
-            store(a@fails, read(a@fails) + m32(1));
+            store(a@fails, inc(read(a@fails)));
             break short;
         } else {
             if (i < len(reqs)) {
@@ -852,7 +852,7 @@ fn draw_one(a: ref<write,Acc>, want: u32) -> bool {
         store(a@balance, have - want);
         true
     } else {
-        store(a@fails, read(a@fails) + m32(1));
+        store(a@fails, inc(read(a@fails)));
         false
     }
 }
@@ -870,21 +870,21 @@ fn draw(a: ref<write,Acc>, reqs: span<read,u32>) -> u32 {
 
 # ---- 09: 範囲 / 直和 / 片方だけ
 group('09_edit_first_match', 'one', 'sum', 'span', 'sum Edit { Missing, Same, Changed(usize), }', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let data = Array<u8,4>{u8(1), u8(2), u8(3), u8(2)};
     let from = if (k == usize(1)) { u8(7) } else { u8(2) };
     let into = if (k == usize(2)) { u8(2) } else { u8(9) };
     let e = loan_write(data) { |w| edit(array_span(w), from, into) };
     let now = loan_read(data) { |r| read(element(array_span(r), usize(1))) };
     let base = match e {
-        Missing => { m64(0) },
-        Same => { m64(500) },
+        Missing => { u64(0) },
+        Same => { u64(500) },
         Changed(i) => {
-            let step = m64(i) * m64(10);
-            step + m64(1000)
+            let step = mul(u64(i), u64(10));
+            add(step, u64(1000))
         },
     };
-    base + m64(now)
+    add(base, u64(now))
 }
 ''', {
 'ret': '''
@@ -978,16 +978,16 @@ fn edit(s: span<write,u8>, from: u8, into: u8) -> Edit {
 
 # ---- 10: 範囲 / unit / 片方だけ
 group('10_clear_first', 'one', 'unit', 'span', '', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let data = Array<u16,3>{u16(4), u16(5), u16(4)};
     let x = if (k == usize(0)) { u16(4) } else { if (k == usize(1)) { u16(5) } else { u16(9) } };
     loan_write(data) { |w| clear_first(array_span(w), x) };
     loan_read(data) { |r|
         let s = array_span(r);
-        let a = m64(read(element(s, usize(0)))) * m64(100);
-        let b = m64(read(element(s, usize(1)))) * m64(10);
-        let ab = a + b;
-        ab + m64(read(element(s, usize(2))))
+        let a = mul(u64(read(element(s, usize(0)))), u64(100));
+        let b = mul(u64(read(element(s, usize(1)))), u64(10));
+        let ab = add(a, b);
+        add(ab, u64(read(element(s, usize(2)))))
     }
 }
 ''', {
@@ -1058,23 +1058,23 @@ fn clear_first(s: span<write,u16>, x: u16) -> unit {
 
 # ---- 11: HeapArray / Option<HeapArray> / 両方 (失敗では解放する)
 group('11_build_or_drop', 'both', 'owner Option', 'HeapArray', '', '''
-fn total(s: span<read,u8>) -> m64 {
-    loop (i = usize(0), sum = m64(0)) {
+fn total(s: span<read,u8>) -> u64 {
+    loop (i = usize(0), sum = u64(0)) {
         if (i < len(s)) {
-            continue(i + usize(1), sum + m64(read(element(s, i))));
+            continue(i + usize(1), add(sum, u64(read(element(s, i)))));
         } else {
             return sum;
         }
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match build(usize(4), k) {
-        None => { m64(5) },
+        None => { u64(5) },
         Some(b) => {
             let sum = loan_read(b) { |r| total(array_span(r)) };
             release_heap(b);
-            sum + m64(100)
+            add(sum, u64(100))
         },
     }
 }
@@ -1192,9 +1192,9 @@ fn push(st: ref<write,Stack>, x: u32) -> bool {
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     match try_heap_array<u32>(usize(4)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(h) => {
             let st = Stack { data: h, used: usize(0) };
             let x = if (k == usize(0)) { u32(20) } else { if (k == usize(1)) { u32(77) } else { u32(40) } };
@@ -1207,16 +1207,16 @@ export(c) fn t(k: usize) -> m64 {
             };
             let Stack { data, used } = st;
             release_heap(data);
-            let high = m64(n) * m64(10);
-            high + m64(used)
+            let high = mul(u64(n), u64(10));
+            add(high, u64(used))
         },
     }
 }
 ''', {
 'ret': '''
-fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
+fn pop_until(st: ref<write,Stack>, x: u32) -> u32 {
     let d = array_span(st@data);
-    loop (n = m32(0)) {
+    loop (n = u32(0)) {
         let u = read(st@used);
         if (u == usize(0)) {
             return n;
@@ -1225,20 +1225,20 @@ fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
             if (top < len(d)) {
                 store(st@used, top);
                 if (read(element(d, top)) == x) {
-                    return n + m32(1);
+                    return inc(n);
                 } else {
-                    continue(n + m32(1));
+                    continue(inc(n));
                 }
             } else {
-                return m32(99);
+                return u32(99);
             }
         }
     }
 }''',
 'brk': '''
-fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
+fn pop_until(st: ref<write,Stack>, x: u32) -> u32 {
     let d = array_span(st@data);
-    loop (n = m32(0)) {
+    loop (n = u32(0)) {
         let u = read(st@used);
         if (u == usize(0)) {
             break n;
@@ -1247,20 +1247,20 @@ fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
             if (top < len(d)) {
                 store(st@used, top);
                 if (read(element(d, top)) == x) {
-                    break n + m32(1);
+                    break inc(n);
                 } else {
-                    continue(n + m32(1));
+                    continue(inc(n));
                 }
             } else {
-                break m32(99);
+                break u32(99);
             }
         }
     }
 }''',
 'flag': '''
-fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
+fn pop_until(st: ref<write,Stack>, x: u32) -> u32 {
     let d = array_span(st@data);
-    loop (n = m32(0), hit = false) {
+    loop (n = u32(0), hit = false) {
         let u = read(st@used);
         if (hit || u == usize(0)) {
             return n;
@@ -1268,9 +1268,9 @@ fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
             let top = u - usize(1);
             if (top < len(d)) {
                 store(st@used, top);
-                continue(n + m32(1), read(element(d, top)) == x);
+                continue(inc(n), read(element(d, top)) == x);
             } else {
-                return m32(99);
+                return u32(99);
             }
         }
     }
@@ -1292,12 +1292,12 @@ fn pop(st: ref<write,Stack>) -> Option<u32> {
     }
 }
 
-fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
-    loop (n = m32(0)) {
+fn pop_until(st: ref<write,Stack>, x: u32) -> u32 {
+    loop (n = u32(0)) {
         match pop(st) {
             None => { return n; },
             Some(v) => {
-                if (v == x) { return n + m32(1); } else { continue(n + m32(1)); }
+                if (v == x) { return inc(n); } else { continue(inc(n)); }
             },
         }
     }
@@ -1305,18 +1305,18 @@ fn pop_until(st: ref<write,Stack>, x: u32) -> m32 {
 
 # ---- 13: refの先 / Option / 片方だけ
 group('13_parse_number', 'one', 'Option', 'ref', '', '''
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let text = Array<u8,5>{u8(49), u8(50), u8(44), u8(55), u8(52)};
     let at = if (k == usize(0)) { usize(0) } else { if (k == usize(1)) { usize(3) } else { usize(2) } };
     let got = loan_read(text) { |r|
         loan_write(at) { |w| number(array_span(r), w) }
     };
     let v = match got {
-        None => { m64(999) },
-        Some(n) => { m64(n) },
+        None => { u64(999) },
+        Some(n) => { u64(n) },
     };
-    let high = v * m64(100);
-    high + m64(at)
+    let high = mul(v, u64(100));
+    add(high, u64(at))
 }
 ''', {
 'ret': '''
@@ -1516,50 +1516,50 @@ _finish14 = '''
 }'''
 group('14_choose_owner', 'one', 'owner sum', 'HeapArray',
  'sum Pick { First(HeapArray<u32>), Second(HeapArray<u32>), Neither(u32), }', '''
-fn total(s: span<read,u32>) -> m64 {
-    loop (i = usize(0), sum = m64(0)) {
+fn total(s: span<read,u32>) -> u64 {
+    loop (i = usize(0), sum = u64(0)) {
         if (i < len(s)) {
-            continue(i + usize(1), sum + m64(read(element(s, i))));
+            continue(i + usize(1), add(sum, u64(read(element(s, i)))));
         } else {
             return sum;
         }
     }
 }
 
-fn count_up(s: span<write,u32>, from: m32) -> unit {
+fn count_up(s: span<write,u32>, from: u32) -> unit {
     loop (i = usize(0), v = from) {
         if (i < len(s)) {
-            store(element(s, i), u32(v));
-            continue(i + usize(1), v + m32(1));
+            store(element(s, i), v);
+            continue(i + usize(1), inc(v));
         } else {
             return unit;
         }
     }
 }
 
-fn close(base: m64, h: HeapArray<u32>) -> m64 {
+fn close(base: u64, h: HeapArray<u32>) -> u64 {
     let sum = loan_read(h) { |r| total(array_span(r)) };
     release_heap(h);
-    base + sum
+    add(base, sum)
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let x = if (k == usize(0)) { u32(2) } else { if (k == usize(1)) { u32(6) } else { u32(9) } };
     match try_heap_array<u32>(usize(3)) {
-        None => { m64(7777) },
+        None => { u64(7777) },
         Some(a) => {
             match try_heap_array<u32>(usize(3)) {
                 None => {
                     release_heap(a);
-                    m64(8888)
+                    u64(8888)
                 },
                 Some(b) => {
-                    loan_write(a) { |w| count_up(array_span(w), m32(1)) };
-                    loan_write(b) { |w| count_up(array_span(w), m32(4)) };
+                    loan_write(a) { |w| count_up(array_span(w), u32(1)) };
+                    loan_write(b) { |w| count_up(array_span(w), u32(4)) };
                     match choose(a, b, x) {
-                        First(h) => { close(m64(1000), h) },
-                        Second(h) => { close(m64(2000), h) },
-                        Neither(n) => { m64(n) },
+                        First(h) => { close(u64(1000), h) },
+                        Second(h) => { close(u64(2000), h) },
+                        Neither(n) => { u64(n) },
                     }
                 },
             }
@@ -1647,10 +1647,10 @@ group('15_load_line', 'one', 'owner sum', 'HeapArray', '''
 struct Buf { data: HeapArray<u8>, used: usize }
 sum Load { Loaded(Buf), TooLong(usize), NoMemory, }
 ''', '''
-fn code(l: Load) -> m64 {
+fn code(l: Load) -> u64 {
     match l {
-        NoMemory => { m64(7) },
-        TooLong(n) => { m64(2000) + m64(n) },
+        NoMemory => { u64(7) },
+        TooLong(n) => { add(u64(2000), u64(n)) },
         Loaded(b) => {
             let Buf { data, used } = b;
             let first = loan_read(data) { |r|
@@ -1658,14 +1658,14 @@ fn code(l: Load) -> m64 {
                 if (usize(0) < len(s)) { read(element(s, usize(0))) } else { u8(0) }
             };
             release_heap(data);
-            let mid = m64(used) * m64(100);
-            let sum = mid + m64(1000);
-            sum + m64(first)
+            let mid = mul(u64(used), u64(100));
+            let sum = add(mid, u64(1000));
+            add(sum, u64(first))
         },
     }
 }
 
-export(c) fn t(k: usize) -> m64 {
+export(c) fn t(k: usize) -> u64 {
     let src = Array<u8,4>{u8(65), u8(66), u8(67), u8(0)};
     let seen = usize(9);
     let l = loan_read(src) { |r|
@@ -1674,8 +1674,8 @@ export(c) fn t(k: usize) -> m64 {
             if (k == usize(1)) { load(subspan(s, usize(0), usize(2)), usize(5), w) } else { load(s, k, w) }
         }
     };
-    let high = code(l) * m64(10);
-    high + m64(seen)
+    let high = mul(code(l), u64(10));
+    add(high, u64(seen))
 }
 ''', {
 'ret': _load('ret'), 'brk': _load('brk'),
