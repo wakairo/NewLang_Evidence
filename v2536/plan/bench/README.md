@@ -2,23 +2,35 @@
 
 計画は `../PLAN.md`。**本物のAPIとは、まだ一度もつないでいない。** 走らせるのは、オーナーの許可が出てから。
 
-## 要るもの
+## 手順（WSLのUbuntu。鍵を入れるのは4から）
 
-Docker の動くPC（空き10GB）、Python 3.11以上、NewLang_Compiler のクローン、環境変数 `PANK_PILOT_OPENAI_KEY`。
-
-## 手順
+要るもの：Docker の動くPC（空き10GB、メモリ16GBを目安）、`git`、Python 3.11以上、OpenAIのAPIの鍵。
 
 ```sh
-cd v2536/plan/bench
-git -C <NewLang_Compilerの場所> archive 926f45df --prefix=compiler/ | tar -x
-docker build -t pank-change .                     # 1回だけ
-docker run --rm --network none pank-change python3 /bench/sandbox.py self   # 5件とも「よし」になること
-python3 run.py --check                            # 何も送らない
-python3 run.py small                              # 段1。15回、3ドルで止まる
-python3 run.py main                               # 段2。40回、55ドルで止まる。段1の結果を見て、許可が出てから
+# 1. 取ってくる（COMMIT は #2536 に書いた版）
+mkdir ~/pank-box && cd ~/pank-box && git init -q
+git remote add origin https://github.com/wakairo/NewLang_Evidence.git
+git sparse-checkout set v2536/plan
+git fetch -q --depth 1 --filter=blob:none origin COMMIT && git checkout -q FETCH_HEAD
+git init -q src && git -C src remote add origin https://github.com/wakairo/NewLang_Compiler.git
+git -C src fetch -q --depth 1 origin cafbdc70270fc15d5b23adc52ff404b2e913a62a
+git -C src archive FETCH_HEAD --prefix=compiler/ | tar -x -C v2536/plan/bench
+
+# 2. 箱を作る（1回だけ）
+cd v2536/plan/bench && docker build -t pank-change .
+
+# 3. 試し流し。鍵なし、0円、外へ何も送らない
+docker run --rm --network none pank-change python3 /bench/sandbox.py self   # 5行とも「よし」
+python3 test_run.py                                                         # 最後が「全部よし」
+
+# 4. 鍵を入れて、段1（15回、3ドルで止まる）
+read -rsp '鍵: ' PANK_PILOT_OPENAI_KEY && export PANK_PILOT_OPENAI_KEY
+python3 run.py small
+unset PANK_PILOT_OPENAI_KEY
 ```
 
-止めても同じコマンドで続きから。渡すファイルは `~/pank-change.tar.gz`。
+止めても（Ctrl+C）同じコマンドで続きから。止めた時までに使った分も、3ドルに数える。渡すファイルは `~/pank-change.tar.gz`。
+段2（`python3 run.py main`、40回、55ドルで止まる）は、段1の結果を見て、許可が出てから。
 
 ## 中身
 
@@ -36,7 +48,8 @@ python3 run.py main                               # 段2。40回、55ドルで�
 - モデルが書いたものは、ネットワークを切った Docker の中だけで組み立てて動かす。鍵は手元の `run.py` だけが読む。
 - 題材Aの `make` は、試験の側が知っている並びからページを作り、期待する結果も並びから作る。上流のコードは期待値に使っていない。
 - 上流のファイルそのものは入れていない。関数を小さな部品に写し、名前を替えた。だから、上流の周りの複雑さは測らない。
-- 2026-12-26 に、点検の直しの後の箱を組み立て、`self` と `test_run.py` を通した。箱は 2.6GB。
+- 2026-12-26 に、コンパイラを main `cafbdc70` に替えて箱を組み立て、`self`、注入17個（`inject.txt` と同じ）、`test_run.py` を通した。箱は 2.6GB。
+- その時に `run.py` の誤りを2つ直した。普通の利用者（root でない）が流すと、箱の作ったファイルに書けず、すぐ止まった。途中で止めて続けると、止めた回の費用が予算に入らなかった。
 
 ## 点検で直した所
 

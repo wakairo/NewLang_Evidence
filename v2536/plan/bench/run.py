@@ -57,7 +57,9 @@ class Work:
         return {f: (s.d / f).read_text(errors="replace") if (s.d / f).exists() else "" for f in ("unit.c", "port.nl")}
 
     def box(s, d, *a):
-        p = subprocess.run(["docker", "run", "--rm", "--network", "none", "--memory", "4g", "--pids-limit", "500", "-v", f"{d.resolve()}:/w", IMAGE,
+        p = subprocess.run(["docker", "run", "--rm", "--network", "none", "--memory", "4g", "--pids-limit", "500",
+                            "--user", f"{os.getuid()}:{os.getgid()}",  # 箱が作るファイルを、流す人の物にする
+                            "-v", f"{d.resolve()}:/w", IMAGE,
                             "python3", "/bench/sandbox.py", *a], stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=1200)
         if p.returncode not in (0, 1) or (a[0] != "check" and p.returncode):
             raise Stop(f"隔離した場所が動きません：{p.stderr.decode(errors='replace')[-400:]}")
@@ -257,7 +259,8 @@ def main():
     purse, halt, why, lock = Purse(model, cap), threading.Event(), [], threading.Lock()
     runs = a.out / a.stage
     runs.mkdir(parents=True, exist_ok=True)
-    purse.used = sum(r["cost"] for r in done(a.stage))
+    spent = runs / "spent.txt"  # 途中で止めた回の分も、次に続ける時の予算から引く
+    purse.used = max(sum(r["cost"] for r in done(a.stage)), float(spent.read_text()) if spent.exists() else 0.0)
     jobs = plan(a.stage)
     todo = collections.deque(j for j in jobs if not (runs / f"{name(j)}.json").exists())
     print(f"{a.stage}：残り {len(todo)}／{len(jobs)}回", flush=True)
@@ -294,6 +297,8 @@ def main():
     except KeyboardInterrupt:
         halt.set()
         why.append("止めました。続きは同じコマンドで")
+    with purse.lock:
+        spent.write_text(f"{purse.used + purse.held:.6f}")  # 返事を待っている分は、最大額で数える
     to = a.out.with_suffix(".tar.gz")
     with tarfile.open(to, "w:gz") as t:
         for p in sorted(a.out.rglob("*")):

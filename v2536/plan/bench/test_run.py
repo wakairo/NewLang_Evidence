@@ -54,4 +54,5 @@ for arm in STEPS:
     for k, x in want.items():
         print(arm, "よし" if x else "だめ", k)
         ok &= bool(x)
+print("\n全部よし。お金はかかっていません。" if ok else "\nだめな所があります。本番は流さずに、この画面を見せてください。", "外へは何も送っていません。")
 sys.exit(not ok)
