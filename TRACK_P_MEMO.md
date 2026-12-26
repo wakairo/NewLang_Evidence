@@ -542,3 +542,13 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 2. **乱数のくり返しの上限は、引数で渡す。** `usize(0)` のように直接書くと、通らない本体の足し算が別の理由で断られ、本題が見えない。
 3. **検査の時間は、定義だけと、具体的な値で呼ぶ場合を分けて測る。** 大きい本体を8回呼ぶ例は6秒かかるが、mainも同じ。
 4. 残り：入れ子のくり返し、持ち主を運ぶくり返しの変数、#2543 との統合版（全件のCTestを流す）。
+
+## #2543：検査を通ったプログラムがCになるようにする（第15回の1本目、2026-12-26）
+
+- 候補は [PR #2553](https://github.com/wakairo/NewLang_Compiler/pull/2553)（`603628dd`、基点 `3ec29202`、draft）。結果は [#2543](https://github.com/wakairo/NewLang_Compiler/issues/2543#issuecomment-8093567140)、道具は Evidence の branch `claude/project-thread-e26tky` の `p2543/`。
+- しくみの芯：専用の経路が断ったら、`main.c` が2回目を「一般の経路だけ」で読む（`NLSemanticContext.ordinary_only`）。今Cになる物は1回目で終わるので、生成Cは動かない。上の節の「一般の経路の欠陥」31本は、これで0本。
+- 初めは「くり返しを全部、一般の経路にする」形にして、古い試験が260件落ちた。専用の経路の証拠そのものを見る試験が多い。1回目を残す形なら48件で済んだ。
+- 世界を作り直す所（`clear_definition_state`）は、`NLSemanticContext` のmemberを選んで写す。memberを足したら、ここと `nl_sem_clone` の両方に足す。
+- 読み直す時は、1回目のメモリ不足を「断った」と取り違えない（入口の式の構文解析で一度漏れ、28件の故障注入の試験が見つけた）。
+- 「断る」から「受理」へ変わった古い例は、`tests/p2437/admitted.json` に足すと、CにしてGCCで動かす試験になる。Pythonで作る例は `tests/p2543/ordinary.py`。
+- 残件：`mixed H plus T` の51本、`fn main() -> u8` の3本、`contracts=assume` と確保の組合せ。
