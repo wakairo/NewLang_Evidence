@@ -28,3 +28,11 @@
 - 影の版の作り方：`search_once` の `return known->answer;` の前で `search_all(search, goal, MAX_COMBINATIONS)` をやり直し、同じなら `@@same`、違えば `@@DIFF` を標準エラーへ出す。短い探索で終わった時も同じ。傾けた版は `SHORT_COMBINATIONS` を1か2、`MEMORY_ANSWERS` を1、`MEMORY_WORDS` を 1<<12 にする。
 - 使った種：loopret の乱数 3000〜4500、loopmut 920000〜925500、bounds 9400〜9450、crand 100040〜100080、ownrand 100200〜100500、remember 0〜5100。
 - `exits.py`、`exitsrun.py`：全部の出口が `return` で、呼ぶ側の場所へ書いてから直和・Option を返す形（PR 2551 の `d4417b05`）。`exitsrun.py` は、受理した正しい例を確保の失敗を入れて動かす。`retlink.py` の `all-*`、`if-*` は、節をつなぐか切ってから返す形。`never` は、死んだ節を使う腕に決して入らない例。
+
+統合した版（PR 2551 の `26e6c8cb`、2つの読み方のどちらかが通れば受理）で足した物
+- `readings.py`：main・候補・最初の読み方だけの版・普通の経路だけの版で、判定が割れる数と後退を数える。後の2つは `src/main.c` の `compile_v0_to_with_contracts` の `for` を片方だけ回す写し。
+- `special.py`：専用の経路に当たる追跡中の `.nl` を種に、くり返しと欄の `replace` を変え、値の範囲を言い張る配列の読みを足す乱数。種の一覧は、`source_loop` で専用の形を選んだ時に `SPECIALn` を標準エラーへ出す写しを、追跡中の全 `.nl` に流して作る（336本）。
+- `specialexport.py`：同じ種の `main` を、公開する関数やふつうの関数へ移した時に、checkが通ってCにならない例を数える。
+- `syntax.py`：`}` で終わる式の後の演算子。値は手で決めた。
+- 守りを外した版：くり返しの不変条件の確認を外すと `special.py`（1,000本で14件）、`copy_call_name_type` の呼出し（式の側）を外すと、追跡中の `.nl` の60本が組み立てられない（`toc.py` では見えない）。最初の読み方の確かな誤りを優先する行を外しても、違いは出なかった。
+- 使った種：special 0〜300、1000〜6000、10000〜68000、70000〜78000、loopret 乱数 6000〜7500、loopmut 926000〜926800・930000〜931600、bounds 9500〜9700、crand 100080〜100160、ownrand 100500〜101260、`../f2495/all.sh` 97100。
