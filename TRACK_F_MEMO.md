@@ -2,6 +2,12 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 現在地 · 第14回（#2535、2026-12-26）
+
+- 基準と反例を候補の前に固定した：#2535 issuecomment-8087306095。道具は branch `claude/project-thread-rtu8lt` の `f2535/`（README参照）。基点は main `926f45df`。
+- 仕様の文の点検：#2531 の 8087305725（約束の範囲、長さ0の二重渡し）、#2533 の 8087305906（`Allocation` も持つ積を外す）。採否はC。
+- 次：統合した版が #2535 に出たら、`f2535`、`f2528`、`f2516`、`f2508` の順に流し、守りを外した版も調べる。
+
 ## 現在地 · 第13回（#2528、2026-12-26）
 
 - 基準と反例を候補の前に固定した：#2528 issuecomment-8080308935。道具は branch `claude/project-thread-rtu8lt` の `f2528/`。基点は main `fb4fdf46`。
