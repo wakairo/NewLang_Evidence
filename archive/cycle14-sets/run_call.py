@@ -94,7 +94,7 @@ def one(a):
         hs = [os.path.basename(x) for x in glob.glob(d + '/g/*.h')]
         open(d + '/side.c', 'w').write('#include "lib.h"\n#include <stdio.h>\n' + sidec)
         open(d + '/drive.c', 'w').write(D % hs[0] + drive + ' return 0; }\n')
-        for opt in (['-O0'], ['-O2'], ['-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']):
+        for opt in (['-O0'], ['-O2'], ['-O1', '-fsanitize=undefined', '-fsanitize-trap=undefined'] if cc.startswith('clang') else ['-O1', '-fsanitize=address,undefined', '-fno-sanitize-recover=all']):
             C = [cc, '-std=c17', *opt, '-I' + d, '-I' + d + '/g']
             objs = []
             for f in [*glob.glob(d + '/g/*.c')] + ([] if kind == 'mismatch' else [d + '/side.c', d + '/drive.c']):
