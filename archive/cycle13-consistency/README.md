@@ -46,3 +46,6 @@ hosts.py NEWLANGC COMPILER_REPOSITORY hosts-public.jsonl OUT.tsv   約20秒
 - 評価器、関数、道具の作者は同じ。
 
 隠した分の束のSHA-256: `9941677dc39e877833aba85691c284db8cecd9e6365c4a12cdbfbd23553981ae`
+
+## 候補の後に足した道具
+`mutdef.py NEWLANGC SEED N SET.jsonl ...`: 正しい関数を1〜2か所変え、空の `main` と、集合の呼出しの両方で流す。受理された関数は、評価器が型の許す引数で動かす。「定義は受理、呼出しは拒否」の数も出る（main fb4fdf46 は、seed 1、N=60 の公開分で、受理450件中59件）。候補 4927da4f の後に作ったので、固定した集合ではない。結果は `candidate-4927da4f/`。
