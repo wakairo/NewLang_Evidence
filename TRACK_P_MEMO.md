@@ -10,6 +10,15 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2545 同じ証明の問いの答えを覚える（2026-12-26、Fの審査待ち）
+
+候補は Compiler の PR 2552（`813992ff`、基点 main `3ec29202`）。設計は #2545 issuecomment-8091856304、道具は Evidence の branch `claude/project-thread-90ny58` の `p2545/`。
+
+1. **途中で打ち切った探索の「はい」は、真偽でなく回数で信じるかを決める。** `agreed` は、矛盾を探す途中で上限に達すると「はい」に倒れる。設計の文にはこの誤りがあり、FとBも別々に見つけた。
+2. **古い答えを捨てる処理を書く代わりに、鍵を入力の全部にする。** 捨て忘れが起きる場所が無くなる。
+3. 効き目は、覚える期間で決まる。1つの問いの中だけだと受理の合計は4%減。1回の検査の全体だと、遅い例で2〜3割減（次の回の候補）。
+4. `check-format.sh` は、`git add` していない新しいファイルを見ない。足してから流す。
+
 ## #2476 第9回の前の調査（2026-12-24、判定待ち）
 
 [結果](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8039225773)、試作と道具は [before-cycle9](https://github.com/wakairo/NewLang_Evidence/tree/59e913ecb33f2073a07621b8a06f4113ef347632/p2476/before-cycle9)。
