@@ -78,16 +78,17 @@ def build(c,bad,noise,place):
     if 'many()' in m: T+='fn many() -> bool { match try_allocate_one<u8>() { None => { false }, Some(b) => { let OneBacking { allocation, raw } = b; deallocate(allocation, raw); true }, } }\n'
     if place=='arm' and c in('ref-span','ref-ref','span-span'): m+='; '
     return T+'fn main() -> unit { '+pre+m+' unit }\n'
-# 5つの入口：check、c17、公開した関数の隣の main（beside）、公開した関数の中から呼ぶ形の lib と libcheck。省いた検査が別の入口でも省かれないか
+# 6つの入口：check、c17、入口のない単位（alone）、公開した関数の隣の main（beside）、公開した関数の中から呼ぶ形の lib と libcheck。省いた検査が別の入口でも省かれないか
 def run(K,t,mode='check'):
     if mode=='beside': t+='export(c) fn ex(nonnull q: ref<write,usize>, nonnull y: span<write,usize>) -> usize { store(q, usize(1)); if (usize(0) < len(y)) { store(element(y, usize(0)), usize(2)) } else { unit }; read(q) }\n'
+    elif mode=='alone': t=t.replace('fn main() -> unit {','fn start() -> unit {')
     elif mode!='check' and mode!='c17': t=t.replace('fn main() -> unit {','fn start() -> unit {')+'export(c) fn ex(x: u8) -> u8 { start(); x }\n'+('' if mode=='lib' else 'fn main() -> unit { unit }\n')
     with tempfile.TemporaryDirectory() as d:
-        o={'check':['--check'],'c17':['--emit-c17-to',d+'/o.c'],'lib':['--emit-c-library',d+'/o'],'libcheck':['--check'],'beside':['--check']}[mode]
+        o={'check':['--check'],'c17':['--emit-c17-to',d+'/o.c'],'lib':['--emit-c-library',d+'/o'],'libcheck':['--check'],'beside':['--check'],'alone':['--check']}[mode]
         open(d+'/i.nl','w').write(t)
         q=subprocess.run([K,*o,d+'/i.nl'],capture_output=True,text=True); return 'OK' if not q.returncode else q.stderr[q.stderr.find('['):q.stderr.find(']')+1]
 if __name__=='__main__':
-    J=[(c,n,p,b,o) for o in('check','c17','lib','libcheck','beside') for c in C for n in('none','before','after') for p in('direct','wrap','wrap2','arm','loop') for b in(0,1) if p not in('arm','loop') or c in LOOPS or (p=='arm' and c=='link-dead')]
+    J=[(c,n,p,b,o) for o in('check','c17','lib','libcheck','beside','alone') for c in C for n in('none','before','after') for p in('direct','wrap','wrap2','arm','loop') for b in(0,1) if p not in('arm','loop') or c in LOOPS or (p=='arm' and c=='link-dead')]
     if len(sys.argv)>2 and sys.argv[1]=='show': c,n,p,b=sys.argv[2].split('/'); print(build(c,int(b),n,p)); sys.exit()
     for K in sys.argv[1:]:
         with ThreadPoolExecutor(4) as x: R=dict(zip(J,x.map(lambda j:run(K,build(j[0],j[3],j[1],j[2]),j[4]),J)))
