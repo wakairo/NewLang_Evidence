@@ -2,6 +2,13 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
+## 現在地 · 第13回（#2528、2026-12-26）
+
+- 基準と反例を候補の前に固定した：#2528 issuecomment-8080308935。道具は branch `claude/project-thread-rtu8lt` の `f2528/`。基点は main `fb4fdf46`。
+- 次：#2524 と #2525 を合わせた版が出たら、f2528、f2516、f2508、f2514、f2495 の順に流し、守りを1つずつ外した版も調べる。
+- まだ検出力を確かめていないもの：`loops13.py`、`bounds.py`、`adler.py`、`conv.py`。候補の守りを外して確かめる。
+- 残り：#2511 の未確認の守り2と二重の守り4、#2512 の予防3（届く例はまだ無い）。整数の3つの文は確定（#2520、`f2520/ints.py`）。
+
 ## 現在地 · 第12回（#2516）
 
 - 基準と反例は候補の前に固定済み。境目は #2516 の 8066940544（Cが全部採用）、くり返しと入口の文は 8067045071。道具は branch `claude/project-thread-rtu8lt` の `f2516/`（README参照）。
