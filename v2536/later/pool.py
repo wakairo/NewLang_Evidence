@@ -6,9 +6,11 @@ SEC=re.compile(r"\bcve\b|cve-|vulnerab|security|advisor|hackerone",re.I)
 out=[]
 for a in sys.argv[1:]:
     n,repo,ref=a.split("="); git=lambda *x:subprocess.run(["git","-C",repo,*x],capture_output=True,text=True,errors="replace").stdout
-    allc=set(git("rev-list",ref).split()); pre={}
+    foss={}; allc=set(git("rev-list",ref).split()); pre={}
     for h in allc: pre.setdefault(h[:7],[]).append(h)
-    foss={}
+    for rec in git('log',ref,'--format=%x01%H%x02%B').split('\x01')[1:]:   # SQLiteの文はFossilの番号で書く
+        h,b=rec.split('\x02',1); m=re.search(r'FossilOrigin-Name: ([0-9a-f]+)',b)
+        if m: foss.setdefault(m[1][:7],[]).append((m[1],h))
     k=[0,0,0]
     for rec in git("log",ref,"--since=2016-01-01","--no-merges","--format=%x01%H%x02%B%x03","--name-only").split("\x01")[1:]:
         h,rest=rec.split("\x02",1); body,files=rest.split("\x03",1); k[0]+=1
@@ -16,7 +18,7 @@ for a in sys.argv[1:]:
         if not any(f.endswith((".c",".h",".y")) and not re.search(r"(^|/)tests?/|fuzz|example",f) for f in files.split("\n")): continue
         k[1]+=1; got=[]
         for m in REF.finditer(body):
-            got+=[x for x in pre.get(m[2].lower()[:7],[]) if x.startswith(m[2].lower()) and x!=h]
+            got+=[x for x in pre.get(m[2].lower()[:7],[]) if x.startswith(m[2].lower()) and x!=h]+[g for f,g in foss.get(m[2].lower()[:7],[]) if f.startswith(m[2].lower()) and g!=h]
         if not got: continue
         k[2]+=1; out.append((hashlib.sha256(("newlang-2536"+h).encode()).hexdigest(),n,h[:12],",".join(dict.fromkeys(x[:12] for x in got))))
     print(n,"commit",k[0],"メモリの語",k[1],"番号あり",k[2],file=sys.stderr)
