@@ -2,7 +2,15 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
-## 現在地 · 第15回（#2548、2026-12-26）
+## 現在地 · 第16回（#2558、2026-12-26 UTC）
+
+- 合格の線：#2558 の 8095964505。道具は branch `claude/project-thread-rtu8lt` の `f2558/`（README参照）。基点は main `56c8f060`。
+- **上限の点検の表：#2558 の 8097608388。** 倒れるのは証明の探索だけ（回数と、事実の数8）。壊れるプログラムは0。見ていない所6つも表にある。
+- 判定：PR 2562 `36bd5e42` 可（8097328806）。PR 2563 `5094d0f5` 可（8097945811）。PR 2564 `02910586` は条件つき（8097585759。`unchecked` の約束から出た値の知識を、外の証明に使わせない）。SHAが変わったら差分を見て流し直す。
+- 直和への参照（C15、#2560）の文案は 8096144896。
+- 残り：#2554 の候補、PR 2564 の直し、統合した版。
+
+## 第15回（#2548、2026-12-26）
 
 - **第15回（#2548）：候補の前に、基準・反例・「答えに効く入力」の一覧を固定した。** 基点は main `3ec29202`。[基準](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091970709) · [#2545 の設計の欠け](https://github.com/wakairo/NewLang_Compiler/issues/2545#issuecomment-8091992037)（256回で切ると `nl_linear_agreed` の「はい」が誤りうる） · [受理してCにならない100本](https://github.com/wakairo/NewLang_Compiler/issues/2543#issuecomment-8091992249) · 道具は NewLang_Evidence の branch `claude/project-thread-rtu8lt` の `f2548/`。次：候補のSHAが出たら、README の順に流す。#2545 は、毎回やり直して比べる版も作る。
 
