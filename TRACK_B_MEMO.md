@@ -2,6 +2,16 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
+## 第16回 #2558 持ち主を運ぶ直和の検査の時間、#2559 整理したC（2026-12-26）
+
+- **「3倍遅い」の原因は持ち主ではなく、`main` の呼出しの数。** 呼出しごとに中身を検査し直し、そのたびに世界の全部を写して封印する。時間は「検査した中身1つあたり」（約0.6ミリ秒）で追う。効くのは、封印で関数の中身を1度だけ写すこと（最大44%減、急がない）。
+- C1（整理した picohttpparser）は、`NULL` と `*ret` を1つの返す値に、改行を読む5か所を1か所に、chunked の `goto` をなくした形。C0 との差は0件。
+- **上流の試験は、見出しの数の上限の確認を消しても通る。** 合格の印には差の試験（`differ.c`）を使う。
+- 比べる相手のCを遅く書くと、Pankが得に見える。初稿は長い要求で2.3倍遅く、文字の判定を1回の比較にして1.2倍まで戻した。残りは8回の展開の分。
+- 小さい塊の復号は、コードの配置だけで1.4倍動く。1つの組み立ての差で結論を出さない。
+
+[#2558 の結果](https://github.com/wakairo/NewLang_Compiler/issues/2558#issuecomment-8096066694) · [C1](https://github.com/wakairo/NewLang_Compiler/issues/2559#issuecomment-8096273064) · [道具](https://github.com/wakairo/NewLang_Evidence/tree/9a098e81247822ec9447d09f2491daf1b7db1285/b2559_c1)
+
 ## 引き継ぎ（2026-12-26、#2545 証明の答えを覚える直しへの助言、第15回）
 
 - 結果は [#2545 のコメント](https://github.com/wakairo/NewLang_Compiler/issues/2545#issuecomment-8092974185) 、道具は `claude/project-thread-5wjbzu` の `b2545/`（ `0dfd02dd` ）。実装はTrack P（PR 2552）。
