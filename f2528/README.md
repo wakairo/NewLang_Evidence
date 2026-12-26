@@ -5,7 +5,7 @@
 1本目（#2524、判定の一貫性）
 - `callpairs.py newlangc…`：定義の検査が呼出しに先送りしている約束（別の場所、生きているポインタ、支配するdomain、対応するAllocation）と、呼出しの後に忘れるべき事実の対。6つの入口（check、c17、lib、libcheck、beside、alone。aloneは入口のない単位）で流す。答えは手で書いた。`show 名前/none|before|after/direct|wrap|wrap2|arm|loop/0|1` で1本を出す。before・after は、mainが呼出しで断る正しいくり返し（B04）を本体に足した形。
   - 検出力：「呼出しで精度不足になったら、定義の結果を信じる」ように変えた版（README末尾の差分）で、1つの入口あたり23件の誤受理を出す。
-  - `span-span` の good は、定義が重なりを仮定しないため、mainでも断る。
+  - `span-span` と `struct-inside` の good は、この呼出しでは安全でも、ほかの引数では危険なので、定義が断るのが正しい。
 - `conv.py newlangc…`：関係を1〜3本つないで整数の変換の前提を示す形（j）。答えは式。
 
 2本目（#2525、くり返し）
