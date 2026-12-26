@@ -6,7 +6,7 @@
 
 | 試料 | 固定した人と時点 | 結果 |
 | --- | --- | --- |
-| 独立原本（#2550）正しい82本、悪い30本 | R。11:37:54Z、commit `7574c3b9aef021d06830217a1cb32e02d7f9afc6`、候補のPRより前 | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2550#issuecomment-8094418938) 。割れた組が4つ残った。**断られた例は公開済みなので、もう隠した試料としては使えない** |
+| 独立原本（#2550）正しい82本、悪い30本 | R。11:37:54Z、commit `7574c3b9aef021d06830217a1cb32e02d7f9afc6`、候補のPRより前 | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2550#issuecomment-8094418938) 、[原本](https://github.com/wakairo/NewLang_Evidence/tree/52952056b5a5913ace94e6b5dc00c9768576256f) 。割れた組が4つ残った。**原本の全体が公開済みなので、もう隠した試料としては使えない** |
 | 集合（#2548） | T。候補より先 | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094119968) |
 | 審査の基準（#2548） | F。候補より先。足した集合は結果の中に「候補の後」と書いてある | [結果](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094232708) |
 | 再監査の採点の基準（#2547） | V。実際の変更での測定（まだ0件）より先 | [基準](https://github.com/wakairo/NewLang_Compiler/issues/2547#issuecomment-8092389488) |
