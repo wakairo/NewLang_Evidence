@@ -76,3 +76,4 @@ if __name__=='__main__':
                 ok=n.endswith('/ok'); c[k]['ok' if ok else 'bad',q[:60]]+=1
                 if q[:2]=='OK' and not ok or 'OK/' in q: print('!!!',k,n,q)
                 elif v and (ok and q!='OK'): print(' x ',k.split('/')[2],n,q)
+    for k in K: print(k,len(S)); [print('  ',a,b) for a,b in c[k].most_common(14)]
