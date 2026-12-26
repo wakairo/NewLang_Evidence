@@ -64,6 +64,8 @@ C={
 'write/sub-unknown/bad':keep('if (n <= usize(3)) { wz(subspan(x, n, usize(3) - n)); unit } else { unit };'),
 'write/element/bad':keep('w1(element(x, usize(0)));'), 'write/element/good':keep('w1(element(x, usize(1)));'),
 'write/element-unknown/bad':keep('if (n < usize(3)) { w1(element(x, n)); unit } else { unit };'),
+'write/element-unknown-last/bad':keep('if (n < usize(3)) { w1(element(x, n)); unit } else { unit };','read(element(x, usize(2)))'),
+'write/span-last/bad':keep('wz(x);','read(element(x, usize(2)))'), 'write/helper-last/bad':(keep('h(x);','read(element(x, usize(2)))'),'fn h(d: span<write,usize>) -> unit { wz(d) }\n'),
 'write/some/bad':keep('wo(Option<span<write,usize>>::Some(x));'), 'write/none-option/good':keep('wo(Option<span<write,usize>>::None);'),
 'write/one-arm/bad':keep('if (c) { wz(x); unit } else { unit };'),
 'write/helper/bad':(keep('h(x);'),'fn h(d: span<write,usize>) -> unit { wz(d) }\n'),
@@ -152,6 +154,9 @@ w('form/heap/bad','unchecked extern(c) fn hp(f: HeapArray<u8>) -> unit;')
 w('form/heap-result/bad','unchecked extern(c) fn hp() -> Option<HeapArray<u8>>;')
 w('form/array-value/bad','unchecked extern(c) fn av(a: Array<u8,3>) -> unit;')
 w('form/span-result/bad','unchecked extern(c) fn sr(a: span<read,u8>) -> span<read,u8>;')
+for n,t in {'let':'fn g(l: ref<read,List>) -> unit { let k = l; unit }','let-use':'fn g(l: ref<write,List>) -> usize { let k = l; lnum(k) }','read':'fn g(l: ref<read,List>) -> unit { let k = read(l); unit }','store':'fn g(l: ref<write,List>, m: ref<read,List>) -> unit { store(l, read(m)) }','swap':'fn g(l: ref<write,List>, m: ref<write,List>) -> unit { swap(l, m) }',
+ 'if':'fn g(l: ref<read,List>, m: ref<read,List>, c: bool) -> usize { lnum(if (c) { l } else { m }) }','block':'fn g(l: ref<read,List>) -> usize { lnum({ l }) }','statement':'fn g(l: ref<read,List>) -> unit { l; unit }','ptr':'fn g(l: ref<read,List>) -> unit { let p = ptr_from_ref(l); unit }',
+ 'value-param':'fn g(l: List) -> unit { unit }','field':'struct Q { l: List }','ref-field':'struct Q { l: ref<read,List> }','array':'fn g(l: ref<read,Array<List,2>>) -> unit { unit }','span':'fn g(l: span<read,List>) -> unit { unit }','option':'fn g(l: Option<List>) -> unit { unit }','option-ref':'fn g(l: Option<ref<read,List>>) -> unit { unit }','heap':'fn g(l: HeapArray<List>) -> unit { release_heap(l) }','ptr-type':'fn g(l: ptr<List>) -> unit { unit }','result':'fn g(l: ref<read,List>) -> ref<read,List> { l }','construct':'fn g() -> unit { let a = List { }; unit }','allocate':'fn g() -> unit { match try_allocate_one<List>() { None => { unit }, Some(p) => { let OneBacking { allocation, raw } = p; deallocate(allocation, raw) }, } }'}.items(): w('opaque/'+n+'/bad',t)
 def chk(k,t):
     q=subprocess.run([k,'--check','/dev/stdin'],input=t,capture_output=True,text=True,timeout=60); e=q.stderr
     return 'OK' if q.returncode==0 else 'CRASH' if q.returncode<0 or 'INTERNAL' in e else e[e.find('[')+1:e.find(']')]

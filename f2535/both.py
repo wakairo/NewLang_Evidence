@@ -1,6 +1,6 @@
 # 第14回（#2535）：直和から取り出した持ち主をCに貸し、戻してから返す。貸している間の消費は断る。python3 both.py [-v] newlangc…
 import sys,collections
-from owner import D,A,E1,chk
+from owner import D1 as D,A,E1,chk
 X='''unchecked extern(c) fn fill(d: span<write,u8>) -> usize;
 unchecked extern(c) fn look(d: span<read,u8>) -> usize;
 unchecked extern(c) fn ok() -> bool;

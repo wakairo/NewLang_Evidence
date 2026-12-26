@@ -145,6 +145,10 @@ for k,b in C.items():
 for k,b in W.items(): S[k]=D+b+'\nfn main() -> unit { unit }\n'
 for k in list(S):   # main を空にしても同じ判定
     if k in C: S[k+'#nomain']=re.sub(r'fn main\(\).*',r'fn main() -> unit { unit }',S[k])
+# 入れ子（Outer）は範囲外の型なので、使う例にだけ宣言する（候補の後に直した。前は全例が宣言で断られた）
+NO=lambda t:''.join(l+'\n' for l in t.rstrip('\n').split('\n') if not re.match(r'(sum Outer|fn endouter)\b',l))
+D1=NO(D)
+S={k:t if k.startswith('nested') else NO(t) for k,t in S.items()}
 def chk(k,t):
     q=subprocess.run([k,'--check','/dev/stdin'],input=t,capture_output=True,text=True,timeout=60); e=q.stderr
     return 'OK' if q.returncode==0 else 'CRASH' if q.returncode<0 or 'INTERNAL' in e else e[e.find('[')+1:e.find(']')]
