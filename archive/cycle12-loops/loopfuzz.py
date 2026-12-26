@@ -5,6 +5,8 @@ A random function of x and y: facts before the loop, a loop with a counter and t
 body, and operations after the loop under random conditions, also inside an arm. No call: only the definition can be refused.
 The truth is found by running all 65,536 pairs of values: an addition or subtraction that overflows for some pair must be refused."""
 import collections
+import json
+import os
 import random
 import re
 import subprocess
@@ -207,4 +209,6 @@ if __name__ == '__main__':
     for j in range(1, len(C)):
         L = [t for _, R, t in Z if R[0] == 'accepted' != R[j]]
         print(C[0], 'accepts,', C[j], 'refuses:', len(L), *L[:2])
+        if 'LOST' in os.environ:  # all of them, one JSON string a line
+            open(os.environ['LOST'], 'a').writelines(json.dumps(t) + '\n' for t in L)
     sys.exit(bad > 0)

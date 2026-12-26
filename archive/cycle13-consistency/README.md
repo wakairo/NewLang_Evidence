@@ -49,3 +49,4 @@ hosts.py NEWLANGC COMPILER_REPOSITORY hosts-public.jsonl OUT.tsv   約20秒
 
 ## 候補の後に足した道具
 `mutdef.py NEWLANGC SEED N SET.jsonl ...`: 正しい関数を1〜2か所変え、空の `main` と、集合の呼出しの両方で流す。受理された関数は、評価器が型の許す引数で動かす。「定義は受理、呼出しは拒否」の数も出る（main fb4fdf46 は、seed 1、N=60 の公開分で、受理450件中59件）。候補 4927da4f の後に作ったので、固定した集合ではない。結果は `candidate-4927da4f/`。
+`swapfuzz.py`: 2つの状態が入れ替わるloopの乱数（`../cycle12-loops/loopfuzz.py` の形違い）。`oneside.py`: いつも同じ側に決まる条件を持つ関数を数える（小さい範囲で動かすので上限の数）。`times.py`: 集合ごとのCHECKの時間。`slow.py`: 大きさを1軸ずつ増やした正しいloopの時間。どれも候補の後に作った。統合版の結果は `../cycle13-results/`。
