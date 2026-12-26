@@ -1,0 +1,1 @@
+export(c) fn t_action(cstr want: Option<span<read,u8>>, cstr wv: Option<span<read,u8>>, cstr open: Option<span<read,u8>>, cstr ov: Option<span<read,u8>>, upload: bool, custom: bool, uid_or_index: bool, query: bool) -> u8 { first_action(want, wv, open, ov, upload, custom, uid_or_index, query) }

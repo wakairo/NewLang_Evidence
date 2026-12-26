@@ -1,0 +1,1 @@
+export(c) fn t_compact(nonnull d: span<write,u8>, nonnull temp: span<write,u8>, hdr: usize, cells: usize, count: usize, max_frag: usize) -> bool { page_compact(d, temp, Page { hdr: hdr, cells: cells, count: count }, max_frag) }
