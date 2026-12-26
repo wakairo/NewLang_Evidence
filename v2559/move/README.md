@@ -1,5 +1,7 @@
 # 移行の比較：固定した4つの版と、比べる道具（NewLang_Compiler #2559）
 
+**8件の変更を当てた結果と判定は [RESULT.md](RESULT.md)。**
+
 題材は picohttpparser `066d2b1e`（MIT か Perl）。コンパイラは main `56c8f0607c5c0cd19a53a72749c784f874a6c010`。**後ろの8件の変更は、これを固定する時に、V は開いていない**（固定の後、道具を直すために開いた）。
 
 ## 固定した版（`versions/`、`SHA256SUMS`）
