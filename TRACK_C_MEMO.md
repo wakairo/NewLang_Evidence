@@ -4,9 +4,9 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-26 JST）
 
-- main は [`cafbdc70`](https://github.com/wakairo/NewLang_Compiler/commit/cafbdc70270fc15d5b23adc52ff404b2e913a62a)（PR #2541。PankからCを呼ぶ形と、失敗した後の持ち主を運ぶ直和）。全件試験の結果は、締めの裁定の追記を見る。
+- main は [`3ec29202`](https://github.com/wakairo/NewLang_Compiler/commit/3ec29202994b3732206a35dd55a0ecbad39bdb26)（PR #2542。必須CIに405本の照合を足した。言語の版は PR #2541 の `cafbdc70` と同じ）。全件試験は16件すべて成功。
 - 14回目のサイクルまで完了。結果と15回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8088757892) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8088784787) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/6f31ef6a24373a98e22d26c3e98d12651ee111be/archive/cycle14) 。15回目はオーナーの指示で始める。
-- 動いている物：保守の実験の手順の試し（#2536。オーナーが自分のPCで流す）、必須CIへ足す405本（#2535、T）。次の候補は #2538。確定して未実装の仕様は #2520。移行の実験の題材は #2518（取り置きは開かない）。
+- 動いている物：保守の実験の手順の試し（#2536。オーナーが自分のPCで流す）。次の候補は #2538。確定して未実装の仕様は #2520。移行の実験の題材は #2518（取り置きは開かない）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
 
 7回目までの詳しい経過と引き継ぎは、[この版より前のメモ](https://github.com/wakairo/NewLang_Evidence/blob/2cdf54543cb439af63d17e5534fb88544627b4ff/TRACK_C_MEMO.md) にある。
