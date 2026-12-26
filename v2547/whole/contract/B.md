@@ -11,7 +11,7 @@
 
 `close_sender(s)` releases both parts. Both stay allocated until then.
 
-The caller guarantees: a new sender has `on_second` false and `at` 0; `first` is empty only if `second` is empty too.
+The caller guarantees: `to` does not overlap the data that the sender owns; a new sender has `on_second` false and `at` 0; `first` is empty only if `second` is empty too.
 
 Today `max_speed` is ignored.
 

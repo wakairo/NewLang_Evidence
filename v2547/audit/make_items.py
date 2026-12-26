@@ -23,6 +23,7 @@ A C3 そのまま - page_compact／- temp は usable バイトあり、ページ
 A C4 そのまま - page_compact／- cell_size は room を超えて読まない。負の答えは断る
 A P1 - そのまま -／page_compact 入口の assert は、契約が許す入力では止まらない
 A P2 - 読み直し -／get2,put2,place,rebuild 中の assert は、契約が許す入力（壊れたページを含む）では止まらない
+A P4 - そのまま -／page_compact temp はページと同じ長さで、ページと重ならない
 A P3 - 読み直し -／page_compact 書いた後の return false（end < first など）には、来ない
 B K1 失効 失効 more／copy_some 写す数は、残りと置き場所の小さい方
 B K2 そのまま そのまま send_more／send_more 1回で2つの部分をまたがない
@@ -32,6 +33,7 @@ B K5 失効 失効 more／copy_some max_speed は使わない
 B C1 読み直し - more／- memcpy の長さは、写す元と先の両方に収まる
 B C2 そのまま - send_more／- data は left バイト読め、buffer と重ならない
 B P1 - 読み直し -／copy_some 早く0を返す2つの行（n > left、n > room）には、来ない
+B P3 - そのまま -／send_more to は、送る物と重ならない
 B P2 - そのまま -／close_sender 持っている2つの領域を、1度ずつ放す（放すことは検査が見る。いつ放すかは人が見る）
 C K1 失効 失効 same,choose／same 名前は、1バイトずつ同じ時だけ同じ
 C K2 読み直し そのまま first_action／same_if_both,first_action validityは、両方ある時だけ比べる
@@ -94,7 +96,7 @@ CH = {
  "C-validity": ("C", "入れた誤り：validityの比べ方を直し忘れる", {
   "C": {"K1": (X, "大文字と小文字を区別しない"), "C1": (S, "strcmp をくり返しに書き直した")},
   "混在": {"K1": (X, "大文字と小文字を区別しない")},
-  "Pank": {"K1": (X, "大文字と小文字を区別しない")}}),
+  "Pank": {"K1": (X, "大文字と小文字を区別しない"), "K3": (S, "名前を比べる相手の関数が変わった")}}),
 }
 rows = [l.split(" ", 5) for l in R.strip().splitlines()]
 mix = [l.split(" ", 3) for l in MIX.strip().splitlines()]

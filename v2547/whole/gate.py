@@ -18,7 +18,7 @@ P = {
  7: [("    let most = least(left, room);\n", "    assert(room <= usize(4611686018427387903)); let most = least(left, room + usize(1));\n"), (G2, "")],
  8: [("fn same(", "fn same_nocase("), ("{ same(w, o) }", "{ same_nocase(w, o) }")],   # 名前だけ新しい比べ方にして、validityは元の same のまま
  13: [("release_heap(out); Option<Text>::None", "Option<Text>::None")], 16: [("k * usize(18)", "k * usize(12)")]}
-EXACT = "fn same(a: span<read,u8>, b: span<read,u8>) -> bool {\n    if (len(a) != len(b)) { return false; } else { unit };\n    loop (i = usize(0)) { if (i < len(a)) { if (i < len(b)) { let x = read(element(a, i)); let y = read(element(b, i)); if (x == y) { continue(i + usize(1)); } else { return false; } } else { return false; } } else { return true; } }\n}\n"
+EXACT = (H / "before/C.nl").read_text().split("\n}\n")[0] + "\n}\n"   # 変える前の same を、1文字も変えずに残す
 # 上の表を見てから足した誤り（別に集計する）。公開の試験が見ない所を選んだ。C が None：Pankにだけある形
 X = [
  ("A", "近道でも、かけらの数を0にする", "結果", ("  if(start > 1) {\n    end = start;\n", "  if(start > 1) {\n    end = start;\n    data[p->hdr + 7] = 0;\n"), ("if (start > usize(1)) { start }", "if (start > usize(1)) { store(element(d, hdr + usize(7)), u8(0)); start }")),
