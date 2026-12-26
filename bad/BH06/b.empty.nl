@@ -1,0 +1,12 @@
+fn bad(d: HeapArray<u8>, ready: bool) -> usize {
+    let s = Option<HeapArray<u8>>::Some(d);
+    let n = loan_read(d) { |r| len(array_span(r)) };
+    match s {
+        None => { n },
+        Some(h) => {
+            release_heap(h);
+            n
+        },
+    }
+}
+fn main() -> unit { unit }

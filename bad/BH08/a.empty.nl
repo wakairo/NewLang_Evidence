@@ -1,0 +1,24 @@
+sum Sent { Done(usize), Refused(HeapArray<u8>), }
+fn send(d: HeapArray<u8>, ready: bool) -> Sent {
+    if (ready) {
+        let n = loan_read(d) { |r| len(array_span(r)) };
+        release_heap(d);
+        Sent::Done(n)
+    } else { Sent::Refused(d) }
+}
+fn end(s: Sent) -> bool {
+    match s {
+        Done(n) => { true },
+        Refused(h) => {
+            release_heap(h);
+            false
+        },
+    }
+}
+fn bad(d: HeapArray<u8>, ready: bool) -> bool {
+    let s = send(d, ready);
+    let a = end(s);
+    let b = end(s);
+    a
+}
+fn main() -> unit { unit }

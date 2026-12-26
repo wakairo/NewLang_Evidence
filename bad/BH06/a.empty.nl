@@ -1,0 +1,13 @@
+sum Sent { Done(usize), Refused(HeapArray<u8>), }
+fn bad(d: HeapArray<u8>, ready: bool) -> usize {
+    let s = Sent::Refused(d);
+    let n = loan_read(d) { |r| len(array_span(r)) };
+    match s {
+        Done(m) => { m },
+        Refused(h) => {
+            release_heap(h);
+            n
+        },
+    }
+}
+fn main() -> unit { unit }
