@@ -1,0 +1,57 @@
+"""run.py を、偽のサーバーと本物の隔離した場所で試す。外へは何も送らない。
+  python3 test_run.py      3つの組それぞれで、決まった答え（読む、わざと誤る、直す、試す、終わり）を返す"""
+import http.server, importlib.util, json, os, pathlib, sys, tempfile, threading
+HERE = pathlib.Path(__file__).resolve().parent
+B = HERE / "items/B"
+text = lambda p: (B / p).read_text()
+fix = ' && s < len(to)'
+STEPS = {
+    "c": [("search", {"pattern": "speed", "file": ""}), ("read", {"file": "../../etc/passwd", "first": 1, "count": 5}), ("write", {"file": "unit.h", "text": "x"}),
+          ("write", {"file": "unit.c", "text": text("good/c.c").replace("speed < n)", "speed < left)")}), ("check", {}), ("replace", {"file": "unit.c", "old": "speed < left)", "new": "speed < n)"}), ("check", {})],
+    "pank": [("read", {"file": "SPEC.md", "first": 8290, "count": 30}), ("read", {"file": "port.nl", "first": 1, "count": 99}), ("write", {"file": "port.nl", "text": text("good/port.nl").replace(fix, "")}), ("check", {}),
+             ("replace", {"file": "port.nl", "old": "s < left", "new": "s < left" + fix}), ("check", {})],
+    "move": [("read", {"file": "CONTRACT.md", "first": 1, "count": 99}), ("write", {"file": "port.nl", "text": text("pank/port.nl")}), ("write", {"file": "unit.c", "text": text("pank/unit.c")}), ("check", {})]}
+seen, now = [], []
+
+
+class H(http.server.BaseHTTPRequestHandler):
+    def do_POST(s):
+        b = json.loads(s.rfile.read(int(s.headers["content-length"])))
+        seen.append(b)
+        k, steps = sum(1 for x in b["input"] if x.get("type") == "function_call_output"), STEPS[now[0]]
+        if len(seen) == 2:
+            s.send_response(503); s.end_headers(); return
+        out = [{"type": "reasoning", "id": "r", "encrypted_content": "x"}]
+        out.append({"type": "function_call", "call_id": f"c{k}", "name": steps[k][0], "arguments": json.dumps(steps[k][1])} if k < len(steps)
+                   else {"type": "message", "content": [{"type": "output_text", "text": "done"}]})
+        r = json.dumps({"model": b["model"], "status": "completed", "output": out, "usage": {"input_tokens": 1000, "output_tokens": 100}}).encode()
+        s.send_response(200); s.send_header("content-length", str(len(r))); s.end_headers(); s.wfile.write(r)
+
+    def log_message(s, *a):
+        pass
+
+
+v = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+threading.Thread(target=v.serve_forever, daemon=True).start()
+os.environ |= {"CHANGE_TEST_SERVER": f"http://127.0.0.1:{v.server_port}", "PANK_PILOT_OPENAI_KEY": "test-key"}
+spec = importlib.util.spec_from_file_location("run", HERE / "run.py")
+run = importlib.util.module_from_spec(spec); spec.loader.exec_module(run)
+ok = True
+for arm in STEPS:
+    now[:] = [arm]; seen.clear(); seen.append(0) if arm != "c" else None
+    d = pathlib.Path(tempfile.mkdtemp())
+    j = run.Job(arm, "B", 1)
+    r = run.job(j, run.Work(j, d / "w"), run.Purse("luna", 1.0), threading.Event())
+    said = [x for l in r["log"] for x in l.get("results", [])]
+    want = {"最後の採点": r["final"]["pass"], "合図の前後で分けた費用": all(r["parts"][k]["cost"] > 0 for k in ("read", "edit", "retry")), "鍵が作業場所に無い": all(b"test-key" not in p.read_bytes() for p in d.rglob("*") if p.is_file()),
+            "隠した試験や答えを見せない": not any(x in t for t in said for x in ("hidden", "上流")), "考えた跡を送り返す": any(x.get("type") == "reasoning" for x in seen[-1]["input"])}
+    if arm == "c":
+        want |= {"最初の提出はサニタイザーで止まる": r["first"]["stop"] == "sanitizer", "外のファイルは読めない": "no such file" in said, "unit.h は書けない": "that file cannot be changed" in said}
+    if arm == "pank":
+        want |= {"最初の提出は断られる": not r["first"]["accepted"], "断られた記録": [c["refused"] for c in r["checks"]] == [True, False], "確認の数": r["edge"]["asserts"] == 1, "入口は同じ": not r["edge"]["exports_gone"]}
+    if arm == "move":
+        want |= {"変更の話を見せない": not any("The change" in t for t in said), "入口が1つ増えた": len(r["edge"]["exports_new"]) == 1}
+    for k, x in want.items():
+        print(arm, "よし" if x else "だめ", k)
+        ok &= bool(x)
+sys.exit(not ok)
