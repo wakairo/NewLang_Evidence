@@ -1,6 +1,3 @@
 # #2557 Minus 0.7 への適合の残り（Track P、第16回）
 
-基点は第16回の統合した版 `39cb9c73`（PR 2562、2563、2564、2565 を含む）。同じbranchを使う PR 2565 がmainに入った後にPRにする。それまで変更はここに置く。
-
-- `patches/`：基点に `git am` で当てる5つの変更（G7、診断、R03とC13、R4とR5とR9、検査の仕事の量の直し）。
-- `names/`：A1（型の綴りを名前にできる誤受理）。`patches/` の後に当てる。既存の試験の名前と当たるので分けた。`programs.txt` は、断られるようになる `.nl` の行。
+変更は PR 2566 に出した。 https://github.com/wakairo/NewLang_Compiler/pull/2566
