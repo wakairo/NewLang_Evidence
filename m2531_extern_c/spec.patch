@@ -1,5 +1,5 @@
 diff --git a/docs/reference/NewLang_v0_spec.md b/docs/reference/NewLang_v0_spec.md
-index 34d0b156..58b403f0 100644
+index 34d0b156..24488033 100644
 --- a/docs/reference/NewLang_v0_spec.md
 +++ b/docs/reference/NewLang_v0_spec.md
 @@ -8315,6 +8315,8 @@ C の関数名は、Pank の関数名と同じ綴りとする。C の仮引数
@@ -16,7 +16,7 @@ index 34d0b156..58b403f0 100644
  どれも、桁あふれで結果が変わらないように判定する。2、3、5 は、`Option<V>` の `NULL` でない引数にも、`V` 一つの範囲として適用する。
  
 -4 の範囲は、`span` と `cstr` ではその全要素、`ref` では指す値の全体とする。長さ0の範囲は何とも重ならず、端が接するだけの二つの範囲も重ならない。`None` になる引数は範囲を持たない。`Option<V>` の引数は、確認の後、本体の前に値を読み終えるので、4 の対象にしない。除いた組、つまり同じ要素型の二つの `span` は重なってよく、§25.11 の規則に従う。
-+4 の範囲は、`span` と `cstr` ではその全要素、`ref` では指す値の全体とする。長さ0の範囲は何とも重ならず、端が接するだけの二つの範囲も重ならない。`None` になる引数は範囲を持たない。`Option<V>` の引数は、確認の後、本体の前に値を読み終えるので、4 の対象にしない。C の型の ref は大きさが分からないので、1 だけを確かめ、2〜5 の対象にしない（約束の7）。除いた組、つまり同じ要素型の二つの `span` は重なってよく、§25.11 の規則に従う。
++4 の範囲は、`span` と `cstr` ではその全要素、`ref` では指す値の全体とする。長さ0の範囲は何とも重ならず、端が接するだけの二つの範囲も重ならない。`None` になる引数は範囲を持たない。`Option<V>` の引数は、確認の後、本体の前に値を読み終えるので、4 の対象にしない。C の型の ref は大きさが分からないので、2、3、5 の対象にせず、4 では先頭の番地の1バイトを範囲とする。残りの重なりは約束の7による。除いた組、つまり同じ要素型の二つの `span` は重なってよく、§25.11 の規則に従う。
  
  1〜5 に当たる呼出しは、生成されたヘッダの宣言を通していれば、次の「C の側の約束」に反していても停止する。`cstr` の終わりを探す読取りが約束の2に反する時だけを除く。
  
@@ -49,7 +49,7 @@ index 34d0b156..58b403f0 100644
  
  ### 例
  
-@@ -8425,6 +8428,103 @@ bool cfg_find(const uint8_t *text, size_t text_len, uint8_t x, size_t *out);
+@@ -8425,6 +8428,113 @@ bool cfg_find(const uint8_t *text, size_t text_len, uint8_t x, size_t *out);
  
  `cfg_value_kind(NULL)` は0、`cfg_value_kind("")` は1を返す。`cfg_find(NULL, 0, 1, &n)` は停止する。`out` が `text` の範囲の中を指す呼出しも停止する。
  
@@ -59,20 +59,22 @@ index 34d0b156..58b403f0 100644
 +
 +```text
 +extern_c_type_decl :=
-+    'extern' '(' 'c' ')' 'type' type_name ';'
++    'extern' '(' 'c' [',' c_type_spelling] ')' 'type' type_name ';'
 +
 +extern_c_function_decl :=
-+    'unchecked' 'extern' '(' 'c' ')' 'fn' function_name '(' [extern_parameter (',' extern_parameter)*] ')'
++    'unchecked' 'extern' '(' 'c' [',' c_identifier] ')' 'fn' function_name '(' [extern_parameter (',' extern_parameter)*] ')'
 +        '->' result_type ';'
 +
 +extern_parameter := parameter_name ':' parameter_type
++
++c_type_spelling := [ 'struct' | 'union' ] c_identifier
 +```
 +
-+`extern` は宣言の先頭又は `unchecked` の直後で、直後に `(` が続く時だけ、`type` は `extern(c)` の直後だけで、この意味を持つ。どちらも名前として予約しない。`unchecked` は、下の「宣言の作者の約束」を作者が引き受けた印であり、省略できない。
++`extern` は宣言の先頭又は `unchecked` の直後で、直後に `(` が続く時だけ、`type` は `extern(…)` の直後だけで、この意味を持つ。どちらも名前として予約しない。`unchecked` は、下の「宣言の作者の約束」を作者が引き受けた印であり、省略できない。
 +
 +### 中身を見ない C の型
 +
-+`extern(c) type T;` は、大きさ、並び、alignment、中身が Pank に知られていない名義型 `T` を導入する。C の側では、同じ綴りの型名（`typedef`）とする。
++`extern(c) type T;` は、大きさ、並び、alignment、中身が Pank に知られていない名義型 `T` を導入する。C の側の綴りは、下の「C の側の綴り」で決まる。
 +
 +`T` を使えるのは、`ref<read,T>` 又は `ref<write,T>` としての次の仮引数だけである。
 +
@@ -81,6 +83,14 @@ index 34d0b156..58b403f0 100644
 +- 普通の非 generic 関数の仮引数。
 +
 +`T` の値、local、field、要素、結果、`Option`、generic の引数は作れない。`T` の ref に使えるのは、これらの関数へ渡すことと、`write` を `read` に弱めることだけとする。`read`、`store`、`replace`、`swap`、貸出し、field の選択、`ptr` を得る操作は拒否する。違う名前の C の型は、C の側で同じ型でも、別の型である。
++
++### C の側の綴り
++
++`extern(c)` の C の側の綴りは、Pank の名前と同じである。型では `typedef` の名前とする。`extern(c, 綴り)` は、C の側の綴りを別に決める。Pank の unit に入る名前は、`fn` 又は `type` の後の名前だけで、綴りは名前として導入しない。したがって `extern(c, read) fn c_read` は、組込みの `read` を隠さない。
++
++綴りは C の識別子一つとし、型ではその前に `struct` 又は `union` を置ける。C17 又は C23 の予約語と、`main` は拒否する。綴りは宣言の引数にすぎず、式や任意の C の文を書く場所ではない。同じ C の関数を、違う名前と仮引数で二度宣言してよい。作者の約束は、それぞれの宣言について引き受ける。
++
++§31.1 のヘッダの一覧には、Pank の名前でなく C の側の綴りを示す。
 +
 +### 関数の宣言
 +
@@ -103,7 +113,7 @@ index 34d0b156..58b403f0 100644
 +- **結果。** `V` のどの値もありうる。宣言、関数の名前、前の呼出しから、値の範囲を仮定しない。
 +- **借りて渡した領域。** `write` で渡した範囲は、全体への Change とする（§25.12）。`read` で渡した範囲も、要素の現在値の事実を残さない。長さ、寿命、先に読んで束縛した値は変わらない。
 +- **渡していない領域。** 変わらない。ただし `export(c)` の仮引数から来た範囲については、下の §31.1 の約束による。
-+- **重なり。** 二つの引数の範囲が1バイト以上重なり、少なくとも一方が `write` である呼出しは、C の関数を始めずに診断 trap で停止する。重なることが静的に分かる呼出しは拒否する。同じ要素型の `span` どうしも除かない。`T` の ref は範囲を持たないので、この確認の対象にしない。`contracts=assume` でも省略しない。
++- **重なり。** 二つの引数の範囲が1バイト以上重なり、少なくとも一方が `write` である呼出しは、C の関数を始めずに診断 trap で停止する。C の型の ref は、先頭の番地の1バイトを範囲とする。したがって、同じ object を指す二つの ref は、少なくとも一方が `write` なら、型の名前が違っても止まる。重なることが静的に分かる呼出し（同じ束縛を2回渡す、など）は拒否する。同じ要素型の `span` どうしも除かない。`contracts=assume` でも省略しない。
 +- **`assert` と定数の位置。** `assert` の条件に、`extern(c)` の関数の呼出しを書けない。
 +
 +### 宣言の作者の約束
@@ -137,12 +147,12 @@ index 34d0b156..58b403f0 100644
 +
 +### この版で選ばないもの
 +
-+持ち主を渡す又は受け取る関数、借り物を返す関数、番地を覚える関数、呼び返しの関数を渡すこと、`NULL` のありうる `ref`、`cstr`、個数の引数がポインタの直後に無い形、C の側で違う綴りの名前（`struct tag` を含む）、可変長引数、`errno`、C の型の並びと field、C 以外の言語は **Deferred** とする。
++まだ書かれていない領域を C の関数に埋めさせること、持ち主を渡す又は受け取る関数、借り物を返す関数、番地を覚える関数、呼び返しの関数を渡すこと、`NULL` のありうる `ref`、`cstr`、個数の引数がポインタの直後に無い形、可変長引数、`errno`、C の型の並びと field、C 以外の言語は **Deferred** とする。
 +
 +### 例
 +
 +```newlang
-+extern(c) type List;
++extern(c, struct list) type List;
 +unchecked extern(c) fn list_put(l: ref<write,List>, text: span<read,u8>) -> i32;
 +
 +export(c) fn add_name(nonnull l: ref<write,List>, nonnull text: span<read,u8>) -> i32 {
@@ -153,7 +163,7 @@ index 34d0b156..58b403f0 100644
  ---
  
  # 32. concurrency
-@@ -8566,7 +8666,7 @@ target layout の公開 query API（`Layout<T>` 等）と、将来の zero-sized
+@@ -8566,7 +8676,7 @@ target layout の公開 query API（`Layout<T>` 等）と、将来の zero-sized
  | v0 で選ぶ | 実行時の長さの `HeapArray<T>`。ゼロ初期化する確保、全要素の span、解放、積の field（§3.2c）。 |
  | v0 で選ぶ | Domain の構成・終了・全体移送、既存 exact-layout と `Option<OneBacking>`、既存の具体的な closed sum（§§3.2a、14.5、26.1）。 |
  | Deferred | `HeapArray` の置換・伸長・初期化しない確保（§3.2c）、address-sensitive value の専用 in-place 終了、追加の Domain・allocator API／failure representation、§13.8 外の lexical loan、non-Copy Array の新規構築・普通の関数値境界、Array の Copy 積 field、一般の ref formal、§25.11 が選ばない span formal、borrowed result、利用者定義 generic sum、追加の sum 使用位置。 |
