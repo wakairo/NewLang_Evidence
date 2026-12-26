@@ -509,3 +509,10 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - 反例は、作った人の対だけでは足りない。Fの104例が、実行時に決まる要素を `write` で渡す形でコンパイラの異常終了を見つけた。自分の対は、添字が定数の形しか無かった。
 - `extern(c)` の関数には、入力のソースに本体が無い。`function.body` を読む所を足す時は、NULLの場合を書く。
 - 警告の少ない生成Cは、入口の形ごとに小さなプログラムで確かめる。未使用の補助は、Clangだけが `-Wunused-function` で知らせる。
+
+## #2533：失敗した後の持ち主を、直和と Option で運ぶ（第14回の2本目、2026-12-26）
+
+- 候補は [PR #2540](https://github.com/wakairo/NewLang_Compiler/pull/2540)（`e653ed9c`、基点 `926f45df`、draft）。結果は [#2533](https://github.com/wakairo/NewLang_Compiler/issues/2533#issuecomment-8087763224)、道具は Evidence の branch `claude/project-thread-31rtar` の `p2533/`。
+- 止めていたのは型の受付だけだった。直す前に組合せの表を作ると、断る理由が1か所に集まっていることがすぐ分かり、重さを早く見積もれた。
+- 受付を広げると、それまで型で止まっていた位置（貸出し、入れ子、`Allocation` との同居）が開く。選ばない位置の表も、同じ時に作る。
+- 残り：くり返しの中からの `return`（`P14-LOOP-PRECISION`）。`break` の値の扱いが §26.26a に無い（Mに確認中）。
