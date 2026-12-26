@@ -1,0 +1,740 @@
+From d024a3882fd56ddd8a563ab4381dd45328a9973d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:17:08 +0000
+Subject: [PATCH 4/5] feat(integer): left shift, modular minus sign, and usize
+ to mN and back (#2557)
+
+Sections 5.3, 5.5 and 5.6 have these forms in this version.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
+---
+ CMakeLists.txt                  |   4 +
+ include/newlang/checked.h       |   1 +
+ include/newlang/syntax.h        |   3 +-
+ src/c17_copy_call_internal.h    |  43 +++++++++--
+ src/integer_guard.c             |  21 +++---
+ src/ordinary_control_internal.h |   3 +-
+ src/ordinary_integer_internal.h |  56 ++++++++++----
+ src/parser.c                    |  43 ++++++++++-
+ src/semantic_check.c            |  63 ++++++++++++++--
+ tests/p2557/integers.py         | 130 ++++++++++++++++++++++++++++++++
+ 10 files changed, 324 insertions(+), 43 deletions(-)
+ create mode 100644 tests/p2557/integers.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6610682..dddbab1 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3016,6 +3016,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2557_compare.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/compare.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2557_integers.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/integers.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2557_messages.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/messages.py"
+         "$<TARGET_FILE:newlangc>")
+@@ -3566,6 +3569,7 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2531_call_c.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2557_packed.integration PROPERTIES TIMEOUT 300 PROCESSORS 2)
+     set_tests_properties(p2557_compare.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
++    set_tests_properties(p2557_integers.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2557_messages.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
+diff --git a/include/newlang/checked.h b/include/newlang/checked.h
+index 15705eb..8db2788 100644
+--- a/include/newlang/checked.h
++++ b/include/newlang/checked.h
+@@ -82,6 +82,7 @@ typedef enum {
+     NL_CHECKED_U16_LITERAL, /* exact fixed-width §6 scalar */
+     NL_CHECKED_INTEGER_LITERAL,
+     NL_CHECKED_INTEGER_BINARY,
++    NL_CHECKED_INTEGER_NEGATION, /* §5.3, modular */
+     /* §8.4 check mode. The initializer is the evaluated Bool; normal
+      * completion yields unit. This is neither Return nor an authority grant. */
+     NL_CHECKED_ASSERT,
+diff --git a/include/newlang/syntax.h b/include/newlang/syntax.h
+index c6c015e..87123db 100644
+--- a/include/newlang/syntax.h
++++ b/include/newlang/syntax.h
+@@ -70,7 +70,8 @@ typedef enum {
+     NL_SYNTAX_FIXED_ARRAY_TYPE,
+     NL_SYNTAX_FIXED_ARRAY_CONSTRUCTOR,
+     NL_SYNTAX_BOOL_LITERAL, /* §6.2, exact spelling in span */
+-    NL_SYNTAX_SHIFT,        /* §5.5 flat >>; data.equality atoms */
++    NL_SYNTAX_SHIFT,        /* §5.5 flat << or >>; data.equality atoms */
++    NL_SYNTAX_NEGATION,     /* §5.3 unary -; data.equality without a left */
+     NL_SYNTAX_FOREIGN_CALL  /* call union; no source spells this body */
+ } NLSyntaxKind;
+ 
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index dd6fc10..073c027 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2297,6 +2297,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedNodeView *const rhs = nl_checked_node_view(f, right);
+     const NLIntegerType *const integer =
+         copy_call_integer_type(f->context, node->type);
++    const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+     NLSemanticValueView a, b, result;
+     if (!plan->world_sealed || !integer || node->argument_count != 2 || !lhs ||
+         !rhs || left >= right || right >= id || rhs->next_argument ||
+@@ -2310,7 +2311,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+     bool known = false;
+     size_t bits = 0;
+     const NLIntegerEvaluation evaluation =
+-        nl_integer_shift_eval(integer, a, b, &known, &bits);
++        nl_integer_shift_eval(integer, op, a, b, &known, &bits);
+     if (evaluation == NL_INTEGER_FORBIDDEN)
+         return false;
+     if (evaluation != NL_INTEGER_PROVEN) {
+@@ -2318,9 +2319,8 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+             frame->function ? frame->function->body : NULL;
+         bool fits = nl_integer_unentered(a) || nl_integer_unentered(b) ||
+                     nl_integer_replay_unentered(f, id, body);
+-        if (!fits &&
+-            !nl_integer_replay_linear(f, id, body, integer, NL_INTEGER_SHR,
+-                                      left, right, &fits)) {
++        if (!fits && !nl_integer_replay_linear(f, id, body, integer, op, left,
++                                               right, &fits)) {
+             plan->range_oom = true;
+             return false;
+         }
+@@ -3571,9 +3571,29 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+                node->scalar_result.value <= nl_integer_mask(integer);
+     }
+     case NL_CHECKED_INTEGER_BINARY:
+-        return nl_integer_read_op(f->source, node->name) == NL_INTEGER_SHR
++        return nl_integer_shift(nl_integer_read_op(f->source, node->name))
+                    ? copy_call_integer_shift(plan, frame, id, depth)
+                    : copy_call_integer_binary(plan, frame, id, depth);
++    case NL_CHECKED_INTEGER_NEGATION: {
++        const NLIntegerType *const integer =
++            copy_call_integer_type(f->context, node->type);
++        const NLCheckedNodeView *const operand =
++            nl_checked_node_view(f, node->first_argument);
++        NLSemanticValueView value;
++        return plan->world_sealed && integer &&
++               integer->family == NL_INTEGER_MODULAR &&
++               node->argument_count == 1 && node->first_argument < id &&
++               operand && !operand->next_argument &&
++               operand->type == node->type &&
++               copy_call_expression(plan, frame, node->first_argument,
++                                    depth + 1) &&
++               copy_call_scalar_value(f, operand, &value) &&
++               node->has_scalar_result &&
++               node->scalar_result.type == node->type &&
++               node->scalar_result.known == value.scalar_known &&
++               node->scalar_result.value ==
++                   nl_integer_negated(integer, value.scalar_value);
++    }
+     case NL_CHECKED_U8_LITERAL:
+         return node->type == plan->u8 && node->has_scalar_result &&
+                node->scalar_result.known &&
+@@ -3718,6 +3738,7 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+                 fputs("(uintptr_t)", stream) >= 0) &&
+                copy_call_emit_value(stream, f, node->first_argument, depth);
+     if (node->kind == NL_CHECKED_INTEGER_BINARY ||
++        node->kind == NL_CHECKED_INTEGER_NEGATION ||
+         nl_if_field_scalar_operation(node->kind))
+         return fprintf(stream, "nl_binary_%zu", id) >= 0;
+     return v1_emit_scalar(stream, node);
+@@ -4311,7 +4332,7 @@ static bool copy_call_emit_integer_binary(FILE *stream,
+     const NLIntegerType *integer =
+         copy_call_integer_type(f->context, lhs->type);
+     const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+-    const bool shift = op == NL_INTEGER_SHR;
++    const bool shift = nl_integer_shift(op);
+     const NLCheckedNodeId actuals[] = {left, right};
+     for (size_t i = 0; i < 2; ++i)
+         if (!copy_call_emit_expression(stream, f, actuals[i], depth, plan) ||
+@@ -4927,6 +4948,16 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+                    : copy_call_emit_match(stream, f, id, depth, plan);
+     if (kind == NL_CHECKED_INTEGER_BINARY)
+         return copy_call_emit_integer_binary(stream, f, id, depth, plan);
++    if (kind == NL_CHECKED_INTEGER_NEGATION)
++        return copy_call_emit_expression(stream, f, node->first_argument, depth,
++                                         plan) &&
++               v0_indent(stream, depth) && fputs("const ", stream) >= 0 &&
++               copy_call_emit_type(stream, f->context, node->type) &&
++               fprintf(stream, " nl_binary_%zu = (", id) >= 0 &&
++               copy_call_emit_type(stream, f->context, node->type) &&
++               fputs(")(UINTMAX_C(0) - (uintmax_t)", stream) >= 0 &&
++               copy_call_emit_value(stream, f, node->first_argument, depth) &&
++               fputs(");\n", stream) >= 0;
+     if (nl_if_field_scalar_operation(kind))
+         return copy_call_emit_binary(stream, f, id, depth, plan);
+     return true;
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 6a672e6..0889525 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -194,6 +194,7 @@ static bool integer_operation(NLCheckedKind kind)
+     case NL_CHECKED_U8_LITERAL:
+     case NL_CHECKED_U16_LITERAL:
+     case NL_CHECKED_INTEGER_BINARY:
++    case NL_CHECKED_INTEGER_NEGATION:
+     case NL_CHECKED_USIZE_ADDITION:
+     case NL_CHECKED_USIZE_SUBTRACTION:
+     case NL_CHECKED_USIZE_MULTIPLICATION:
+@@ -1639,7 +1640,7 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+                                    const NLIntegerType *type)
+ {
+     const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
+-    if (!nl_integer_arithmetic(op) && op != NL_INTEGER_SHR)
++    if (!nl_integer_arithmetic(op) && !nl_integer_shift(op))
+         return NL_INTEGER_INVALID;
+     if (node->kind == NL_CHECKED_INTEGER_BINARY)
+         return op;
+@@ -2166,10 +2167,10 @@ static bool expression_range(ExpressionRangeWalk *walk,
+     NLCheckedUsizeOperands operands;
+     if (op != NL_INTEGER_INVALID && depth < NL_SEMANTIC_MAX_DEPTH &&
+         !nl_integer_range_empty(*range) && left &&
+-        (op == NL_INTEGER_SHR ||
++        (nl_integer_shift(op) ||
+          nl_checked_usize_operands(f, id, node, node->type, &operands))) {
+         const NLIntegerType *const right_type =
+-            op == NL_INTEGER_SHR ? nl_integer_kind(NL_TYPE_USIZE) : type;
++            nl_integer_shift(op) ? nl_integer_kind(NL_TYPE_USIZE) : type;
+         NLIntegerRange lhs = nl_integer_type_range(type), derived;
+         NLIntegerRange rhs = nl_integer_type_range(right_type);
+         if (!expression_range(walk, f, node->first_argument, type, depth + 1,
+@@ -2177,8 +2178,8 @@ static bool expression_range(ExpressionRangeWalk *walk,
+             !expression_range(walk, f, left->next_argument, right_type,
+                               depth + 1, specialize, &rhs))
+             return false;
+-        if (op == NL_INTEGER_SHR
+-                ? nl_integer_shift_range(type, lhs, rhs, &derived)
++        if (nl_integer_shift(op)
++                ? nl_integer_shift_range(type, op, lhs, rhs, &derived)
+                 : nl_integer_range_result(type, op, lhs, rhs, &derived))
+             *range = nl_integer_range_intersect(*range, derived);
+     }
+@@ -3188,14 +3189,14 @@ bool nl_integer_linear_arithmetic(const NLCheckedFragment *f,
+     const bool divides = nl_integer_divrem(op) && type->kind == NL_TYPE_USIZE;
+     *fits = false;
+     if (type->family != NL_INTEGER_UNSIGNED ||
+-        (!divides && op != NL_INTEGER_SHR &&
++        (!divides && !nl_integer_shift(op) &&
+          !nl_integer_bounded_arithmetic(op)))
+         return true;
+     LinearGoal goal = {.fragment = f, .world = world};
+     if (divides) {
+         goal.subtracted = right;
+         goal.constant = 1;
+-    } else if (op == NL_INTEGER_SHR) {
++    } else if (nl_integer_shift(op)) {
+         goal.added = right;
+         goal.constant = 1 - (NLWide)type->bits;
+     } else if (op == NL_INTEGER_SUB) {
+@@ -3464,7 +3465,7 @@ static const NLIntegerType *conversion_type(const NLSemanticContext *c,
+     NLSemanticTypeView type;
+     const NLIntegerType *integer =
+         nl_semantic_type_view(c, id, &type) ? nl_integer_kind(type.kind) : NULL;
+-    return nl_integer_conversion_type(integer) ? integer : NULL;
++    return nl_integer_representation(integer) ? integer : NULL;
+ }
+ 
+ bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
+@@ -3476,8 +3477,8 @@ bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
+     const NLCheckedNodeView *arg =
+         nl_checked_node_view(f, node->first_argument);
+     const NLIntegerType *target = conversion_type(c, node->type);
+-    return arg && arg->type != node->type && conversion_type(c, arg->type) &&
+-           target &&
++    return arg && arg->type != node->type &&
++           nl_integer_conversion_pair(conversion_type(c, arg->type), target) &&
+            (node->name.start_byte == node->name.end_byte ||
+             nl_integer_type_name(f->source, node->name) == target);
+ }
+diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
+index 033a40c..41fd71f 100644
+--- a/src/ordinary_control_internal.h
++++ b/src/ordinary_control_internal.h
+@@ -151,7 +151,8 @@ static inline NLCheckStatus nl_control_profile_tree(
+             node->kind == NL_CHECKED_FIXED_ARRAY_CONSTRUCTOR ||
+             node->kind == NL_CHECKED_BOOL_LITERAL ||
+             node->kind == NL_CHECKED_INTEGER_LITERAL ||
+-            node->kind == NL_CHECKED_INTEGER_BINARY;
++            node->kind == NL_CHECKED_INTEGER_BINARY ||
++            node->kind == NL_CHECKED_INTEGER_NEGATION;
+         profile->product_value |=
+             nl_ordinary_copy_product_type(world, node->type);
+         profile->result_value |=
+diff --git a/src/ordinary_integer_internal.h b/src/ordinary_integer_internal.h
+index af935c6..56a124d 100644
+--- a/src/ordinary_integer_internal.h
++++ b/src/ordinary_integer_internal.h
+@@ -123,11 +123,13 @@ typedef enum {
+     NL_INTEGER_MUL,
+     NL_INTEGER_DIV,
+     NL_INTEGER_REM,
+-    NL_INTEGER_SHR
++    NL_INTEGER_SHR,
++    NL_INTEGER_SHL
+ } NLIntegerOp;
+ 
+-static const char *const nl_integer_operators[] = {
+-    NULL, "==", "!=", "<", "<=", ">", ">=", "+", "-", "*", "/", "%", ">>"};
++static const char *const nl_integer_operators[] = {NULL, "==", "!=", "<", "<=",
++                                                   ">",  ">=", "+",  "-", "*",
++                                                   "/",  "%",  ">>", "<<"};
+ 
+ static inline NLIntegerOp nl_integer_read_op(const NLSource *source,
+                                              NLSourceSpan span)
+@@ -158,6 +160,11 @@ static inline bool nl_integer_arithmetic(NLIntegerOp op)
+     return op >= NL_INTEGER_ADD && op <= NL_INTEGER_REM;
+ }
+ 
++static inline bool nl_integer_shift(NLIntegerOp op)
++{
++    return op == NL_INTEGER_SHR || op == NL_INTEGER_SHL;
++}
++
+ static inline bool nl_integer_bounded_arithmetic(NLIntegerOp op)
+ {
+     return op >= NL_INTEGER_ADD && op <= NL_INTEGER_MUL;
+@@ -204,10 +211,16 @@ static inline NLIntegerRange nl_integer_type_range(const NLIntegerType *type)
+     return (NLIntegerRange){0, nl_integer_mask(type)};
+ }
+ 
+-static inline bool nl_integer_conversion_type(const NLIntegerType *type)
++/* Only a usize converts to a modular integer and back (sections 5.6, E3). */
++static inline bool nl_integer_conversion_pair(const NLIntegerType *source,
++                                              const NLIntegerType *target)
+ {
+-    return nl_integer_representation(type) &&
+-           type->family != NL_INTEGER_MODULAR;
++    return nl_integer_representation(source) &&
++           nl_integer_representation(target) &&
++           (source->family != NL_INTEGER_MODULAR ||
++            target->kind == NL_TYPE_USIZE) &&
++           (target->family != NL_INTEGER_MODULAR ||
++            source->kind == NL_TYPE_USIZE);
+ }
+ 
+ static inline bool nl_integer_conversion_fits(const NLIntegerType *source,
+@@ -363,11 +376,18 @@ static inline NLIntegerEvaluation nl_integer_eval(const NLIntegerType *type,
+     return NL_INTEGER_PROVEN;
+ }
+ 
++static inline size_t nl_integer_negated(const NLIntegerType *type, size_t bits)
++{
++    return (size_t)((UINT64_C(0) - bits) & nl_integer_mask(type));
++}
++
+ /* The count is a usize. It is not converted to the type of the operand, so
+- * it has no place in the same-type evaluation above. */
++ * it has no place in the same-type evaluation above. A left shift discards the
++ * bits above the width. */
+ static inline NLIntegerEvaluation
+-nl_integer_shift_eval(const NLIntegerType *type, NLSemanticValueView value,
+-                      NLSemanticValueView count, bool *known, size_t *bits)
++nl_integer_shift_eval(const NLIntegerType *type, NLIntegerOp op,
++                      NLSemanticValueView value, NLSemanticValueView count,
++                      bool *known, size_t *bits)
+ {
+     if (!nl_integer_representation(type) ||
+         type->family != NL_INTEGER_UNSIGNED || type->kind == NL_TYPE_USIZE)
+@@ -378,7 +398,9 @@ nl_integer_shift_eval(const NLIntegerType *type, NLSemanticValueView value,
+     if (!count.scalar_known)
+         return NL_INTEGER_UNPROVEN;
+     *known = value.scalar_known;
+-    *bits = value.scalar_value >> count.scalar_value;
++    *bits = op == NL_INTEGER_SHR ? value.scalar_value >> count.scalar_value
++                                 : (value.scalar_value << count.scalar_value) &
++                                       nl_integer_mask(type);
+     return NL_INTEGER_PROVEN;
+ }
+ 
+@@ -438,9 +460,10 @@ static inline bool nl_integer_range_result(const NLIntegerType *type,
+     return true;
+ }
+ 
+-/* A larger count never gives a larger result. */
++/* A larger count never gives a larger result to the right, nor a smaller one
++ * to the left where no value loses a bit. */
+ static inline bool nl_integer_shift_range(const NLIntegerType *type,
+-                                          NLIntegerRange value,
++                                          NLIntegerOp op, NLIntegerRange value,
+                                           NLIntegerRange count,
+                                           NLIntegerRange *result)
+ {
+@@ -449,7 +472,14 @@ static inline bool nl_integer_shift_range(const NLIntegerType *type,
+         return false;
+     const uint64_t most =
+         count.upper < type->bits ? count.upper : type->bits - 1;
+-    *result = (NLIntegerRange){value.lower >> most, value.upper >> count.lower};
++    if (op == NL_INTEGER_SHR)
++        *result =
++            (NLIntegerRange){value.lower >> most, value.upper >> count.lower};
++    else if (value.upper <= nl_integer_mask(type) >> most)
++        *result =
++            (NLIntegerRange){value.lower << count.lower, value.upper << most};
++    else
++        return false;
+     return true;
+ }
+ 
+diff --git a/src/parser.c b/src/parser.c
+index 5c23b8a..dd77125 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -1307,6 +1307,15 @@ static NLSyntaxNode *nominal_type_list(NLParser *parser, bool formals)
+     return head;
+ }
+ 
++/* Whether the sign at the token negates an expression, not a literal. */
++static bool negated_operand(NLParser *parser)
++{
++    NLParser ahead = *parser;
++    consume(&ahead);
++    return peek(&ahead) && (ahead.token.kind == NL_TOKEN_WORD ||
++                            punct(&ahead, '{') || punct(&ahead, '-'));
++}
++
+ static NLSyntaxNode *source_primary(NLParser *parser)
+ {
+     if (!enter(parser))
+@@ -1631,7 +1640,8 @@ ordinary_name:
+         /* A typed decimal is one literal, including a signed payload.
+          * Ordinary argument expressions still use the call/conversion path. */
+         if (integer && peek(parser) &&
+-            (parser->token.kind == NL_TOKEN_DIGITS || punct(parser, '-'))) {
++            (parser->token.kind == NL_TOKEN_DIGITS ||
++             (punct(parser, '-') && !negated_operand(parser)))) {
+             const bool negative = punct(parser, '-');
+             if (negative)
+                 consume(parser);
+@@ -1737,12 +1747,35 @@ done:
+     return parser->status == NL_PARSE_OK ? result : NULL;
+ }
+ 
++/* A minus sign before a primary. Its operand can be another one. */
++static NLSyntaxNode *source_term(NLParser *parser)
++{
++    if (!punct(parser, '-'))
++        return source_primary(parser);
++    const NLSourceSpan sign = parser->token.span;
++    consume(parser);
++    if (!enter(parser))
++        return NULL;
++    NLSyntaxNode *const operand = source_term(parser);
++    --parser->depth;
++    NLSyntaxNode *const result =
++        operand
++            ? node(parser, NL_SYNTAX_NEGATION,
++                   (NLSourceSpan){sign.start_byte, operand->view.span.end_byte})
++            : NULL;
++    if (result != NULL) {
++        result->view.data.equality.right = operand;
++        result->view.data.equality.operator_span = sign;
++    }
++    return result;
++}
++
+ /* Operands are ordinary expressions in their respective source positions.
+  * The selected infix spelling still has one operator at each syntactic level.
+  */
+ static NLSyntaxNode *source_single_operator(NLParser *parser)
+ {
+-    NLSyntaxNode *left = source_primary(parser);
++    NLSyntaxNode *left = source_term(parser);
+     if (left == NULL || !flat_operator(parser))
+         return left;
+     const bool equality = punct(parser, '=');
+@@ -1759,7 +1792,8 @@ static NLSyntaxNode *source_single_operator(NLParser *parser)
+     const bool suffix = (equality || inequality || less || greater) &&
+                         punct(parser, '=') &&
+                         parser->token.span.start_byte == first.end_byte;
+-    const bool shift = greater && !suffix && punct(parser, '>') &&
++    const bool shift = (greater || less) && !suffix &&
++                       punct(parser, greater ? '>' : '<') &&
+                        parser->token.span.start_byte == first.end_byte;
+     if ((equality || inequality) && !suffix) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, first,
+@@ -1774,7 +1808,7 @@ static NLSyntaxNode *source_single_operator(NLParser *parser)
+     if (suffix || shift)
+         consume(parser);
+     const bool ordering = (greater && !shift) || (less && suffix);
+-    NLSyntaxNode *right = source_primary(parser);
++    NLSyntaxNode *right = source_term(parser);
+     if (right == NULL)
+         return NULL;
+     if (flat_operator(parser)) {
+@@ -1827,6 +1861,7 @@ static bool logical_term(NLParser *parser, const NLSyntaxNode *term)
+     case NL_SYNTAX_USIZE_DIVISION:
+     case NL_SYNTAX_USIZE_REMAINDER:
+     case NL_SYNTAX_SHIFT:
++    case NL_SYNTAX_NEGATION:
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, term->view.span,
+              "LOGICAL-OPERAND-SYNTAX",
+              "a logical item must be a single comparison or a Bool primary");
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 0ae7f70..3d90f89 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -3487,7 +3487,14 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+              "explicit conversion requires distinct integer types");
+         return 0;
+     }
+-    if (!nl_integer_conversion_type(source) ||
++    if (nl_integer_representation(source) &&
++        !nl_integer_conversion_pair(source, target)) {
++        fail(check, NL_CHECK_SEMANTIC_ERROR, call->span,
++             "NUMERIC-CONVERSION-TYPE",
++             "a modular integer converts only from a usize and to a usize");
++        return 0;
++    }
++    if (!nl_integer_conversion_pair(source, target) ||
+         !nl_integer_operand_bits_fit(source, input)) {
+         fail(check, NL_CHECK_SEMANTIC_ERROR, call->span,
+              "NUMERIC-CONVERSION-TYPE", "expected an ordinary integer operand");
+@@ -4314,7 +4321,7 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+         }
+         if ((to_address || to_coordinate) && local_address_context(check))
+             return local_address(check, syntax, to_address);
+-        if (nl_integer_conversion_type(integer))
++        if (nl_integer_representation(integer))
+             return ordinary_integer_conversion(check, syntax, integer);
+         fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->data.call.callee,
+              "P3-UNKNOWN-CALLEE", "unknown semantic callee");
+@@ -5555,6 +5562,7 @@ static NLCheckedNodeId integer_binary(Check *check, const NLSyntaxView *syntax,
+ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
+ {
+     const NLSourceSpan operator= syntax->data.equality.operator_span;
++    const NLIntegerOp op = nl_integer_read_op(check->source, operator);
+     const NLCheckedNodeId left = expression(check, syntax->data.equality.left);
+     const NLCheckedNodeId right =
+         left ? expression(check, syntax->data.equality.right) : 0;
+@@ -5584,13 +5592,13 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
+     bool known = false;
+     size_t bits = 0;
+     const NLIntegerEvaluation result =
+-        nl_integer_shift_eval(type, a, b, &known, &bits);
++        nl_integer_shift_eval(type, op, a, b, &known, &bits);
+     if (result != NL_INTEGER_PROVEN) {
+         bool fits = nl_integer_unentered(a) || nl_integer_unentered(b) ||
+                     logical_right_not_evaluated(check);
+-        if (!fits && !nl_integer_linear_arithmetic(
+-                         check->artifact, c, type, NL_INTEGER_SHR, left, right,
+-                         checked_path(check), &fits)) {
++        if (!fits &&
++            !nl_integer_linear_arithmetic(check->artifact, c, type, op, left,
++                                          right, checked_path(check), &fits)) {
+             (void)host(check, NL_CHECK_OUT_OF_MEMORY, syntax->span);
+             return 0;
+         }
+@@ -5610,6 +5618,43 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
+                                  bits);
+ }
+ 
++/* Section 5.3: zero minus the operand, modulo the width. */
++static NLCheckedNodeId integer_negation(Check *check,
++                                        const NLSyntaxView *syntax)
++{
++    const NLSourceSpan operator= syntax->data.equality.operator_span;
++    const NLCheckedNodeId id = expression(check, syntax->data.equality.right);
++    if (!id || check->terminated)
++        return id;
++    const NLValueId operand = one_result(check, id);
++    if (!operand)
++        return 0;
++    const NLSemanticContext *const c = check->context;
++    const NLSemanticValueView value = c->values[operand - 1];
++    const NLIntegerType *const type = checked_integer(c, value.type);
++    if (!type || type->family != NL_INTEGER_MODULAR) {
++        fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, operator,
++             "P5-EXPECTED-EXPRESSION",
++             "unary - takes an m8, m16, m32 or m64; subtract from zero for "
++             "another integer type");
++        return 0;
++    }
++    if (value.dependencies != NL_DEPENDENCY_FREE ||
++        value.value_dependency_count) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, operator,
++             "INTEGER-DEPENDENCY-PRECISION",
++             "integer operands need dependency-free values");
++        return 0;
++    }
++    const NLCheckedNodeId result = local_scalar_result(
++        check, syntax->span, id, 0, NL_CHECKED_INTEGER_NEGATION,
++        (NLScalarValue){value.type, value.scalar_known,
++                        nl_integer_negated(type, value.scalar_value)});
++    if (result)
++        view(check, result)->name = operator;
++    return result;
++}
++
+ /* Numeric comparison never proves root identity or memory access. Unknown
+  * dependency-free operands produce an ordinary unknown Bool; dependent
+  * operands still require a richer dependency representation. */
+@@ -7079,7 +7124,7 @@ static NLCheckedNodeId evaluated_expression(Check *check,
+         node->kind != NL_SYNTAX_USIZE_MULTIPLICATION &&
+         node->kind != NL_SYNTAX_USIZE_DIVISION &&
+         node->kind != NL_SYNTAX_USIZE_REMAINDER &&
+-        node->kind != NL_SYNTAX_SHIFT &&
++        node->kind != NL_SYNTAX_SHIFT && node->kind != NL_SYNTAX_NEGATION &&
+         node->kind != NL_SYNTAX_ARRAY4_CONSTRUCTOR &&
+         node->kind != NL_SYNTAX_FIXED_ARRAY_CONSTRUCTOR &&
+         node->kind != NL_SYNTAX_AGGREGATE &&
+@@ -7131,6 +7176,8 @@ static NLCheckedNodeId evaluated_expression(Check *check,
+         result = usize_arithmetic(check, syntax);
+     } else if (node->kind == NL_SYNTAX_SHIFT) {
+         result = integer_shift(check, node);
++    } else if (node->kind == NL_SYNTAX_NEGATION) {
++        result = integer_negation(check, node);
+     } else if (node->kind == NL_SYNTAX_U8_LITERAL ||
+                node->kind == NL_SYNTAX_U16_LITERAL ||
+                node->kind == NL_SYNTAX_INTEGER_LITERAL ||
+@@ -20667,7 +20714,7 @@ check_fragment_by(LoopRoutes *routes, Paths *paths, NLSemanticContext *context,
+          root->kind != NL_SYNTAX_USIZE_MULTIPLICATION &&
+          root->kind != NL_SYNTAX_USIZE_DIVISION &&
+          root->kind != NL_SYNTAX_USIZE_REMAINDER &&
+-         root->kind != NL_SYNTAX_SHIFT &&
++         root->kind != NL_SYNTAX_SHIFT && root->kind != NL_SYNTAX_NEGATION &&
+          root->kind != NL_SYNTAX_LOCAL_READ_LOAN &&
+          root->kind != NL_SYNTAX_LOCAL_WRITE_LOAN &&
+          root->kind != NL_SYNTAX_ALLOCATED_TRY &&
+diff --git a/tests/p2557/integers.py b/tests/p2557/integers.py
+new file mode 100644
+index 0000000..ab897d6
+--- /dev/null
++++ b/tests/p2557/integers.py
+@@ -0,0 +1,130 @@
++"""The left shift, the modular minus sign, and conversions between usize and mN (#2557, R4, R5 and R9).
++
++usage: integers.py NEWLANGC CC SANITIZER
++
++Python computes every result. Each operation runs with a value that CHECK knows and with one it does not."""
++import subprocess
++import sys
++import tempfile
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++newlangc, cc, sanitizer = sys.argv[1:4]
++WIDTH = {"8": 8, "16": 16, "32": 32, "64": 64}
++SHIFT, RANGE, TYPE = "INTEGER-SHIFT-PRECISION", "INTEGER-SHIFT-RANGE", "INTEGER-SHIFT-TYPE"
++NEGATION, CONVERSION = "P5-EXPECTED-EXPRESSION", "NUMERIC-CONVERSION-TYPE"
++FITS, OUTSIDE, ADD = "NUMERIC-CONVERSION-PRECISION", "NUMERIC-CONVERSION-RANGE", "INTEGER-ARITHMETIC-PRECISION"
++failures = []
++
++
++def values(bits):
++    top = (1 << bits) - 1
++    return sorted({0, 1, 2, 3, top // 3, top >> 1, (top >> 1) + 1, top - 1, top})
++
++
++def runs(name, functions, results):
++    """Each result is an expression, its type and its value."""
++    for start in range(0, len(results), 40):
++        some = results[start:start + 40]
++        for wrong in (None, len(some) // 2):
++            lines = [f"let r{i} = {e}; assert(r{i} == {t}({v ^ 1 if i == wrong else v}));" for i, (e, t, v) in enumerate(some)]
++            with tempfile.TemporaryDirectory() as directory:
++                root = Path(directory)
++                (root / "a.nl").write_text(functions + "fn main() -> unit {\n" + "\n".join(lines) + "\nunit }\n")
++                done = subprocess.run([newlangc, str(root / "a.nl")], capture_output=True, text=True, timeout=120)
++                if done.returncode:
++                    # CHECK knows a result that is always wrong.
++                    if wrong is None or "ASSERT" not in done.stderr:
++                        failures.append(f"{name}: {done.stderr[:300]}")
++                    continue
++                (root / "a.c").write_text(done.stdout)
++                flags = [] if sanitizer in ("none", "") else [f"-fsanitize={sanitizer}"]
++                built = subprocess.run([cc, "-std=c17", "-O1", "-Wall", "-Wno-unused", *flags, "-o", str(root / "a"),
++                                        str(root / "a.c")], capture_output=True, text=True, timeout=120)
++                ended = built.returncode or subprocess.run([str(root / "a")], capture_output=True, timeout=60).returncode
++                if bool(ended) != (wrong is not None) or built.stderr:
++                    failures.append(f"{name}: C ended with {ended}: {built.stderr[:300]}")
++
++
++def refused(job):
++    text, code = job
++    with tempfile.TemporaryDirectory() as directory:
++        path = Path(directory) / "a.nl"
++        path.write_text(text + "\nfn main() -> unit { unit }\n")
++        done = subprocess.run([newlangc, "--check", str(path)], capture_output=True, text=True, timeout=120)
++        if code is None and done.returncode or code and (done.returncode != 3 or f"[{code}]" not in done.stderr):
++            failures.append(f"{text}: {code}: {done.returncode} {done.stderr[:200]}")
++
++
++def shifts(suffix):
++    bits, kind = WIDTH[suffix], "u" + suffix
++    mask = (1 << bits) - 1
++    body = (f"fn left(a: {kind}, n: usize) -> {kind} {{ if (n < usize({bits})) {{ a << n }} else {{ {kind}(77) }} }}\n"
++            f"fn both(a: {kind}, n: usize) -> {kind} {{ if (n < usize({bits})) {{ let b = a << n; b >> n }} "
++            f"else {{ {kind}(77) }} }}\n")
++    counts = sorted({0, 1, bits // 2, bits - 1})
++    runs(f"shift {kind}", body,
++         [r for a in values(bits) for n in counts
++          for r in ((f"{kind}({a}) << usize({n})", kind, a << n & mask), (f"left({kind}({a}), usize({n}))", kind, a << n & mask),
++                    (f"both({kind}({a}), usize({n}))", kind, (a << n & mask) >> n))]
++         + [(f"left({kind}(1), usize({bits}))", kind, 77)])
++
++
++def modular(suffix):
++    bits, kind = WIDTH[suffix], "m" + suffix
++    mask = (1 << bits) - 1
++    limit = f"if (a <= usize({mask})) {{ {kind}(a) }} else {{ {kind}(77) }}"
++    body = (f"fn minus(a: {kind}) -> {kind} {{ -a }}\n"
++            f"fn mixed(a: {kind}, b: {kind}) -> {kind} {{ let c = -a * -b; -{{ c - -a }} }}\n"
++            f"fn number(a: {kind}) -> usize {{ usize(-a) }}\n"
++            f"fn from(a: usize) -> {kind} {{ {kind + '(a)' if bits == 64 else limit} }}\n"
++            f"fn around(a: {kind}) -> {kind} {{ {kind}(usize(a)) }}\n")
++    some = values(bits)
++    runs(f"modular {kind}", body,
++         [r for a in some for r in (
++             (f"-{kind}({a})", kind, -a & mask), (f"minus({kind}({a}))", kind, -a & mask),
++             (f"--{kind}({a})", kind, a), (f"number({kind}({a}))", "usize", -a & mask),
++             (f"usize({kind}({a}))", "usize", a), (f"{kind}(usize({a}))", kind, a),
++             (f"from(usize({a}))", kind, a), (f"around({kind}({a}))", kind, a),
++             (f"mixed({kind}({a}), {kind}(5))", kind, -(a * 5 + a) & mask))])
++
++
++def edges():
++    for suffix, bits in WIDTH.items():
++        u, m, i, top = "u" + suffix, "m" + suffix, "i" + suffix, (1 << bits) - 1
++        yield f"fn f(a: {u}, n: usize) -> {u} {{ a << n }}", SHIFT
++        yield f"fn f(a: {u}, n: usize) -> {u} {{ if (n <= usize({bits})) {{ a << n }} else {{ a }} }}", SHIFT
++        yield f"fn f(a: {u}) -> {u} {{ a << usize({bits}) }}", RANGE
++        yield f"fn f(a: {u}) -> {u} {{ a << {u}(1) }}", TYPE
++        for other in (m, i):
++            yield f"fn f(a: {other}) -> {other} {{ a << usize(1) }}", TYPE
++        # The bound of the operand gives the bound of a result that loses no bit.
++        sure = f"fn f(a: {u}) -> {u} {{ if (a <= {u}({top >> 3})) {{ let b = a << usize(3); b + {u}(MORE) }} else {{ a }} }}"
++        yield sure.replace("MORE", "7"), None
++        yield sure.replace("MORE", "8"), ADD
++        yield sure.replace(f"{top >> 3}", f"{(top >> 3) + 1}").replace("MORE", "1"), ADD
++        for other in (u, i):
++            yield f"fn f(a: {other}) -> {other} {{ -a }}", NEGATION
++            yield f"fn f(a: {other}) -> {m} {{ {m}(a) }}", CONVERSION
++            yield f"fn f(a: {m}) -> {other} {{ {other}(a) }}", CONVERSION
++        yield f"fn f(a: {m}) -> {m} {{ a << usize(1) }}", TYPE
++        if bits < 64:
++            yield f"fn f(a: usize) -> {m} {{ {m}(a) }}", FITS
++            yield f"fn f(a: usize) -> {m} {{ if (a <= usize({top + 1})) {{ {m}(a) }} else {{ {m}(0) }} }}", FITS
++            yield f"fn f() -> {m} {{ {m}(usize({top + 1})) }}", OUTSIDE
++            yield f"fn f(a: {m}, b: u64) -> u64 {{ let n = u64(usize(a)); if (b <= u64({(1 << 64) - 1 - top})) {{ b + n }} else {{ n }} }}", None
++            yield f"fn f(a: {m}, b: u64) -> u64 {{ let n = u64(usize(a)); if (b <= u64({(1 << 64) - top})) {{ b + n }} else {{ n }} }}", ADD
++    yield "fn f(a: usize) -> usize { a << usize(1) }", TYPE
++    yield "fn f(a: usize) -> usize { -a }", NEGATION
++    yield "fn f(a: bool) -> bool { -a }", NEGATION
++    yield "fn f(a: m8) -> m16 { m16(a) }", CONVERSION
++    yield "fn f(a: m8) -> i32 { let b = i32(-a); b }", CONVERSION
++
++
++with ThreadPoolExecutor() as pool:
++    for job in [pool.submit(f, s) for s in WIDTH for f in (shifts, modular)]:
++        job.result()
++    count = len(list(pool.map(refused, edges())))
++print(*failures[:20], sep="\n")
++print(f"{count} edges, {len(failures)} failures")
++sys.exit(bool(failures))
+-- 
+2.43.0
+

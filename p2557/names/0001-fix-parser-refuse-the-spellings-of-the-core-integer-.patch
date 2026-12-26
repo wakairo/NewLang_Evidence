@@ -1,0 +1,138 @@
+From 1063d317f6b936e4f50db5c62628f2e91f80bf61 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:59:37 +0000
+Subject: [PATCH] fix(parser): refuse the spellings of the core integer types
+ as names (#2557)
+
+Section 21.8 reserves them. A field and a variant keep their own namespace.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
+---
+ CMakeLists.txt       |  4 ++++
+ src/ordinary_name.h  | 10 ++++++++
+ tests/p2557/names.py | 55 ++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 69 insertions(+)
+ create mode 100644 tests/p2557/names.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index dddbab1..d7cad01 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3022,6 +3022,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2557_messages.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/messages.py"
+         "$<TARGET_FILE:newlangc>")
++    add_test(NAME p2557_names.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/names.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2545_linear_memory.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2545/run.py"
+         "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -3571,6 +3574,7 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2557_compare.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2557_integers.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2557_messages.integration PROPERTIES TIMEOUT 180)
++    set_tests_properties(p2557_names.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
+     set_tests_properties(p2543_old_value.integration PROPERTIES TIMEOUT 240)
+diff --git a/src/ordinary_name.h b/src/ordinary_name.h
+index e313bbb..40b5f4a 100644
+--- a/src/ordinary_name.h
++++ b/src/ordinary_name.h
+@@ -10,6 +10,7 @@ typedef enum {
+     NL_NAME_ADMISSIBLE,
+     NL_NAME_CORE_UNIT,
+     NL_NAME_CORE_BOOL,
++    NL_NAME_CORE_NUMBER,
+     NL_NAME_RESERVED_STRUCTURAL
+ } NLOrdinaryNameClass;
+ 
+@@ -21,6 +22,12 @@ static inline NLOrdinaryNameClass nl_ordinary_name_class(const void *bytes,
+     if ((length == 4 && memcmp(bytes, "true", 4) == 0) ||
+         (length == 5 && memcmp(bytes, "false", 5) == 0))
+         return NL_NAME_CORE_BOOL;
++    static const char numbers[][6] = {"i8",  "i16", "i32",   "i64", "u8",
++                                      "u16", "u32", "u64",   "m8",  "m16",
++                                      "m32", "m64", "usize", "byte"};
++    for (size_t i = 0; i < sizeof(numbers) / sizeof(*numbers); ++i)
++        if (strlen(numbers[i]) == length && !memcmp(bytes, numbers[i], length))
++            return NL_NAME_CORE_NUMBER;
+     if ((length == 2 && memcmp(bytes, "fn", 2) == 0) ||
+         (length == 3 && memcmp(bytes, "let", 3) == 0) ||
+         (length == 6 && memcmp(bytes, "return", 6) == 0) ||
+@@ -47,6 +54,9 @@ static inline const char *nl_ordinary_name_message(NLOrdinaryNameClass kind)
+     if (kind == NL_NAME_CORE_BOOL)
+         return "true and false are core bool literal spellings and cannot be "
+                "ordinary lexical names";
++    if (kind == NL_NAME_CORE_NUMBER)
++        return "integer types and byte are core spellings and cannot be "
++               "ordinary lexical names";
+     return "structural spelling is reserved from the ordinary lexical "
+            "namespace";
+ }
+diff --git a/tests/p2557/names.py b/tests/p2557/names.py
+new file mode 100644
+index 0000000..9e14432
+--- /dev/null
++++ b/tests/p2557/names.py
+@@ -0,0 +1,55 @@
++"""The spellings of the core integer types and of byte are not ordinary names (#2557, A1; section 21.8).
++
++usage: names.py NEWLANGC
++
++A field and a variant have a namespace of their own and can keep the same spelling."""
++import subprocess
++import sys
++import tempfile
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++newlangc = sys.argv[1]
++MAIN = "fn main() -> unit { unit }\n"
++NAMES = "unit true false i8 i16 i32 i64 u8 u16 u32 u64 m8 m16 m32 m64 usize byte".split()
++PLACES = {
++    "function": "fn @() -> unit { unit }\n",
++    "parameter": "fn f(@: bool) -> unit { unit }\n",
++    "local": "fn f() -> unit { let @ = u32(1); unit }\n",
++    "loop parameter": "fn f() -> unit { loop (@ = u32(1)) { break unit; } }\n",
++    "read loan": "fn f() -> unit { let a = u32(1); loan_read(a) { |@| unit } }\n",
++    "write loan": "fn f() -> unit { let a = u32(1); loan_write(a) { |@| unit } }\n",
++    "payload": "fn f(a: Option<u32>) -> unit { match a { None => { unit }, Some(@) => { unit }, } }\n",
++    "struct": "struct @ { a: u32 }\n",
++    "sum": "sum @ { A(u32), B(u32) }\n",
++    "received field": "struct S { @: u32, b: u32 }\nfn f(s: S) -> unit { let S { @, b } = s; unit }\n",
++}
++LABELS = {
++    "field": "struct S { @: u32, b: u32 }\nfn f(s: S) -> u32 { s@@ }\nfn g(a: u32) -> S { S { @: a, b: a } }\n",
++    "variant": "sum S { @(u32), B(u32) }\nfn f(s: S) -> u32 { match s { @(a) => { a }, B(b) => { b }, } }\n"
++               "fn g(a: u32) -> S { S::@(a) }\n",
++}
++failures = []
++
++
++def run(job):
++    place, name, text, right = job
++    with tempfile.TemporaryDirectory() as directory:
++        path = Path(directory) / "a.nl"
++        path.write_text(text + MAIN)
++        done = subprocess.run([newlangc, "--check", str(path)], capture_output=True, text=True, timeout=120)
++    if done.returncode != (0 if right else 3) or not right and "[P10-RESERVED-NAME]" not in done.stderr:
++        failures.append(f"{place} {name}: {done.returncode} {done.stderr[:200]}")
++
++
++jobs = [(place, name, text.replace("@", name), False) for place, text in PLACES.items() for name in NAMES]
++jobs += [(place, name, text.replace("@", name).replace("s" + name * 2, "s@" + name), True)
++         for place, text in LABELS.items() for name in NAMES]
++# Any other spelling is an ordinary name, and one with a suffix too.
++jobs += [(place, name, text.replace("@", name), True) for place, text in PLACES.items() if place not in ("struct", "sum")
++         for name in ("u8x", "usizes", "u7", "bytes")]
++with ThreadPoolExecutor() as pool:
++    list(pool.map(run, jobs))
++print(*failures[:20], sep="\n")
++print(f"{len(jobs)} programs, {len(failures)} failures")
++sys.exit(bool(failures))
+-- 
+2.43.0
+

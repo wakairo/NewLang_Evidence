@@ -1,0 +1,491 @@
+From 1c1a935f3393c06b13483b4ce795c2220117ba4d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 26 Dec 2026 17:04:48 +0000
+Subject: [PATCH 2/5] fix(diagnostics): say which limit a program is over and
+ where a program starts (#2557)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
+---
+ CMakeLists.txt          |   4 ++
+ src/main.c              |  98 +++++++++++++++++++++----------
+ src/parser.c            |   2 +-
+ src/semantic_check.c    |  70 ++++++++++++++++++----
+ tests/p2557/messages.py | 125 ++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 256 insertions(+), 43 deletions(-)
+ create mode 100644 tests/p2557/messages.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ff57c6d..2929c2a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3013,6 +3013,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2557_packed.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/packed.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2557_messages.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/messages.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2545_linear_memory.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2545/run.py"
+         "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -3559,6 +3562,7 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2514_c_library.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2531_call_c.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2557_packed.integration PROPERTIES TIMEOUT 300 PROCESSORS 2)
++    set_tests_properties(p2557_messages.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
+     set_tests_properties(p2543_old_value.integration PROPERTIES TIMEOUT 240)
+diff --git a/src/main.c b/src/main.c
+index bcf7b16..503a0f7 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6686,6 +6686,41 @@ typedef struct {
+     NLCheckStatus status;   /* output: why CHECK or C17 refused the unit */
+ } UnitReading;
+ 
++/* An accepted unit that does not become C. A main with another result is one of
++ * its functions, and only not the entry of a program (section 31). */
++static int report_unsupported(const NLSource *source, const NLSyntaxTree *unit,
++                              const NLSemanticContext *context,
++                              const char *message, const char *path)
++{
++    const NLSyntaxView *const root =
++        nl_syntax_node_view(nl_syntax_tree_root(unit));
++    for (const NLSyntaxNode *n = root->data.function_unit.declarations; n;
++         n = nl_syntax_next_argument(n)) {
++        const NLSyntaxView *const declaration = nl_syntax_node_view(n);
++        if (declaration->kind != NL_SYNTAX_FUNCTION ||
++            !nl_array4_word(source, declaration->data.function.name, "main"))
++            continue;
++        for (size_t i = 0; i < context->function_count; ++i)
++            if (!strcmp(context->functions[i].name, "main") &&
++                context->functions[i].result !=
++                    nl_semantic_unit_type(context)) {
++                const NLCheckDiagnostic entry = {
++                    .diagnostic = {.severity = NL_DIAG_ERROR,
++                                   .category = "unsupported",
++                                   .code = "V1-BACKEND-UNSUPPORTED",
++                                   .message =
++                                       "a program starts at fn main() -> unit, "
++                                       "and this main returns another type"},
++                    .span = declaration->data.function.name};
++                return render_check_failure(source, &entry,
++                                            &(NLDiagnosticPath){0}) == 3
++                           ? 4
++                           : 1;
++            }
++    }
++    return report_error("V1-BACKEND-UNSUPPORTED", message, path, 4);
++}
++
+ static int compile_v0_reading(const char *path, bool check_only,
+                               const char *export_name, FILE *output,
+                               const ExportLibrary *library,
+@@ -6882,9 +6917,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+     if (needs_copy_emitter &&
+         (export_name || !root_view ||
+          root_view->type != nl_semantic_unit_type(context))) {
+-        result = report_error(
+-            "V1-BACKEND-UNSUPPORTED",
+-            "checked control needs the ordinary unit entry emitter", path, 4);
++        result = report_unsupported(
++            source, unit, context,
++            "checked control needs the ordinary unit entry emitter", path);
+         goto cleanup;
+     }
+ 
+@@ -6911,10 +6946,10 @@ static int compile_v0_reading(const char *path, bool check_only,
+                 report_error("NODE-C-RESOURCE",
+                              "qualified emission resource failure", path, 1);
+         } else {
+-            result = report_error("V1-BACKEND-UNSUPPORTED",
+-                                  "local author-premise evidence has no "
+-                                  "qualified C17 consumer",
+-                                  path, 4);
++            result = report_unsupported(source, unit, context,
++                                        "local author-premise evidence has no "
++                                        "qualified C17 consumer",
++                                        path);
+         }
+         free(qualified_c);
+         goto cleanup;
+@@ -6961,9 +6996,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+                                   "bounded mixed emission resource failure",
+                                   path, 1);
+         } else {
+-            result = report_error(
+-                "V1-BACKEND-UNSUPPORTED",
+-                "mixed H plus T has no dual-carrier C17 proof", path, 4);
++            result = report_unsupported(
++                source, unit, context,
++                "mixed H plus T has no dual-carrier C17 proof", path);
+         }
+         free(mixed_c);
+         goto cleanup;
+@@ -6988,21 +7023,23 @@ static int compile_v0_reading(const char *path, bool check_only,
+                 "NODE-C-RESOURCE",
+                 "ownership transport emission resource failure", path, 1);
+         else
+-            result = report_error(
+-                "V1-BACKEND-UNSUPPORTED",
++            result = report_unsupported(
++                source, unit, context,
+                 "checked ownership transport has no qualified C17 consumer",
+-                path, 4);
++                path);
+         free(transport_c);
+         goto cleanup;
+     }
+     if (!export_name && root_view &&
+         root_view->type == nl_semantic_core_type(context, NL_TYPE_USIZE)) {
+-        result = guarded_usize_emit(output, entry) && fflush(output) == 0
+-                     ? 0
+-                     : report_error("V1-BACKEND-UNSUPPORTED",
+-                                    "usize result has no authenticated guarded "
+-                                    "quantity C17 plan",
+-                                    path, ferror(output) ? 1 : 4);
++        result = guarded_usize_emit(output, entry) && fflush(output) == 0 ? 0
++                 : ferror(output)
++                     ? report_error("V0-C-OUTPUT", "failed to emit Checked-C",
++                                    path, 1)
++                     : report_unsupported(source, unit, context,
++                                          "usize result has no authenticated "
++                                          "guarded quantity C17 plan",
++                                          path);
+         goto cleanup;
+     }
+     V0Program program = {.unit = nl_semantic_unit_type(context),
+@@ -7120,9 +7157,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+     }
+     if (context->nominal_family && context->nominal_family->function) {
+         if (!nominal_c17_main(entry, root, &program)) {
+-            result =
+-                report_error("V1-BACKEND-UNSUPPORTED",
+-                             "nominal main has no qualified C17 body", path, 4);
++            result = report_unsupported(
++                source, unit, context, "nominal main has no qualified C17 body",
++                path);
+             goto cleanup;
+         }
+         goto emit;
+@@ -7222,18 +7259,19 @@ copy_call:
+                      : report_error("V0-C-OUTPUT", "failed to emit Checked-C",
+                                     path, 1);
+     } else {
+-        result = report_error("V1-BACKEND-UNSUPPORTED",
+-                              "accepted program uses a construct outside the "
+-                              "V0/V1 Checked-C spine",
+-                              path, 4);
++        result =
++            report_unsupported(source, unit, context,
++                               "accepted program uses a construct outside the "
++                               "V0/V1 Checked-C spine",
++                               path);
+     }
+     goto cleanup;
+ 
+ unsupported_contracts:
+-    result = report_error("V1-BACKEND-UNSUPPORTED",
+-                          "contracts=assume needs qualified ordinary C17 "
+-                          "assertion lowering",
+-                          path, 4);
++    result = report_unsupported(source, unit, context,
++                                "contracts=assume needs qualified ordinary C17 "
++                                "assertion lowering",
++                                path);
+     goto cleanup;
+ 
+ invalid_evidence:
+diff --git a/src/parser.c b/src/parser.c
+index 6eb702a..5c23b8a 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -160,7 +160,7 @@ static NLSyntaxNode *node(NLParser *parser, NLSyntaxKind kind,
+ {
+     if (parser->tree->node_count >= NL_PARSER_MAX_NODES) {
+         fail(parser, NL_PARSE_RESOURCE_LIMIT, span, "P2-NODE-LIMIT",
+-             "P2 implementation syntax node budget exceeded");
++             "the source has more than 4096 syntax nodes");
+         return NULL;
+     }
+     NLSyntaxNode *const result =
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d33b28f..0ae7f70 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -301,6 +301,36 @@ static void fail(Check *check, NLCheckStatus status, NLSourceSpan span,
+     check->diagnostic_path = (BodyDiagnosticPath){0};
+ }
+ 
++#define NUMBER_TEXT(number) #number
++#define LIMIT_TEXT(number) NUMBER_TEXT(number)
++
++/* Every table of the context has the same limit. */
++static const char *full_table(const NLSemanticContext *c)
++{
++    if (c->value_count == NL_SEMANTIC_MAX_ENTRIES)
++        return "one entry and all of its calls have more than " LIMIT_TEXT(
++            NL_SEMANTIC_MAX_ENTRIES) " values, and each call checks the body "
++                                     "of its function again; make the calls "
++                                     "in a loop, or make fewer of them";
++    if (c->binding_count == NL_SEMANTIC_MAX_ENTRIES ||
++        c->place_count == NL_SEMANTIC_MAX_ENTRIES)
++        return "one entry and all of its calls have more than " LIMIT_TEXT(
++            NL_SEMANTIC_MAX_ENTRIES) " names and places, and each call checks "
++                                     "the body of its function again; make "
++                                     "the calls in a loop, or make fewer of "
++                                     "them";
++    return "P3 implementation resource budget exceeded";
++}
++
++static const char many_fields[] = "a struct has more than " LIMIT_TEXT(
++    NL_SEMANTIC_MAX_FIELDS) " fields; put some of them into another struct";
++
++/* The program is not wrong. It is larger than this compiler accepts. */
++static void too_many(Check *check, NLSourceSpan span, const char *message)
++{
++    fail(check, NL_CHECK_RESOURCE_LIMIT, span, "P3-RESOURCE-LIMIT", message);
++}
++
+ static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
+ {
+     if (status == NL_CHECK_OK) {
+@@ -312,9 +342,8 @@ static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
+                                              : "P3-INTERNAL",
+          status == NL_CHECK_OUT_OF_MEMORY
+              ? "host allocation failed during semantic checking"
+-         : status == NL_CHECK_RESOURCE_LIMIT
+-             ? "P3 implementation resource budget exceeded"
+-             : "invalid semantic module state");
++         : status == NL_CHECK_RESOURCE_LIMIT ? full_table(check->context)
++                                             : "invalid semantic module state");
+     return false;
+ }
+ 
+@@ -9622,7 +9651,9 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     /* Save owned checked body evidence; no source expansion into caller nodes.
+      */
+     if (caller->artifact->body_count == NL_CHECKED_MAX_BODY_CALLS) {
+-        (void)host(&body, NL_CHECK_RESOURCE_LIMIT, (NLSourceSpan){0});
++        too_many(caller, view(caller, call_id)->span,
++                 "one body has more than 128 calls; move some of them to "
++                 "another function, or make them in a loop");
+         goto failure;
+     }
+     const size_t count = caller->artifact->body_count;
+@@ -10210,7 +10241,9 @@ static bool save_arm(Check *check, NLCheckedNodeId match,
+                      NLCheckedFragment *arm, NLSourceSpan span)
+ {
+     if (check->artifact->arm_count == 64) {
+-        (void)host(check, NL_CHECK_RESOURCE_LIMIT, span);
++        too_many(check, span,
++                 "one body has more than 64 arms of if and match; move some "
++                 "of them to another function");
+         return false;
+     }
+     const size_t slot = check->artifact->arm_count;
+@@ -14889,7 +14922,10 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+     }
+     const size_t count = syntax->data.loop.count;
+     if (count > NL_CONTROL_MAX_SLOTS) {
+-        (void)host(check, NL_CHECK_RESOURCE_LIMIT, syntax->span);
++        too_many(check, syntax->span,
++                 "a loop has more than " LIMIT_TEXT(
++                     NL_CONTROL_MAX_SLOTS) " parameters; put some of them "
++                                           "into a struct");
+         return 0;
+     }
+     NLCheckedNodeId initials[NL_CONTROL_MAX_SLOTS] = {0};
+@@ -21950,8 +21986,10 @@ static bool register_nominal_family(Check *check, const NLSyntaxView *decl)
+     }
+     if (c->nominal_family || nl_syntax_next_argument(formals) != NULL)
+         goto profile;
+-    if (decl->data.avs_struct.count > NL_SEMANTIC_MAX_FIELDS)
+-        return host(check, NL_CHECK_RESOURCE_LIMIT, decl->span);
++    if (decl->data.avs_struct.count > NL_SEMANTIC_MAX_FIELDS) {
++        too_many(check, decl->span, many_fields);
++        return false;
++    }
+     const NLSourceSpan name = decl->data.avs_struct.name;
+     if (!lexical_source_name(check, name))
+         return false;
+@@ -22311,7 +22349,7 @@ static NLTypeId complete_copy_product(Check *check, UnitTypeDeclaration *d)
+     const size_t members = s->data.avs_struct.count;
+     NLAggregateField fields[NL_SEMANTIC_MAX_FIELDS] = {0};
+     if (!members || members > NL_SEMANTIC_MAX_FIELDS) {
+-        (void)host(check, NL_CHECK_RESOURCE_LIMIT, s->span);
++        too_many(check, s->span, many_fields);
+         return 0;
+     }
+     bool owning = false;
+@@ -22376,7 +22414,9 @@ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
+     const char *const code = "SUM-PAYLOAD-PROFILE";
+     const size_t count = s->data.sum_declaration.count;
+     if (!count || count > NL_SEMANTIC_MAX_VARIANTS) {
+-        (void)host(check, NL_CHECK_RESOURCE_LIMIT, s->span);
++        too_many(check, s->span,
++                 "a sum has more than " LIMIT_TEXT(
++                     NL_SEMANTIC_MAX_VARIANTS) " variants");
+         return 0;
+     }
+     NLSumVariant variants[NL_SEMANTIC_MAX_VARIANTS] = {0};
+@@ -22730,7 +22770,10 @@ register_function_unit(NLSemanticContext *context,
+                 continue;
+             }
+             if (total == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS) {
+-                (void)host(&check, NL_CHECK_RESOURCE_LIMIT, s->span);
++                too_many(&check, s->span,
++                         "a unit has more than " LIMIT_TEXT(
++                             NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS) " functio"
++                                                                    "ns");
+                 goto failure;
+             }
+             if (!lexical_source_name(&check, s->data.function.name))
+@@ -22937,7 +22980,10 @@ register_function_unit(NLSemanticContext *context,
+                 goto duplicate;
+         }
+         if (s->data.function.count > NL_SEMANTIC_MAX_PARAMETERS) {
+-            (void)host(&check, NL_CHECK_RESOURCE_LIMIT, s->span);
++            too_many(&check, s->span,
++                     "a function has more than " LIMIT_TEXT(
++                         NL_SEMANTIC_MAX_PARAMETERS) " parameters; put some "
++                                                     "of them into a struct");
+             goto failure;
+         }
+         NLTypeId types[NL_SEMANTIC_MAX_PARAMETERS] = {0};
+diff --git a/tests/p2557/messages.py b/tests/p2557/messages.py
+new file mode 100644
+index 0000000..27ecab1
+--- /dev/null
++++ b/tests/p2557/messages.py
+@@ -0,0 +1,125 @@
++"""What a diagnostic says about a program that is refused although it is not wrong (#2557).
++
++usage: messages.py NEWLANGC
++
++A limit says what it counts and where it is. The program at the limit is accepted, and so is the form that the
++message suggests."""
++import subprocess
++import sys
++import tempfile
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++newlangc = sys.argv[1]
++MAIN = "fn main() -> unit { unit }\n"
++
++
++def names(n, text):
++    return ", ".join(text.format(i) for i in range(n))
++
++
++def many(n, text):
++    return " ".join(text.format(i) for i in range(n))
++
++
++def small(n):
++    return "fn f(a: u32) -> u32 { a }\nfn g(a: u32) -> u32 { " + many(n, "let r{0} = f(a);") + " a }\n" + MAIN
++
++
++def arms(n):
++    return "fn f(a: u32) -> u32 { " + many(n, "if (a < u32({0})) {{ return a; }} else {{ unit }};") + " a }\n" + MAIN
++
++
++# A call of this function adds about 120 values to its caller.
++LONG = "fn f(a0: u32) -> u32 { " + " ".join(
++    f"let a{i + 1} = if (a{i} < u32(1000)) {{ a{i} + u32(1) }} else {{ a{i} }};" for i in range(30)) + " a30 }\n"
++
++
++def calls(n):
++    return LONG + "fn main() -> unit { " + many(n, "let r{0} = f(u32({0}));") + " unit }\n"
++
++
++PAIR = "struct P { a: u32, b: u32 }\n"
++# text of the message, the program over the limit, its line, the program at the limit, the suggested form
++LIMITS = {
++    "fields": ("a struct has more than 16 fields; put some of them into another struct",
++               "struct S { " + names(17, "v{0}: u32") + " }\n" + MAIN, 1,
++               "struct S { " + names(16, "v{0}: u32") + " }\n" + MAIN,
++               PAIR + "struct S { p: P, " + names(15, "v{0}: u32") + " }\n" + MAIN),
++    "variants": ("a sum has more than 16 variants",
++                 "sum S { " + names(17, "V{0}(u32)") + " }\n" + MAIN, 1,
++                 "sum S { " + names(16, "V{0}(u32)") + " }\n" + MAIN, None),
++    "parameters": ("a function has more than 128 parameters; put some of them into a struct",
++                   "fn f(" + names(129, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN, 1,
++                   "fn f(" + names(128, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN,
++                   PAIR + "fn f(p: P, " + names(127, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN),
++    "functions": ("a unit has more than 128 functions",
++                  many(128, "fn f{0}() -> unit {{ unit }}\n") + MAIN, 129,
++                  many(127, "fn f{0}() -> unit {{ unit }}\n") + MAIN, None),
++    "loop": ("a loop has more than 16 parameters; put some of them into a struct",
++             "fn f() -> u32 { loop (" + names(17, "v{0} = u32(0)") + ") { break v0; } }\n" + MAIN, 1,
++             "fn f() -> u32 { loop (" + names(16, "v{0} = u32(0)") + ") { break v0; } }\n" + MAIN,
++             PAIR + "fn f() -> u32 { loop (p = P { a: u32(0), b: u32(0) }, " + names(15, "v{0} = u32(0)")
++             + ") { break v0; } }\n" + MAIN),
++    "arms": ("one body has more than 64 arms of if and match; move some of them to another function",
++             arms(33), 1, arms(32),
++             arms(32) + "fn g(a: u32) -> u32 { if (a < u32(40)) { f(a) } else { a } }\n"),
++    "calls": ("one body has more than 128 calls; move some of them to another function, or make them in a loop",
++              small(129), 2, small(128), small(128) + "fn h(a: u32) -> u32 { f(a) }\n"),
++    "calls in a loop": (None, None, 0, "fn f(a: u32) -> u32 { a }\nfn main() -> unit { loop (i = u32(0)) { "
++                        "if (i < u32(200)) { let r = f(i); continue(i + u32(1)); } else { break unit; } } }\n", None),
++    "values": ("one entry and all of its calls have more than 4096 values, and each call checks the body of its "
++               "function again; make the calls in a loop, or make fewer of them",
++               calls(40), 1, calls(20),
++               LONG + "fn main() -> unit { loop (i = u32(0)) { if (i < u32(40)) { let r = f(i); "
++               "continue(i + u32(1)); } else { break unit; } } }\n"),
++    "nodes": ("the source has more than 4096 syntax nodes",
++              "fn f() -> unit { " + many(1500, "let v{0} = u32(1);") + " unit }\n" + MAIN, 1,
++              "fn f() -> unit { " + many(1200, "let v{0} = u32(1);") + " unit }\n" + MAIN, None),
++}
++ENTRY = "a program starts at fn main() -> unit, and this main returns another type"
++failures = []
++
++
++def run(text, *options):
++    with tempfile.TemporaryDirectory() as directory:
++        path = Path(directory) / "a.nl"
++        path.write_text(text)
++        done = subprocess.run([newlangc, *options, str(path)], capture_output=True, text=True, timeout=120)
++        return done.returncode, done.stderr
++
++
++def accepted(name, text):
++    for options in (("--check",), ()):
++        code, error = run(text, *options)
++        if code:
++            failures.append(f"{name}: refused: {error.strip()[:200]}")
++
++
++def limit(name):
++    message, over, line, *good = LIMITS[name]
++    if over:
++        code, error = run(over, "--check")
++        first = error.partition("\n")[0]
++        if code != 3 or not first.endswith("-LIMIT]: " + message) or f"a.nl:{line}:" not in first:
++            failures.append(f"{name}: {code}: {first[:300]}")
++    for text in filter(None, good):
++        accepted(name, text)
++
++
++def entry(result):
++    text = f"\nfn main() -> {result[0]} {{ {result[1]} }}\n"
++    code, _ = run(text, "--check")
++    refused, error = run(text)
++    first = error.partition("\n")[0]
++    if code or refused != 4 or not first.endswith("V1-BACKEND-UNSUPPORTED]: " + ENTRY) or "a.nl:2:4-2:8" not in first:
++        failures.append(f"main of {result[0]}: {code} {refused}: {first[:300]}")
++
++
++with ThreadPoolExecutor() as pool:
++    list(pool.map(limit, LIMITS))
++    list(pool.map(entry, (("bool", "true"), ("u8", "u8(3)"), ("i32", "i32(3)"), ("u32", "u32(3)"))))
++accepted("main of unit", MAIN)
++print(*failures, sep="\n")
++print(f"{len(LIMITS)} limits, {len(failures)} failures")
++sys.exit(bool(failures))
+-- 
+2.43.0
+
