@@ -1,13 +1,12 @@
 // gz_load of zlib 1.3.2 (gzread.c), z24
 extern(c) type gz_state;
-unchecked extern(c) fn read(fd: i32, to: span<write,u8>) -> i64;
+unchecked extern(c, read) fn c_read(fd: i32, to: span<write,u8>) -> i64;
 unchecked extern(c) fn gz_fd(state: ref<read,gz_state>) -> i32;
 unchecked extern(c) fn gz_start(state: ref<write,gz_state>) -> unit;
 unchecked extern(c) fn gz_would_block(state: ref<write,gz_state>) -> bool;
 unchecked extern(c) fn gz_failed(state: ref<write,gz_state>) -> unit;
 unchecked extern(c) fn gz_at_end(state: ref<write,gz_state>) -> unit;
 
-// C has the name `read`, so the operation `read` cannot be used in this file.
 struct Last { ret: i64, some: bool }
 export(c) fn gz_load(nonnull state: ref<write,gz_state>, nonnull buf: span<write,u8>, nonnull have: ref<write,u32>) -> i32 {
     let n = len(buf);
@@ -19,7 +18,7 @@ export(c) fn gz_load(nonnull state: ref<write,gz_state>, nonnull buf: span<write
         if (h <= n) {
             let left = n - h;
             let get = if (left > max) { max } else { left };
-            let r = read(gz_fd(state), subspan(buf, h, get));
+            let r = c_read(gz_fd(state), subspan(buf, h, get));
             if (r > i64(0)) {
                 let got = usize(r);
                 assert(got <= get);

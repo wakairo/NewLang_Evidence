@@ -1,9 +1,10 @@
-# #2531: calling functions of C from Pank (prototype)
+# #2531: calling functions of C from Pank
 
-Compiler: branch `claude/project-thread-90ny58` of NewLang_Compiler, from main fb4fdf46. Not for main.
-The rules are the draft of section 31.2 (Track M, commit 4497e02, `m2531_extern_c/spec.patch`).
+`logs/` is of the candidate for main: branch `claude/project-thread-90ny58` of NewLang_Compiler, 84e1a7d4, from main 926f45df.
+The logs of the prototype a3e7f9f0 are in b8fd1598. The rules are section 31.2 of f9053eec, `archive/cycle14/spec/spec.patch`.
+The pairs to refuse and to accept are now `tests/p2531/pairs.py` of the Compiler. `logs/track-f.txt` is of `f2535/` in d7a499da.
 
-- `pairs.py COMPILER`: declarations and calls to refuse, and near ones to accept (66).
+- `oom/`: fail one allocation (`gcc-14 -shared -fPIC oom.c -o oom.so -ldl`, then `NEWLANGC=... OOM_SO=... oom.py SOURCE OPTIONS`).
 - `decl/decl.py COMPILER`: declarations that differ from the C header. gcc-14 and clang must stop them (43).
 - `run/run.sh COMPILER`: calls that run, two compilers, four levels, `--contracts=check|assume`, stops at an overlap and at NULL.
 - `unchanged.py OLD NEW CHECKOUT`, `exported.py OLD NEW CHECKOUT EXPORTSWEEP`: the answers and the C for the `.nl` that exist. EXPORTSWEEP is `p2514/exportsweep.py` of branch `claude/project-thread-e26tky`.
