@@ -1,0 +1,2 @@
+N=/home/user/b-2522/newlangc
+for f; do t=$(mktemp -d); if $N --check $f > $t/o 2>&1; then $N $f > $t/o.c 2>$t/o2 || { echo "$f C17: $(head -1 $t/o2)"; continue; }; gcc-14 -std=c17 -O2 -Wall -Wextra -Werror -pedantic-errors -fsanitize=address,undefined $t/o.c -o $t/x 2>$t/o3 || { echo "$f GCC $(grep -m1 error $t/o3)"; continue; }; $t/x; echo "$f native $?"; else echo "$f $(grep -m1 error $t/o)"; fi; done
