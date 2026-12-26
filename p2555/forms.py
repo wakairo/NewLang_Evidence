@@ -31,6 +31,8 @@ TARGET = {
  "field": ("w: ref<write,P>, ", "store(w@a, usize(%d));", "let c = P { a: usize(9), b: usize(8) };", "w, ", "c@a"),
  "span": ("w: span<write,u8>, ", "if (usize(0) < len(w)) { store(element(w, usize(0)), u8(%d)) } else { unit };", "", "array_span(w), ", "heap"),
  "ring": ("w: ref<write,Ring>, ", "store(w@head, usize(%d));", "", "w, ", "ring"),
+ "sum": ("w: ref<write,Option<usize>>, ", "store(w, Option<usize>::Some(usize(%d)));", "let c = Option<usize>::Some(usize(9));", "w, ", "match c { Some(k) => { k }, None => { usize(0) }, }"),
+ "payload": ("w: ref<write,Option<usize>>, ", "match w { Some(k) => { store(k, usize(%d)) }, None => { unit }, };", "let c = Option<usize>::Some(usize(9));", "w, ", "match c { Some(k) => { k }, None => { usize(0) }, }"),
  "own": ("", "loan_write(h) { |x| put(array_span(x), usize(0), u8(%d)) };", "", "", ""),
 }
 SHAPES = ("all-return", "end-break", "break", "flag", "extracted", "if-return", "if", "match-return", "match")

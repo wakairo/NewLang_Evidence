@@ -9,12 +9,14 @@ from forms import *
 cc = sys.argv[1]; T = Path(tempfile.mkdtemp())
 END = {"flag": "match r { Yes => { unit }, No => { unit }, };", "num": "match r { At(k) => { unit }, Missing => { unit }, };", "opt": "match r { Some(k) => { unit }, None => { unit }, };",
  "heap": "release_heap(r);", "ans": "match r { With(k) => { release_heap(k) }, Bare => { unit }, };", "opth": "match r { Some(k) => { release_heap(k) }, None => { unit }, };"}
-PLACE = {"scalar": ("let c = usize(2);", "c", ""), "field": ("let c = P { a: usize(2), b: usize(9) };", "c@a", ""), "ring": (new("d", "") + " let c = Ring { data: d, head: usize(2) };", "c@head", "let Ring { data, head } = c; release_heap(data);")}
+PLACE = {"sum": ("let c = Option<usize>::Some(usize(2));", TARGET["sum"][4], ""), "payload": ("let c = Option<usize>::Some(usize(2));", TARGET["sum"][4], ""), "scalar": ("let c = usize(2);", "c", ""), "field": ("let c = P { a: usize(2), b: usize(9) };", "c@a", ""), "ring": (new("d", "") + " let c = Ring { data: d, head: usize(2) };", "c@head", "let Ring { data, head } = c; release_heap(data);")}
 def make(c, vals):
     res, target, shape, w = c
     b = body(res, target, shape, w)
     # the writes carry 1, 2, 5 for hit, end, step
-    k = "store(w%s, usize(%d))"; f = {"scalar": "", "field": "@a", "ring": "@head"}[target]
+    if target in ("sum", "payload"):
+        for old, v in zip((1, 2, 5), vals): b = b.replace("Some(usize(%d))" % old, "Some(usize(X%d))" % v).replace("store(k, usize(%d))" % old, "store(k, usize(X%d))" % v)
+    k = "store(w%s, usize(%d))"; f = {"scalar": "", "field": "@a", "ring": "@head"}.get(target, "@none")
     for old, v in zip((1, 2, 5), vals): b = b.replace(k % (f, old), "store(w%s, usize(X%d))" % (f, v))
     b = b.replace("usize(X", "usize(")
     place, see, fin = PLACE[target]; own = res in OWN

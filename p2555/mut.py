@@ -4,6 +4,7 @@ R=Path("/home/user/NewLang_Compiler"); S=Path("/tmp/mut2555")
 if not S.exists(): subprocess.run(["cp","-r",str(R),str(S)]); subprocess.run(["rm","-rf",str(S/".git")])
 f="src/semantic_check.c"; o=(R/f).read_text()
 M={
+"sum-writes":("            (nl_ordinary_copy_sum_type(entry, place.type) ||\n             ordinary_copy_parent(","            (false ||\n             ordinary_copy_parent("),
 "if-returns":("        joined_return_type(c, check->function_result) &&\n","        nl_ordinary_copy_member_type(c, check->function_result) &&\n"),
 "if-values":("        (product || owning || link_pointer ||\n         joined_return_type(","        (product || owning || link_pointer ||\n         nl_ordinary_copy_member_type("),
 "returning-field":("returning && joined_return_type(c, types[0]);","returning && nl_ordinary_copy_member_type(c, types[0]);"),
