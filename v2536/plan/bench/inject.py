@@ -14,7 +14,7 @@ F = [
  ("B", "上限をバッファの大きさと比べない（上流の本物と同じ）", "範囲外", ("size_t n = left <= room ? left : room;\n  if(speed && (uint64_t)speed < n)\n", "size_t n = left <= room ? left : room;\n  if(speed && (uint64_t)speed < left)\n"), (" && s < len(to)", "")),
  ("B", "上限を残りの長さと比べない", "範囲外", ("(uint64_t)speed < n)", "(uint64_t)speed < room)"), ("s < left && s < len(to)", "s < len(to)")),
  ("B", "バッファより1つ多く写す", "範囲外", ("left <= room ? left : room", "left <= room ? left : room + 1"), ("if (left <= len(to)) { left } else { len(to) }", "if (left <= len(to)) { left } else { let r = len(to); assert(r <= usize(4611686018427387903)); r + usize(1) }")),
- ("C", "validityの比べ方を直し忘れる", "結果", ("!same(r->uid", "strcmp(r->uid"), (W, "!same(r->uid", "strcmp(r->uid")),
+ ("C", "validityの比べ方を直し忘れる", "結果", ("!same(r->uid", "strcmp(r->uid"), (W, "!same_text(r->uid", "strcmp(r->uid")),
  ("C", "Zだけ小文字にしない", "結果", ("x <= 'Z')\n", "x < 'Z')\n"), ("if (c <= u8(90))", "if (c < u8(90))")),
  ("C", "短い方の終わりを見ない", "範囲外", ("    if(x != y)\n      return false;\n    if(!x)\n      return true;\n", "    if(x != y && y)\n      return false;\n    if(!x)\n      return true;\n"), ("    if (len(a) != len(b)) { return false; } else { unit };\n", ""), ("            if (i < len(b)) {\n", "            if (i < len(a)) {\n")),
  ("D", "127を書き換えない", "結果", ("u > 126", "u > 127"), ("c > u8(126)", "c > u8(127)")),

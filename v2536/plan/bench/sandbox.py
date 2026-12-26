@@ -35,7 +35,7 @@ def compile_pank(d):
     return sh(f"{c} --emit-c-library port port.nl", d, 100)
 
 
-def build(item, arm, d, test, after, out):
+def build(item, arm, d, test, after, out, san=SAN):
     """渡されたファイルだけを写して組み立てる。試験とヘッダは、いつも手元の物を使う"""
     it = ITEMS / item
     t = out / item
@@ -48,7 +48,7 @@ def build(item, arm, d, test, after, out):
     for n in names:
         shutil.copy(d / n, t)
     c = " ".join(n for n in names if n.endswith(".c"))
-    return t, sh(f"gcc-14 -std=gnu17 -g -O1 {SAN} -DAFTER={int(after)} -I. -Wl,--wrap=malloc {test}.c {c} -o test", t)
+    return t, sh(f"gcc-14 -std=gnu17 -g -O1 {san} -DAFTER={int(after)} -I. -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc {test}.c {c} -o test", t)
 
 
 def diagnose(arm, t):
@@ -92,6 +92,11 @@ def grade(item, arm, d):
         r |= {"built": True, "warnings": trim(diagnose(arm, t), 3000)}
         rc, log = sh("./test", t)
         rc = rc or not log.rstrip().endswith("tests passed")  # 途中で終わった物を、通ったことにしない
+        if not rc and item == "C":  # localeの試験。サニタイザー無しで、もう1回
+            t, (rc, log) = build(item, arm, d, "hidden", arm != "move", pathlib.Path(x), "")
+            if not rc:
+                rc, log = sh("./test", t)
+                rc = rc or not log.rstrip().endswith("tests passed")
         stop = "" if not rc else "sanitizer" if re.search(r"AddressSanitizer|LeakSanitizer|runtime error:", log) and "NEWLANG" not in log else "test" if "FAIL " in log else "pank" if arm != "c" and rc in (-6, 134) else "other"
         return r | {"pass": rc == 0, "stop": stop, "log": trim(log, 4000).replace(str(t), "")}
 

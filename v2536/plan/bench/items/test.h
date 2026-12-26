@@ -16,3 +16,9 @@ void *__real_malloc(size_t n);
 void *__wrap_malloc(size_t n);
 static int fail_malloc;
 void *__wrap_malloc(size_t n) { return fail_malloc ? NULL : __real_malloc(n); }
+void *__real_calloc(size_t n, size_t z);
+void *__wrap_calloc(size_t n, size_t z);
+void *__wrap_calloc(size_t n, size_t z) { return fail_malloc ? NULL : __real_calloc(n, z); }
+void *__real_realloc(void *p, size_t n);
+void *__wrap_realloc(void *p, size_t n);
+void *__wrap_realloc(void *p, size_t n) { return fail_malloc ? NULL : __real_realloc(p, n); }

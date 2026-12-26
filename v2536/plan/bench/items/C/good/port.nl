@@ -31,3 +31,4 @@ export(c) fn choose(cstr want: Option<span<read,u8>>, cstr open: Option<span<rea
         }
     }
 }
+export(c) fn same_text(nonnull cstr a: span<read,u8>, nonnull cstr b: span<read,u8>) -> bool { same(a, b) }

@@ -9,7 +9,7 @@ int main(void)
     if(!m.data) continue;
     us = m.usable;
     int quick = k >= 1 && k <= 2 && m.frag <= mf;
-    if(rnd(5)) { CHECK(run(&m, mf) == 0); CHECK(!memcmp(m.data, m.want, (size_t)us)); fast += quick; }
+    if(rnd(5)) { CHECK(run(&m, mf) == 0); CHECK(same(&m)); fast += quick; }
     else if(quick) {   /* 並びと合わないページ */
       int how = (int)rnd(4), bad = 0;
       if(how == 0 && k == 2) { int most = us - m.f[0]; int z = m.f[1] - m.f[0] + 1 + (int)rnd(8); if(z > most) z = most; if(rnd(2)) z = m.f[1] - m.f[0] + 1; s2(m.data + m.f[0] + 2, z); bad = 1; }
