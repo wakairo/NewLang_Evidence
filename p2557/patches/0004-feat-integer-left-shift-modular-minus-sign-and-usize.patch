@@ -1,4 +1,4 @@
-From d024a3882fd56ddd8a563ab4381dd45328a9973d Mon Sep 17 00:00:00 2001
+From 9e1776d0a1581c916e8283b51a2d5ece388df166 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 26 Dec 2026 17:17:08 +0000
 Subject: [PATCH 4/5] feat(integer): left shift, modular minus sign, and usize
@@ -23,10 +23,10 @@ Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
  create mode 100644 tests/p2557/integers.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 6610682..dddbab1 100644
+index d844755..d009ed1 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -3016,6 +3016,9 @@ include(tests/p1455/CMakeLists.txt)
+@@ -3019,6 +3019,9 @@ include(tests/p1455/CMakeLists.txt)
      add_test(NAME p2557_compare.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/compare.py"
          "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
@@ -36,14 +36,14 @@ index 6610682..dddbab1 100644
      add_test(NAME p2557_messages.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/messages.py"
          "$<TARGET_FILE:newlangc>")
-@@ -3566,6 +3569,7 @@ include(tests/p1455/CMakeLists.txt)
-     set_tests_properties(p2531_call_c.integration PROPERTIES TIMEOUT 180)
+@@ -3598,6 +3601,7 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 300 PROCESSORS 2)
      set_tests_properties(p2557_packed.integration PROPERTIES TIMEOUT 300 PROCESSORS 2)
      set_tests_properties(p2557_compare.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
 +    set_tests_properties(p2557_integers.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
      set_tests_properties(p2557_messages.integration PROPERTIES TIMEOUT 180)
-     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 180 PROCESSORS 2)
      set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
+     set_tests_properties(p2543_old_value.integration PROPERTIES TIMEOUT 240)
 diff --git a/include/newlang/checked.h b/include/newlang/checked.h
 index 15705eb..8db2788 100644
 --- a/include/newlang/checked.h
@@ -71,10 +71,10 @@ index c6c015e..87123db 100644
  } NLSyntaxKind;
  
 diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
-index dd6fc10..073c027 100644
+index 513fe25..c041332 100644
 --- a/src/c17_copy_call_internal.h
 +++ b/src/c17_copy_call_internal.h
-@@ -2297,6 +2297,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -2326,6 +2326,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
      const NLCheckedNodeView *const rhs = nl_checked_node_view(f, right);
      const NLIntegerType *const integer =
          copy_call_integer_type(f->context, node->type);
@@ -82,7 +82,7 @@ index dd6fc10..073c027 100644
      NLSemanticValueView a, b, result;
      if (!plan->world_sealed || !integer || node->argument_count != 2 || !lhs ||
          !rhs || left >= right || right >= id || rhs->next_argument ||
-@@ -2310,7 +2311,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -2339,7 +2340,7 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
      bool known = false;
      size_t bits = 0;
      const NLIntegerEvaluation evaluation =
@@ -91,7 +91,7 @@ index dd6fc10..073c027 100644
      if (evaluation == NL_INTEGER_FORBIDDEN)
          return false;
      if (evaluation != NL_INTEGER_PROVEN) {
-@@ -2318,9 +2319,8 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -2347,9 +2348,8 @@ static bool copy_call_integer_shift(CopyCallPlan *plan, CopyCallFrame *frame,
              frame->function ? frame->function->body : NULL;
          bool fits = nl_integer_unentered(a) || nl_integer_unentered(b) ||
                      nl_integer_replay_unentered(f, id, body);
@@ -103,7 +103,7 @@ index dd6fc10..073c027 100644
              plan->range_oom = true;
              return false;
          }
-@@ -3571,9 +3571,29 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+@@ -3709,9 +3709,29 @@ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
                 node->scalar_result.value <= nl_integer_mask(integer);
      }
      case NL_CHECKED_INTEGER_BINARY:
@@ -134,15 +134,15 @@ index dd6fc10..073c027 100644
      case NL_CHECKED_U8_LITERAL:
          return node->type == plan->u8 && node->has_scalar_result &&
                 node->scalar_result.known &&
-@@ -3718,6 +3738,7 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
-                 fputs("(uintptr_t)", stream) >= 0) &&
+@@ -3855,6 +3875,7 @@ static bool copy_call_emit_value(FILE *stream, const NLCheckedFragment *f,
+         return fputs("(uintptr_t)", stream) >= 0 &&
                 copy_call_emit_value(stream, f, node->first_argument, depth);
      if (node->kind == NL_CHECKED_INTEGER_BINARY ||
 +        node->kind == NL_CHECKED_INTEGER_NEGATION ||
          nl_if_field_scalar_operation(node->kind))
          return fprintf(stream, "nl_binary_%zu", id) >= 0;
      return v1_emit_scalar(stream, node);
-@@ -4311,7 +4332,7 @@ static bool copy_call_emit_integer_binary(FILE *stream,
+@@ -4424,7 +4445,7 @@ static bool copy_call_emit_integer_binary(FILE *stream,
      const NLIntegerType *integer =
          copy_call_integer_type(f->context, lhs->type);
      const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
@@ -151,7 +151,7 @@ index dd6fc10..073c027 100644
      const NLCheckedNodeId actuals[] = {left, right};
      for (size_t i = 0; i < 2; ++i)
          if (!copy_call_emit_expression(stream, f, actuals[i], depth, plan) ||
-@@ -4927,6 +4948,16 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+@@ -5051,6 +5072,16 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
                     : copy_call_emit_match(stream, f, id, depth, plan);
      if (kind == NL_CHECKED_INTEGER_BINARY)
          return copy_call_emit_integer_binary(stream, f, id, depth, plan);
@@ -169,7 +169,7 @@ index dd6fc10..073c027 100644
          return copy_call_emit_binary(stream, f, id, depth, plan);
      return true;
 diff --git a/src/integer_guard.c b/src/integer_guard.c
-index 6a672e6..0889525 100644
+index de91e5f..1fc7aff 100644
 --- a/src/integer_guard.c
 +++ b/src/integer_guard.c
 @@ -194,6 +194,7 @@ static bool integer_operation(NLCheckedKind kind)
@@ -180,7 +180,7 @@ index 6a672e6..0889525 100644
      case NL_CHECKED_USIZE_ADDITION:
      case NL_CHECKED_USIZE_SUBTRACTION:
      case NL_CHECKED_USIZE_MULTIPLICATION:
-@@ -1639,7 +1640,7 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
+@@ -1641,7 +1642,7 @@ static NLIntegerOp range_operation(const NLCheckedFragment *f,
                                     const NLIntegerType *type)
  {
      const NLIntegerOp op = nl_integer_read_op(f->source, node->name);
@@ -189,7 +189,7 @@ index 6a672e6..0889525 100644
          return NL_INTEGER_INVALID;
      if (node->kind == NL_CHECKED_INTEGER_BINARY)
          return op;
-@@ -2166,10 +2167,10 @@ static bool expression_range(ExpressionRangeWalk *walk,
+@@ -2185,10 +2186,10 @@ static bool expression_range(ExpressionRangeWalk *walk,
      NLCheckedUsizeOperands operands;
      if (op != NL_INTEGER_INVALID && depth < NL_SEMANTIC_MAX_DEPTH &&
          !nl_integer_range_empty(*range) && left &&
@@ -202,7 +202,7 @@ index 6a672e6..0889525 100644
          NLIntegerRange lhs = nl_integer_type_range(type), derived;
          NLIntegerRange rhs = nl_integer_type_range(right_type);
          if (!expression_range(walk, f, node->first_argument, type, depth + 1,
-@@ -2177,8 +2178,8 @@ static bool expression_range(ExpressionRangeWalk *walk,
+@@ -2196,8 +2197,8 @@ static bool expression_range(ExpressionRangeWalk *walk,
              !expression_range(walk, f, left->next_argument, right_type,
                                depth + 1, specialize, &rhs))
              return false;
@@ -213,7 +213,7 @@ index 6a672e6..0889525 100644
                  : nl_integer_range_result(type, op, lhs, rhs, &derived))
              *range = nl_integer_range_intersect(*range, derived);
      }
-@@ -3188,14 +3189,14 @@ bool nl_integer_linear_arithmetic(const NLCheckedFragment *f,
+@@ -3312,14 +3313,14 @@ bool nl_integer_linear_arithmetic(const NLCheckedFragment *f,
      const bool divides = nl_integer_divrem(op) && type->kind == NL_TYPE_USIZE;
      *fits = false;
      if (type->family != NL_INTEGER_UNSIGNED ||
@@ -230,7 +230,7 @@ index 6a672e6..0889525 100644
          goal.added = right;
          goal.constant = 1 - (NLWide)type->bits;
      } else if (op == NL_INTEGER_SUB) {
-@@ -3464,7 +3465,7 @@ static const NLIntegerType *conversion_type(const NLSemanticContext *c,
+@@ -3588,7 +3589,7 @@ static const NLIntegerType *conversion_type(const NLSemanticContext *c,
      NLSemanticTypeView type;
      const NLIntegerType *integer =
          nl_semantic_type_view(c, id, &type) ? nl_integer_kind(type.kind) : NULL;
@@ -239,7 +239,7 @@ index 6a672e6..0889525 100644
  }
  
  bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
-@@ -3476,8 +3477,8 @@ bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
+@@ -3600,8 +3601,8 @@ bool nl_ordinary_integer_conversion(const NLCheckedFragment *f,
      const NLCheckedNodeView *arg =
          nl_checked_node_view(f, node->first_argument);
      const NLIntegerType *target = conversion_type(c, node->type);
@@ -251,10 +251,10 @@ index 6a672e6..0889525 100644
              nl_integer_type_name(f->source, node->name) == target);
  }
 diff --git a/src/ordinary_control_internal.h b/src/ordinary_control_internal.h
-index 033a40c..41fd71f 100644
+index 90e0ff6..3414dd4 100644
 --- a/src/ordinary_control_internal.h
 +++ b/src/ordinary_control_internal.h
-@@ -151,7 +151,8 @@ static inline NLCheckStatus nl_control_profile_tree(
+@@ -137,7 +137,8 @@ static inline NLCheckStatus nl_control_profile_tree(
              node->kind == NL_CHECKED_FIXED_ARRAY_CONSTRUCTOR ||
              node->kind == NL_CHECKED_BOOL_LITERAL ||
              node->kind == NL_CHECKED_INTEGER_LITERAL ||
@@ -474,10 +474,10 @@ index 5c23b8a..dd77125 100644
               "LOGICAL-OPERAND-SYNTAX",
               "a logical item must be a single comparison or a Bool primary");
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index 0ae7f70..3d90f89 100644
+index 8d3d4d6..4df2da2 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
-@@ -3487,7 +3487,14 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
+@@ -3561,7 +3561,14 @@ static NLCheckedNodeId ordinary_integer_conversion(Check *check,
               "explicit conversion requires distinct integer types");
          return 0;
      }
@@ -493,7 +493,7 @@ index 0ae7f70..3d90f89 100644
          !nl_integer_operand_bits_fit(source, input)) {
          fail(check, NL_CHECK_SEMANTIC_ERROR, call->span,
               "NUMERIC-CONVERSION-TYPE", "expected an ordinary integer operand");
-@@ -4314,7 +4321,7 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
+@@ -4389,7 +4396,7 @@ static NLCheckedNodeId call(Check *check, const NLSyntaxView *syntax,
          }
          if ((to_address || to_coordinate) && local_address_context(check))
              return local_address(check, syntax, to_address);
@@ -502,7 +502,7 @@ index 0ae7f70..3d90f89 100644
              return ordinary_integer_conversion(check, syntax, integer);
          fail(check, NL_CHECK_SEMANTIC_ERROR, syntax->data.call.callee,
               "P3-UNKNOWN-CALLEE", "unknown semantic callee");
-@@ -5555,6 +5562,7 @@ static NLCheckedNodeId integer_binary(Check *check, const NLSyntaxView *syntax,
+@@ -5679,6 +5686,7 @@ static NLCheckedNodeId integer_binary(Check *check, const NLSyntaxView *syntax,
  static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
  {
      const NLSourceSpan operator= syntax->data.equality.operator_span;
@@ -510,9 +510,9 @@ index 0ae7f70..3d90f89 100644
      const NLCheckedNodeId left = expression(check, syntax->data.equality.left);
      const NLCheckedNodeId right =
          left ? expression(check, syntax->data.equality.right) : 0;
-@@ -5584,13 +5592,13 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
-     bool known = false;
+@@ -5709,13 +5717,13 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
      size_t bits = 0;
+     check->proof_limited = false;
      const NLIntegerEvaluation result =
 -        nl_integer_shift_eval(type, a, b, &known, &bits);
 +        nl_integer_shift_eval(type, op, a, b, &known, &bits);
@@ -528,7 +528,7 @@ index 0ae7f70..3d90f89 100644
              (void)host(check, NL_CHECK_OUT_OF_MEMORY, syntax->span);
              return 0;
          }
-@@ -5610,6 +5618,43 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
+@@ -5734,6 +5742,43 @@ static NLCheckedNodeId integer_shift(Check *check, const NLSyntaxView *syntax)
                                   bits);
  }
  
@@ -572,7 +572,7 @@ index 0ae7f70..3d90f89 100644
  /* Numeric comparison never proves root identity or memory access. Unknown
   * dependency-free operands produce an ordinary unknown Bool; dependent
   * operands still require a richer dependency representation. */
-@@ -7079,7 +7124,7 @@ static NLCheckedNodeId evaluated_expression(Check *check,
+@@ -7210,7 +7255,7 @@ static NLCheckedNodeId evaluated_expression(Check *check,
          node->kind != NL_SYNTAX_USIZE_MULTIPLICATION &&
          node->kind != NL_SYNTAX_USIZE_DIVISION &&
          node->kind != NL_SYNTAX_USIZE_REMAINDER &&
@@ -581,7 +581,7 @@ index 0ae7f70..3d90f89 100644
          node->kind != NL_SYNTAX_ARRAY4_CONSTRUCTOR &&
          node->kind != NL_SYNTAX_FIXED_ARRAY_CONSTRUCTOR &&
          node->kind != NL_SYNTAX_AGGREGATE &&
-@@ -7131,6 +7176,8 @@ static NLCheckedNodeId evaluated_expression(Check *check,
+@@ -7262,6 +7307,8 @@ static NLCheckedNodeId evaluated_expression(Check *check,
          result = usize_arithmetic(check, syntax);
      } else if (node->kind == NL_SYNTAX_SHIFT) {
          result = integer_shift(check, node);
@@ -590,7 +590,7 @@ index 0ae7f70..3d90f89 100644
      } else if (node->kind == NL_SYNTAX_U8_LITERAL ||
                 node->kind == NL_SYNTAX_U16_LITERAL ||
                 node->kind == NL_SYNTAX_INTEGER_LITERAL ||
-@@ -20667,7 +20714,7 @@ check_fragment_by(LoopRoutes *routes, Paths *paths, NLSemanticContext *context,
+@@ -20959,7 +21006,7 @@ check_fragment_by(LoopRoutes *routes, Paths *paths, NLSemanticContext *context,
           root->kind != NL_SYNTAX_USIZE_MULTIPLICATION &&
           root->kind != NL_SYNTAX_USIZE_DIVISION &&
           root->kind != NL_SYNTAX_USIZE_REMAINDER &&

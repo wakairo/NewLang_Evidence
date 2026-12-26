@@ -1,4 +1,4 @@
-From 1c1a935f3393c06b13483b4ce795c2220117ba4d Mon Sep 17 00:00:00 2001
+From 6eecf5c62416554a3ba19432f28c6891e078f47e Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 26 Dec 2026 17:04:48 +0000
 Subject: [PATCH 2/5] fix(diagnostics): say which limit a program is over and
@@ -16,10 +16,10 @@ Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
  create mode 100644 tests/p2557/messages.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index ff57c6d..2929c2a 100644
+index 8403e22..103a43b 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -3013,6 +3013,9 @@ include(tests/p1455/CMakeLists.txt)
+@@ -3016,6 +3016,9 @@ include(tests/p1455/CMakeLists.txt)
      add_test(NAME p2557_packed.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/packed.py"
          "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
@@ -29,16 +29,16 @@ index ff57c6d..2929c2a 100644
      add_test(NAME p2545_linear_memory.unit
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2545/run.py"
          "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
-@@ -3559,6 +3562,7 @@ include(tests/p1455/CMakeLists.txt)
-     set_tests_properties(p2514_c_library.integration PROPERTIES TIMEOUT 180)
-     set_tests_properties(p2531_call_c.integration PROPERTIES TIMEOUT 180)
+@@ -3591,6 +3594,7 @@ include(tests/p1455/CMakeLists.txt)
+     set_tests_properties(p2554_proof_limit.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 300 PROCESSORS 2)
      set_tests_properties(p2557_packed.integration PROPERTIES TIMEOUT 300 PROCESSORS 2)
 +    set_tests_properties(p2557_messages.integration PROPERTIES TIMEOUT 180)
-     set_tests_properties(p2545_linear_memory.unit PROPERTIES TIMEOUT 180 PROCESSORS 2)
      set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
      set_tests_properties(p2543_old_value.integration PROPERTIES TIMEOUT 240)
+     set_tests_properties(p2543_operands.integration PROPERTIES TIMEOUT 120)
 diff --git a/src/main.c b/src/main.c
-index bcf7b16..503a0f7 100644
+index 432f2ec..13929a3 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -6686,6 +6686,41 @@ typedef struct {
@@ -83,7 +83,7 @@ index bcf7b16..503a0f7 100644
  static int compile_v0_reading(const char *path, bool check_only,
                                const char *export_name, FILE *output,
                                const ExportLibrary *library,
-@@ -6882,9 +6917,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6884,9 +6919,9 @@ static int compile_v0_reading(const char *path, bool check_only,
      if (needs_copy_emitter &&
          (export_name || !root_view ||
           root_view->type != nl_semantic_unit_type(context))) {
@@ -96,7 +96,7 @@ index bcf7b16..503a0f7 100644
          goto cleanup;
      }
  
-@@ -6911,10 +6946,10 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6913,10 +6948,10 @@ static int compile_v0_reading(const char *path, bool check_only,
                  report_error("NODE-C-RESOURCE",
                               "qualified emission resource failure", path, 1);
          } else {
@@ -111,7 +111,7 @@ index bcf7b16..503a0f7 100644
          }
          free(qualified_c);
          goto cleanup;
-@@ -6961,9 +6996,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6963,9 +6998,9 @@ static int compile_v0_reading(const char *path, bool check_only,
                                    "bounded mixed emission resource failure",
                                    path, 1);
          } else {
@@ -124,7 +124,7 @@ index bcf7b16..503a0f7 100644
          }
          free(mixed_c);
          goto cleanup;
-@@ -6988,21 +7023,23 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6990,21 +7025,23 @@ static int compile_v0_reading(const char *path, bool check_only,
                  "NODE-C-RESOURCE",
                  "ownership transport emission resource failure", path, 1);
          else
@@ -157,7 +157,7 @@ index bcf7b16..503a0f7 100644
          goto cleanup;
      }
      V0Program program = {.unit = nl_semantic_unit_type(context),
-@@ -7120,9 +7157,9 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -7122,9 +7159,9 @@ static int compile_v0_reading(const char *path, bool check_only,
      }
      if (context->nominal_family && context->nominal_family->function) {
          if (!nominal_c17_main(entry, root, &program)) {
@@ -170,7 +170,7 @@ index bcf7b16..503a0f7 100644
              goto cleanup;
          }
          goto emit;
-@@ -7222,18 +7259,19 @@ copy_call:
+@@ -7224,18 +7261,19 @@ copy_call:
                       : report_error("V0-C-OUTPUT", "failed to emit Checked-C",
                                      path, 1);
      } else {
@@ -212,11 +212,11 @@ index 6eb702a..5c23b8a 100644
      }
      NLSyntaxNode *const result =
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index d33b28f..0ae7f70 100644
+index 2d4fbab..8d3d4d6 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
-@@ -301,6 +301,36 @@ static void fail(Check *check, NLCheckStatus status, NLSourceSpan span,
-     check->diagnostic_path = (BodyDiagnosticPath){0};
+@@ -315,6 +315,36 @@ static void unproved(Check *check, NLSourceSpan span, const char *code,
+                  : message);
  }
  
 +#define NUMBER_TEXT(number) #number
@@ -252,7 +252,7 @@ index d33b28f..0ae7f70 100644
  static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
  {
      if (status == NL_CHECK_OK) {
-@@ -312,9 +342,8 @@ static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
+@@ -326,9 +356,8 @@ static bool host(Check *check, NLCheckStatus status, NLSourceSpan span)
                                               : "P3-INTERNAL",
           status == NL_CHECK_OUT_OF_MEMORY
               ? "host allocation failed during semantic checking"
@@ -264,7 +264,7 @@ index d33b28f..0ae7f70 100644
      return false;
  }
  
-@@ -9622,7 +9651,9 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+@@ -9902,7 +9931,9 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
      /* Save owned checked body evidence; no source expansion into caller nodes.
       */
      if (caller->artifact->body_count == NL_CHECKED_MAX_BODY_CALLS) {
@@ -275,7 +275,7 @@ index d33b28f..0ae7f70 100644
          goto failure;
      }
      const size_t count = caller->artifact->body_count;
-@@ -10210,7 +10241,9 @@ static bool save_arm(Check *check, NLCheckedNodeId match,
+@@ -10490,7 +10521,9 @@ static bool save_arm(Check *check, NLCheckedNodeId match,
                       NLCheckedFragment *arm, NLSourceSpan span)
  {
      if (check->artifact->arm_count == 64) {
@@ -286,7 +286,7 @@ index d33b28f..0ae7f70 100644
          return false;
      }
      const size_t slot = check->artifact->arm_count;
-@@ -14889,7 +14922,10 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+@@ -15184,7 +15217,10 @@ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
      }
      const size_t count = syntax->data.loop.count;
      if (count > NL_CONTROL_MAX_SLOTS) {
@@ -298,7 +298,7 @@ index d33b28f..0ae7f70 100644
          return 0;
      }
      NLCheckedNodeId initials[NL_CONTROL_MAX_SLOTS] = {0};
-@@ -21950,8 +21986,10 @@ static bool register_nominal_family(Check *check, const NLSyntaxView *decl)
+@@ -22242,8 +22278,10 @@ static bool register_nominal_family(Check *check, const NLSyntaxView *decl)
      }
      if (c->nominal_family || nl_syntax_next_argument(formals) != NULL)
          goto profile;
@@ -311,7 +311,7 @@ index d33b28f..0ae7f70 100644
      const NLSourceSpan name = decl->data.avs_struct.name;
      if (!lexical_source_name(check, name))
          return false;
-@@ -22311,7 +22349,7 @@ static NLTypeId complete_copy_product(Check *check, UnitTypeDeclaration *d)
+@@ -22603,7 +22641,7 @@ static NLTypeId complete_copy_product(Check *check, UnitTypeDeclaration *d)
      const size_t members = s->data.avs_struct.count;
      NLAggregateField fields[NL_SEMANTIC_MAX_FIELDS] = {0};
      if (!members || members > NL_SEMANTIC_MAX_FIELDS) {
@@ -320,7 +320,7 @@ index d33b28f..0ae7f70 100644
          return 0;
      }
      bool owning = false;
-@@ -22376,7 +22414,9 @@ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
+@@ -22668,7 +22706,9 @@ static NLTypeId complete_copy_sum(Check *check, const UnitTypeDeclaration *d)
      const char *const code = "SUM-PAYLOAD-PROFILE";
      const size_t count = s->data.sum_declaration.count;
      if (!count || count > NL_SEMANTIC_MAX_VARIANTS) {
@@ -331,7 +331,7 @@ index d33b28f..0ae7f70 100644
          return 0;
      }
      NLSumVariant variants[NL_SEMANTIC_MAX_VARIANTS] = {0};
-@@ -22730,7 +22770,10 @@ register_function_unit(NLSemanticContext *context,
+@@ -23022,7 +23062,10 @@ register_function_unit(NLSemanticContext *context,
                  continue;
              }
              if (total == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS) {
@@ -343,7 +343,7 @@ index d33b28f..0ae7f70 100644
                  goto failure;
              }
              if (!lexical_source_name(&check, s->data.function.name))
-@@ -22937,7 +22980,10 @@ register_function_unit(NLSemanticContext *context,
+@@ -23229,7 +23272,10 @@ register_function_unit(NLSemanticContext *context,
                  goto duplicate;
          }
          if (s->data.function.count > NL_SEMANTIC_MAX_PARAMETERS) {
