@@ -7111,7 +7111,7 @@ consuming `Variant(binding)` はactive payload valueをfresh bindingへtransfer�
 
 この節の「持ち主の値」は、`HeapArray<T>` と、`HeapArray<T>` を field に持ち、ほかに責務を持つ field の無い完成した積（§16.3.7）である。この節の規則は、持ち主の値を payload に持つ `Option` と、§26.1 の利用者の直和に適用する。
 
-使える位置は、ordinary local、普通の非 generic 関数の by-value parameter と result、by-value の `match` の対象、`if` と `match` の結果、`return` の値とする。
+使える位置は、ordinary local、普通の非 generic 関数の by-value parameter と result、by-value の `match` の対象、`if` と `match` の結果、`loop` の `break` の値、`return` の値とする。
 
 次は、上の一文と既存の規則から導かれる。
 
@@ -8558,7 +8558,7 @@ c_type_spelling := [ 'struct' | 'union' ] c_identifier
 
 次は確かめられない。宣言を書いた作者が、その C の関数について引き受ける。
 
-1. 引数で渡された領域と、`T` の引数を通して届く領域のほかに、Pank が借りている領域を読み書きしない。範囲の外に触れない。
+1. 引数で渡された領域と、`T` の引数を通して届く領域のほかに、Pank が借りている領域を、読み書きせず、解放もしない。範囲の外に触れない。
 2. `read` で渡されたものを書き換えない。
 3. **`ref` 又は `span` で渡されたものの寿命を終えない。** 解放、`realloc`、所有者の付替えをしない。`T` の object そのものも同じとする。
 4. 渡された番地を、呼出しの後まで覚えない。`T` の番地も同じとする。
