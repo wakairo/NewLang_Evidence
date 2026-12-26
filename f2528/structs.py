@@ -90,9 +90,9 @@ def gen(seed):
     if fin<.7 or len(I)<2: E=f'let ze = read(element({s}, usize({k}))); see(read(element(t, ze@v)));'; ix=lambda e:e[s][k][0]
     else: q=r.choice(I[1:]); E=f'see(read(element(t, {q})));'; ix=lambda e:e[q]
     al=r.random()<.4
-    P='x: span<write,Ct>, y: span<write,Ct>' ; pre='if (len(x) == usize(3)) { unit } else { return unit; }; if (len(y) == usize(3)) { unit } else { return unit; };'
+    sep=refs; P='x: span<write,Ct>, y: span<write,Ct>' ; pre='if (len(x) == usize(3)) { unit } else { return unit; }; if (len(y) == usize(3)) { unit } else { return unit; };'
     if refs: P='xr: ref<write,Array<Ct,3>>, yr: ref<write,Array<Ct,3>>'; pre='let x = array_span(xr); let y = array_span(yr);'; X='p'
-    elif r.random()<.5: P='xr: ref<write,Array<Ct,3>>, y: span<write,Ct>'; pre='let x = array_span(xr); if (len(y) == usize(3)) { unit } else { return unit; };'; X='p'
+    elif r.random()<.5: sep=True; P='xr: ref<write,Array<Ct,3>>, y: span<write,Ct>'; pre='let x = array_span(xr); if (len(y) == usize(3)) { unit } else { return unit; };'; X='p'
     else: X='array_span(p)'
     st=[[r.randrange(4),r.choice([1,9]),r.randrange(4)] for _ in range(6)]; iv=r.choice([0,1,2,3]); c=r.random()<.5
     def world(al): a=[list(z) for z in st[:3]]; b=[list(z) for z in st[3:]]; return a,(a if al else b),b
@@ -104,12 +104,12 @@ def gen(seed):
         except Bad: return None
         return a
     arr=lambda z:'Array<Ct,3>{'+', '.join(f'Ct {{ v: usize({a}), h: u16({q}), b: byte(u8({w})) }}' for a,q,w in z)+'}'
-    res=ex(al,iv,c); anyb=res is None or not sink_ok(ix,not refs)
+    res=ex(al,iv,c); anyb=res is None or not sink_ok(ix,not sep)
     body=f'fn f({P}, i: usize, c: bool, t: span<read,u8>) -> unit {{ {pre} if (len(t) == usize(4)) {{ unit }} else {{ return unit; }}; {b} {E} unit }}\n'
     post='' if res is None else ' '.join(f'let e{i} = loan_read(a) {{ |p| read(element(array_span(p), usize({i}))) }}; same(e{i}@v == usize({z[0]})); same(e{i}@h == u16({z[1]})); same(u8(e{i}@b) == u8({z[2]}));' for i,z in enumerate(res))
     ma=f'fn main() -> unit {{ let a = {arr(st[:3])}; let b = {arr(st[3:])}; let u = Array<u8,4>{{u8(1),u8(2),u8(3),u8(4)}}; loan_read(u) {{ |t| loan_write(a) {{ |p| loan_write(b) {{ |q| f({X}, {("p" if al else "q") if refs else "array_span("+("p" if al else "q")+")"}, usize({iv}), {"true" if c else "false"}, array_span(t)) }} }} }}; POST unit }}\n'
     return seed,H+''.join(fns)+body+ma.replace('POST',''),H+''.join(fns)+body+ma.replace('POST',post),anyb
-# unsafe: この呼出しが危険か、関数がほかの引数で危険（定義が断る）。ref どうしの重なりだけが理由で、この呼出しは安全なら safe（呼出しごとに確かめる）
+# unsafe: この呼出しが危険か、関数がほかの引数で危険（定義が断る）。ref どうし・ref と span の重なりだけが理由で、この呼出しは安全なら safe（呼出しごとに確かめる）
 def one(a):
     K,j=a; s,t,t2,bad=j
     with tempfile.TemporaryDirectory() as d:

@@ -22,3 +22,19 @@ if (caller->status == NL_CHECK_OK && body.status == NL_CHECK_ANALYSIS_PRECISION_
 ## 1本目の候補 PR 2530（`9d76b3da`、`4927da4f`）の審査
 - `structs.py 開始 終了 newlangc`（`SEC=秒`）：structの配列の要素へ、2つの参照・範囲越しに書く乱数。答えはPython、受理した物は動かして最後の値も照合する。使った種 0〜9000、20000〜27104。検出力：可能な要素の最初の1つだけ忘れない版（`retained_array_change`）と、合流で最初の腕の値だけを取る版（`join_copy_tree`）を見つける。
 - `bytes.nl`・`bytes.c`：`byte` と `u8` の変換を全256値で、Cから呼んで確かめる。
+
+## 2本を合わせた候補 PR 2532（`4d83a10d`）の審査
+- `loopmut13.py 開始 終了 newlangc [比べるnewlangc]`（`SEC=秒`、`PRINT=1`、`LATE=1`）：`../f2516/loopmut.py` の乱数を、`loops13.py` の形と、出口の後で計算する値・助けの関係が続けて要る形から始める。使った種 0〜1727、100000〜161279、800000〜820383。
+- `late.py newlangc…`：計算されなかった値（余り、商、差）の性質を、早く抜けた出口や別の腕の証明が使わないか。192本。
+- `mutdeck.py make 束 開始 終了` / `run 束 newlangc…`：危険な例の束を1度だけ作り、守りを外した版に流す。使った種 700000〜725092。
+- 使った種の追加：`bounds.py` 7000〜7600、8000〜8300。`structs.py` 30000〜36832。`../f2495` の `arm2.py`・`rel.py`・`alias.py` 620000〜。`../f2514/copyrand.py` 215000〜217499。
+- 道具の誤り（直した）：`structs.py` は、`ref` と `span` を1つずつ取る形で、2つが同じ配列を指す場合も定義の危険に数えていた。これは呼出しごとに確かめる約束。
+- `interp.py` の入力は小さい数だけなので、`usize` の掛け算の桁あふれは `loopmut*.py` では見えない。`bounds.py`（u8）が見る。
+
+守りを1つ外した版（`src/integer_guard.c`）と、見つけた道具：
+| 外した所 | 見つけた道具 |
+| --- | --- |
+| `entry_keeps`、`nl_loop_relations_close`、`wanted->exit` の矛盾の条件、`linear_join` の両方、`prove_relation` のやり直し、`linear_evaluated` の `normal_arms` | `mutdeck.py` |
+| `linear_evaluated` の `branch_value_prefix` | `late.py`（6本）。乱数の束は見つけない |
+| `linear_goal` の `times` | `bounds.py`。乱数の束は見つけない |
+| `other_arm_ends` | ここの道具は見つけない。候補の `tests/p2525` の `wrapped-one-too-far` が見つける |
