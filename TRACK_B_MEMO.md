@@ -2,6 +2,12 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
+## 引き継ぎ（2026-12-26、#2531 structの欄を補助関数で読み書きする費用）
+
+- 結果は [#2531 のコメント](https://github.com/wakairo/NewLang_Compiler/issues/2531#issuecomment-8082972585) 、道具は `claude/project-thread-5wjbzu` の `b2531_fields/`。試作は `a3e7f9f0`。
+- 今の2ファイルの形は、くり返しの中で欄を触るとCの約2.5〜3倍（GCC）。Cも補助関数を別ファイルに置けば同じ。くり返しの外なら0。生成した2つのCをつなげば、中でも0。
+- **教訓：** 本体に書いた `assert` は、既定の `check` だと、まとめて計算する命令を妨げて約2倍になる。補助関数の費用と混ぜず、`assume` の版でも測る。
+
 ## 引き継ぎ（2026-12-26、#2529 1文字ずつCから呼ぶ形の費用）
 
 - 結果は [#2529 のコメント](https://github.com/wakairo/NewLang_Compiler/issues/2529#issuecomment-8082491656) 、道具は `claude/project-thread-5wjbzu` の `b2529/`。基点は main `fb4fdf46`。
