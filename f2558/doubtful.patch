@@ -1,0 +1,64 @@
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -2350,6 +2350,7 @@
+     bool asked;
+     bool versions, failed;
+     bool incomplete; /* a limit kept some fact out */
++    const NLLinearFact *doubtful; /* facts that a limit left open */
+     bool undecided;  /* the inquiry failed only because of a limit */
+ };
+ 
+@@ -2395,12 +2396,16 @@
+                NL_LINEAR_YES;
+ }
+ 
++static const NLLinearFact *linear_fact(NLIntegerLinear *l, NLLinearForm form,
++                                       bool unequal, const NLLinearFact *next);
++
+ /* A fact that follows from the others. Without an answer it stays out. */
+ static bool linear_follows(NLIntegerLinear *l, const NLLinearFact *facts,
+                            const NLLinearForm *form)
+ {
+     const NLLinearAnswer answer = linear_proves(l, facts, form);
+-    l->incomplete |= linear_limited(l, facts, answer);
++    if (linear_limited(l, facts, answer))
++        l->doubtful = linear_fact(l, *form, false, l->doubtful);
+     return answer == NL_LINEAR_YES;
+ }
+ 
+@@ -2410,12 +2415,24 @@
+ {
+     const NLLinearAnswer answer =
+         nl_linear_contradicts(facts, linear_maximum, l->atoms, l->memory);
+-    return answer == NL_LINEAR_NO && l->incomplete ? NL_LINEAR_LIMIT : answer;
++    if (answer != NL_LINEAR_NO || (!l->incomplete && !l->doubtful))
++        return answer;
++    if (l->incomplete)
++        return NL_LINEAR_LIMIT;
++    /* Values that also make the open facts true show that none of them could
++     * be the contradiction. */
++    const NLLinearFact *all = facts;
++    for (const NLLinearFact *f = l->doubtful; f; f = f->next)
++        all = linear_fact(l, f->form, f->unequal, all);
++    return nl_linear_contradicts(all, linear_maximum, l->atoms, l->memory) ==
++                   NL_LINEAR_NO
++               ? NL_LINEAR_NO
++               : NL_LINEAR_LIMIT;
+ }
+ 
+ static const NLLinearFact *linear_fact(NLIntegerLinear *l, NLLinearForm form,
+                                        bool unequal, const NLLinearFact *next)
+-{
++{ /*DEF*/
+     LinearCell *const cell = malloc(sizeof(*cell));
+     if (!cell) {
+         l->failed = true;
+@@ -3157,7 +3174,7 @@
+     if (l->failed)
+         return false;
+     proves = linear_proves(l, carried, &goal);
+-    l->undecided = l->incomplete || linear_limited(l, carried, proves);
++    l->undecided = l->incomplete || l->doubtful || linear_limited(l, carried, proves);
+     if (proves != NL_LINEAR_YES)
+         return false;
+     if (linear_contradicts(l, carried) != NL_LINEAR_NO) {
