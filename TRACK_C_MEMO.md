@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-26 JST）
 
-- main は [`926f45df`](https://github.com/wakairo/NewLang_Compiler/commit/926f45dffc333e8a8ce471e6db63f09934456b0b)（PR #2532。判定の一貫性、整数と `byte` の変換、くり返しの関係を証明しながら探す）。全件試験は実行中（結果は締めの裁定に追記）。
+- main は [`926f45df`](https://github.com/wakairo/NewLang_Compiler/commit/926f45dffc333e8a8ce471e6db63f09934456b0b)（PR #2532。判定の一貫性、整数と `byte` の変換、くり返しの関係を証明しながら探す）。全件試験は16件すべて成功（最長35分）。
 - 13回目のサイクルまで完了。結果と14回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8085363427) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8085375074) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/c1544fac02b39ecb5e5eea9d0771e45739ce6243/archive/cycle13) 。14回目はオーナーの指示で始める。
 - 14回目の土台：PankからCを呼ぶ試作と文案は #2531（試作 `a3e7f9f0`、Fの審査はまだ）。確定して未実装の仕様（整数の3つの文、`HeapPrefix`、`unchecked assert`）は #2520。移行の実験の題材は #2518（取り置きは開かない）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
