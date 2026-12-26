@@ -1,0 +1,2 @@
+fn row(d: span<write,u8>, x: u8) -> unit { loop (j = usize(0)) { if (j < len(d)) { store(element(d, j), x); continue(j + usize(1)); } else { return unit; } } }
+fn f(d: span<write,u8>) -> bool { if (len(d) != usize(64)) { return false; } else { unit }; loop (y = usize(0)) { if (y < usize(8)) { let o = y * usize(8); row(subspan(d, o, usize(8)), u8(1)); continue(y + usize(1)); } else { return true; } } }

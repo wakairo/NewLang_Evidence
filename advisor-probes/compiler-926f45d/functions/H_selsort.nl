@@ -1,0 +1,2 @@
+fn mi(d: span<read,u8>) -> usize { loop (j = usize(0), m = usize(0)) { if (j < len(d)) { if (read(element(d, j)) < read(element(d, m))) { continue(j + usize(1), j); } else { continue(j + usize(1), m); } } else { return m; } } }
+fn f(d: span<write,u8>) -> unit { loop (i = usize(0)) { if (i < len(d)) { let r = len(d) - i; let k = mi(subspan(d, i, r)); if (k < r) { let m = i + k; let x = read(element(d, i)); store(element(d, i), read(element(d, m))); store(element(d, m), x); continue(i + usize(1)); } else { return unit; } } else { return unit; } } }

@@ -1,0 +1,2 @@
+fn at(s: span<read,u8>, p: span<read,u8>) -> bool { if (len(p) > len(s)) { return false; } else { unit }; loop (j = usize(0)) { if (j < len(p)) { if (read(element(s, j)) == read(element(p, j))) { continue(j + usize(1)); } else { return false; } } else { return true; } } }
+fn f(s: span<read,u8>, p: span<read,u8>) -> usize { loop (i = usize(0)) { if (i >= len(s)) { return len(s); } else { unit }; let q = subspan(s, i, len(s) - i); if (at(q, p)) { return i; } else { continue(i + usize(1)); } } }

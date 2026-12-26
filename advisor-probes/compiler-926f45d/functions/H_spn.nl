@@ -1,0 +1,2 @@
+fn has(p: span<read,u8>, c: u8) -> bool { loop (j = usize(0)) { if (j < len(p)) { if (read(element(p, j)) == c) { return true; } else { continue(j + usize(1)); } } else { return false; } } }
+fn f(s: span<read,u8>, p: span<read,u8>) -> usize { loop (i = usize(0)) { if (i >= len(s)) { return i; } else { unit }; let c = read(element(s, i)); if (has(p, c)) { continue(i + usize(1)); } else { return i; } } }

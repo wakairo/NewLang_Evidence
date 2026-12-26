@@ -1,0 +1,1 @@
+fn f(d: span<write,u8>, p: u8) -> usize { loop (i = usize(0), n = usize(0)) { if (i >= len(d)) { return n; } else { unit }; let v = read(element(d, i)); if (v < p) { let w = read(element(d, n)); store(element(d, n), v); store(element(d, i), w); continue(i + usize(1), n + usize(1)); } else { continue(i + usize(1), n); } } }

@@ -1,0 +1,1 @@
+fn f(d: span<write,u8>, n: usize, x: u8) -> unit { if (n > len(d)) { return unit; } else { unit }; loop (i = n) { if (i < len(d)) { store(element(d, i), x); continue(i + usize(1)); } else { return unit; } } }

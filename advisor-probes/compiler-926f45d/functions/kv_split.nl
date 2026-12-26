@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>) -> usize { let e = loop (i = usize(0)) { if (i < len(s)) { if (read(element(s, i)) == u8(61)) { break i; } else { unit }; continue(i + usize(1)); } else { break i; } }; if (e == len(s)) { return usize(0); } else { unit }; let a = e + usize(1); let v = subspan(s, a, len(s) - a); len(v) }

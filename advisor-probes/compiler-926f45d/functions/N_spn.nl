@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>, p: span<read,u8>) -> usize { loop (i = usize(0)) { if (i == len(s)) { return i; } else { unit }; let c = read(element(s, i)); let h = loop (j = usize(0)) { if (j < len(p)) { if (read(element(p, j)) == c) { break true; } else { continue(j + usize(1)); } } else { break false; } }; if (h) { continue(i + usize(1)); } else { return i; } } }

@@ -1,0 +1,2 @@
+fn g(s: span<read,u8>, i: usize, x: u8) -> usize { loop (j = i) { if (j < len(s)) { if (read(element(s, j)) == x) { return j; } else { continue(j + usize(1)); } } else { return len(s); } } }
+fn f(s: span<read,u8>) -> usize { loop (i = usize(0), n = usize(0)) { if (i >= len(s)) { return n; } else { unit }; let q = subspan(s, i, len(s) - i); let e = g(q, usize(0), u8(10)); if (e < len(q)) { let m = if (e > n) { e } else { n }; let a = i + e; continue(a + usize(1), m); } else { return if (e > n) { e } else { n }; } } }

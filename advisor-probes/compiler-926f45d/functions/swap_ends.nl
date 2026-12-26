@@ -1,0 +1,1 @@
+fn f(d: span<write,u8>) -> unit { if (len(d) < usize(2)) { return unit; } else { unit }; let k = len(d) - usize(1); let x = read(element(d, usize(0))); store(element(d, usize(0)), read(element(d, k))); store(element(d, k), x); unit }

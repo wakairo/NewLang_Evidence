@@ -1,0 +1,1 @@
+fn f(d: span<write,u8>) -> bool { if (len(d) != usize(64)) { return false; } else { unit }; loop (y = usize(0)) { if (y < usize(8)) { loop (x = usize(0)) { if (x < usize(8)) { let o = y * usize(8); store(element(d, o + x), u8(1)); continue(x + usize(1)); } else { break unit; } }; continue(y + usize(1)); } else { return true; } } }

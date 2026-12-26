@@ -1,0 +1,1 @@
+fn f(d: span<write,u8>, s: span<read,u8>) -> bool { if (len(s) > len(d)) { return false; } else { unit }; let p = len(d) - len(s); loop (i = usize(0)) { if (i < p) { store(element(d, i), u8(32)); continue(i + usize(1)); } else { break unit; } }; copy_elements(subspan(d, p, len(s)), s); true }
