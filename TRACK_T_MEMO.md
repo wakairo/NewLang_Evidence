@@ -134,6 +134,12 @@
 
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
+## 第16回（#2558、2026-12-26）
+- 基点は main 56c8f060。順は、集合の固定（issuecomment-8096191921）、伸びる配列と使用頻度（8096604347）、差分の表（8096647764）、候補の測定。
+- 置き場所: `archive/cycle16-sets`、`cycle16-grow`、`cycle16-use`、`cycle16-gaps`。非公開の半分は共有フォルダの track-t-2558-private。
+- G7 を見つけた（腕の中で、変換の結果から struct を作るとCにならない。#2557 issuecomment-8096127706）。`arms.py` で追う。
+- 候補を流す順は、固定した集合、第15回の線、既存の全部の前後比較。
+
 ## 第15回（#2548、2026-12-26）
 - **現在地。** 統合版 `26e6c8cb`（PR 2551）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094119968) 。証拠は `archive/cycle15-results/`（READMEが入口）。集合と線は[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091886371) 、差分の表は[直した表](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092309367) 。mainに入ったら、版の中で残る行を数え直す。
 - 測る順: `identical.py` で前の集合（`shapes` が一番重いので最後に）、`measure6.py` と `uncalled.py` で `ret`、`styles.py` で `styles` と `old`、`opaque.py`、`toc.py`、`rules_ret.py`、`quantiles.py`、`lost.py`、`../cycle15-gaps/left.py`。非公開の半分は、共有フォルダの track-t-2548-private。
