@@ -557,7 +557,7 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 
 ## #2555：書いてから返す形を、書き方によらず合流させる（第16回の2本目、2026-12-27）
 
-- 候補は [PR #2562](https://github.com/wakairo/NewLang_Compiler/pull/2562)（本体は `36bd5e42`。第16回の統合版 `39cb9c73` は #2563、#2564、#2565 を含む。全件1,776件は失敗0。採用は未定）。道具は Evidence の branch `claude/project-thread-31rtar` の `p2555/`。
+- 候補は [PR #2562](https://github.com/wakairo/NewLang_Compiler/pull/2562)（本体は `36bd5e42`。第16回の統合版 `39cb9c73` は #2563、#2564、#2565 を含む。全件1,776件は失敗0）。main `a5341244` に採用済み。。道具は Evidence の branch `claude/project-thread-31rtar` の `p2555/`。
 
 1. **条件を減らして直した。** 全部の出口が `return` のくり返しは、外の持ち主の値が前と同じことまで求めていた。各 `return` は `source_return` の `end_bindings` で後始末を確かめ終えているので、この条件は要らない。
 2. **`if` の合流は、結果の型の一覧に直和が無かった。** `joined_return_type` を2か所で使う。似た3か所目（`returning_field_update`）は、変えても結果が動かないので触っていない。
