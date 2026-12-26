@@ -26,4 +26,18 @@ $cc $F speed.c original.c $W/compared.c -o $W/s && run "C0 without the eight ste
 for v in ${@:-p1}; do for m in check assume; do mkdir -p $W/$v$m
 $N --contracts=$m --emit-c-library $W/$v$m/pank $v.nl --c-header $H/phr_out.h || exit 1
 printf '#include "%s/entry_%s.c"\n#include "pank.c"\n#include "pank_extern.c"\n' $H $v > $W/$v$m/lib.c
-$cc $F -I$W/$v$m speed.c original.c $W/$v$m/lib.c -o $W/s && run "$v $m"; done; done; done; rm -rf $W
+$cc $F -I$W/$v$m speed.c original.c $W/$v$m/lib.c -o $W/s && run "$v $m"
+# Not ways to use it, but to see causes: the entry tests nothing of what C gives it
+# (nearly the core alone); every call inside is inlined.
+mkdir -p $W/i; cp $W/$v$m/* $W/i
+python3 - $W/i/pank.c <<'P'
+import re, sys
+s = open(sys.argv[1]).read()
+s, n = re.subn(r'\n +if \((?:[^;{}]|\n)*?\)\n +nl_refuse\([^;]*;', '', s)
+assert n > 5
+open(sys.argv[1], 'w').write(s)
+P
+$cc $F -I$W/i speed.c original.c $W/i/lib.c -o $W/s && run "$v $m, no tests at the entry"
+cp $W/$v$m/* $W/i
+sed -i -E 's/^static (int32_t|uint8_t|_Bool|void|size_t|nl_type_[0-9]+) nl_fn/static inline __attribute__((always_inline)) \1 nl_fn/' $W/i/pank.c
+$cc $F -I$W/i speed.c original.c $W/i/lib.c -o $W/s && run "$v $m, every call inlined"; done; done; done; rm -rf $W

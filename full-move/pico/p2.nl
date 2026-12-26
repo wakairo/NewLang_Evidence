@@ -8,9 +8,6 @@
 //   read needs an assert. Where the caller already knows that it goes on, the test
 //   can not fail, and it says Partial.
 sum Step { At(usize), Partial, Wrong }
-// b[start .. end], and the place to go on.
-struct Text { start: usize, end: usize, next: usize }
-sum Found { Is(Text), Partial, Wrong }
 // What was found so far. It goes to the caller also at Partial and Wrong.
 struct Message {
     num_headers: usize,
@@ -47,36 +44,51 @@ fn skip_blanks(b: span<read,u8>, from: usize) -> Step {
         if (is_blank(read(element(b, at)))) { continue(at + usize(1)); } else { return Step::At(at); }
     }
 }
-// The characters of a token, up to stop. next is after stop.
-fn token_to(b: span<read,u8>, from: usize, stop: u8, token_chars: ref<read,Array<u8,256>>) -> Found {
+// The *_end functions give the first place from from on that does not belong to the
+// text, or the end of b. The caller then looks for what must stand there.
+fn token_end(b: span<read,u8>, from: usize, token_chars: ref<read,Array<u8,256>>) -> usize {
     loop (at = from) {
-        if (at >= len(b)) { return Found::Partial; } else { unit };
-        let c = read(element(b, at));
-        if (c == stop) { return Found::Is(Text { start: from, end: at, next: at + usize(1) }); } else { unit };
-        if (read(element(array_span(token_chars), usize(c))) != u8(0)) { continue(at + usize(1)); } else { return Found::Wrong; }
+        if (at >= len(b)) { return at; } else { unit };
+        if (read(element(array_span(token_chars), usize(read(element(b, at))))) != u8(0)) { continue(at + usize(1)); } else { return at; }
     }
 }
-// Anything but control characters, up to a space. next is after the space.
-fn target(b: span<read,u8>, from: usize) -> Found {
+// No control characters and no space.
+fn target_end(b: span<read,u8>, from: usize) -> usize {
     loop (at = from) {
-        if (at >= len(b)) { return Found::Partial; } else { unit };
+        if (at >= len(b)) { return at; } else { unit };
         let c = read(element(b, at));
-        if (c > u8(32) && c != u8(127)) { continue(at + usize(1)); } else { unit };
-        if (c == u8(32)) { return Found::Is(Text { start: from, end: at, next: at + usize(1) }); } else { return Found::Wrong; }
+        if (c > u8(32) && c != u8(127)) { continue(at + usize(1)); } else { return at; }
     }
 }
-// Up to the end of the line. A tab may stand in it, but no other control character.
-fn rest_of_line(b: span<read,u8>, from: usize) -> Found {
-    loop (at = from) {
-        if (at >= len(b)) { return Found::Partial; } else { unit };
+// What most of a line is made of: ASCII, and no control character.
+fn is_plain(c: u8) -> bool { c >= u8(32) && c <= u8(126) }
+// How many of the first eight characters are plain, up to the first that is not.
+fn plain_run(b: span<read,u8>, at: usize) -> usize {
+    if (at >= len(b)) { return usize(0); } else { unit };
+    if ({ len(b) - at } < usize(8)) { return usize(0); } else { unit };
+    let w = subspan(b, at, usize(8));
+    if (is_plain(read(element(w, usize(0))))) { unit } else { return usize(0); };
+    if (is_plain(read(element(w, usize(1))))) { unit } else { return usize(1); };
+    if (is_plain(read(element(w, usize(2))))) { unit } else { return usize(2); };
+    if (is_plain(read(element(w, usize(3))))) { unit } else { return usize(3); };
+    if (is_plain(read(element(w, usize(4))))) { unit } else { return usize(4); };
+    if (is_plain(read(element(w, usize(5))))) { unit } else { return usize(5); };
+    if (is_plain(read(element(w, usize(6))))) { unit } else { return usize(6); };
+    if (is_plain(read(element(w, usize(7))))) { unit } else { return usize(7); };
+    usize(8)
+}
+// Anything but control characters; a tab may stand in it too. Most characters are plain,
+// so this looks at eight of them behind one test of the length.
+fn text_end(b: span<read,u8>, from: usize) -> usize {
+    loop (start = from) {
+        if (start > len(b)) { return start; } else { unit };
+        let run = plain_run(b, start);
+        if (run > { len(b) - start }) { return start; } else { unit };
+        let at = start + run;
+        if (run == usize(8)) { continue(at); } else { unit };
+        if (at >= len(b)) { return at; } else { unit };
         let c = read(element(b, at));
-        if (c >= u8(32) && c != u8(127)) { continue(at + usize(1)); } else { unit };
-        if (c == u8(9)) { continue(at + usize(1)); } else { unit };
-        return match line_end(b, at) {
-            At(next) => { Found::Is(Text { start: from, end: at, next: next }) },
-            Partial => { Found::Partial },
-            Wrong => { Found::Wrong },
-        };
+        if (is_plain(c) || c == u8(9) || c >= u8(128)) { continue(at + usize(1)); } else { return at; }
     }
 }
 // The end of b[start .. end] without the blanks at its end.
@@ -145,17 +157,17 @@ fn header_lines(b: span<read,u8>, from: usize, token_chars: ref<read,Array<u8,25
         if (c == u8(13) || c == u8(10)) { return line_end(b, at); } else { unit };
         if (i >= max_headers) { return Step::Wrong; } else { unit };
         let named = i == usize(0) || { c != u8(32) && c != u8(9) };
-        let name = if (named) {
-            match token_to(b, at, u8(58), token_chars) { Is(t) => { t }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, }
-        } else { Text { start: at, end: at, next: at } };
-        if (named && name@start == name@end) { return Step::Wrong; } else { unit };
-        let value_at = if (named) {
-            match skip_blanks(b, name@next) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, }
+        let name_end = if (named) { token_end(b, at, token_chars) } else { at };
+        let value = if (named) {
+            let colon = match expect(b, name_end, u8(58)) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+            if (name_end == at) { return Step::Wrong; } else { unit };
+            match skip_blanks(b, colon) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, }
         } else { at };
-        let value = match rest_of_line(b, value_at) { Is(t) => { t }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
-        phr_put_header(headers, i, named, name@start, size(name@start, name@end), value@start, size(value@start, trim_end(b, value@start, value@end)));
+        let value_end = text_end(b, value);
+        let next = match line_end(b, value_end) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+        phr_put_header(headers, i, named, at, size(at, name_end), value, size(value, trim_end(b, value, value_end)));
         store(m@num_headers, i + usize(1));
-        continue(value@next, i + usize(1));
+        continue(next, i + usize(1));
     }
 }
 fn size(start: usize, end: usize) -> usize { if (start <= end) { end - start } else { usize(0) } }
@@ -165,20 +177,22 @@ fn request(b: span<read,u8>, token_chars: ref<read,Array<u8,256>>, m: ref<write,
     if (len(b) == usize(0)) { return Step::Partial; } else { unit };
     // Some clients send an empty line after the body of a POST.
     let c = read(element(b, usize(0)));
-    let method_at = if (c == u8(13) || c == u8(10)) {
+    let method = if (c == u8(13) || c == u8(10)) {
         match line_end(b, usize(0)) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, }
     } else { usize(0) };
-    let method = match token_to(b, method_at, u8(32), token_chars) { Is(t) => { t }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    let method_end = token_end(b, method, token_chars);
+    let method_next = match expect(b, method_end, u8(32)) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     store(m@method_set, true);
-    store(m@method, method@start);
-    store(m@method_len, size(method@start, method@end));
-    let path_at = match skip_spaces(b, method@next) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
-    let path = match target(b, path_at) { Is(t) => { t }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    store(m@method, method);
+    store(m@method_len, size(method, method_end));
+    let path = match skip_spaces(b, method_next) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    let path_end = target_end(b, path);
+    let path_next = match expect(b, path_end, u8(32)) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     store(m@path_set, true);
-    store(m@path, path@start);
-    store(m@path_len, size(path@start, path@end));
-    let version_at = match skip_spaces(b, path@next) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
-    if (method@start == method@end || path@start == path@end) { return Step::Wrong; } else { unit };
+    store(m@path, path);
+    store(m@path_len, size(path, path_end));
+    let version_at = match skip_spaces(b, path_next) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    if (method == method_end || path == path_end) { return Step::Wrong; } else { unit };
     let end = match version(b, version_at, m) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     match line_end(b, end) {
         At(n) => { header_lines(b, n, token_chars, m, headers, max_headers) },
@@ -191,14 +205,15 @@ fn response(b: span<read,u8>, token_chars: ref<read,Array<u8,256>>, m: ref<write
     let space = match expect(b, version_end, u8(32)) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     let status_at = match skip_spaces(b, space) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     let status_end = match status_code(b, status_at, m) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
-    let text = match rest_of_line(b, status_end) { Is(t) => { t }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    let text_stop = text_end(b, status_end);
+    let next = match line_end(b, text_stop) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     // The message has a space before it, or is empty.
-    let start = match skip_spaces(b, text@start) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
+    let msg = match skip_spaces(b, status_end) { At(n) => { n }, Partial => { return Step::Partial; }, Wrong => { return Step::Wrong; }, };
     store(m@msg_set, true);
-    store(m@msg, start);
-    store(m@msg_len, size(start, text@end));
-    if (start == text@start && text@start != text@end) { return Step::Wrong; } else { unit };
-    header_lines(b, text@next, token_chars, m, headers, max_headers)
+    store(m@msg, msg);
+    store(m@msg_len, size(msg, text_stop));
+    if (msg == status_end && status_end != text_stop) { return Step::Wrong; } else { unit };
+    header_lines(b, next, token_chars, m, headers, max_headers)
 }
 
 // ---- From C.
@@ -310,11 +325,11 @@ fn stop(b: span<write,u8>, dst: usize, src: usize, size: ref<write,usize>, rest:
 }
 // 0 at the end of the text, -1 if it is wrong, -2 to go on.
 export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,usize>, trailer: bool, nonnull digits: ref<write,u8>, nonnull state: ref<write,u8>, nonnull size: ref<write,usize>, nonnull rest: ref<write,usize>) -> i32 {
-    loop (dst = usize(0), src = usize(0)) {
+    loop (dst = usize(0), src = usize(0), now = state_of(read(state))) {
         if (src >= len(b)) { stop(b, dst, src, size, rest); return i32(-2); } else { unit };
         // What was decoded is never longer than what was read.
         if (dst > src) { return i32(-1); } else { unit };
-        match state_of(read(state)) {
+        match now {
             Size => {
                 let at = match chunk_size(b, src, left, digits) {
                     End(n) => { n },
@@ -323,12 +338,12 @@ export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,us
                 };
                 store(digits, u8(0));
                 store(state, u8(1));
-                continue(dst, at);
+                continue(dst, at, State::Extension);
             },
             Extension => {
                 let at = match after_lf(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
-                if (read(left) != usize(0)) { store(state, u8(2)); continue(dst, at); } else { unit };
-                if (trailer) { store(state, u8(4)); continue(dst, at); } else { unit };
+                if (read(left) != usize(0)) { store(state, u8(2)); continue(dst, at, State::Data); } else { unit };
+                if (trailer) { store(state, u8(4)); continue(dst, at, State::TrailerStart); } else { unit };
                 stop(b, dst, at, size, rest);
                 return i32(0);
             },
@@ -338,13 +353,12 @@ export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,us
                 let n = if (avail < l) { avail } else { l };
                 move_down(b, dst, src, n);
                 store(left, l - n);
-                if (avail >= l) { store(state, u8(3)) } else { unit };
-                continue(dst + n, src + n);
+                if (avail >= l) { store(state, u8(3)); continue(dst + n, src + n, State::DataEnd); } else { continue(dst + n, src + n, State::Data); }
             },
             DataEnd => {
                 let at = match skip_cr(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
                 match expect(b, at, u8(10)) {
-                    At(n) => { store(state, u8(0)); continue(dst, n); },
+                    At(n) => { store(state, u8(0)); continue(dst, n, State::Size); },
                     Partial => { return i32(-2); },
                     Wrong => { stop(b, dst, at, size, rest); return i32(-1); },
                 }
@@ -354,13 +368,13 @@ export(c) fn phr_decode_pk(nonnull b: span<write,u8>, nonnull left: ref<write,us
                 match expect(b, at, u8(10)) {
                     At(n) => { stop(b, dst, n, size, rest); return i32(0); },
                     Partial => { return i32(-2); },
-                    Wrong => { store(state, u8(5)); continue(dst, at + usize(1)); },
+                    Wrong => { store(state, u8(5)); continue(dst, at + usize(1), State::TrailerRest); },
                 }
             },
             TrailerRest => {
                 let at = match after_lf(b, src) { At(n) => { n }, Partial => { stop(b, dst, len(b), size, rest); return i32(-2); }, Wrong => { return i32(-1); }, };
                 store(state, u8(4));
-                continue(dst, at);
+                continue(dst, at, State::TrailerStart);
             },
         }
     }
