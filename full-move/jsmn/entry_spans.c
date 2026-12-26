@@ -6,7 +6,7 @@
 #define JSMN_HEADER
 #include "orig.h"
 #include "pank.h"
-void jsmn_init(jsmn_parser *p) { p->pos = 0; p->toknext = 0; p->toksuper = -1; }
+void jsmn_init(jsmn_parser *p) { *p = (jsmn_parser){0}; jsmn_init_pk(&p->pos, &p->toknext, &p->toksuper); }
 int jsmn_parse(jsmn_parser *p, const char *js, const size_t len, jsmntok_t *t, const unsigned int n)
 {
 	const uint8_t *s = (const uint8_t *)(js ? js : "");

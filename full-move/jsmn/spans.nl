@@ -246,6 +246,7 @@ fn jsmn_parse_all(p: ref<write,Parser>, js: span<read,u8>, tokens: Option<span<w
         continue(next_count(count));
     }
 }
+fn jsmn_init_parser() -> Parser { Parser { pos: u32(0), toknext: u32(0), toksuper: i32(-1) } }
 
 // ---- From C. C cannot pass an array of a struct here (EXPORT-PARAMETER), so the
 // tokens come as four arrays, and are copied in and out. Once the callers are Pank
@@ -301,4 +302,10 @@ export(c) fn jsmn_parse_pk(nonnull pos: ref<write,u32>, nonnull toknext: ref<wri
             r
         },
     }
+}
+export(c) fn jsmn_init_pk(nonnull pos: ref<write,u32>, nonnull toknext: ref<write,u32>, nonnull toksuper: ref<write,i32>) -> unit {
+    let p = jsmn_init_parser();
+    store(pos, p@pos);
+    store(toknext, p@toknext);
+    store(toksuper, p@toksuper)
 }
