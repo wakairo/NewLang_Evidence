@@ -38,7 +38,8 @@ static unsigned long results[2][3], beyond, full;
 static FILE *progress;
 static void add(const char *t, size_t k) { if (n + k <= most) { memcpy(s + n, t, k); n += k; } }
 #define PICK(...) do { static const char *const t_[] = {__VA_ARGS__}; const char *p_ = t_[rnd(sizeof t_ / sizeof *t_)]; add(p_, strlen(p_)); } while (0)
-static void eol(void) { PICK("\r\n", "\r\n", "\r\n", "\n"); }
+static bool tidy; /* 改行をいつも CR LF にする組 */
+static void eol(void) { if (tidy) add("\r\n", 2); else PICK("\r\n", "\r\n", "\r\n", "\n"); }
 static void text(uint32_t most, const char *from)
 {
 	for (uint32_t k = rnd(most + 1); k; k--) { char c = rnd(40) ? from[rnd((uint32_t)strlen(from))] : (char)(128 + rnd(128)); add(&c, 1); }
@@ -73,7 +74,7 @@ static void body(void)
 		char t[40]; int l = snprintf(t, sizeof t, rnd(2) ? "%x" : rnd(2) ? "%X" : "%05x", size);
 		add(t, (size_t)l); if (!rnd(3)) { PICK(";", " ", " ;"); text(12, "name=\"val\r "); } eol();
 		for (uint32_t i = 0; i < size; i++) { char c = (char)rnd(256); add(&c, 1); }
-		PICK("\r\n", "\r\n", "\r\n", "\n", "\r\r\n"); if (!rnd(30)) add("x", 1);
+		if (tidy) add("\r\n", 2); else PICK("\r\n", "\r\n", "\r\n", "\n", "\r\r\n"); if (!rnd(30)) add("x", 1);
 	}
 	if (rnd(8)) PICK("0", "0", "000", "0000000000000000"); else PICK("00000000000000000", "ffffffffffffffff", "fffffffffffffffff", ""); if (!rnd(4)) text(8, "; ab"); eol();
 	for (uint32_t k = rnd(3); k; k--) { text(1, "ab"); text(10, "ab: \r"); eol(); }
@@ -195,6 +196,16 @@ int main(int argc, char **argv)
 	}
 	printf("same: %llu steps; parsed %lu (>=0 %lu, -1 %lu of them full %lu, -2 %lu); decoded %lu (>=0 %lu, -1 %lu, -2 %lu); unfinished headers differ %lu\n", (unsigned long long)count,
 	       results[0][0] + results[0][1] + results[0][2], results[0][0], results[0][1], full, results[0][2], results[1][0] + results[1][1] + results[1][2], results[1][0], results[1][1], results[1][2], beyond);
+	/* 上流 a875a01 の後は、LF だけの改行が早く断られて、奥まで届かない。そろえた改行の本文を足す */
+	tidy = true; memset(results, 0, sizeof results);
+	for (step = 0; step < count / 2; step++) {
+		seed = (first * 1000081 + step) * 0x9E3779B97F4A7C15ull | 1; rnd(2); rnd(2);
+		body(); if (!rnd(3)) damage();
+		bool trailer = rnd(2);
+		decode(trailer, 0); decode(trailer, 2 + rnd(40));
+	}
+	tidy = false;
+	printf("same: %llu bodies with CR LF; decoded (>=0 %lu, -1 %lu, -2 %lu)\n", (unsigned long long)count / 2, results[1][0], results[1][1], results[1][2]);
 	if (!longs) return 0;
 	/* 10万バイトを超える入力。上流 3665241 が、大きさと割合の境目を持つ */
 	most = MOST; memset(results, 0, sizeof results); full = 0;
@@ -204,7 +215,7 @@ int main(int argc, char **argv)
 		decode(trailer, 0); decode(trailer, 2 + rnd(20000)); decode(trailer, 2 + rnd(300));
 		int kind = (int)rnd(3); message(kind); size_t at = n;
 		if (at > 4) { size_t k = 100000 + rnd(200000); memmove(s + at / 2 + k, s + at / 2, at - at / 2); memset(s + at / 2, 'v', k); n = at + k; }
-		parse(kind, n, CAP, 0); parse(kind, n, CAP, n / 2); parse(kind, n - rnd(3), CAP, 0);
+		parse(kind, n, CAP, 0); parse(kind, n, CAP, n / 2); parse(kind, n > 2 ? n - rnd(3) : n, CAP, 0);
 	}
 	for (size_t extra = 102397; extra <= 102403; extra++) for (size_t data = 0; data <= 34135; data += 34130 / 2) { edge_body(data, extra); decode(false, 0); decode(false, 30000); }
 	for (size_t extra = 102400; extra <= 240000; extra += 45001) for (size_t data = extra / 3 - 5; data <= extra / 3 + 5; data++) { edge_body(data, extra); decode(false, 0); decode(false, 30000); }

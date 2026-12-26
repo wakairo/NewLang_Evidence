@@ -25,4 +25,6 @@ for cc in ${CCS:-gcc-14 clang-18}; do for o in "-O1 -g -fsanitize=address,undefi
   done
   $cc $F $more "-DVERSIONS=$list" "$W/src/four.c" $O -o "$W/four"
   R=0; T=$(PROGRESS="$W/progress" "$W/four" $seed $count $long 2>&1) || R=$?; echo "$m $cc $o: $(tail -30 <<< "$T")"; [ $R = 0 ] || { echo "止まった所：$(cat "$W/progress")"; exit 1; }
+  if [ -n "$more" ]; then for v in $VS; do # Track B の、割合の境目に近い長い本文
+    $cc $F "-Dc1_phr_decode_chunked=${v}_phr_decode_chunked" "$here/long.c" "$W/c0.o" "$W/$v.o" -o "$W/long"; echo "  long.c $v: $("$W/long")"; done; fi
 done; done; [ "$VS" = c1 ] && break; done; rm -rf "$W"
