@@ -135,7 +135,7 @@
 [調査と再現例](https://github.com/wakairo/NewLang_Evidence/blob/236d7cf0023c65f34a1c483a6643ad3cf799a3f3/gcc-pr114207/README.md)
 
 ## 第14回（#2535、2026-12-26）
-- **現在地。** 統合版 `e0939c0e`（PR 2541）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088578542) · 証拠は `archive/cycle14-results/`。必須CIへの提案（405本）は `archive/cycle14-required-ci/`、[本文](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088734724)。Cが2つとも採用し、[PR 2542](https://github.com/wakairo/NewLang_Compiler/pull/2542) の `80b5fbbb` で必須CIは緑。Cのmerge待ち。
+- **現在地。** 統合版 `e0939c0e`（PR 2541）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088578542) · 証拠は `archive/cycle14-results/`。必須CIへの提案（405本）は `archive/cycle14-required-ci/`、[本文](https://github.com/wakairo/NewLang_Compiler/issues/2535#issuecomment-8088734724)。Cが2つとも採用し、[PR 2542](https://github.com/wakairo/NewLang_Compiler/pull/2542) の `80b5fbbb` は main `3ec29202` に入った。#2535 は完了、残件は #2538。
 - 固定した集合は `archive/cycle14-sets/`（READMEが入口）。非公開の半分は、共有フォルダの track-t-2535-private。
 - 毎回の後退の確認は、`verdict.py` より `same_output.py` が良い。判定、診断、生成Cが同じなら、前の集合の実行結果をそのまま使える。
 - 時間は `quantiles.py`（`REPS=2 EVERY=4` で約5分）。機械が空いている時に流す。
