@@ -15,7 +15,7 @@ fn main() -> unit { let v = usize(37); part(v); unit }
 
 2. **`main` の名前の209本と、関係のない関数の7本は、ほとんどが仕様の外でした。** 数え直した201本のうち188本は、Deferredの `LiveTail` を使う物です。版の中と言えるのは、多くて13本です。**適合の仕事としての優先度は下がります。**
 
-代表例は、全部今のmainで流しました。全文は [cycle15-gaps](https://github.com/wakairo/NewLang_Evidence/tree/COMMIT/archive/cycle15-gaps) の `pairs.py` にあります。「仕様の根拠」はTrack Mが付けます。違う集合の数は、足さないでください。
+代表例は、全部今のmainで流しました。全文は [cycle15-gaps](https://github.com/wakairo/NewLang_Evidence/tree/de81e6269bd42a74053ec7f873fd7fbe347f02e4/archive/cycle15-gaps) の `pairs.py` にあります。「仕様の根拠」はTrack Mが付けます。違う集合の数は、足さないでください。
 
 ### 1. 版の中
 
