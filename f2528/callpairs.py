@@ -4,6 +4,7 @@
 import subprocess,sys,collections,os,tempfile
 from concurrent.futures import ThreadPoolExecutor
 H='''struct Node { next: Option<ptr<Node>>, key: usize }
+struct Ct { v: usize, w: usize }
 struct Own { o: Allocation, r: Storage }
 fn own(g: OneBacking) -> Own { let OneBacking { allocation, raw } = g; Own { o: allocation, r: raw } }
 fn see(x: u8) -> unit { unit }
@@ -42,8 +43,20 @@ LK='let life = lifetime_domain(); '+INIT('a','life',1)+INIT('b','life',2)+' loan
 FOLLOW='let m = loan_read(life) { |s| let w = ref_from_ptr(read, a, s); read(w@next) }; let v = match m { None => { usize(0) }, Some(n) => { loan_read(life) { |s| let r = ref_from_ptr(read, n, s); read(r@key) } }, }; '
 C['forget-link']=('p: ptr<Node>, q: ptr<Node>, s: ref<read,LifetimeDomain>','PRE let w = ref_from_ptr(write, p, s); let old = replace(w@next, Option<ptr<Node>>::Some(q)); MID',
   heap(LK+FOLLOW+KILL('b','life')+KILL('a','life')+' finalize_domain(life);'),heap(LK+KILL('b','life')+FOLLOW+KILL('a','life')+' finalize_domain(life);'))
+# 同じ値が元の場所に戻る書込み（B04の原因）を許す直しが、戻らない時まで「変わらない」としないか
+SW='r: ref<write,Array<usize,4>>, n: usize, y: bool'
+def swp(b): return A.replace('Array<usize,4>{usize(0),usize(0)','Array<usize,4>{usize(1),usize(99)',1)+' loan_write(a) { |p| CALL(p, usize(%d), true) };'%b+AFTER(0)
+SWB='PRE let v = array_span(r); if (n < usize(4)) { %s } else { unit }; MID'
+C['swap-back']=(SW,SWB%'swap(element(v, usize(0)), element(v, n))',swp(0),swp(1))
+C['swap-arm']=(SW,SWB%'if (y) { swap(element(v, usize(0)), element(v, n)); unit } else { unit }',swp(0),swp(1))
+C['swap-ends']=('r: ref<write,Array<usize,4>>, n: usize','PRE let v = array_span(r); if (n < usize(4)) { swap(element(v, usize(0)), element(v, n)); swap(element(v, usize(0)), element(v, n)) } else { unit }; MID',swp(1).replace(', true',''),swp(1).replace(', true','').replace('usize(1),usize(99)','usize(99),usize(1)'))
+# i: struct の配列の要素への書込み。前の値の事実が残らないか
+ST=A.replace('let b =','let b0 =').replace('let a =','let a0 =')+' let a = Array<Ct,2>{Ct { v: usize(1), w: usize(1) }, Ct { v: usize(1), w: usize(1) }};'
+SA=lambda i:' loan_read(u) { |t| loan_read(a) { |p| let e = read(element(array_span(p), usize(%d))); see(read(element(array_span(t), e@v))) } };'%i
+C['forget-struct']=('r: ref<write,Array<Ct,2>>','PRE let v = array_span(r); store(element(v, usize(0)), Ct { v: usize(99), w: usize(0) }); MID',ST+' loan_write(a) { |p| CALL(p) };'+SA(1),ST+' loan_write(a) { |p| CALL(p) };'+SA(0))
+C['struct-inside']=('r: ref<write,Array<Ct,2>>, n: usize, t: ref<read,Array<u8,4>>','PRE let v = array_span(r); store(element(v, usize(0)), Ct { v: usize(1), w: usize(0) }); if (n < usize(2)) { store(element(v, n), Ct { v: usize(99), w: usize(0) }) } else { unit }; MID let e = read(element(v, usize(0))); see(read(element(array_span(t), e@v)));',ST+' loan_read(u) { |t| loan_write(a) { |p| CALL(p, usize(1), t) } };',ST+' loan_read(u) { |t| loan_write(a) { |p| CALL(p, usize(0), t) } };')
 C['write-dead']=C['write-dead'][:2]+C['dead-ptr'][2:]
-names=lambda P:[x.split(':')[0].strip() for x in P.replace('<read,','<read;').replace('<write,','<write;').replace('Array<usize,','Array<usize;').replace('Array<u8,','Array<u8;').split(',')]
+names=lambda P:[x.split(':')[0].strip() for x in P.replace('<read,','<read;').replace('<write,','<write;').replace('Array<usize,','Array<usize;').replace('Array<u8,','Array<u8;').replace('Array<Ct,','Array<Ct;').split(',')]
 LOOPS=('ref-span','ref-ref','span-span','dead-ptr','other-domain','write-dead')
 def build(c,bad,noise,place):
     P,B,g,b=C[c]; N=NOISE if noise!='none' else ''
@@ -65,15 +78,16 @@ def build(c,bad,noise,place):
     if 'many()' in m: T+='fn many() -> bool { match try_allocate_one<u8>() { None => { false }, Some(b) => { let OneBacking { allocation, raw } = b; deallocate(allocation, raw); true }, } }\n'
     if place=='arm' and c in('ref-span','ref-ref','span-span'): m+='; '
     return T+'fn main() -> unit { '+pre+m+' unit }\n'
-# 4つの入口：check、c17、公開した関数の中から呼ぶ形の lib と libcheck。省いた検査が別の入口でも省かれないか
+# 5つの入口：check、c17、公開した関数の隣の main（beside）、公開した関数の中から呼ぶ形の lib と libcheck。省いた検査が別の入口でも省かれないか
 def run(K,t,mode='check'):
-    if mode!='check' and mode!='c17': t=t.replace('fn main() -> unit {','fn start() -> unit {')+'export(c) fn ex(x: u8) -> u8 { start(); x }\n'+('' if mode=='lib' else 'fn main() -> unit { unit }\n')
+    if mode=='beside': t+='export(c) fn ex(nonnull q: ref<write,usize>, nonnull y: span<write,usize>) -> usize { store(q, usize(1)); if (usize(0) < len(y)) { store(element(y, usize(0)), usize(2)) } else { unit }; read(q) }\n'
+    elif mode!='check' and mode!='c17': t=t.replace('fn main() -> unit {','fn start() -> unit {')+'export(c) fn ex(x: u8) -> u8 { start(); x }\n'+('' if mode=='lib' else 'fn main() -> unit { unit }\n')
     with tempfile.TemporaryDirectory() as d:
-        o={'check':['--check'],'c17':['--emit-c17-to',d+'/o.c'],'lib':['--emit-c-library',d+'/o'],'libcheck':['--check']}[mode]
+        o={'check':['--check'],'c17':['--emit-c17-to',d+'/o.c'],'lib':['--emit-c-library',d+'/o'],'libcheck':['--check'],'beside':['--check']}[mode]
         open(d+'/i.nl','w').write(t)
         q=subprocess.run([K,*o,d+'/i.nl'],capture_output=True,text=True); return 'OK' if not q.returncode else q.stderr[q.stderr.find('['):q.stderr.find(']')+1]
 if __name__=='__main__':
-    J=[(c,n,p,b,o) for o in('check','c17','lib','libcheck') for c in C for n in('none','before','after') for p in('direct','wrap','wrap2','arm','loop') for b in(0,1) if p not in('arm','loop') or c in LOOPS or (p=='arm' and c=='link-dead')]
+    J=[(c,n,p,b,o) for o in('check','c17','lib','libcheck','beside') for c in C for n in('none','before','after') for p in('direct','wrap','wrap2','arm','loop') for b in(0,1) if p not in('arm','loop') or c in LOOPS or (p=='arm' and c=='link-dead')]
     if len(sys.argv)>2 and sys.argv[1]=='show': c,n,p,b=sys.argv[2].split('/'); print(build(c,int(b),n,p)); sys.exit()
     for K in sys.argv[1:]:
         with ThreadPoolExecutor(4) as x: R=dict(zip(J,x.map(lambda j:run(K,build(j[0],j[3],j[1],j[2]),j[4]),J)))
