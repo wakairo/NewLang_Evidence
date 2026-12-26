@@ -579,7 +579,7 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 
 ## #2554：証明の探索の上限（第16回の1本目、2026-12-27）
 
-- 候補は [PR #2565](https://github.com/wakairo/NewLang_Compiler/pull/2565)（`e15912d6`、統合した版 `39cb9c73` に入った。採用は未確認）。道具は Evidence の branch `claude/project-thread-90ny58` の `p2554/`。
+- 候補は [PR #2565](https://github.com/wakairo/NewLang_Compiler/pull/2565)（`e15912d6`、統合した版 `39cb9c73` として main `a5341244` に入った）。道具は Evidence の branch `claude/project-thread-90ny58` の `p2554/`。
 
 1. **答えを3つに分ける。** 証明ずみ、証明は無い、打切り。打切りは受理に使わない。「無い」は、全部の事実を満たす値の例からも言える。
 2. **1つの事実が決まらないだけで、全部を打切りにしない。** 最初の版は、割り算を含む正しい関数を断った（Fが発見）。決まらなかった事実を別に覚え、「矛盾は無い」と言う時だけ足して探し直す。
@@ -588,10 +588,11 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 
 ## #2557：適合の残り（第16回、2026-12-27）
 
-- 変更は Evidence の同じbranchの `p2557/`（`39cb9c73` に載せた形、審査前）。結果と見積もりは [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8100549217)。
+- 候補は [PR #2566](https://github.com/wakairo/NewLang_Compiler/pull/2566)（`3a81021b`、基点 `a5341244`、draft、第17回の1本目の候補、審査前）。A1を含む。結果と見積もりは [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8100549217)。
 
 1. **診断の番号を変えると、古い試験が落ちる。** 文だけを良くし、番号は残す。
 2. **関係しそうな試験を選ぶだけでは、1で落ちる物が見えなかった。** `rollback` を除く全部の1,599件は、手元で約10分。最初から流す方が早い。
 3. **Clangのビルドを先に通す。** GCCでは出ない初期化の警告が1つあり、CIで落ちる所だった。
 4. **`same_observation` は何度も呼ばれる。** ここに確かめを1つ足したら、範囲の問いの仕事が2倍になった。`p2277_shared_bool_work.unit` が見つける。
-5. 残り：A1（既存の試験の名前と当たる。Cの判定待ち）、R10、R8、`consume_array`、R3。
+5. **名前を予約すると、乱数の生成器の `u{番号}` も当たる。** 番号が8や16になった時だけ落ちるので、`.nl` を探すだけでは見えない（`p2429/nodes.py`）。
+6. 残り：R10、R8、`consume_array`、R3。
