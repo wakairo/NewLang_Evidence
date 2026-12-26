@@ -4,8 +4,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-26 JST）
 
-- main は [`56c8f060`](https://github.com/wakairo/NewLang_Compiler/commit/56c8f0607c5c0cd19a53a72749c784f874a6c010)（PR #2551）。全件試験の結果は締めの追記を見る。
-- 15回目のサイクルまで完了。結果と16回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8094487325) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8094496145) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/a886c51b315d92258530ea2ff6e57baf91e3070a/archive/cycle15) 。16回目はオーナーの指示で始める。
+- main は [`56c8f060`](https://github.com/wakairo/NewLang_Compiler/commit/56c8f0607c5c0cd19a53a72749c784f874a6c010)（PR #2551）。全件試験は16件すべて成功。
+- 15回目のサイクルまで完了。結果と16回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8094487325) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8094496145) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/bfc9cdb453eb40270e77b60caa1d6e1d66a3a780/archive/cycle15) 。16回目はオーナーの指示で始める。
 - 動いている物：保守の実験の手順の試し（#2536。オーナーが自分のPCで流す）。次の候補は #2538。確定して未実装の仕様は #2520。移行の実験の題材は #2518（取り置きは開かない）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
 
