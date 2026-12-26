@@ -17,7 +17,7 @@ FN = "phr_parse_request phr_parse_response phr_parse_headers phr_decode_chunked 
 
 
 def cc(*a):
-    subprocess.run(["gcc-14", *OPT, f"-I{HERE}", *map(str, a)], check=True)
+    subprocess.run(["gcc-14", *OPT, f"-I{D}/c0", *map(str, a)], check=True)
 
 
 def main():

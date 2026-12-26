@@ -32,7 +32,7 @@ with tempfile.TemporaryDirectory() as w:
         best = collections.defaultdict(dict)  # [版, 入力][並べ方]
         for l, layout in enumerate(LAYOUTS):
             for v, s in src.items():
-                run(cc, "-std=gnu17", "-O3", "-w", *layout.split(), *(["-msse4.2"] if "SSE" in v else []), f"-I{HERE}", *inc.get(v, []), HERE / "speed.c", s, "-o", w / f"t {v}")
+                run(cc, "-std=gnu17", "-O3", "-w", *layout.split(), *(["-msse4.2"] if "SSE" in v else []), f"-I{D}/c0", *inc.get(v, []), HERE / "speed.c", s, "-o", w / f"t {v}")
             for _ in range(5):
                 for v in src:
                     for r in run(w / f"t {v}").splitlines():
