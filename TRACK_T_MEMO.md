@@ -139,6 +139,9 @@
 - 置き場所: `archive/cycle16-sets`、`cycle16-grow`、`cycle16-use`、`cycle16-gaps`。非公開の半分は共有フォルダの track-t-2558-private。
 - G7 を見つけた（腕の中で、変換の結果から struct を作るとCにならない。#2557 issuecomment-8096127706）。`arms.py` で追う。
 - 候補を流す順は、固定した集合、第15回の線、既存の全部の前後比較。
+- **現在地。** 統合版 `39cb9c73`（PR 2562、#2557 は入っていない）は、「失う受理は0」だけ未達、ほかの線は合格。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2558#issuecomment-8101225963) 。証拠は `archive/cycle16-results/`。誤受理0、CにならないCHECK通過 64→58、時間は受理0.62倍。
+- 未達の中身: 腕と割り算を通る乱数（`cycle16-limits/joins.py`、種2と3、90,000本）で、mainの受理34,990本のうち10本を断る。10本とも、断られた計算は実際には通らない腕の中（65,536組で確認）。Cの裁定は、未達と書いて入れる（#2554 issuecomment-8100035371）。次の回の宿題は #2538。
+- **教訓。** (1) 証明の探索を変える候補には、比較だけの集合（`noise.py`）では足りない。値が腕と割り算を通る `joins.py` を必ず足す。一度「採れる」と書いて取り消した。(2) 新しい乱数の道具は、後退があると分かっている版（`e72a2447`）で、後退を見つけられるまで本数を増やしてから使う（3,000本では0、30,000本で11本）。(3) `mutate6.py` の N は1本ごとの回数。全体の本数と間違えると終わらない。
 
 ## 第15回（#2548、2026-12-26）
 - **現在地。** 統合版 `26e6c8cb`（PR 2551）は固定した集合で合格。誤受理0、後退0。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8094119968) 。証拠は `archive/cycle15-results/`（READMEが入口）。集合と線は[本文](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091886371) 、差分の表は[直した表](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8092309367) 。mainに入ったら、版の中で残る行を数え直す。

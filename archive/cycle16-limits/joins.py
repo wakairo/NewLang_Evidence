@@ -59,13 +59,13 @@ class Make:
     def body(s, E, d, ind):
         E, L, P = list(E), [], []
         for _ in range(s.r.choice((1, 2, 2, 3))):
-            v = s.new('v'); t, p = s.value(E, 2); L.append(f'let {v} = {t};'); P.append(f'{ind}{v} = {p}'); E.append(v)
+            v = s.new('v'); t, p = s.value(E, 2); L.append(f'let {v} = {t};'); P.append(f'{ind}hit({v!r}); {v} = {p}'); E.append(v)
         for _ in range(s.r.choice((0, 1, 1, 2))):
             t, u = s.cond(E); x, px = s.op(E); z = s.new('z')
             if d and s.r.random() < .5:
                 Li, Pi = s.body(E, d - 1, ind + ' '); L.append(f'if ({t}) {{ {Li} unit }} else {{ unit }};'); P += [f'{ind}if {u}:', *Pi]
-            else: L.append(f'if ({t}) {{ let {z} = {x}; unit }} else {{ unit }};'); P += [f'{ind}if {u}: {px}']
-        if s.r.random() < .5: x, px = s.op(E); L.append(f'let {s.new("w")} = {x};'); P.append(f'{ind}{px}')
+            else: L.append(f'if ({t}) {{ let {z} = {x}; unit }} else {{ unit }};'); P += [f'{ind}if {u}: hit({z!r}); {px}']
+        if s.r.random() < .5: x, px = s.op(E); w = s.new('w'); L.append(f'let {w} = {x};'); P.append(f'{ind}hit({w!r}); {px}')
         return ' '.join(L), P or [ind + 'pass']
 
 
@@ -74,31 +74,37 @@ def make(seed):
     for _ in range(r.choice((0, 1, 1, 2))):
         t, u = m.cond(['x', 'y']); A.append(f'assert({t});'); G.append(f' if not ({u}): return')
     L, P = m.body(['x', 'y'], 2, ' ')
-    env = {'ck': ck, 'dv': dv}; exec('def f(x, y):\n' + '\n'.join(G + P), env)
+    H = set(); env = {'ck': ck, 'dv': dv, 'hit': H.add}; exec('def f(x, y):\n' + '\n'.join(G + P), env)
     good = True
     try:
         for x in V:
             for y in V: env['f'](x, y)
     except Bad: good = False
-    return f'fn f(x: u8, y: u8) -> u8 {{ {" ".join(A)} {L} u8(0) }}\nfn main() -> unit {{ unit }}\n', good
+    return f'fn f(x: u8, y: u8) -> u8 {{ {" ".join(A)} {L} u8(0) }}\nfn main() -> unit {{ unit }}\n', good, H
 
 
 def ask(a):
     nl, t = a
     with tempfile.NamedTemporaryFile('w', suffix='.nl') as f:
         f.write(t); f.flush(); q = subprocess.run([nl, '--check', f.name], capture_output=True, text=True)
-    return 'accepted' if not q.returncode else (re.search(r'\[([A-Z0-9-]+)\]', q.stderr) or ['', f'CRASH {q.returncode}'])[1]
+    if not q.returncode: return 'accepted', 0
+    at = re.search(r':1:(\d+)', q.stderr)
+    return (re.search(r'\[([A-Z0-9-]+)\]', q.stderr) or ['', f'CRASH {q.returncode}'])[1], int(at[1]) if at else 0
 
 
 def main():
     n, seed = int(sys.argv[3]), int(sys.argv[4]); T = [make(f'{seed}/{i}') for i in range(n)]
-    with ThreadPoolExecutor(3) as ex: B, C = ([*ex.map(ask, ((os.path.abspath(c), t) for t, _ in T))] for c in sys.argv[1:3])
+    with ThreadPoolExecutor(3) as ex: B, C = ([*ex.map(ask, ((os.path.abspath(c), t) for t, *_ in T))] for c in sys.argv[1:3])
+    lost = [(c, re.findall(r'let (\w+) =', t[:at])[-1], H, t) for (b, _), (c, at), (t, _, H) in zip(B, C, T) if b == 'accepted' != c]
+    B, C = [b for b, _ in B], [c for c, _ in C]
     ok = lambda R: sum(a == 'accepted' for a in R)
-    print(f'{n} functions, {sum(g for _, g in T)} with no operation out of range on the values tried; accepted by the base {ok(B)}, by the candidate {ok(C)}')
+    print(f'{n} functions, {sum(g for _, g, _ in T)} with no operation out of range on the values tried; accepted by the base {ok(B)}, by the candidate {ok(C)}')
     print('lost', sum(b == 'accepted' != c for b, c in zip(B, C)), 'newly accepted', sum(c == 'accepted' != b for b, c in zip(B, C)))
-    for name, R in ('base', B), ('candidate', C): print(name, 'false acceptances', sum(a == 'accepted' and not g for a, (_, g) in zip(R, T)), collections.Counter(R).most_common(8))
+    for name, R in ('base', B), ('candidate', C): print(name, 'false acceptances', sum(a == 'accepted' and not g for a, (_, g, _) in zip(R, T)), collections.Counter(R).most_common(8))
     print('other diagnostics', collections.Counter((b, c) for b, c in zip(B, C) if b != c and 'accepted' not in (b, c)).most_common(8))
-    json.dump([(b, c, g, t) for b, c, (t, g) in zip(B, C, T) if b != c], open('joins-changed.json', 'w'))
+    # the statement of the refused operation: was it entered with any of the values tried (an inner arm of it may still not be)?
+    print('lost, and the refused statement runs:', sum(s in H for _, s, H, _ in lost)); [print(c, s, t) for c, s, H, t in lost if s in H]
+    json.dump([(b, c, g, t) for b, c, (t, g, _) in zip(B, C, T) if b != c], open('joins-changed.json', 'w'))
 
 
 if __name__ == '__main__': main()
