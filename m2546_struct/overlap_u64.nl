@@ -1,0 +1,1 @@
+export(c) fn go(nonnull a: span<write,u64>, nonnull b: span<read,u64>) -> usize { if (usize(0) < len(a)) { if (usize(0) < len(b)) { let x = read(element(b, usize(0))); store(element(a, usize(0)), u64(7)); len(b) } else { usize(0) } } else { usize(0) } }

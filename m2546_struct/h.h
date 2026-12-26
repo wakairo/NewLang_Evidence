@@ -23,3 +23,5 @@ struct bo { bool a; uint32_t b; };
 struct fl { float a; };
 struct at { _Atomic uint32_t a; };
 struct order { uint32_t b; uint32_t a; };
+struct uonly { union { uint64_t a; void *p; }; };
+struct flex0 { uint32_t n; uint32_t d[0]; };
