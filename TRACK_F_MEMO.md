@@ -121,6 +121,7 @@
 
 ## 現在地
 
+- **第15回（#2548）：候補の前に、基準・反例・「答えに効く入力」の一覧を固定した。** 基点は main `3ec29202`。[基準](https://github.com/wakairo/NewLang_Compiler/issues/2548#issuecomment-8091970709) · [#2545 の設計の欠け](https://github.com/wakairo/NewLang_Compiler/issues/2545#issuecomment-8091992037)（256回で切ると `nl_linear_agreed` の「はい」が誤りうる） · [受理してCにならない100本](https://github.com/wakairo/NewLang_Compiler/issues/2543#issuecomment-8091992249) · 道具は NewLang_Evidence の branch `claude/project-thread-rtu8lt` の `f2548/`。次：候補のSHAが出たら、README の順に流す。#2545 は、毎回やり直して比べる版も作る。
 - **拡張案（#2491 問3）の反例探しは提出済み。** 案(2)は、payload の寿命と、範囲の束縛の置き換えの2つに穴があり、3行足せばふさがる。案(1)の1行は、型の性質として再帰的に決めるなら足りる。文案が直ったら照合する。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8039304397)
 - **第9回（#2495）：条件の1枚と、確かめる例を固定した。** 候補の差分はまだ見ていない。[条件](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8038984950) · [Pの表との突き合わせ](https://github.com/wakairo/NewLang_Compiler/issues/2495#issuecomment-8039023215) · 例は NewLang_Evidence の branch `claude/project-thread-rtu8lt` の `f2495/`。次：#2493 の候補のSHAが出たら差分を読み、`pth.py`・`pth2.py`（`REP`を変えて）と `f2467/` の乱数を流す。その次が #2492 で、`rng.py`・`rng2.py`（`SZ`を変えて）。壊した例の受理が1件でもあれば止める。4,096 の2つの上限も試す。
 - 統合候補 `9a483d43` の確認は C が受領し、#2471 を main `8b52bf68` に採用した。採用 tree は F の測定と一致する。 [C の受領](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8014273934)
