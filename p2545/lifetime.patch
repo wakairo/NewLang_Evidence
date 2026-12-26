@@ -1,0 +1,109 @@
+--- b/src/linear_facts.c	2026-12-26 10:09:26.000000000 +0000
++++ t2/src/linear_facts.c	2026-12-26 11:24:15.297089010 +0000
+@@ -13,7 +13,7 @@
+     const NLLinearFact *facts;
+     NLLinearMaximum maximum;
+     const void *atoms;
+-    size_t combinations;
++    size_t combinations, limit;
+     NLLinearFact *used; /* null, or the facts of the proof under way */
+     size_t used_count;
+ } Search;
+@@ -128,7 +128,7 @@
+ static bool combine(Search *search, const NLLinearForm *goal,
+                     const NLLinearForm *fact, size_t atom, size_t depth)
+ {
+-    if (search->combinations == MAX_COMBINATIONS)
++    if (search->combinations == search->limit)
+         return false;
+     ++search->combinations;
+     const NLWide needed = factor_of(goal, atom);
+@@ -188,11 +188,36 @@
+     return false;
+ }
+ 
++
++#include <stdlib.h>
++#include <stdio.h>
++#include <stdint.h>
++typedef struct { uint64_t *key; size_t n; uint64_t h; bool answer; } Slot;
++static Slot *slots; static size_t nslots; static int K=-1, SC; static size_t bytes, most, hits, looks, longest; 
++int nl_mem_scope(void){ return SC; }
++void nl_mem_reset(void){ if(!slots) return; for(size_t i=0;i<nslots;i++){ free(slots[i].key); slots[i]=(Slot){0}; } bytes=0; }
++static void fin(void){ if(getenv("MEM_OUT")) fprintf(stderr,"MEM looks %zu hits %zu most %zuKB longest %zuB\n",looks,hits,most>>10,longest*8); }
++static void init(void){ K=getenv("MK")?atoi(getenv("MK")):0; SC=getenv("MS")?atoi(getenv("MS")):0; nslots=getenv("MN")?atoi(getenv("MN")):1024; slots=calloc(nslots,sizeof*slots); atexit(fin);}
++static size_t form(uint64_t *k,size_t n,const NLLinearForm*f,const Search*s){
++ k[n++]=f->count; for(size_t i=0;i<f->count;i++){ NLWide m=s->maximum(s->atoms,f->terms[i].atom),v=f->terms[i].factor; k[n++]=f->terms[i].atom;k[n++]=(uint64_t)v;k[n++]=(uint64_t)(v>>64);k[n++]=(uint64_t)m;k[n++]=(uint64_t)(m>>64);} k[n++]=(uint64_t)f->constant;k[n++]=(uint64_t)(f->constant>>64); return n;}
++static bool run(Search *s,const NLLinearForm*g){ return g?proves(s,g):contradicts(s);}
++static bool answer(Search s,const NLLinearForm*g){
++ if(K<0) init();
++ s.limit=MAX_COMBINATIONS;
++ if(K==0) return run(&s,g);
++ Search t=s; t.limit=K; bool r=run(&t,g); if(r||t.combinations<(size_t)K) return r;
++ size_t c=1; for(const NLLinearFact*f=s.facts;f;f=f->next) c+=!f->unequal;
++ uint64_t *k=malloc((c*(3+5*8)+1)*8); size_t n=0; k[n++]=g?(s.used?3:1):2; if(g) n=form(k,n,g,&s);
++ for(const NLLinearFact*f=s.facts;f;f=f->next) if(!f->unequal) n=form(k,n,&f->form,&s);
++ uint64_t h=14695981039346656037ull; for(size_t i=0;i<n;i++){ h=(h^k[i])*0x9E3779B97F4A7C15ull; h^=h>>29; }
++ Slot *z=&slots[h%nslots]; ++looks; if(n>longest) longest=n;
++ if(z->key&&z->h==h&&z->n==n&&!memcmp(z->key,k,n*8)){ ++hits; free(k); return z->answer; }
++ r=run(&s,g); if(z->key){ bytes-=z->n*8; free(z->key);} k=realloc(k,n*8); *z=(Slot){k,n,h,r}; bytes+=n*8; if(bytes>most) most=bytes; return r; }
+ bool nl_linear_proves(const NLLinearFact *facts, const NLLinearForm *goal,
+                       NLLinearMaximum maximum, const void *atoms)
+ {
+     Search search = {.facts = facts, .maximum = maximum, .atoms = atoms};
+-    return proves(&search, goal);
++    return answer(search, goal);
+ }
+ 
+ bool nl_linear_agreed(const NLLinearFact *facts, const NLLinearForm *goal,
+@@ -201,12 +226,12 @@
+     NLLinearFact used[MAX_COMBINED_FACTS] = {0};
+     Search search = {
+         .facts = facts, .maximum = maximum, .atoms = atoms, .used = used};
+-    return proves(&search, goal);
++    return answer(search, goal);
+ }
+ 
+ bool nl_linear_contradicts(const NLLinearFact *facts, NLLinearMaximum maximum,
+                            const void *atoms)
+ {
+     Search search = {.facts = facts, .maximum = maximum, .atoms = atoms};
+-    return contradicts(&search);
++    return answer(search, NULL);
+ }
+--- b/src/integer_guard.c	2026-12-26 10:09:26.000000000 +0000
++++ t2/src/integer_guard.c	2026-12-26 11:24:15.298184049 +0000
+@@ -3098,11 +3098,13 @@
+     return linear_proves(l, carried, &goal) && !linear_contradicts(l, carried);
+ }
+ 
++static bool linear_proved(const LinearGoal *, NLIntegerPath, bool *);
+ static bool find_relation(const NLIntegerLinear *, const LinearGoal *,
+                           NLIntegerPath, bool *found);
+ 
+ /* False signals workspace OOM. */
+-static bool linear_proved(const LinearGoal *goal, NLIntegerPath path,
++extern int nl_mem_scope(void); extern void nl_mem_reset(void); static int mem_depth;
++static bool linear_proved0(const LinearGoal *goal, NLIntegerPath path,
+                           bool *found)
+ {
+     const LinearScope site = {.edge = goal->fragment};
+@@ -3129,6 +3131,7 @@
+     return true;
+ }
+ 
++static bool linear_proved(const LinearGoal *goal, NLIntegerPath path, bool *found){ ++mem_depth; bool r=linear_proved0(goal,path,found); if(!--mem_depth && nl_mem_scope()==1) nl_mem_reset(); return r; }
+ bool nl_integer_linear_arithmetic(const NLCheckedFragment *f,
+                                   const NLSemanticContext *world,
+                                   const NLIntegerType *type, NLIntegerOp op,
+@@ -3897,7 +3900,9 @@
+     return true;
+ }
+ 
+-NLCheckStatus nl_loop_relations_close(const NLCheckedFragment *body,
++static NLCheckStatus close0(const NLCheckedFragment *body, NLLoopRelations *refused);
++NLCheckStatus nl_loop_relations_close(const NLCheckedFragment *body, NLLoopRelations *refused){ ++mem_depth; NLCheckStatus r=close0(body,refused); if(!--mem_depth && nl_mem_scope()==1) nl_mem_reset(); return r; }
++static NLCheckStatus close0(const NLCheckedFragment *body,
+                                       NLLoopRelations *refused)
+ {
+     NLLoopRelations *const loop = body->loop_relations;
