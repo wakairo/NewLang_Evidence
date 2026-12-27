@@ -8,6 +8,7 @@
 | `doc/check.py` | 文書 `docs/Pankish_Style.md`（NewLang_Compiler）の例と、載せた誤りの照合 |
 | `pico/` | picohttpparserの解析を「切って、部分を渡す」形にした `p3.nl`。`run.sh` は上流の試験と元のCとの比較、`count.py` は組の数と、働かない早い `return`、`speed.sh` は速さ |
 | `cursor/` | オーナーの助言（2026-12-27）の「先頭、範囲、その中の位置」を持つ `struct` と関数群。`a.nl` 入力は隣、`b.nl` Cの `struct`、`c.nl` 入力を持つ、`d.nl` 切って渡す。`wrong/` は誤りの例、答えは `wrong.txt` |
+| `never/` | 「ここには来ない」の宣言（オーナーの問い、2026-12-27）。仕様の仮の文 `UNREACHABLE_DRAFT.md`、その例の照合 `draft.py`、来ないと示せる枝を数える `dead.py`（計測用の差分 `dead.patch`。受理は変えない。試験2,871本で終了コードと出力が同じ）、P2の10の枝を `assert` にした時の速さと、植えた誤り `stop.py` |
 | `two/` | 入力を2つ使う仕事を3つの形で。`swap.py` は取り違えを1つずつ入れる |
 
 - `pico/run.sh`：gcc 14 は `-O3` と ASan・UBSan、Clang は `-O3` で、上流の7つと、解析682,048回、復号約75万回が一致した。**Clang の ASan はこの環境に部品が無く、流していない。**

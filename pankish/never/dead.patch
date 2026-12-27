@@ -1,0 +1,152 @@
+diff -u -r a/src/integer_guard.c b/src/integer_guard.c
+--- a/src/integer_guard.c	2026-12-27 03:54:10.833022131 +0000
++++ b/src/integer_guard.c	2026-12-27 03:54:10.851232432 +0000
+@@ -3223,6 +3223,36 @@
+ static bool find_relation(const NLIntegerLinear *, const LinearGoal *,
+                           NLIntegerPath, bool *found);
+ 
++/* INVESTIGATION ONLY: whether the facts of this path contradict each other. */
++bool nl_dead_edge(const NLCheckedFragment *f, NLIntegerPath path)
++{
++    const LinearScope site = {.edge = f};
++    NLLinearMemory memory = {0};
++    bool dead = false;
++    for (int copies_only = 0; copies_only < 2 && !dead; ++copies_only) {
++        NLIntegerLinear l = {.versions = !copies_only,
++                             .home = function_fragment(f),
++                             .site = f,
++                             .scope = &site,
++                             .memory = &memory};
++        if (path.facts(path.context, &l)) {
++            l.scope = NULL;
++            const NLLinearFact *facts =
++                linear_strict(&l, linear_edge(&l, l.site, l.facts));
++            facts = linear_strict(&l, linear_edge(&l, l.site, facts));
++            dead = !l.failed && linear_contradicts(&l, facts) == NL_LINEAR_YES;
++        }
++        while (l.cells) {
++            LinearCell *const cell = l.cells;
++            l.cells = cell->previous;
++            free(cell);
++        }
++        free(l.atoms);
++    }
++    nl_linear_forget(&memory);
++    return dead;
++}
++
+ /* False signals workspace OOM. */
+ static bool linear_proved(const LinearGoal *goal, NLIntegerPath path,
+                           bool *found)
+diff -u -r a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+--- a/src/integer_guard_internal.h	2026-12-27 03:54:10.833087372 +0000
++++ b/src/integer_guard_internal.h	2026-12-27 03:54:10.851421775 +0000
+@@ -191,6 +191,7 @@
+ NLCheckStatus nl_loop_relations_close(const NLCheckedFragment *body,
+                                       NLLoopRelations *refused);
+ NLCheckStatus nl_loop_relations_replay(const NLCheckedFragment *body);
++bool nl_dead_edge(const NLCheckedFragment *, NLIntegerPath);
+ /* Prove that a checked result fits, or that a divisor is not zero. False
+  * signals workspace OOM. */
+ bool nl_integer_linear_arithmetic(const NLCheckedFragment *,
+diff -u -r a/src/semantic_check.c b/src/semantic_check.c
+--- a/src/semantic_check.c	2026-12-27 03:54:10.833669971 +0000
++++ b/src/semantic_check.c	2026-12-27 03:57:48.479538852 +0000
+@@ -1,3 +1,5 @@
++#include <stdio.h>
++#include <stdlib.h>
+ #include "address_data_internal.h"
+ #include "allocated_node_internal.h"
+ #include "array4_source_internal.h"
+@@ -175,6 +177,7 @@
+ } Paths;
+ 
+ typedef struct Check {
++    bool inside_dead; /* INVESTIGATION ONLY */
+     Paths *paths;            /* borrowed while one path of a body is checked */
+     bool closing_call;       /* one path of this call stands for the others */
+     LoopRoutes *loop_routes; /* borrowed through one checked unit */
+@@ -3462,6 +3465,66 @@
+                                   span_bounds, range);
+ }
+ 
++static const NLIntegerType *checked_integer(const NLSemanticContext *c,
++                                            NLTypeId type);
++/* INVESTIGATION ONLY: one line for each checked arm; what proves it dead. */
++static void note_arm(Check *branch, const Check *check, NLSourceSpan at,
++                     const char *kind, size_t arm, const char *why)
++{
++    if (getenv("DEAD_ARMS")) {
++        const NLSource *const source = check->artifact->source;
++        NLSourceView whole = {0};
++        uint64_t body = 14695981039346656037u;
++        (void)nl_source_view(source, (NLSourceSpan){0, nl_source_length(source)},
++                             &whole);
++        const char *const text = (const char *)whole.bytes;
++        const size_t length = whole.length;
++        for (size_t i = 0; i < length; ++i)
++                body = (body ^ (unsigned char)text[i]) * 1099511628211u;
++        fprintf(stderr, "ARM %s %s %zu %zu %zu %s %s %016llx ",
++                check->caller ? "call" : "def", kind, at.start_byte,
++                at.end_byte, arm, why ? why : "live",
++                check->inside_dead ? "inner" : "outer",
++                (unsigned long long)body);
++        for (size_t i = at.start_byte; i < at.end_byte && i < length &&
++                                       i < at.start_byte + 200; ++i)
++            fputc((unsigned char)text[i] <= ' ' ? ' ' : text[i], stderr);
++        fputc('\n', stderr);
++    }
++    branch->inside_dead |= why != NULL;
++}
++static void note_if_arm(Check *branch, Check *check, NLCheckedNodeId condition,
++                        size_t arm, NLSourceSpan at, bool logical)
++{
++    if (!getenv("DEAD_ARMS"))
++        return;
++    const NLCheckedNodeView *cond = view(check, condition);
++    const NLSemanticValueView v =
++        check->context->values[cond->results[0].value - 1];
++    const char *why = NULL;
++    if (v.scalar_known && (v.scalar_value != 0) == (arm == 1))
++        why = "known";
++    for (NLCheckedNodeId a = cond->first_argument; a && !why;
++         a = view(check, a)->next_argument) {
++        const NLIntegerType *t = checked_integer(check->context,
++                                                 view(check, a)->type);
++        if (!t || !nl_integer_representation(t))
++            break;
++        NLIntegerRange range = nl_integer_type_range(t);
++        bool contradictory = false;
++        if (nl_integer_retained_range(check->artifact, check->context, a, t,
++                                      checked_expression_range, branch, &range,
++                                      &contradictory) &&
++            contradictory)
++            why = "range";
++    }
++    if (!why && nl_dead_edge(branch->artifact,
++                             (NLIntegerPath){.facts = checked_linear_facts,
++                                             .context = branch}))
++        why = "linear";
++    note_arm(branch, check, at, logical ? "logical" : "if", arm, why);
++}
++
+ static void integer_conversion_failure(Check *check, NLSourceSpan span,
+                                        bool out_of_range, const char *message)
+ {
+@@ -12370,6 +12433,7 @@
+                   syntax->span))
+             goto failure;
+         sites[i] = allocation_sites(check);
++        note_if_arm(&branch, check, condition, i, syntax->span, logical);
+         choices[i].first = paths ? paths->used : 0;
+         NLCheckedNodeId body = expression(&branch, arms[i]);
+         if (body == 0)
+@@ -18070,6 +18134,8 @@
+         choices[i].first = paths ? paths->used : 0;
+         if (paths)
+             paths->impossible |= value.variant && variants[i] != value.variant;
++        note_arm(&branch, check, a->span, "match", i,
++                 value.variant && variants[i] != value.variant ? "tag" : NULL);
+         NLCheckedNodeId body = expression(&branch, a->data.arm.body);
+         if (body == 0)
+             goto failure;
