@@ -1,6 +1,9 @@
 # 証明の不足を一度に並べる試作（NewLang_Compiler #2584 のア、第18回の準備、Track B）
 
-コンパイラは branch `claude/project-thread-5wjbzu` の `544abfdc`、比べる相手は main `9f7aa67a`。
+コンパイラは branch `claude/project-thread-5wjbzu` の `5ae06d51`。比べる相手は次の2つ。
+
+- `544abfdc` までは main `9f7aa67a`。22,378本で合否、標準出力、最初の診断の違い0。
+- `fb3d7ab` は、演算子の変更（#2560）だけの `9610cdd5`。演算子の変更は受理を広げるので、mainとは比べない。22,378本で違い0。`5ae06d51` は、この後に写しの直し方（`diagnose_syntax.c`）を減らしただけ。
 
 | 道具 | 見る物 |
 | --- | --- |
