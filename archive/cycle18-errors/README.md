@@ -12,6 +12,8 @@ SHA-256 is given (in the issue).
 - `python3 errs.py single COMPILER .` gives the answer to each error alone, and
   `python3 errs.py rounds COMPILER .` counts how often one compiles when after each run all
   that the diagnostics name is repaired. COMPILER can hold options, in quotes.
+- `python3 first.py COMPILER . names` looks at the first run alone, lists the errors that it
+  leaves out, and counts diagnostics that name the same error again.
 
 Kinds: `proof` a missing check, `form` a form outside the specification, `type`, `name`,
 `arity`, `owner` an array that is not released or is taken wrongly, `alias` two parameters
