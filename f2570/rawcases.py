@@ -30,7 +30,7 @@ for pad in range(0,7):
 for a in range(2,4):
     D[f'写し {a}']=al('d')+f'copy_raw_bytes(d, k % usize({5-a}), s, usize(0), usize({a})); '+''.join(f'let v{i} = storage_read_byte(d, usize({i})); ' for i in (3,))
     D[f'写し元 {a}']=al('d')+w('s','usize(0)')+w('s','usize(1)')+f'copy_raw_bytes(d, usize(0), s, k % usize({5-a}), usize({a})); '+r('d','usize(1)')
-V=['/tmp/c78-b/newlangc']+[f'/tmp/mr{i}/b/newlangc' for i in range(1,8)]
+import sys; V=sys.argv[1:]
 for k,b in D.items():
     o=[]
     for N in V:
