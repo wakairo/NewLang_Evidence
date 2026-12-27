@@ -1,0 +1,1 @@
+export(c) fn f(nonnull s: span<read,u8>, w: usize, h: usize, x: usize, y: usize) -> u8 { if (w == usize(0) || h > len(s) / w) { return u8(0); } else { }; if (y < h && x < w) { read(element(s, y * w + x)) } else { u8(0) } }

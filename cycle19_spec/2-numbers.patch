@@ -1,0 +1,121 @@
+diff --git a/docs/NewLang_Design_Intent_Ledger.md b/docs/NewLang_Design_Intent_Ledger.md
+index 0a60e72f..c74cbced 100644
+--- a/docs/NewLang_Design_Intent_Ledger.md
++++ b/docs/NewLang_Design_Intent_Ledger.md
+@@ -815,3 +815,13 @@ allocator の具体的な選択を ordinary source で表せる範囲は表層
+ - **KEEP：** 呼出しの意味（§13.5c）。仮引数どうしが重ならないとは仮定しない。停止の証明は、この版では求めない。再帰が停止することを、ほかの規則の前提にしない。
+ - **選び方：** 深さの確認を約束にすると後で外せないので、上限を置いてよいとだけ決める。数え方を選ばず、関数の番地を渡す形を後で縛らない。
+ - **DEFER：** `ptr` でつないだ木、持ち主、`LifetimeDomain` を渡す再帰。本体から得る関係を使う証明。停止の証明（オーナーの将来の理想は、くり返しと再帰が停止することを証明し、できなければ断れること）。C を通って戻る輪の深さ。
++
++<a id="di-063"></a>
++
++### DI-063 — 範囲の大きさの上限と、数の関係の解析の下限（Issue #2590）
++
++- **決定：** 未定。
++- **旧規則との関係：** 旧 Draft 17.49 §27.5 は、より強い inductive post-fixpoint を許すが、必ず通る形を決めない。範囲の大きさの上限は書いていない。
++- **KEEP：** loop と演算の意味、`usize` の桁あふれの前提、§3.2c と §31.1 の実行時の確認。
++- **選び方：** 変数の名前や書き順でなく、二つの値の差の関係で決める。要素の大きさで割った上限は target で変わるので、下限には `PTRDIFF_MAX` だけを使う。
++- **DEFER：** 和、倍、入れ子の loop をまたぐ関係、loop invariant を source に書く構文。
+diff --git a/docs/reference/NewLang_Minus_0_7_Errata.md b/docs/reference/NewLang_Minus_0_7_Errata.md
+index ea4f244e..e00069a7 100644
+--- a/docs/reference/NewLang_Minus_0_7_Errata.md
++++ b/docs/reference/NewLang_Minus_0_7_Errata.md
+@@ -41,10 +41,11 @@ E3 の `usize` と `mN` の変換は、§5.6 の「`usize` と他の数値型の
+ | A15 | 商で確かめた積の範囲 | §34.7 | [C](https://github.com/wakairo/NewLang_Compiler/issues/2560#issuecomment-8118386818) |
+ | A16 | 生きている二つの持ち主の一つを、`if` の腕の末尾で選んで返す形 | §18.1e（§34.2） | [オーナー](https://github.com/wakairo/NewLang_Compiler/issues/2560#issuecomment-8119178097) |
+ | A17 | 循環する関数の呼出しの解析の下限と、深さの上限 | §34.8（§§27.5、29） | [オーナー](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8120690124) |
++| A18 | 範囲の大きさの上限と、数え上げ、二分探索、`y * width + x`、signed の商の解析の下限。**採用前** | §§23.1、25.3、34.1、34.7、34.9 | 未定 |
+ 
+ A9 は、§18.1e の「別 origin を相関させる汎用 MATCH／loop の ownership result は Deferred」に、「この制限は、本節の live root と raw grant の package についてのもの」と範囲を書き足した。`Allocation` などを運ぶ値の扱いは、版から変わらない。
+ 
+-A10〜A17 は、版の適合の残りに数えない。A11 は、E4 の「具体的な直和への `ref` は §18.1c に従う」を追加として広げる。版の分母では E4 のまま読む。
++A10〜A18 は、版の適合の残りに数えない。A11 は、E4 の「具体的な直和への `ref` は §18.1c に従う」を追加として広げる。版の分母では E4 のまま読む。
+ 
+ ### 追加の中の直し（本文に反映済み）
+ 
+diff --git a/docs/reference/NewLang_v0_spec.md b/docs/reference/NewLang_v0_spec.md
+index b7c1a57d..f0e69afc 100644
+--- a/docs/reference/NewLang_v0_spec.md
++++ b/docs/reference/NewLang_v0_spec.md
+@@ -5455,7 +5455,7 @@ compiler は field reorder を行ってよい。
+ ```text
+ sizeof(T) >= 1
+ ```
+-を保証する。
++を保証する。`sizeof(T)` が target の `PTRDIFF_MAX` を超える型は、layout を確定できないので拒否する。
+ 
+ ### target layout の内部証拠
+ 
+@@ -6128,6 +6128,8 @@ ordinary spanのpropertyは:
+ `Copy(span<...,T>)` / `Discardable(span<...,T>)` は `T` のpropertyに依存しない。
+ spanはcovered valuesをownしないためである。
+ 
++live な span `s` の大きさ、つまり `len(s) * sizeof(T)` の数学上の値は、target の `PTRDIFF_MAX` を超えない。
++
+ `span<write,T>` はmutation authorityでありexclusive authorityではない。
+ 複数のwrite spansがoverlapしていてもよい。
+ 
+@@ -8830,7 +8832,7 @@ target layout の公開 query API（`Layout<T>` 等）と、将来の zero-sized
+ | typed lifetime、Domain、貸出と住所の観測（§9–10、§13–14） | initialize は fresh な incarnation を開始する。take/destroy は対応する root を終了し、同じ範囲の空き slot を返す。`addr(p)` の等値は権限を与えない。 | 実際の root、scope、必要な capability・target access、EndRoot と Domain の条件を確認し、貸出や依存の不正な流出を拒否する。 | 既存の字句 scope と有限の明示的な分岐で、実際の original と貸出の依存を追う。到達する各出口で、消費・移送された権限を区別する。 | 静的証明で実 matching Domain・live root・scope を直接使う。真だが未証明の root read の前提だけ §8.2 の `unchecked` を使える。write・EndRoot・権限・scope に代替手段はない。 |
+ | raw scalar と `storage_len`（§24.0–24.1b） | `storage_len` は live な現 claim の長さを観測する。byte read/write は権限と範囲を要求し、read は Defined のみ、write は当該 byte を Defined にする。 | 実 current claim を確認する。byte 操作では範囲と backing access、read ではさらに Defined を確認する。 | 同じ claim の長さ、定数または同値と確認した不変 offset、既存 guard、same-offset write から読みに届く Defined を扱う。claim の置換や不明な影響から古い証明を引き継がない。 | 実 bounds は比較・分岐又は §8.4 の有効な `assert` で示す。Defined は現 claim に対する実 write 等の由来を確認する。Defined を確認できなければ scalar read は拒否する。 |
+ | overlap-safe raw copy（§24.2） | 元のsnapshotをコピーし、Defined と Unspecified を保存する。同じ current claim 内では重なりを許し、別々の live BackingRegion 間でも使える。 | copy の入口では、両端の実際の claim、access、加算でwrapしない範囲を確認する。source の Defined は入口の条件に含まれない。後続のscalar readには、snapshotに従って当該byteの Defined を別に確認する。 | 定数・不変値・明示 guard が示す長さと offset を扱う。offset と長さが定数、または一意の値と証明できるときは、既知の Defined 区間をsource snapshotから移し、到達する辺すべてで保持できる分を後続読取りに使う。 | 両端の実範囲は比較・分岐又は §8.4 の有効な `assert` で示す。同じ実 claim と access の証明は必要。Unspecified の byte は scalar read をせず転送できる。 |
+-| 固定 Array 由来の scoped span（§25.5–25.11） | live Array の ref から同じ mode と scope の span を得る。範囲内の element/subspan を選び、終端の空範囲も表せる。 | 実際の Array と scope の依存、mode、範囲、無効化や逃避を検査する。 | Array の長さと proven subspan の長さ、定数・不変値・明示 guard が与える同じ添字や範囲を扱い、字句 scope と実際の projection に結び付ける。 | 実 `len` と添字・部分範囲を guard 又は §8.4 の有効な `assert` で示す。実 mode・scope・依存は機械側で検査する。一般の範囲非交差の解析はこの下限に含めない。 |
++| 固定 Array 由来の scoped span（§25.5–25.11） | live Array の ref から同じ mode と scope の span を得る。範囲内の element/subspan を選び、終端の空範囲も表せる。 | 実際の Array と scope の依存、mode、範囲、無効化や逃避を検査する。 | Array の長さと proven subspan の長さ、定数・不変値・明示 guard が与える同じ添字や範囲を扱い、字句 scope と実際の projection に結び付ける。`len` の結果は target の `PTRDIFF_MAX` 以下の値として扱う。 | 実 `len` と添字・部分範囲を guard 又は §8.4 の有効な `assert` で示す。実 mode・scope・依存は機械側で検査する。一般の範囲非交差の解析はこの下限に含めない。 |
+ 
+ | §8.4 で引き受ける条件 | 適用範囲 |
+ | --- | --- |
+@@ -8924,7 +8926,7 @@ module、import、visibility、別コンパイル、安定した semantic artifa
+ | 規則 | 意味論 | 静的保証 | v0 の解析能力 | 精度不足時の手段 |
+ | --- | --- | --- | --- | --- |
+ | 型付き literal と値を保つ変換（§§5.1、5.6、6） | 数学値を対象の範囲に入れる。`byte` と `u8` の対応は全256値で定義する。 | 実型、対象の範囲、元の値の事実を確認する。整数と住所・権限を別に扱う。 | 範囲が分かる実型、定数、明示比較による上下限、既に評価した同値の不変 Copy を扱う。 | 実値を比較・分岐するか、§8.4 の有効な `assert` で値域を示す。変換専用の `try_*`／`unchecked` は Deferred。 |
+-| 算術と shift（§§5.2–5.5） | 通常算術は表現可能な数学値を返す。modular 算術の該当操作は剰余環に従う。除数は非ゼロで、signed の商には `MIN / -1` の除外がある。同じ組合せ `MIN % -1` の結果は0。shift は §5.5 の型と回数に従う。 | 該当する各前提を到達可能な実行辺について確認する。checked output では target 上でも同じ演算結果と前提を保つ。 | 定数、実型の範囲、明示比較で分岐ごとに確かな非ゼロ・範囲・除外値を使う。Copy や不変束縛が同じ評価済み値を運ぶなら同じ事実を使う。既知の上下限から局所の結果範囲を確認し、普通の実引数等へ値を渡す際にも対応を保つ。`x` と `a` が0以上で、同じ `y` について `x <= a / y` 又は `y == 0` が成り立つ時、`0 <= x * y <= a` を使う。到達する各辺で成立する共通の事実を使い、新しい値や失効した memory の事実は再証明する。 | 同じ実値の範囲・除数・shift count を guard 又は §8.4 の有効な `assert` で示す。選択済み modular 型はその数学的契約で使う。 |
++| 算術と shift（§§5.2–5.5） | 通常算術は表現可能な数学値を返す。modular 算術の該当操作は剰余環に従う。除数は非ゼロで、signed の商には `MIN / -1` の除外がある。同じ組合せ `MIN % -1` の結果は0。shift は §5.5 の型と回数に従う。 | 該当する各前提を到達可能な実行辺について確認する。checked output では target 上でも同じ演算結果と前提を保つ。 | 定数、実型の範囲、明示比較で分岐ごとに確かな非ゼロ・範囲・除外値を使う。Copy や不変束縛が同じ評価済み値を運ぶなら同じ事実を使う。既知の上下限から局所の結果範囲を確認し、普通の実引数等へ値を渡す際にも対応を保つ。`x` と `a` が0以上で、同じ `y` について `x <= a / y` 又は `y == 0` が成り立つ時、`0 <= x * y <= a` を使う。さらに `x < b` で、`b <= a / y` 又は確かめた積の `b * y <= a` が成り立つ時、`x * y + y <= a` を使う。signed の `a / b` では、「`a` が最小値、かつ `b` が `-1`」を条件にした `&&` の偽の側で、この組の除外を使う。到達する各辺で成立する共通の事実を使い、新しい値や失効した memory の事実は再証明する。 | 同じ実値の範囲・除数・shift count を guard 又は §8.4 の有効な `assert` で示す。選択済み modular 型はその数学的契約で使う。 |
+ 
+ §5.2 の同型 `iN`／`uN`／`usize` の比較は、実値の関係を返す。既存の解析が扱う範囲・非ゼロの事実を、比較の到達辺又は有効な assertion に結びつける。比較演算の追加の結果から、§34.1 の共通規則を越える推論や新たな解析下限は生じない。
+ 
+@@ -8949,7 +8951,44 @@ let q = n / d;
+ 
+ | 規則 | 意味論 | 静的保証 | v0 の解析能力 | 精度不足時の手段 |
+ | --- | --- | --- | --- | --- |
+-| Loop・continue・break（§§27.5–8、27.11） | 初期値を parameter 導入前に評価する。continue で実値を同じ loop の fresh parameter に移す。break は loop の正常結果、return は関数の退出を作る。 | 各後退辺の個数・厳密型・affine conservation・iteration scope・捕獲した外側の non-Copy availability を検査する。break の正常 join と Return を分け、fall-through を拒否する。 | 一つの active loop について、entry と全 reachable continue を含む inductive post-fixpoint を必要とする。実到達辺の定数、保たれる Copy 事実、同じ origin の whole carry と有限分岐を扱う。変化する Copy 事実の近似は、全状態に対して sound なときに許す。nested loop production、一般の invariant 推論・複数 owner の循環相関は下限外。 | 静的証明。状態の明示 carry、各 iteration の guard、scope 内の明示処理を使う。静的に追えない循環相関や nested loop を書き直せない場合は手段なし。 |
++| Loop・continue・break（§§27.5–8、27.11） | 初期値を parameter 導入前に評価する。continue で実値を同じ loop の fresh parameter に移す。break は loop の正常結果、return は関数の退出を作る。 | 各後退辺の個数・厳密型・affine conservation・iteration scope・捕獲した外側の non-Copy availability を検査する。break の正常 join と Return を分け、fall-through を拒否する。 | 一つの active loop について、entry と全 reachable continue を含む inductive post-fixpoint を必要とする。実到達辺の定数、保たれる Copy 事実、次の段落の大小の関係、同じ origin の whole carry と有限分岐を扱う。変化する Copy 事実の近似は、全状態に対して sound なときに許す。nested loop production、ほかの invariant の推論・複数 owner の循環相関は下限外。 | 静的証明。状態の明示 carry、各 iteration の guard、scope 内の明示処理を使う。静的に追えない循環相関や nested loop を書き直せない場合は手段なし。 |
++
++**周ごとの大小の関係。** 対象は、`usize` の loop parameter、周回で変わらない `usize` の値（`len` を含む）、0とする。この中の二つ `a`、`b` について、入口で `a <= b + k` と分かる最小の定数 `k` を取る。どの continue でも次の周の値で同じ関係が成り立つことを、その周の条件、始めの関係、定数との加減算、正の定数での商から示せる時、どの周の始めでもこの関係を使える。
++
++次の例は、`assert` を足さずに受理する。
++
++```newlang
++fn count_lines(text: span<read,u8>) -> usize {
++    loop (i = usize(0), lines = usize(1)) {
++        if (i < len(text)) {
++            if (read(element(text, i)) == u8(10)) {
++                continue(i + usize(1), lines + usize(1));
++            } else {
++                continue(i + usize(1), lines);
++            }
++        } else {
++            break lines;
++        }
++    }
++}
++
++fn lower_bound(values: span<read,u32>, x: u32) -> usize {
++    loop (lo = usize(0), hi = len(values)) {
++        if (lo < hi) {
++            let mid = lo + { hi - lo } / usize(2);
++            if (read(element(values, mid)) < x) {
++                continue(mid + usize(1), hi);
++            } else {
++                continue(lo, mid);
++            }
++        } else {
++            break lo;
++        }
++    }
++}
++```
++
++二つの値の和や倍の関係、入れ子の loop をまたぐ関係は、この下限に含めない。
+ 
+ ## 34.10 名義型の完結と明示適用
+ 

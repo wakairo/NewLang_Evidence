@@ -1,0 +1,1 @@
+export(c) fn f(a: i64, b: i64, k: u8) -> i64 { if (b == i64(0)) { return i64(0); } else { }; if (a == i64(-9223372036854775807) - i64(1) && b == i64(-1)) { return i64(0); } else { }; if (k == u8(1)) { a / b } else { a % b } }

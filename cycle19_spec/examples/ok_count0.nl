@@ -1,0 +1,1 @@
+export(c) fn f(nonnull s: span<read,u8>) -> usize { loop (i = usize(0), c = usize(0)) { if (i < len(s)) { if (read(element(s, i)) == u8(10)) { continue(i + usize(1), c + usize(1)); } else { continue(i + usize(1), c); } } else { break c; } } }
