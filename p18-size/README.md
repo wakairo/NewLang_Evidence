@@ -28,3 +28,10 @@
 `copy_call_invocation`（`src/c17_copy_call_internal.h`）は、全部の呼出しの本体を照合し、Cは関数ごとに最初の呼出しの証拠から書く。`last-body.patch` は、`XLAST=1` で最後の呼出しの証拠から書く版。
 - `lastcmp.py`（引数無しはリポジトリの `.nl`、`pub` は公開の集合の12本に1本）で比べる。`norm.py` は変数の番号を関数ごとに付け替える。`d.py` は違う行の種類を数える。
 - 受理した2,817本のうち、同じ1,381本、変数の番号だけ違う1,383本、書き方が違う53本。リポジトリの4本は中身を見た。どれも足し算と引き算の書き方で、その呼出しで通らない枝の時だけ、あふれても定義された形で書く。公開の集合の49本は、違う行までは見ていない。
+
+## 試作の2版目（NewLang_Compiler の branch claude/project-thread-31rtar、71ebd170）
+入口の検査でも答えを使い回し、事実が少ない呼出しの答えを、事実が多い呼出しにも使う。
+- `rt.py`: 大きな例5つの時間とメモリ。`sheet2.nl` は、Track T の `sheet.nl`（archive/cycle18-plain）を、ほかの担当の直し待ちの所だけ書き換えた版。`book-drv.c` は `book` のCを動かす（ASan、UBSan）。
+- `pubc.py PART PARTS OUT`: 公開の23,641本で、判定、診断、C（変数の番号は付け替える）を、`NEWLANG_ANSWERS=off` と比べる。`td.py` は違ったCの中身。`repo_on.py` と `emit.py` はリポジトリの `.nl`。
+- `mkmut.py`（鍵の項目を環境変数 `XF` で1つ外せる版を作る）、`mutrun.sh`、`mut.txt`（番号、F の2つの集合の食い違い、`check` での食い違い。外さない版は `0 1 0 1`）、`mutnames.txt`、`tgt.py`（足した11組）。
+- 環境変数: `XC=0` は、安い本体（16未満）にも少ない事実の答えを使う。

@@ -9,7 +9,7 @@ def go(exe,mode,f,t):
 def one(a):
     i,f=a; out=[]
     for m in ('--emit-c-library','c17'):
-        x=go('/tmp/p18/off',m,f,f'{i}a'); y=go('/tmp/p18/pb/newlangc',m,f,f'{i}a')
+        x=go('/tmp/p18/nloff',m,f,f'{i}a'); y=go('/tmp/p18/nl_e2',m,f,f'{i}a')
         out.append((m,'same' if x==y else 'DIFF',x[0],bool(x[3])or len(x[1])>0))
         if x!=y: print(f,m)
     return out
