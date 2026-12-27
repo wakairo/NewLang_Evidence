@@ -20,9 +20,9 @@
 4. **試験を消したら、`none`・`address`・`undefined` の3つで設定を通す。** 時間の設定やCIの表に、消した名前が残る（`cmake/ctest-timeout-budgets.cmake`、`ci/minimum/matrix.py`、`.github/`）。
 5. 残り：一度も通らない関数の点検、前から登録されていない古い道具（`p1062` など）、専用の読み（1回目）をやめる時に止まる24本。
 
-## #2557 適合の残り（第17回、2026-12-27。1回目は統合版1に入り、2回目は審査前）
+## #2557 適合の残り（第17回、2026-12-27 採用。守りの試験は PR 2581 で次のmerge）
 
-1回目は Compiler の PR 2566 の `f7e6218` まで（統合版1は PR 2579 の `a5229d62`）。2回目は同じ PR の `0a9227ca`。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8113122692) 、道具は Evidence の branch `claude/project-thread-90ny58` の `p2557/second/`。
+1回目は Compiler の PR 2566 の `f7e6218` まで（統合版1は PR 2579 の `a5229d62`）。2回目は同じ PR の `98b17644` まで（main `9f7aa67`）。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8113122692) 、道具は Evidence の branch `claude/project-thread-90ny58` の `p2557/second/`。
 
 1. **番号をほかのTrackへ渡すのは、全CTestの後にする。** 比較の差が0だったので待たずに `aa256ea` を渡し、必須CIが赤になった。`tests/p2476/specialized` は原本に1行足してから検査するので、`.nl` の比較に出ない。
 2. **矛盾した事実は、全部を捨てずに、減らして聞き直す。** 比較1つで言える「0でない」が、相手の範囲との食い違いで消えていた。公開の集合には、この形が1本も無い。Tの `joins.py` が見つけた。
