@@ -22,7 +22,7 @@ def diags(text):
     return list(dict.fromkeys((int(l), c) for l, c in DIAG.findall(text)))
 
 
-def run(compiler, src, *flags):
+def run(compiler, src, *flags, text=False):
     with tempfile.TemporaryDirectory() as x:
         f = pathlib.Path(x) / "port.nl"
         f.write_text(src)
@@ -32,7 +32,7 @@ def run(compiler, src, *flags):
             rc, out = p.returncode, p.stdout.decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, out = 124, ""
-        return {"ok": rc == 0, "bad": rc < 0 or rc >= 124, "diags": diags(out), "bytes": len(out.encode()), "seconds": time.monotonic() - t}
+        return {"ok": rc == 0, "bad": rc < 0 or rc >= 124, "diags": diags(out), **({"text": out} if text else {}), "bytes": len(out.encode()), "seconds": time.monotonic() - t}
 
 
 def steps(srcs):
