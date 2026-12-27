@@ -46,7 +46,7 @@ def back(s):
             if d==0: break
             k-=1
         a=s.rindex('if',0,k+1); s=s[:a]+'(not '+s[k:j+1]+')'+s[i+1:]
-    return s.replace('{','(').replace('}',')').replace('&&',' and ').replace('||',' or ').replace('/','//').replace('true','True').replace('false','False')
+    s=re.sub(r'!(?!=)',' not ',s); return s.replace('{','(').replace('}',')').replace('&&',' and ').replace('||',' or ').replace('/','//').replace('true','True').replace('false','False')
 def go(seed):
     r=random.Random(seed); e=boo(r,3); t=c(e,r); pre=b'fn f(a: usize, b: usize, c: usize, p: bool, q: bool) -> bool { let r = '; b=pre+t.encode()+b'; r }\n'
     for i in range(30):

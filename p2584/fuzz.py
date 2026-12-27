@@ -13,7 +13,7 @@ def g(seed):
         else: t[i]=t[r.randrange(len(t))]
     if r.random()<.1: t=t[:r.randrange(len(t))]
     f=f'/tmp/fz_{os.getpid()}.nl'; b=b''.join(t); open(f,'wb').write(b)
-    try: p=subprocess.run(['ba/newlangc','--errors=all','--check',f],capture_output=True,timeout=60)
+    try: p=subprocess.run(['ba/newlangc','--errors=some','--check',f],capture_output=True,timeout=60)
     except subprocess.TimeoutExpired: open(f'/tmp/fzbad_{seed}.nl','wb').write(b); return seed,'timeout'
     if p.returncode not in(0,3) or b'Sanitizer' in p.stderr or b'runtime error' in p.stderr:
         open(f'/tmp/fzbad_{seed}.nl','wb').write(b); return seed,p.returncode,p.stderr[-600:].decode(errors='replace')
