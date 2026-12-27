@@ -1,0 +1,131 @@
+diff --git a/src/main.c b/src/main.c
+index ead55a3..94dc736 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -32,6 +32,7 @@
+ #include "semantic_internal.h"
+ #include "syntax_internal.h"
+ 
++size_t nl_nodes(const void *);
+ #include <errno.h>
+ #include <stdbool.h>
+ #include <stdint.h>
+@@ -7303,6 +7304,7 @@ cleanup:
+     nl_parser_destroy(entry_parser);
+     nl_source_destroy(entry_source);
+     nl_semantic_destroy(context);
++    if (getenv("NODES")) fprintf(stderr, "nodes %zu\n", nl_nodes(unit));
+     nl_syntax_tree_destroy(unit);
+     nl_parser_destroy(parser);
+     return result;
+diff --git a/src/semantic.c b/src/semantic.c
+index 39486e3..2642966 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1,3 +1,5 @@
++#include <stddef.h>
++size_t nl_bod, nl_bra;
+ #include "fixed_field_internal.h"
+ #include "function_body_internal.h"
+ 
+@@ -5,7 +7,13 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-static NLCheckStatus append_storage(void *old, size_t count, size_t size,
++size_t nl_peak[64];const char*nl_peakn[64];
++#define append_storage(o,c,z,p) (note(#c,(c)+1),append_storage_(o,c,z,p))
++#include <stdio.h>
++size_t nl_occ;
++static void note(const char*n,size_t c){int i=0;while(nl_peakn[i]&&strcmp(nl_peakn[i],n))++i;nl_peakn[i]=n;if(c>nl_peak[i])nl_peak[i]=c;}
++__attribute__((destructor)) static void peaks(void){if(getenv("NODES"))fprintf(stderr,"peak body_count %zu\npeak branch_count %zu\n",nl_bod,nl_bra);if(getenv("NODES"))fprintf(stderr,"peak occurrence_count %zu\n",nl_occ);if(getenv("NODES"))for(int i=0;nl_peakn[i];++i)fprintf(stderr,"peak %s %zu\n",strstr(nl_peakn[i],"->")+2,nl_peak[i]);}
++static NLCheckStatus append_storage_(void *old, size_t count, size_t size,
+                                     void **out)
+ {
+     if (count >= NL_SEMANTIC_MAX_ENTRIES || size > SIZE_MAX / (count + 1)) {
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d76b97a..5f19b19 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -9420,12 +9420,13 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+         caller->branch_budget = &caller->branch_steps;
+     if (caller->body_budget == NULL)
+         caller->body_budget = &caller->body_steps;
+-    if (*caller->body_budget >= NL_SEMANTIC_MAX_ENTRIES) {
++    if (*caller->body_budget >= 1000000) {
+         fail(caller, NL_CHECK_RESOURCE_LIMIT, view(caller, call_id)->span,
+              "P11-BODY-WORK-LIMIT", "bounded body-call work budget exceeded");
+         return false;
+     }
+     ++*caller->body_budget;
++    { extern size_t nl_bod; if (*caller->body_budget > nl_bod) nl_bod = *caller->body_budget; }
+     NLSemanticContext *c = caller->context;
+     const NLFunctionBody *const source = function->body;
+     NLValueId spans[NL_SEMANTIC_MAX_PARAMETERS] = {0};
+@@ -12384,13 +12385,13 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+     const bool logical = syntax->kind == NL_SYNTAX_LOGICAL_IF;
+     if (check->branch_budget == NULL)
+         check->branch_budget = &check->branch_steps;
+-    if (*check->branch_budget >= NL_SEMANTIC_MAX_ENTRIES) {
++    if (*check->branch_budget >= 1000000) {
+         fail(check, NL_CHECK_RESOURCE_LIMIT, syntax->span,
+              "P13-BRANCH-WORK-LIMIT",
+              "finite branch checking/replay work budget exceeded");
+         return 0;
+     }
+-    ++*check->branch_budget;
++    ++*check->branch_budget; { extern size_t nl_bra; if (*check->branch_budget > nl_bra) nl_bra = *check->branch_budget; }
+     NLCheckedNodeId condition =
+         expression(check, syntax->data.conditional.condition);
+     if (condition == 0)
+@@ -17017,12 +17018,12 @@ static bool replay_grant_arm(Check *check, NLCheckedNodeId id,
+ {
+     if (!check->branch_budget)
+         check->branch_budget = &check->branch_steps;
+-    if (*check->branch_budget >= NL_SEMANTIC_MAX_ENTRIES) {
++    if (*check->branch_budget >= 1000000) {
+         fail(check, NL_CHECK_RESOURCE_LIMIT, span, "P13-BRANCH-WORK-LIMIT",
+              "finite branch checking/replay work budget exceeded");
+         return false;
+     }
+-    ++*check->branch_budget;
++    ++*check->branch_budget; { extern size_t nl_bra; if (*check->branch_budget > nl_bra) nl_bra = *check->branch_budget; }
+     NLSemanticContext *c = check->context;
+     NLCheckedNodeView grant = {.span = span};
+     check->status = nl_allocated_grant(c, option, target, success, &grant,
+@@ -17806,11 +17807,11 @@ static NLCheckedNodeId function_match(Check *check, const NLSyntaxView *syntax)
+             return 0;
+         if (!check->branch_budget)
+             check->branch_budget = &check->branch_steps;
+-        if (*check->branch_budget >= NL_SEMANTIC_MAX_ENTRIES) {
++        if (*check->branch_budget >= 1000000) {
+             (void)host(check, NL_CHECK_RESOURCE_LIMIT, syntax->span);
+             return 0;
+         }
+-        ++*check->branch_budget;
++        ++*check->branch_budget; { extern size_t nl_bra; if (*check->branch_budget > nl_bra) nl_bra = *check->branch_budget; }
+     }
+     const NLSemanticValueView value =
+         borrowed ? c->values[c->places[place - 1].current_value - 1]
+diff --git a/src/sum.c b/src/sum.c
+index 86693d7..bd9ae1a 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -215,6 +215,7 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *c, NLPlaceId root)
+                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+     if (v.sum_payload == 0)
+         return NL_CHECK_OK;
++    extern size_t nl_occ; if(c->occurrence_count+1>nl_occ) nl_occ=c->occurrence_count+1;
+     if (c->occurrence_count >= NL_SEMANTIC_MAX_ENTRIES)
+         return NL_CHECK_RESOURCE_LIMIT;
+     NLSemanticOccurrenceView *storage =
+diff --git a/src/syntax.c b/src/syntax.c
+index cecd874..4cdac65 100644
+--- a/src/syntax.c
++++ b/src/syntax.c
+@@ -69,3 +69,5 @@ const NLSyntaxNode *nl_syntax_next_argument(const NLSyntaxNode *node)
+ {
+     return node == NULL ? NULL : node->argument_next;
+ }
++size_t nl_nodes(const void *);
++size_t nl_nodes(const void *t){return ((const NLSyntaxTree*)t)->node_count;}
