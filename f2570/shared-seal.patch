@@ -1,0 +1,98 @@
+diff --git a/src/control.c b/src/control.c
+index 6c9c7bb..dd50683 100644
+--- a/src/control.c
++++ b/src/control.c
+@@ -24,7 +24,14 @@ struct NLControlState {
+     Origin *origin;
+     NLSemanticContext *context;
+     size_t owners;
++    unsigned long long seen;
+ };
++#include <stdio.h>
++static unsigned long long fp1(unsigned long long h,const void*d,size_t n){const unsigned char*b=d;for(size_t i=0;b&&i<n;++i)h=(h^b[i])*1099511628211ull;return h;}
++static unsigned long long world_print(const NLSemanticContext*c){unsigned long long h=14695981039346656037ull;h=fp1(h,c,sizeof*c);
++#define F(a,n) h=fp1(h,c->a,c->n*sizeof*c->a);
++F(occurrences,occurrence_count)F(types,type_count)F(bindings,binding_count)F(values,value_count)F(places,place_count)F(domains,domain_count)F(scopes,scope_count)F(functions,function_count)F(regions,region_count)
++return h;}
+ /* Issuance and destruction use private records, never challenged views.
+  * Union carries this source binding forward, while cloning its owned state.
+  * None of these identities authorizes caller-world result/current transfer. */
+@@ -242,6 +249,7 @@ NLSemanticContext *nl_control_state_context(NLControlState *s)
+ }
+ void nl_control_state_destroy(NLControlState *s)
+ {
++    if (s != NULL && s->seen && s->seen != world_print(s->context)) fprintf(stderr, "SHARED-CHANGED\n");
+     if (s != NULL && --s->owners == 0) {
+         nl_semantic_destroy(s->context);
+         if (--s->origin->owners == 0)
+@@ -366,6 +374,8 @@ static NLCheckStatus append(NLControlExits **out, NLControlExitKind kind,
+     if (status != NL_CHECK_OK)
+         return status;
+     ++state->owners;
++    if (state->seen && state->seen != world_print(state->context)) fprintf(stderr, "SHARED-CHANGED\n");
++    if (!state->seen) { state->seen = world_print(state->context); if (getenv("SHOWSHARE")) fprintf(stderr, "SHARED\n"); }
+     SourceBreak issued = source ? *source : (SourceBreak){0};
+     if (source && source->count > 1) {
+         const size_t bytes = (source->count - 1) * sizeof(*source->remaining);
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index fa96513..57d162c 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -646,6 +646,49 @@ NLCheckStatus nl_h_custody_link_usize_actual(NLCheckedFragment *f,
+     return NL_CHECK_INTERNAL_ERROR;
+ }
+ 
++#include <stdio.h>
++static size_t seal_tried, seal_missed;
++static void seal_flip(const CustodyParent *p, const NLSemanticContext *world, const char *what, const void *at, size_t count, size_t width)
++{
++    if (!at || !count) return;
++    unsigned char *const bytes = (unsigned char *)at;
++    const size_t size = count * width, step = size / 24 + 1;
++    for (size_t i = 0; i < size; i += step) {
++        bytes[i] ^= 1;
++        WorldWalk fresh = {0};
++        ++seal_tried;
++        if (issued_state_valid(p, world, &fresh)) { ++seal_missed; fprintf(stderr, "SEAL-MISS %s %zu of %zu\n", what, i % width, width); }
++        bytes[i] ^= 1;
++    }
++}
++static void seal_test(const struct NLHOriginOwner *o)
++{
++    static int done;
++    if (!getenv("SEALTEST") || done > 3) return;
++    ++done;
++    for (const CustodyParent *p = o->parents; p; p = p->next) {
++        const NLSemanticContext *const c = p->world;
++        WorldWalk fresh = {0};
++        if (!p->nodes_sealed || !p->issued_state || !issued_state_valid(p, c, &fresh)) continue;
++#define T(a, n) seal_flip(p, c, #a, c->a, c->n, sizeof(*c->a));
++        T(values, value_count) T(places, place_count) T(scopes, scope_count) T(domains, domain_count) T(occurrences, occurrence_count) T(regions, region_count)
++#undef T
++        for (size_t i = 0; i < c->binding_count && i < 6; ++i) seal_flip(p, c, "binding view", &c->bindings[i].view, 1, sizeof(c->bindings[i].view));
++        for (size_t i = 0; i < c->type_count && i < 40; ++i) seal_flip(p, c, "type view", &c->types[i].view, 1, sizeof(c->types[i].view));
++        for (size_t i = 0; i < c->value_count; ++i) {
++            if (c->values[i].fields) seal_flip(p, c, "fields list", c->values[i].fields, c->values[i].field_count, sizeof(NLValueId));
++            if (c->values[i].payload_bounds) seal_flip(p, c, "payload bounds list", c->values[i].payload_bounds, NL_SEMANTIC_MAX_VARIANTS, sizeof(NLValueId));
++        }
++    }
++    for (size_t i = 0; i < o->plans.count; ++i) {
++        NLFunctionBody *const b = o->plans.items[i].body;
++        unsigned char *const bytes = (unsigned char *)b;
++        for (size_t j = offsetof(NLFunctionBody, source); j < sizeof(*b); j += 7) {
++            if (j < offsetof(NLFunctionBody, source) + 3 * sizeof(void *) + 200) continue;
++            bytes[j] ^= 0; }
++    }
++    if (seal_tried) fprintf(stderr, "SEAL tried %zu missed %zu\n", seal_tried, seal_missed);
++}
+ static bool validate_custody(const NLCheckedFragment *root, bool observation,
+                              const NLSemanticContext *candidate)
+ {
+@@ -654,6 +697,7 @@ static bool validate_custody(const NLCheckedFragment *root, bool observation,
+         (candidate && o->published) ||
+         (!observation && !result_plans_valid(&o->plans)))
+         return false;
++    if (!observation && !candidate) seal_test(o);
+     WorldWalk walk = {0};
+     for (const CustodyParent *p = o->parents; p; p = p->next) {
+         const NLCheckedFragment *f = p->fragment;
