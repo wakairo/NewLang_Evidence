@@ -5,7 +5,7 @@ HEAD=ownerif.HEAD
 W={'none':('',None,1),'st9':('store(w, u8(9));','v',9),'st3':('store(w, u8(3));','v',3),'k9':('store(k, u8(9));','k',9),'rp':('let o = replace(w, u8(9));','v',9),
  'sp':('store(element(s, usize(1)), u8(9));','s',9),'both':('store(w, u8(9)); store(k, u8(9));','vk',9),
  'nd':('let o = loan_read(d0) { |x| let r = ref_from_ptr(write, p0, x); replace(r@payload, u8(9)) };','nd',9)}
-OW={'Alloc':('Allocation','a1','a1'),'Dom':('LifetimeDomain','d9','d9'),'Stor':('Storage<Node>','raw1','raw1')}
+OW={'Alloc':('Allocation','a1','a1'),'Dom':('LifetimeDomain','d9','d9')}  # Storage は関数の仮引数にできない
 SH={'tail':'if (n < usize(2)) {{ {x} l }} else {{ {y} l }}','ret':'if (n < usize(2)) {{ {x} return l; }} else {{ {y} return l; }}','one':'if (n < usize(2)) {{ {x} return l; }} else {{ {y} unit }}; l','let':'let q = if (n < usize(2)) {{ {x} l }} else {{ {y} l }}; q','loop':'loop (i = usize(0)) {{ if (i < n) {{ if (n < usize(2)) {{ {x} return l; }} else {{ {y} return l; }} }} else {{ {y} break l; }} }}','brk':'loop (i = usize(0)) {{ if (i < n) {{ continue(i + usize(1)); }} else {{ let m = if (n < usize(2)) {{ {x} l }} else {{ {y} l }}; break m; }} }}'}
 def progs():
     for o,(T,a,_) in OW.items():
