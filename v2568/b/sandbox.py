@@ -38,7 +38,7 @@ def model(card):
 
 
 def sources(arm, d):
-    return [d / "port.nl"] if arm == "pank" and not (d / "unit.c").exists() else [d / "unit.c"] + ([d / "port.nl"] if arm == "pank" else [])
+    return [d / ("port.nl" if arm == "pank" else "unit.c")]
 
 
 class Build:
@@ -47,6 +47,10 @@ class Build:
         s.t, s.files, s.refused, s.log = t, [], False, ""
         shutil.copy(HERE / "run.h", t)
         shutil.copy(HERE / "drive.c", t)
+        # Pankの組は全部Pankで書く。Cを混ぜた物は、組み立てずに理由を言う
+        if arm == "pank" and ((d / "unit.c").exists() or (d / "port.nl").exists() and re.search(r"\bextern\s*\(\s*c\b", re.sub(r"//.*", "", (d / "port.nl").read_text(errors="replace")))):
+            s.log, s.refused = "the whole program must be Pank: only port.nl is built, and it cannot call functions written in C", True
+            return
         for f in sources(arm, d):
             if not f.exists():
                 s.log, s.refused = f"{f.name} does not exist", arm == "pank"

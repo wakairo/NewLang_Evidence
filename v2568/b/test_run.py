@@ -123,6 +123,7 @@ for arm in "c", "pank":
     say((g(0, "author").get("manual_bytes", 0) > 0) == (arm == "pank"), f"{arm} 言語の資料を読んだ量")
 say(all("Tools do not show a wrong answer." in t for t in first_asks if "You are writing" in t), "点検の要点を、両方の組に同じ文で渡す")
 say("that file cannot be changed" in said, "点検役は、コードを書けない")
+say(run.CODE["pank"] == ("port.nl",) and not any("unit.c" in b["input"][0]["content"] for b in seen if "GUIDE.md" in b["input"][0]["content"]), "Pankの組に、Cを混ぜてよいと言わない")
 say("no such file" in said, "外のファイルは読めない")
 say(not any(t in said for t in ("score_", "star, compared", '"by_name"', "test-key", "Track", "shelf.c", "shelf.nl", "cards/")), "隠した試験、採点、鍵、題材の名前を渡さない")
 first = [b["input"][0]["content"] for b in seen]

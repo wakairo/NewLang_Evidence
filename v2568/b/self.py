@@ -40,6 +40,16 @@ def main(card):
             c, text = sandbox.check(card, int(stage), arm, d, 10)
             g = sandbox.grade(card, int(stage), arm, d)
             say(any(q.startswith(kind + "/") for q in g["kinds"]) and c == (gate == "pass"), f"入れた誤り {arm} 段{stage} {bug}　関門 {'通る' if c else '止まる'}　{g['kinds']}")
+        # Cを混ぜたPankは、関門でも採点でも落ちる
+        for what, more in ("飾りのPankと、Cの正しい解", {"port.nl": "export(c) fn unused(x: u32) -> u32 {\n    x\n}\n"}), ("正しいPankに、使わないC", {}), ("PankからCを呼ぶ", {"port.nl": "unchecked extern(c) fn part(x: u32) -> u32;\n"}):
+            d = put(card, 0, "pank", x / f"mix{len(what)}")
+            if "port.nl" in more:
+                (d / "port.nl").write_text(more["port.nl"])
+            if "extern" not in more.get("port.nl", ""):
+                put(card, 0, "c", d)
+            c, text = sandbox.check(card, 0, "pank", d, 3)
+            g = sandbox.grade(card, 0, "pank", d)
+            say(not c and not g["built"] and "must be Pank" in text, f"Cを混ぜると落ちる：{what}")
     print("\n全部よし。" if ok else "\nだめな所があります。", "外へは何も送っていません。")
     return ok
 
