@@ -1,0 +1,497 @@
+=== o01
+struct Log { data: HeapArray<u8>, used: usize, writes: u32 }
+fn add(t: ref<write,Log>, x: u8) -> bool {
+    let out = array_span(t@data);
+    if (read(t@used) < len(out)) {
+        store(t@writes, u32(1));
+        store(element(out, read(t@used)), x);
+        store(t@used, read(t@used) + usize(1));
+        true
+    } else { false }
+}
+fn run(n: usize) -> u32 {
+    let b = match try_heap_array<u8>(n) { Some(v) => { v }, None => { return u32(900); } };
+    let t = Log { data: b, used: usize(0), writes: u32(0) };
+    let a = loan_write(t) { |w| add(w, u8(65)) };
+    let c = loan_write(t) { |w| add(w, u8(66)) };
+    let last = loan_read(t) { |r|
+        let s = array_span(r@data);
+        let k = read(r@used);
+        if (k > usize(0)) {
+            let j = k - usize(1);
+            if (j < len(s)) {
+                let w = read(r@writes) % u32(100);
+                u32(read(element(s, j))) + w
+            } else { u32(901) }
+        } else { u32(902) }
+    };
+    let Log { data, used, writes } = t;
+    release_heap(data);
+    last
+}
+fn main() -> unit {
+    let a = run(usize(4));
+    assert(a == u32(67));
+    let b = run(usize(1));
+    assert(b == u32(66));
+    let c = run(usize(0));
+    assert(c == u32(902));
+}
+=== o02
+struct Ratio { data: HeapArray<u32>, div: u32, hits: u32, last: u32 }
+fn divide(t: ref<write,Ratio>, x: u32) -> u32 {
+    if (read(t@div) != u32(0)) {
+        store(t@last, x);
+        store(t@hits, u32(7));
+        x / read(t@div)
+    } else { u32(0) }
+}
+fn run(d: u32) -> u32 {
+    match try_heap_array<u32>(usize(1)) {
+        None => { u32(1) },
+        Some(b) => {
+            let t = Ratio { data: b, div: d, hits: u32(0), last: u32(0) };
+            let q = loan_write(t) { |w| divide(w, u32(100)) };
+            let Ratio { data, div, hits, last } = t;
+            release_heap(data);
+            if (q < u32(1000)) { if (hits < u32(1000)) { q + hits } else { u32(2) } } else { u32(3) }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(u32(8));
+    assert(a == u32(19));
+    let b = run(u32(0));
+    assert(b == u32(0));
+}
+=== o03
+struct Frame { data: HeapArray<u16>, start: usize, count: usize, seen: bool }
+fn total(t: ref<write,Frame>) -> u32 {
+    let s = array_span(t@data);
+    if (read(t@start) <= len(s)) {
+        let room = len(s) - read(t@start);
+        if (read(t@count) <= room) {
+            store(t@seen, true);
+            let part = subspan(s, read(t@start), read(t@count));
+            loop (i = usize(0), n = u32(0)) {
+                if (i < len(part)) {
+                    if (n < u32(1000000)) { continue(i + usize(1), n + u32(read(element(part, i)))); } else { break n; }
+                } else { break n; }
+            }
+        } else { u32(500) }
+    } else { u32(501) }
+}
+fn run(start: usize, count: usize) -> u32 {
+    let b = match try_heap_array<u16>(usize(4)) { Some(v) => { v }, None => { return u32(502); } };
+    loan_write(b) { |w|
+        let s = array_span(w);
+        store(element(s, usize(0)), u16(1));
+        store(element(s, usize(1)), u16(20));
+        store(element(s, usize(2)), u16(300));
+        store(element(s, usize(3)), u16(4000))
+    };
+    let t = Frame { data: b, start: start, count: count, seen: false };
+    let n = loan_write(t) { |w| total(w) };
+    let Frame { data, start: s0, count: c0, seen } = t;
+    release_heap(data);
+    if (seen) { n } else { u32(503) }
+}
+fn main() -> unit {
+    let a = run(usize(1), usize(2));
+    assert(a == u32(320));
+    let b = run(usize(4), usize(0));
+    assert(b == u32(0));
+    let c = run(usize(2), usize(3));
+    assert(c == u32(503));
+}
+=== o04
+struct Meter { level: u8, limit: u8, alarms: u8 }
+fn run(level: u8, limit: u8) -> u8 {
+    let m = Meter { level: level, limit: limit, alarms: u8(0) };
+    let r = loan_write(m) { |w|
+        if (read(w@level) < u8(200)) {
+            store(w@alarms, u8(3));
+            store(w@limit, u8(255));
+            store(w@level, read(w@level) + u8(55));
+            read(w@level)
+        } else { read(w@limit) }
+    };
+    let more = m@alarms % u8(4);
+    if (r < u8(250)) { r + more } else { r }
+}
+fn main() -> unit {
+    let a = run(u8(10), u8(1));
+    assert(a == u8(68));
+    let b = run(u8(199), u8(1));
+    assert(b == u8(254));
+    let c = run(u8(200), u8(9));
+    assert(c == u8(9));
+}
+=== o05
+struct Cursor { data: HeapArray<u8>, pos: usize, line: u32, col: u32 }
+fn next(c: ref<write,Cursor>) -> Option<u8> {
+    let s = array_span(c@data);
+    let p = read(c@pos);
+    if (p < len(s)) {
+        if (read(c@line) < u32(4000000000)) {
+            if (read(element(s, p)) == u8(10)) {
+                store(c@col, u32(0));
+                store(c@pos, p + usize(1));
+                store(c@line, read(c@line) + u32(1));
+                Option<u8>::Some(u8(10))
+            } else {
+                store(c@pos, p + usize(1));
+                Option<u8>::Some(read(element(s, p)))
+            }
+        } else { Option<u8>::None }
+    } else { Option<u8>::None }
+}
+fn drain(c: ref<write,Cursor>) -> usize {
+    loop (n = usize(0)) {
+        match next(c) {
+            None => { break n; },
+            Some(x) => { if (n < usize(100)) { continue(n + usize(1)); } else { break n; } },
+        }
+    }
+}
+fn run() -> u32 {
+    let b = match try_heap_array<u8>(usize(5)) { Some(v) => { v }, None => { return u32(0); } };
+    loan_write(b) { |w|
+        let s = array_span(w);
+        store(element(s, usize(1)), u8(10));
+        store(element(s, usize(4)), u8(10))
+    };
+    let c = Cursor { data: b, pos: usize(0), line: u32(1), col: u32(8) };
+    let n = loan_write(c) { |w| drain(w) };
+    let Cursor { data, pos, line, col } = c;
+    release_heap(data);
+    if (n == usize(5)) { if (pos == usize(5)) { if (col == u32(0)) { line } else { u32(50) } } else { u32(51) } } else { u32(52) }
+}
+fn main() -> unit {
+    let a = run();
+    assert(a == u32(3));
+}
+=== o06
+struct Queue { data: HeapArray<u8>, used: usize, puts: usize, drops: usize }
+fn count_up(r: ref<write,usize>) -> unit {
+    let v = read(r);
+    if (v < usize(1000000)) { store(r, v + usize(1)) } else { unit }
+}
+fn put(q: ref<write,Queue>, x: u8) -> unit {
+    let s = array_span(q@data);
+    if (read(q@used) < len(s)) {
+        count_up(q@puts);
+        store(element(s, read(q@used)), x);
+        count_up(q@used)
+    } else { count_up(q@drops) }
+}
+fn run(n: usize) -> usize {
+    match try_heap_array<u8>(n) {
+        None => { usize(7000) },
+        Some(b) => {
+            let q = Queue { data: b, used: usize(0), puts: usize(0), drops: usize(0) };
+            loan_write(q) { |w| put(w, u8(1)); put(w, u8(2)); put(w, u8(3)) };
+            let Queue { data, used, puts, drops } = q;
+            release_heap(data);
+            if (used < usize(10)) { if (puts < usize(10)) { if (drops < usize(10)) {
+                let a = used * usize(100);
+                let c = puts * usize(10);
+                let d = a + c;
+                d + drops
+            } else { usize(1) } } else { usize(2) } } else { usize(3) }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(2));
+    assert(a == usize(221));
+    let b = run(usize(5));
+    assert(b == usize(330));
+    let c = run(usize(0));
+    assert(c == usize(3));
+}
+=== o07
+struct Clock { data: HeapArray<u32>, period: u32, ticks: u32 }
+fn advance(ticks: ref<write,u32>) -> u32 {
+    let old = replace(ticks, u32(12345));
+    old
+}
+fn phase(c: ref<write,Clock>) -> u32 {
+    if (read(c@period) == u32(0)) { u32(0) } else {
+        let old = advance(c@ticks);
+        read(c@ticks) % read(c@period)
+    }
+}
+fn run(p: u32) -> u32 {
+    let b = match try_heap_array<u32>(usize(2)) { Some(v) => { v }, None => { return u32(77); } };
+    let c = Clock { data: b, period: p, ticks: u32(1) };
+    let r = loan_write(c) { |w| phase(w) };
+    let Clock { data, period, ticks } = c;
+    release_heap(data);
+    r
+}
+fn main() -> unit {
+    let a = run(u32(100));
+    assert(a == u32(45));
+    let b = run(u32(0));
+    assert(b == u32(0));
+}
+=== o08
+struct Stats { data: HeapArray<u8>, used: usize, low: u8, high: u8 }
+fn widen(low: ref<write,u8>, high: ref<write,u8>, x: u8) -> unit {
+    if (x < read(low)) { store(low, x) } else { unit };
+    if (x > read(high)) { store(high, x) } else { unit }
+}
+fn record(s: ref<write,Stats>, x: u8) -> bool {
+    if (read(s@used) < len(array_span(s@data))) {
+        widen(s@low, s@high, x);
+        store(element(array_span(s@data), read(s@used)), x);
+        store(s@used, read(s@used) + usize(1));
+        true
+    } else { false }
+}
+fn run() -> u8 {
+    match try_heap_array<u8>(usize(3)) {
+        None => { u8(0) },
+        Some(b) => {
+            let s = Stats { data: b, used: usize(0), low: u8(255), high: u8(0) };
+            loan_write(s) { |w|
+                let a = record(w, u8(40));
+                let c = record(w, u8(9));
+                let d = record(w, u8(90));
+                let e = record(w, u8(200));
+                unit
+            };
+            let Stats { data, used, low, high } = s;
+            release_heap(data);
+            if (used == usize(3)) { if (high > low) { high - low } else { u8(1) } } else { u8(2) }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run();
+    assert(a == u8(81));
+}
+=== o09
+struct Gate { data: HeapArray<u8>, index: usize, uses: u32 }
+fn note(g: ref<write,Gate>) -> unit {
+    store(g@uses, u32(5));
+}
+fn fetch(g: ref<write,Gate>) -> u8 {
+    let s = array_span(g@data);
+    if (read(g@index) < len(s)) {
+        note(g);
+        read(element(s, read(g@index)))
+    } else { u8(111) }
+}
+fn run(i: usize) -> u8 {
+    match try_heap_array<u8>(usize(6)) {
+        None => { u8(112) },
+        Some(b) => {
+            loan_write(b) { |w| store(element(array_span(w), usize(5)), u8(66)) };
+            let g = Gate { data: b, index: i, uses: u32(0) };
+            let v = loan_write(g) { |w| fetch(w) };
+            let Gate { data, index, uses } = g;
+            release_heap(data);
+            v
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(5));
+    assert(a == u8(66));
+    let b = run(usize(6));
+    assert(b == u8(111));
+}
+=== o10
+struct Pager { data: HeapArray<u8>, page: usize, size: usize, moves: u8, dirty: bool }
+fn set_flag(f: ref<write,bool>, on: bool) -> unit { store(f, on) }
+fn clear_page(p: ref<write,Pager>) -> bool {
+    let s = array_span(p@data);
+    if (read(p@size) <= len(s)) {
+        set_flag(p@dirty, true);
+        let page = subspan(s, usize(0), read(p@size));
+        loop (i = usize(0)) {
+            if (i < len(page)) { store(element(page, i), u8(32)); continue(i + usize(1)); } else { break unit; }
+        };
+        set_flag(p@dirty, false);
+        true
+    } else { false }
+}
+fn run(size: usize) -> u32 {
+    let b = match try_heap_array<u8>(usize(5)) { Some(v) => { v }, None => { return u32(1); } };
+    let p = Pager { data: b, page: usize(0), size: size, moves: u8(0), dirty: true };
+    let ok = loan_write(p) { |w| clear_page(w) };
+    let t = loan_read(p) { |r|
+        let s = array_span(r@data);
+        loop (i = usize(0), t = u32(0)) {
+            if (i < len(s)) {
+                if (t < u32(1000)) { continue(i + usize(1), t + u32(read(element(s, i)))); } else { break t; }
+            } else { break t; }
+        }
+    };
+    let Pager { data, page, size: kept, moves, dirty } = p;
+    release_heap(data);
+    if (dirty) { u32(2) } else { t }
+}
+fn main() -> unit {
+    let a = run(usize(3));
+    assert(a == u32(96));
+    let b = run(usize(6));
+    assert(b == u32(2));
+}
+=== o11
+struct Tape { data: HeapArray<usize>, head: usize }
+fn stamp(t: ref<write,Tape>, x: usize) -> bool {
+    let s = array_span(t@data);
+    if (read(t@head) < len(s)) {
+        store(element(s, usize(0)), usize(4000000));
+        store(element(s, read(t@head)), x);
+        true
+    } else { false }
+}
+fn run(h: usize) -> usize {
+    match try_heap_array<usize>(usize(4)) {
+        None => { usize(1) },
+        Some(b) => {
+            let t = Tape { data: b, head: h };
+            let ok = loan_write(t) { |w| stamp(w, usize(17)) };
+            let v = loan_read(t) { |r| read(element(array_span(r@data), usize(3))) };
+            let Tape { data, head } = t;
+            release_heap(data);
+            if (ok) { v } else { usize(2) }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(3));
+    assert(a == usize(17));
+    let b = run(usize(2));
+    assert(b == usize(0));
+    let c = run(usize(4));
+    assert(c == usize(2));
+}
+=== o12
+struct Mix { keys: HeapArray<u32>, vals: HeapArray<u32>, base: u32 }
+fn scale(m: ref<write,Mix>, i: usize) -> u32 {
+    let k = array_span(m@keys);
+    let v = array_span(m@vals);
+    if (i < len(k)) {
+        if (i < len(v)) {
+            if (read(element(k, i)) != u32(0)) {
+                store(element(v, i), u32(900));
+                store(m@base, u32(1));
+                read(element(v, i)) / read(element(k, i))
+            } else { u32(1000) }
+        } else { u32(1001) }
+    } else { u32(1002) }
+}
+fn run(key: u32, i: usize) -> u32 {
+    let k = match try_heap_array<u32>(usize(2)) { Some(x) => { x }, None => { return u32(1); } };
+    let v = match try_heap_array<u32>(usize(2)) { Some(x) => { x }, None => { release_heap(k); return u32(2); } };
+    loan_write(k) { |w| store(element(array_span(w), usize(1)), key) };
+    let m = Mix { keys: k, vals: v, base: u32(0) };
+    let r = loan_write(m) { |w| scale(w, i) };
+    let Mix { keys, vals, base } = m;
+    release_heap(keys);
+    release_heap(vals);
+    r
+}
+fn main() -> unit {
+    let a = run(u32(9), usize(1));
+    assert(a == u32(100));
+    let b = run(u32(9), usize(0));
+    assert(b == u32(1000));
+    let c = run(u32(9), usize(2));
+    assert(c == u32(1002));
+}
+=== o13
+fn run(d: u8) -> u8 {
+    let a = Array<u8,4>{d, u8(0), u8(0), u8(0)};
+    let r = loan_write(a) { |w|
+        let s = array_span(w);
+        if (read(element(s, usize(0))) != u8(0)) {
+            store(element(s, usize(1)), u8(90));
+            store(element(s, usize(3)), u8(0));
+            read(element(s, usize(1))) / read(element(s, usize(0)))
+        } else { u8(7) }
+    };
+    r
+}
+fn main() -> unit {
+    let a = run(u8(9));
+    assert(a == u8(10));
+    let b = run(u8(0));
+    assert(b == u8(7));
+}
+=== o14
+struct Slot { index: usize, weight: u32, live: bool }
+fn read_slot(slots: span<write,Slot>, data: span<read,u8>, which: usize) -> u8 {
+    if (which < len(slots)) {
+        let e = element(slots, which);
+        if (read(e@index) < len(data)) {
+            store(e@weight, u32(6));
+            store(e@live, true);
+            read(element(data, read(e@index)))
+        } else { u8(250) }
+    } else { u8(251) }
+}
+fn run(which: usize) -> u8 {
+    let slots = match try_heap_array<Slot>(usize(2)) { Some(v) => { v }, None => { return u8(252); } };
+    let text = Array<u8,3>{u8(21), u8(22), u8(23)};
+    let got = loan_write(slots) { |w|
+        let s = array_span(w);
+        store(element(s, usize(0)), Slot { index: usize(2), weight: u32(0), live: false });
+        store(element(s, usize(1)), Slot { index: usize(3), weight: u32(0), live: false });
+        loan_read(text) { |t| read_slot(s, array_span(t), which) }
+    };
+    release_heap(slots);
+    got
+}
+fn main() -> unit {
+    let a = run(usize(0));
+    assert(a == u8(23));
+    let b = run(usize(1));
+    assert(b == u8(250));
+    let c = run(usize(2));
+    assert(c == u8(251));
+}
+=== o15
+struct Text { bytes: HeapArray<u8>, used: usize, sum: m32 }
+fn mix(sum: ref<write,m32>, x: u8) -> unit {
+    let up = read(sum) * m32(31);
+    store(sum, up + m32(x))
+}
+fn extend(t: ref<write,Text>, from: span<read,u8>) -> bool {
+    let out = array_span(t@bytes);
+    if (read(t@used) <= len(out)) {
+        let room = len(out) - read(t@used);
+        if (len(from) <= room) {
+            loop (i = usize(0)) {
+                if (i < len(from)) { mix(t@sum, read(element(from, i))); continue(i + usize(1)); } else { break unit; }
+            };
+            copy_elements(subspan(out, read(t@used), len(from)), from);
+            store(t@used, read(t@used) + len(from));
+            true
+        } else { false }
+    } else { false }
+}
+fn run(n: usize) -> u32 {
+    match try_heap_array<u8>(n) {
+        None => { u32(1) },
+        Some(b) => {
+            let t = Text { bytes: b, used: usize(0), sum: m32(0) };
+            let word = Array<u8,2>{u8(3), u8(4)};
+            let ok = loan_read(word) { |r| loan_write(t) { |w| extend(w, array_span(r)) && extend(w, array_span(r)) } };
+            let Text { bytes, used, sum } = t;
+            release_heap(bytes);
+            if (ok) { u32(sum) } else { u32(used) }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(4));
+    assert(a == u32(93314));
+    let b = run(usize(3));
+    assert(b == u32(2));
+}

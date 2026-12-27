@@ -1,0 +1,593 @@
+=== m01
+fn touch(d: HeapArray<u8>, yes: bool) -> HeapArray<u8> {
+    let kept = if (yes) {
+        loan_write(d) { |w|
+            let s = array_span(w);
+            if (usize(2) < len(s)) { store(element(s, usize(2)), u8(77)) } else { unit }
+        };
+        d
+    } else { d };
+    kept
+}
+fn third(d: HeapArray<u8>) -> u8 {
+    let v = loan_read(d) { |r|
+        let s = array_span(r);
+        if (usize(2) < len(s)) { read(element(s, usize(2))) } else { u8(255) }
+    };
+    release_heap(d);
+    v
+}
+fn run(n: usize, yes: bool) -> u8 {
+    match try_heap_array<u8>(n) {
+        None => { u8(254) },
+        Some(b) => { third(touch(b, yes)) },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(3), true);
+    assert(a == u8(77));
+    let b = run(usize(3), false);
+    assert(b == u8(0));
+    let c = run(usize(2), true);
+    assert(c == u8(255));
+}
+=== m02
+sum Edit { Keep, Clear, Fill(u16), }
+fn apply(d: HeapArray<u16>, e: Edit) -> HeapArray<u16> {
+    match e {
+        Keep => { d },
+        Clear => {
+            loan_write(d) { |w| paint(array_span(w), u16(0)) };
+            d
+        },
+        Fill(v) => {
+            loan_write(d) { |w| paint(array_span(w), v) };
+            d
+        },
+    }
+}
+fn paint(s: span<write,u16>, v: u16) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(s)) { store(element(s, i), v); continue(i + usize(1)); } else { break unit; }
+    }
+}
+fn last(d: HeapArray<u16>) -> u16 {
+    let v = loan_read(d) { |r|
+        let s = array_span(r);
+        let n = len(s);
+        if (n > usize(0)) { read(element(s, n - usize(1))) } else { u16(1) }
+    };
+    release_heap(d);
+    v
+}
+fn run(a: Edit, b: Edit) -> u16 {
+    match try_heap_array<u16>(usize(5)) {
+        None => { u16(2) },
+        Some(d) => {
+            let once = apply(d, a);
+            let again = apply(once, b);
+            last(again)
+        },
+    }
+}
+fn main() -> unit {
+    let x = run(Edit::Fill(u16(500)), Edit::Keep);
+    assert(x == u16(500));
+    let y = run(Edit::Fill(u16(500)), Edit::Clear);
+    assert(y == u16(0));
+    let z = run(Edit::Keep, Edit::Fill(u16(9)));
+    assert(z == u16(9));
+}
+=== m03
+fn choose(a: HeapArray<u32>, b: HeapArray<u32>, first: bool) -> HeapArray<u32> {
+    if (first) {
+        release_heap(b);
+        a
+    } else {
+        release_heap(a);
+        b
+    }
+}
+fn size_and_end(d: HeapArray<u32>) -> usize {
+    let n = loan_read(d) { |r| len(array_span(r)) };
+    release_heap(d);
+    n
+}
+fn run(first: bool) -> usize {
+    let a = match try_heap_array<u32>(usize(3)) { Some(v) => { v }, None => { return usize(0); } };
+    let b = match try_heap_array<u32>(usize(8)) {
+        Some(v) => { v },
+        None => { release_heap(a); return usize(0); },
+    };
+    size_and_end(choose(a, b, first))
+}
+fn main() -> unit {
+    let x = run(true);
+    assert(x == usize(3));
+    let y = run(false);
+    assert(y == usize(8));
+}
+=== m04
+fn pick(a: HeapArray<u8>, b: HeapArray<u8>, want: Option<u8>) -> HeapArray<u8> {
+    match want {
+        None => {
+            release_heap(b);
+            a
+        },
+        Some(v) => {
+            release_heap(a);
+            loan_write(b) { |w|
+                let s = array_span(w);
+                if (usize(0) < len(s)) { store(element(s, usize(0)), v) } else { unit }
+            };
+            b
+        },
+    }
+}
+fn head_and_end(d: HeapArray<u8>) -> u8 {
+    let v = loan_read(d) { |r|
+        let s = array_span(r);
+        if (len(s) == usize(0)) { u8(200) } else { read(element(s, usize(0))) }
+    };
+    release_heap(d);
+    v
+}
+fn run(want: Option<u8>) -> u8 {
+    match try_heap_array<u8>(usize(1)) {
+        None => { u8(201) },
+        Some(a) => {
+            match try_heap_array<u8>(usize(2)) {
+                None => { release_heap(a); u8(202) },
+                Some(b) => { head_and_end(pick(a, b, want)) },
+            }
+        },
+    }
+}
+fn main() -> unit {
+    let x = run(Option<u8>::None);
+    assert(x == u8(0));
+    let y = run(Option<u8>::Some(u8(31)));
+    assert(y == u8(31));
+}
+=== m05
+fn put(d: HeapArray<u8>, at: usize, x: u8) -> HeapArray<u8> {
+    let n = loan_read(d) { |r| len(array_span(r)) };
+    let roomy = if (at < n) { d } else {
+        if (at < usize(1000)) {
+            match try_heap_array<u8>(at + usize(1)) {
+                None => { d },
+                Some(big) => {
+                    loan_read(d) { |old| loan_write(big) { |new|
+                        let from = array_span(old);
+                        let to = array_span(new);
+                        if (len(from) <= len(to)) {
+                            copy_elements(subspan(to, usize(0), len(from)), from)
+                        } else { unit }
+                    } };
+                    release_heap(d);
+                    big
+                },
+            }
+        } else { d }
+    };
+    loan_write(roomy) { |w|
+        let s = array_span(w);
+        if (at < len(s)) { store(element(s, at), x) } else { unit }
+    };
+    roomy
+}
+fn weigh(s: span<read,u8>) -> u32 {
+    loop (i = usize(0), t = u32(0)) {
+        if (i < len(s)) {
+            if (t < u32(100000)) { continue(i + usize(1), t + u32(read(element(s, i)))); } else { break t; }
+        } else { break t; }
+    }
+}
+fn run() -> u32 {
+    let a = match try_heap_array<u8>(usize(2)) { Some(v) => { v }, None => { return u32(0); } };
+    let b = put(a, usize(1), u8(10));
+    let c = put(b, usize(5), u8(200));
+    let d = put(c, usize(0), u8(3));
+    let e = put(d, usize(5000), u8(100));
+    let t = loan_read(e) { |r| weigh(array_span(r)) };
+    release_heap(e);
+    t
+}
+fn main() -> unit {
+    let t = run();
+    assert(t == u32(213));
+}
+=== m06
+fn set(s: span<write,i32>, i: usize, x: i32) -> unit {
+    if (i < len(s)) { store(element(s, i), x) } else { unit }
+}
+fn route(d: HeapArray<i32>, a: Option<i32>, b: bool) -> HeapArray<i32> {
+    match a {
+        Some(x) => {
+            if (x < i32(0)) {
+                if (b) { loan_write(d) { |w| set(array_span(w), usize(0), x) }; d } else { d }
+            } else {
+                loan_write(d) { |w| set(array_span(w), usize(1), x) };
+                d
+            }
+        },
+        None => {
+            if (b) { d } else { loan_write(d) { |w| set(array_span(w), usize(2), i32(-7)) }; d }
+        },
+    }
+}
+fn code(d: HeapArray<i32>) -> i32 {
+    let c = loan_read(d) { |r|
+        let s = array_span(r);
+        if (len(s) == usize(3)) {
+            if (read(element(s, usize(0))) != i32(0)) { read(element(s, usize(0))) } else {
+                if (read(element(s, usize(1))) != i32(0)) { read(element(s, usize(1))) } else { read(element(s, usize(2))) }
+            }
+        } else { i32(99) }
+    };
+    release_heap(d);
+    c
+}
+fn run(a: Option<i32>, b: bool) -> i32 {
+    match try_heap_array<i32>(usize(3)) {
+        Some(d) => { code(route(d, a, b)) },
+        None => { i32(98) },
+    }
+}
+fn main() -> unit {
+    let p = run(Option<i32>::Some(i32(-4)), true);
+    assert(p == i32(-4));
+    let q = run(Option<i32>::Some(i32(-4)), false);
+    assert(q == i32(0));
+    let r = run(Option<i32>::Some(i32(12)), false);
+    assert(r == i32(12));
+    let s = run(Option<i32>::None, false);
+    assert(s == i32(-7));
+    let t = run(Option<i32>::None, true);
+    assert(t == i32(0));
+}
+=== m07
+struct Line { bytes: HeapArray<u8>, used: usize }
+fn push(t: ref<write,Line>, x: u8) -> bool {
+    let out = array_span(t@bytes);
+    let at = read(t@used);
+    if (at < len(out)) {
+        store(element(out, at), x);
+        store(t@used, at + usize(1));
+        true
+    } else { false }
+}
+fn quote(t: Line, wanted: bool, mark: u8) -> Line {
+    if (wanted) {
+        let ok = loan_write(t) { |w| push(w, mark) };
+        t
+    } else { t }
+}
+fn finish(t: Line) -> usize {
+    let Line { bytes, used } = t;
+    release_heap(bytes);
+    used
+}
+fn run(wanted: bool) -> usize {
+    let b = match try_heap_array<u8>(usize(3)) { Some(v) => { v }, None => { return usize(99); } };
+    let t = Line { bytes: b, used: usize(0) };
+    let opened = quote(t, wanted, u8(34));
+    let ok = loan_write(opened) { |w| push(w, u8(120)) };
+    let closed = quote(opened, wanted, u8(34));
+    finish(quote(closed, wanted, u8(10)))
+}
+fn main() -> unit {
+    let a = run(true);
+    assert(a == usize(3));
+    let b = run(false);
+    assert(b == usize(1));
+}
+=== m08
+struct Pack { data: HeapArray<u8>, tag: u8 }
+sum Outcome { Same(Pack), Bigger(Pack), Lost(u8), }
+fn widen(p: Pack, by: usize) -> Outcome {
+    let Pack { data, tag } = p;
+    if (by == usize(0)) { Outcome::Same(Pack { data: data, tag: tag }) } else {
+        if (by > usize(100)) { release_heap(data); Outcome::Lost(tag) } else {
+            match try_heap_array<u8>(by) {
+                None => { Outcome::Same(Pack { data: data, tag: tag }) },
+                Some(fresh) => { release_heap(data); Outcome::Bigger(Pack { data: fresh, tag: u8(9) }) },
+            }
+        }
+    }
+}
+fn settle(o: Outcome) -> usize {
+    match o {
+        Same(p) => { let Pack { data, tag } = p; release_heap(data); usize(tag) },
+        Bigger(p) => {
+            let Pack { data, tag } = p;
+            let n = loan_read(data) { |r| len(array_span(r)) };
+            release_heap(data);
+            if (n < usize(1000)) { n + usize(tag) } else { usize(0) }
+        },
+        Lost(t) => { usize(1000) },
+    }
+}
+fn run(by: usize) -> usize {
+    match try_heap_array<u8>(usize(4)) {
+        None => { usize(2000) },
+        Some(d) => { settle(widen(Pack { data: d, tag: u8(6) }, by)) },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(0));
+    assert(a == usize(6));
+    let b = run(usize(20));
+    assert(b == usize(29));
+    let c = run(usize(101));
+    assert(c == usize(1000));
+}
+=== m09
+fn fill(d: HeapArray<u8>, from: u8, upward: bool) -> HeapArray<u8> {
+    if (upward) {
+        loop (i = usize(0), v = from) {
+            let more = loan_write(d) { |w|
+                let s = array_span(w);
+                if (i < len(s)) { store(element(s, i), v); true } else { false }
+            };
+            if (more) {
+                if (i < usize(100)) {
+                    if (v < u8(250)) { continue(i + usize(1), v + u8(1)); } else { break unit; }
+                } else { break unit; }
+            } else { break unit; }
+        };
+        d
+    } else { d }
+}
+fn sum_all(d: HeapArray<u8>) -> u32 {
+    let t = loan_read(d) { |r|
+        let s = array_span(r);
+        loop (i = usize(0), t = u32(0)) {
+            if (i < len(s)) {
+                if (t < u32(60000)) { continue(i + usize(1), t + u32(read(element(s, i)))); } else { break t; }
+            } else { break t; }
+        }
+    };
+    release_heap(d);
+    t
+}
+fn run(n: usize, up: bool) -> u32 {
+    match try_heap_array<u8>(n) {
+        None => { u32(7) },
+        Some(d) => { sum_all(fill(fill(d, u8(1), true), u8(100), up)) },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(4), false);
+    assert(a == u32(10));
+    let b = run(usize(4), true);
+    assert(b == u32(406));
+    let c = run(usize(0), true);
+    assert(c == u32(0));
+}
+=== m10
+fn run(small: bool, x: u8) -> u8 {
+    let d = match try_heap_array<u8>(usize(8)) { Some(v) => { v }, None => { return u8(0); } };
+    let chosen = if (small) {
+        match try_heap_array<u8>(usize(4)) {
+            None => { d },
+            Some(other) => { release_heap(d); other },
+        }
+    } else { d };
+    loan_write(chosen) { |w| store(element(array_span(w), usize(3)), x) };
+    let same = if (x > u8(10)) { chosen } else {
+        loan_write(chosen) { |w| store(element(array_span(w), usize(3)), u8(10)) };
+        chosen
+    };
+    let v = loan_read(same) { |r| read(element(array_span(r), usize(3))) };
+    release_heap(same);
+    v
+}
+fn main() -> unit {
+    let a = run(true, u8(50));
+    assert(a == u8(50));
+    let b = run(false, u8(50));
+    assert(b == u8(50));
+    let c = run(true, u8(2));
+    assert(c == u8(10));
+}
+=== m11
+fn first_of(n: usize, spare: HeapArray<u16>) -> HeapArray<u16> {
+    let got = if (n > usize(50)) { Option<HeapArray<u16>>::None } else { try_heap_array<u16>(n) };
+    match got {
+        None => {
+            loan_write(spare) { |w|
+                let s = array_span(w);
+                if (len(s) > usize(0)) { store(element(s, usize(0)), u16(1234)) } else { unit }
+            };
+            spare
+        },
+        Some(fresh) => { release_heap(spare); fresh },
+    }
+}
+fn run(n: usize) -> u16 {
+    match try_heap_array<u16>(usize(1)) {
+        None => { u16(1) },
+        Some(spare) => {
+            let d = first_of(n, spare);
+            let v = loan_read(d) { |r|
+                let s = array_span(r);
+                if (len(s) > usize(0)) { read(element(s, usize(0))) } else { u16(5) }
+            };
+            release_heap(d);
+            v
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(51));
+    assert(a == u16(1234));
+    let b = run(usize(50));
+    assert(b == u16(0));
+    let c = run(usize(0));
+    assert(c == u16(5));
+}
+=== m12
+struct Two { left: HeapArray<u8>, right: HeapArray<u8> }
+fn order(a: HeapArray<u8>, b: HeapArray<u8>) -> Two {
+    let na = loan_read(a) { |r| len(array_span(r)) };
+    let nb = loan_read(b) { |r| len(array_span(r)) };
+    if (na <= nb) { Two { left: a, right: b } } else { Two { left: b, right: a } }
+}
+fn measure(t: Two) -> usize {
+    let n = loan_read(t) { |r|
+        let x = len(array_span(r@left));
+        let y = len(array_span(r@right));
+        if (x < usize(10)) { if (y < usize(10)) { let tens = x * usize(10); tens + y } else { usize(0) } } else { usize(0) }
+    };
+    let Two { left, right } = t;
+    release_heap(right);
+    release_heap(left);
+    n
+}
+fn run(p: usize, q: usize) -> usize {
+    match try_heap_array<u8>(p) {
+        None => { usize(1) },
+        Some(a) => {
+            match try_heap_array<u8>(q) {
+                None => { release_heap(a); usize(2) },
+                Some(b) => { measure(order(a, b)) },
+            }
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(usize(7), usize(3));
+    assert(a == usize(37));
+    let b = run(usize(3), usize(7));
+    assert(b == usize(37));
+}
+=== m13
+fn seek(d: HeapArray<u8>, want: u8) -> HeapArray<u8> {
+    loop (i = usize(0)) {
+        let state = loan_read(d) { |r|
+            let s = array_span(r);
+            if (i < len(s)) { if (read(element(s, i)) == want) { u8(1) } else { u8(0) } } else { u8(2) }
+        };
+        if (state == u8(1)) {
+            loan_write(d) { |w|
+                let s = array_span(w);
+                if (i < len(s)) { store(element(s, i), u8(0)) } else { unit }
+            };
+            break d;
+        } else {
+            if (state == u8(2)) { break d; } else {
+                if (i < usize(500)) { continue(i + usize(1)); } else { break d; }
+            }
+        }
+    }
+}
+fn run(want: u8) -> u8 {
+    match try_heap_array<u8>(usize(3)) {
+        None => { u8(9) },
+        Some(d) => {
+            loan_write(d) { |w|
+                let s = array_span(w);
+                store(element(s, usize(0)), u8(4));
+                store(element(s, usize(1)), u8(5));
+                store(element(s, usize(2)), u8(5))
+            };
+            let e = seek(d, want);
+            let v = loan_read(e) { |r|
+                let s = array_span(r);
+                if (len(s) == usize(3)) { read(element(s, usize(1))) } else { u8(8) }
+            };
+            release_heap(e);
+            v
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(u8(5));
+    assert(a == u8(0));
+    let b = run(u8(4));
+    assert(b == u8(5));
+    let c = run(u8(77));
+    assert(c == u8(5));
+}
+=== m14
+fn work(d: HeapArray<u32>, mode: u8) -> Option<HeapArray<u32>> {
+    let ready = if (mode == u8(0)) {
+        release_heap(d);
+        return Option<HeapArray<u32>>::None;
+    } else {
+        if (mode == u8(1)) { return Option<HeapArray<u32>>::Some(d); } else {
+            loan_write(d) { |w|
+                let s = array_span(w);
+                if (len(s) >= usize(2)) { store(element(s, usize(1)), u32(70000)) } else { unit }
+            };
+            d
+        }
+    };
+    Option<HeapArray<u32>>::Some(ready)
+}
+fn run(mode: u8) -> u32 {
+    let d = match try_heap_array<u32>(usize(2)) { Some(v) => { v }, None => { return u32(1); } };
+    match work(d, mode) {
+        None => { u32(2) },
+        Some(e) => {
+            let v = loan_read(e) { |r|
+                let s = array_span(r);
+                if (len(s) >= usize(2)) { read(element(s, usize(1))) } else { u32(3) }
+            };
+            release_heap(e);
+            v
+        },
+    }
+}
+fn main() -> unit {
+    let a = run(u8(0));
+    assert(a == u32(2));
+    let b = run(u8(1));
+    assert(b == u32(0));
+    let c = run(u8(2));
+    assert(c == u32(70000));
+}
+=== m15
+struct Swap { front: HeapArray<u8>, back: HeapArray<u8>, turns: u8 }
+fn flip(s: Swap, really: bool) -> Swap {
+    let Swap { front, back, turns } = s;
+    let next = if (turns < u8(100)) { turns + u8(1) } else { turns };
+    if (really) { Swap { front: back, back: front, turns: next } } else {
+        Swap { front: front, back: back, turns: turns }
+    }
+}
+fn stamp(s: ref<write,Swap>, v: u8) -> unit {
+    let f = array_span(s@front);
+    if (usize(0) < len(f)) { store(element(f, usize(0)), v) } else { unit }
+}
+fn run(again: bool) -> u8 {
+    let a = match try_heap_array<u8>(usize(1)) { Some(v) => { v }, None => { return u8(0); } };
+    let b = match try_heap_array<u8>(usize(1)) { Some(v) => { v }, None => { release_heap(a); return u8(0); } };
+    let s0 = Swap { front: a, back: b, turns: u8(0) };
+    loan_write(s0) { |w| stamp(w, u8(11)) };
+    let s1 = flip(s0, true);
+    loan_write(s1) { |w| stamp(w, u8(22)) };
+    let s2 = flip(s1, again);
+    let v = loan_read(s2) { |r|
+        let f = array_span(r@front);
+        let g = array_span(r@back);
+        if (usize(0) < len(f)) {
+            if (usize(0) < len(g)) {
+                let x = read(element(f, usize(0)));
+                let y = read(element(g, usize(0)));
+                if (x > y) { x - y } else { read(r@turns) }
+            } else { u8(200) }
+        } else { u8(201) }
+    };
+    let Swap { front, back, turns } = s2;
+    release_heap(front);
+    release_heap(back);
+    v
+}
+fn main() -> unit {
+    let a = run(false);
+    assert(a == u8(11));
+    let b = run(true);
+    assert(b == u8(2));
+}

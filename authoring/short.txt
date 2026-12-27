@@ -1,0 +1,141 @@
+=== s01
+fn step(x: u32) -> u32 {
+    if (x < u32(100000)) { x + u32(1) } else { x }
+}
+fn two(x: u32) -> u32 { step(step(x)) }
+fn four(x: u32) -> u32 { two(two(x)) }
+fn eight(x: u32) -> u32 { four(four(x)) }
+fn sixteen(x: u32) -> u32 { eight(eight(x)) }
+fn thirty_two(x: u32) -> u32 { sixteen(sixteen(x)) }
+fn sixty_four(x: u32) -> u32 { thirty_two(thirty_two(x)) }
+fn main() -> unit {
+    let a = sixty_four(u32(0));
+    assert(a == u32(64));
+    let b = sixty_four(sixty_four(a));
+    assert(b == u32(192));
+    let c = sixty_four(u32(99990));
+    assert(c == u32(100000));
+}
+=== s02
+struct Box { data: HeapArray<u8>, used: usize }
+fn used(t: ref<read,Box>) -> usize { read(t@used) }
+fn room(t: ref<read,Box>) -> usize { len(array_span(t@data)) }
+fn full(t: ref<read,Box>) -> bool { used(t) >= room(t) }
+fn empty(t: ref<read,Box>) -> bool { used(t) == usize(0) }
+fn partial(t: ref<read,Box>) -> bool { if (full(t)) { false } else { if (empty(t)) { false } else { true } } }
+fn state(t: ref<read,Box>) -> u8 {
+    if (partial(t)) { u8(2) } else { if (full(t)) { u8(3) } else { if (empty(t)) { u8(1) } else { u8(0) } } }
+}
+fn check(n: usize, k: usize) -> u8 {
+    let b = match try_heap_array<u8>(n) { Some(v) => { v }, None => { return u8(9); } };
+    let t = Box { data: b, used: k };
+    let s = loan_read(t) { |r| state(r) };
+    let Box { data, used: kept } = t;
+    release_heap(data);
+    s
+}
+fn main() -> unit {
+    let a = check(usize(4), usize(0));
+    assert(a == u8(1));
+    let b = check(usize(4), usize(2));
+    assert(b == u8(2));
+    let c = check(usize(4), usize(4));
+    assert(c == u8(3));
+}
+=== s03
+fn mark(d: HeapArray<u8>) -> HeapArray<u8> {
+    loan_write(d) { |w|
+        let s = array_span(w);
+        if (usize(0) < len(s)) {
+            let v = read(element(s, usize(0)));
+            if (v < u8(200)) { store(element(s, usize(0)), v + u8(1)) } else { unit }
+        } else { unit }
+    };
+    d
+}
+fn two(d: HeapArray<u8>) -> HeapArray<u8> { mark(mark(d)) }
+fn four(d: HeapArray<u8>) -> HeapArray<u8> { two(two(d)) }
+fn eight(d: HeapArray<u8>) -> HeapArray<u8> { four(four(d)) }
+fn sixteen(d: HeapArray<u8>) -> HeapArray<u8> { eight(eight(d)) }
+fn main() -> unit {
+    match try_heap_array<u8>(usize(3)) {
+        None => { unit },
+        Some(b) => {
+            let d = sixteen(sixteen(b));
+            let v = loan_read(d) { |r| read(element(array_span(r), usize(0))) };
+            release_heap(d);
+            assert(v == u8(32));
+        },
+    }
+}
+=== s04
+fn bump(r: ref<write,u32>, by: u32) -> unit {
+    let v = read(r);
+    if (v < u32(1000000)) { if (by < u32(1000)) { store(r, v + by) } else { unit } } else { unit }
+}
+fn pair(r: ref<write,u32>) -> unit { bump(r, u32(1)); bump(r, u32(2)) }
+fn quad(r: ref<write,u32>) -> unit { pair(r); pair(r) }
+fn oct(r: ref<write,u32>) -> unit { quad(r); quad(r) }
+fn many(r: ref<write,u32>, n: usize) -> unit {
+    loop (i = usize(0)) {
+        if (i < n) { oct(r); continue(i + usize(1)); } else { break unit; }
+    }
+}
+fn total(n: usize) -> u32 {
+    let x = u32(5);
+    loan_write(x) { |w| many(w, n); many(w, n) };
+    x
+}
+fn main() -> unit {
+    let a = total(usize(0));
+    assert(a == u32(5));
+    let b = total(usize(10));
+    assert(b == u32(245));
+}
+=== s05
+fn between(x: u8, lo: u8, hi: u8) -> bool { x >= lo && x <= hi }
+fn digit(x: u8) -> bool { between(x, u8(48), u8(57)) }
+fn lower(x: u8) -> bool { between(x, u8(97), u8(122)) }
+fn upper(x: u8) -> bool { between(x, u8(65), u8(90)) }
+fn letter(x: u8) -> bool { lower(x) || upper(x) }
+fn word(x: u8) -> bool { letter(x) || digit(x) || x == u8(95) }
+fn count(s: span<read,u8>) -> usize {
+    loop (i = usize(0), n = usize(0)) {
+        if (i < len(s)) {
+            if (word(read(element(s, i)))) {
+                if (n < usize(1000)) { continue(i + usize(1), n + usize(1)); } else { return n; }
+            } else { continue(i + usize(1), n); }
+        } else { break n; }
+    }
+}
+fn main() -> unit {
+    let text = Array<u8,9>{u8(97), u8(95), u8(57), u8(32), u8(90), u8(64), u8(91), u8(48), u8(122)};
+    let n = loan_read(text) { |r| count(array_span(r)) };
+    assert(n == usize(6));
+}
+=== s06
+fn at_or(s: span<read,u8>, i: usize, miss: u8) -> u8 {
+    if (i < len(s)) { read(element(s, i)) } else { miss }
+}
+fn best(a: u8, b: u8) -> u8 { if (a < b) { b } else { a } }
+fn best_two(s: span<read,u8>, i: usize) -> u8 {
+    if (i < usize(100)) { best(at_or(s, i, u8(0)), at_or(s, i + usize(1), u8(0))) } else { u8(0) }
+}
+fn best_four(s: span<read,u8>, i: usize) -> u8 {
+    if (i < usize(100)) { best(best_two(s, i), best_two(s, i + usize(2))) } else { u8(0) }
+}
+fn best_eight(s: span<read,u8>) -> u8 { best(best_four(s, usize(0)), best_four(s, usize(4))) }
+fn tail_best(s: span<read,u8>, from: usize) -> u8 {
+    if (from <= len(s)) { best_eight(subspan(s, from, len(s) - from)) } else { u8(255) }
+}
+fn main() -> unit {
+    let a = Array<u8,6>{u8(3), u8(70), u8(8), u8(41), u8(5), u8(6)};
+    let x = loan_read(a) { |r| tail_best(array_span(r), usize(0)) };
+    assert(x == u8(70));
+    let y = loan_read(a) { |r| tail_best(array_span(r), usize(2)) };
+    assert(y == u8(41));
+    let z = loan_read(a) { |r| tail_best(array_span(r), usize(6)) };
+    assert(z == u8(0));
+    let w = loan_read(a) { |r| tail_best(array_span(r), usize(7)) };
+    assert(w == u8(255));
+}
