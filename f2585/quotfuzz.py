@@ -4,9 +4,10 @@
 import random,subprocess,sys,os,tempfile,collections
 from concurrent.futures import ThreadPoolExecutor
 from signfuzz import G,R
+I8='I8' in os.environ   # 符号付きだけ。符号の守りを、抜く、後に置く、片方の腕だけに置く
 class Q(G):
     def __init__(s,k):
-        super().__init__(k); s.T=s.r.choice(['u8','u8','u16','i8']); s.cells=[]; s.W=None
+        super().__init__(k); s.T='i8' if I8 else s.r.choice(['u8','u8','u16','i8']); s.cells=[]; s.W=None
     def make(s):
         r=s.r; T=s.T; V=lambda n:('v',n); K=lambda c:('c',c,T); o=[]; x,y,z=r.sample(s.p,3)
         L=lambda op,a,b:(lambda n:(o.append(('let',n,('op',op,a,b,T))),V(n))[1])(s.name())
@@ -14,8 +15,12 @@ class Q(G):
         lo=0 if T[0]=='u' else r.choice([0,-1,-5,0])
         num=V(z) if r.random()<.6 else K(r.choice([R[T][1],100,50,R[T][1]//2]))
         den=V(y) if r.random()<.8 else K(r.choice([1,2,3,7,10]))
-        if r.random()<.92 and den[0]=='v': g(r.choice(['>','>=']),den,K(r.choice([0,1,1,2])))
-        if T[0]=='i' and r.random()<.8: g('>=',V(z),K(lo)); g('>=',V(x),K(lo))
+        if r.random()<(.5 if I8 else .92) and den[0]=='v': g(r.choice(['>','>=']),den,K(r.choice([0,1,1,2])))
+        late=[]
+        if T[0]=='i':
+            for w in(V(z),V(x)):
+                if r.random()<(.75 if I8 else .8): (late.append(('>=',w,K(lo))) if I8 and r.random()<.4 else g('>=',w,K(lo)))
+            if I8 and r.random()<.5 and den[0]=='v': g(*r.choice([('<',den,K(0)),('>',den,K(0)),('==',den,K(-1)),('>=',den,K(-3)),('<',V(x),den)]))
         m=r.random()
         if m<.45: q=L('/',num,den)
         elif m<.7:   # 片方の腕でだけ割る
@@ -31,6 +36,7 @@ class Q(G):
         if r.random()<.25 and den[0]=='v': g(r.choice(['<','<=']),den,V(x))
         f=V(x)
         g(*r.choice([('<=',f,q),('<=',f,q),('<',f,q),('>=',q,f),('>',q,f),('<=',q,f),('<=',f,num),('==',f,q)]))
+        for w in late: g(*w)
         if r.random()<.3: f=r.choice([q,L('+',f,K(1)),f])
         e=r.choice([den,den,den,den,V(y),num]); p=L('*',*((f,e) if r.random()<.5 else (e,f)))
         if r.random()<.6: p=L(*r.choice([('-',num,p),('+',p,K(1)),('-',p,V(x)),('+',p,V(r.choice(s.p)))]))
