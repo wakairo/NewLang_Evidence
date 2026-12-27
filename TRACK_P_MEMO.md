@@ -10,6 +10,15 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2557 普通のプログラムが通る割合を上げる（第18回の準備、2026-12-27。mainには未採用）
+
+Compiler の branch `claude/project-thread-90ny58`。`6a94bd64` は、くり返しの入れ子、直和の配列、`==` で終わる数え上げ。`fd630ca3` は、その上に `HeapArray` の入替え（errata A10）。[A10の報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8120174319) 、道具は Evidence の同じ名前のbranchの `p2557/third/`。
+
+1. **「変わらない」を前提にした所は、変える操作を足す時に全部探す。** `HeapArray` の長さは場所にある間は変わらないとして、合流の後も元の長さを残す関数があった。A10を足すだけだと、短い配列に替えた後も前の長さを信じる。
+2. **守りは、外した版を乱数が見つけるかで確かめる。** 最初の乱数は、借りた範囲を後で使う形が少なく、守りを外しても1,500本で1本しか見つけなかった。使う形を増やした `exfuzz2.py` では1,000本で9本。
+3. **CHECKとC17の出力は、同じ判定を別々に計算する。** 片方だけ広げると、CHECKは通りCにならない。
+4. 残り：2つの場所から選んだ `ref` 越しの入替え、検査の時間（273行の `json` が4.5秒、`sheet` は上限で断る）、#2567 の答えの使い回しと合わせた時の確認。
+
 ## #2476 旧いC17経路（`LiveTail`）の撤去（第17回、2026-12-27。main `9f7aa67a` に採用）
 
 候補は Compiler の [PR 2575](https://github.com/wakairo/NewLang_Compiler/pull/2575) の `176b7823`（統合版1の `a5229d62` の上の3つのcommit）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8112748615) 、道具は Evidence の branch `claude/project-thread-e26tky` の `p2476_cycle17/`。戻す時の条件は台帳 DI-042。
