@@ -5,8 +5,8 @@ Build: Release, Clang 18, frontend only. CTest was not run. Prototype = branch c
 (loops inside loops, search, arithmetic); reuse prototype = claude/project-thread-31rtar at 71ebd17. Paths in tools point to the work folder.
 
 - Earlier inputs (1,727 `.nl`): accepted 1,250 -> 1,261. The one lost uses a name that is now reserved.
-- `ordinary/`: 11 programs, about 500 lines, written before any compiler saw them (`as-written/`, SHA256). Four had mistakes of the writer
-  (duplicate name, a span of structs in an export, `^`, m32 conversion and a field of a call result; words needed two more repairs);
+- `ordinary/`: 11 programs, about 500 lines, written before any compiler saw them (`as-written/`, SHA256). Three had mistakes of the writer
+  (queue: a name used twice; topo: a span of structs in an export; words: `^`, an m32 conversion, a field of a call result);
   `fixed/` is what was measured. Accepted: a534124 3 (base64, ini, queue), d6ccd91 4 (and words), prototype 11.
   Refused at d6ccd91: P14-LOOP-NESTED 5 (bigadd, edit, rle, topo, utf8), PROOF-SEARCH-LIMIT 1 (sort), the product after a quotient 1 (varint,
   not required by the specification of that main). `tools/func.py`: the C of the prototype agrees with Python references in all runs.
