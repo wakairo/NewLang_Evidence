@@ -10,6 +10,16 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2476 旧いC17経路（`LiveTail`）の撤去（第17回、2026-12-27。審査中）
+
+候補は Compiler の [PR 2575](https://github.com/wakairo/NewLang_Compiler/pull/2575) の `176b7823`（統合版1の `a5229d62` の上の3つのcommit）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8112748615) 、道具は Evidence の branch `claude/project-thread-e26tky` の `p2476_cycle17/`。戻す時の条件は台帳 DI-042。
+
+1. **出力を消す時は、判定だけでなく生成Cの文字も比べる。** 前の回は判定だけを比べ、「変わるのは `LiveTail` だけ」と言い過ぎた。63本の生成Cが変わっていた。
+2. **合格した試験が、まだ何かを確かめているかを見る。** 出力器の観測用マクロに頼る試験は、マクロが消えると黙って合格する（`p1426_cli_native`）。登録された試験が `#define` する名前を、compilerが出す名前と突き合わせる。
+3. **`.nl` が通らない検査も、残す単体試験が使うことがある。** 消したら、`.nl` の比較の後に単体試験も流す。
+4. **試験を消したら、`none`・`address`・`undefined` の3つで設定を通す。** 時間の設定やCIの表に、消した名前が残る（`cmake/ctest-timeout-budgets.cmake`、`ci/minimum/matrix.py`、`.github/`）。
+5. 残り：一度も通らない関数の点検、前から登録されていない古い道具（`p1062` など）、専用の読み（1回目）をやめる時に止まる24本。
+
 ## #2557 適合の残り（第17回、2026-12-27。1回目は統合版1に入り、2回目は審査前）
 
 1回目は Compiler の PR 2566 の `f7e6218` まで（統合版1は PR 2579 の `a5229d62`）。2回目は同じ PR の `0a9227ca`。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8113122692) 、道具は Evidence の branch `claude/project-thread-90ny58` の `p2557/second/`。
