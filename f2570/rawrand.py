@@ -38,7 +38,7 @@ def gen(R,W=False):
             elif r<.90 and d<3:
                 x=nm('p'); out.append(('match',x,block(V+[x],d+1,loop,q),block(V+[x],d+1,loop,q),block(V,d+1,loop,q)))
             elif r<.97 and d<2 and not loop:
-                i=nm('i'); out.append(('loop',i,R.randint(1,4),block(V+[i],d+1,True,q),R.random()<.4))
+                i=nm('it'); out.append(('loop',i,R.randint(1,4),block(V+[i],d+1,True,q),R.random()<.4))
             elif d and (loop or W) and R.random()<.4:
                 out.append(('ret',)) if W and (not loop or R.random()<.3) else out.append((R.choice(('brk','cnt')),)); break
             if out and out[-1][0] in('if','match','loop') and R.random()<.35:
