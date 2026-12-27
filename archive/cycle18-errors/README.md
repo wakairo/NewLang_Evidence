@@ -19,7 +19,7 @@ that can be the same place.
 
 The right programs of `base/` were run against references in Python, in the interpreter of
 `../cycle18-plain/pank.py` and as C under ASan and UBSan. The main compiler 9f7aa67a accepts
-all of them. It refuses each of the 112 errors alone, at a line of the key. Six more
+all of them. It refuses each of the 112 errors alone, at a line of the key. Seven more
 candidates were thrown out because the compiler accepted them, and rightly: the check that
 was taken away was not needed.
 
