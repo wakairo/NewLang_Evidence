@@ -1,0 +1,396 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 39751b50..3cc50226 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -38,6 +38,7 @@ typedef struct {
+     bool uses_assertion, uses_division_trap, range_oom, uses_grants;
+     bool assume_contracts;
+     bool calls_foreign;  /* section 31.2 */
++    bool last; /* MEASURING: keep the last body, not the first */
+     const char *library; /* the leaf name of the C library, or NULL */
+ } CopyCallPlan;
+ 
+@@ -1805,8 +1806,11 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     /* All invocations above are checked even though identical registered
+      * syntax needs just one C function. Its formals and locals are symbolic. */
+     for (size_t i = 0; i < plan->count; ++i)
+-        if (plan->functions[i].id == call->function)
++        if (plan->functions[i].id == call->function) {
++            if (plan->last)
++                plan->functions[i] = fn;
+             return true;
++        }
+     if (plan->count == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS)
+         return false;
+     plan->functions[plan->count++] = fn;
+diff --git a/src/c17_export_internal.h b/src/c17_export_internal.h
+index fcaa6827..adb86034 100644
+--- a/src/c17_export_internal.h
++++ b/src/c17_export_internal.h
+@@ -40,8 +40,10 @@ static void export_calls_destroy(ExportCall *calls, size_t count)
+ 
+ /* The argument names contain the function's number, so that one context can
+  * hold the arguments of every call. */
+-static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
+-                                       NLCheckDiagnostic *diagnostic)
++static NLCheckStatus export_call_check_in(ExportCall *call,
++                                          NLSemanticContext *c,
++                                          NLCheckDiagnostic *diagnostic,
++                                          NLSemanticContext **definition)
+ {
+     const NLFunctionEntry *const function = &c->functions[call->function - 1];
+     char names[NL_SEMANTIC_MAX_PARAMETERS][32];
+@@ -68,8 +70,13 @@ static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
+         nl_parser_create(call->source, &call->parser) == NL_PARSE_OK &&
+         nl_parser_parse_expression_fragment(call->parser, &call->tree,
+                                             &unread) == NL_PARSE_OK) {
+-        status =
+-            nl_semantic_bind_external_arguments(c, call->function, arguments);
++        status = definition
++                     ? nl_semantic_definition_world(c, call->function,
++                                                    arguments, definition)
++                     : nl_semantic_bind_external_arguments(c, call->function,
++                                                           arguments);
++        if (definition)
++            c = *definition;
+         if (status == NL_CHECK_OK)
+             status = nl_semantic_check_expression(c, call->tree, &call->entry,
+                                                   diagnostic);
+@@ -78,6 +85,12 @@ static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
+     return status;
+ }
+ 
++static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
++                                       NLCheckDiagnostic *diagnostic)
++{
++    return export_call_check_in(call, c, diagnostic, NULL);
++}
++
+ static bool export_emit_value_type(FILE *stream, const NLSemanticContext *c,
+                                    NLTypeId type)
+ {
+diff --git a/src/main.c b/src/main.c
+index 3222369e..1618e677 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6576,6 +6576,127 @@ static int report_export_failure(const NLSource *source,
+     return render_check_failure(source, &diagnostic, &(NLDiagnosticPath){0});
+ }
+ 
++/* MEASURING ONLY (#2567). NL_C_FROM=first|last|def names the body that C is
++ * written from. The worlds of the definitions stay alive until the exit. */
++static bool c_from(const char *what)
++{
++    const char *const from = getenv("NL_C_FROM");
++    return from && !strcmp(from, what);
++}
++
++static void definition_note(const CopyCallFunction *fn, const char *how,
++                            const char *detail)
++{
++    if (getenv("NL_C_NOTE"))
++        fprintf(stderr, "DEFC %s %s %s\n",
++                copy_call_declaration(fn)->name, how, detail ? detail : "-");
++}
++
++static void definition_bodies(CopyCallPlan *plan,
++                              const NLSemanticContext *context)
++{
++    for (size_t i = 0; i < plan->count; ++i) {
++        CopyCallFunction *const fn = &plan->functions[i];
++        if (copy_call_declaration(fn)->body->foreign ||
++            !copy_call_declaration(fn)->count) {
++            definition_note(fn, "same", NULL);
++            continue;
++        }
++        ExportCall call = {.function = fn->id};
++        NLCheckDiagnostic diagnostic = {0};
++        NLSemanticContext *world = NULL;
++        const NLCheckStatus status =
++            export_call_check_in(&call, (NLSemanticContext *)context,
++                                 &diagnostic, &world);
++        if (status != NL_CHECK_OK) {
++            definition_note(fn, "refused", diagnostic.diagnostic.code);
++            continue;
++        }
++        CopyCallPlan *const own = calloc(1, sizeof(*own));
++        const CopyCallAdmission admission =
++            copy_call_enter(own, call.entry,
++                            nl_h_custody_entry_evidence(call.entry), true, true);
++        nl_h_custody_hold(call.entry);
++        const CopyCallFunction *made = NULL;
++        for (size_t j = 0; admission == COPY_CALL_READY && j < own->count; ++j)
++            if (own->functions[j].id == fn->id)
++                made = &own->functions[j];
++        if (!made) {
++            definition_note(fn, "no-c",
++                            admission == COPY_CALL_INVALID ? "INVALID"
++                                                           : "UNSUPPORTED");
++            continue;
++        }
++        *fn = *made;
++        plan->uses_usize |= own->uses_usize;
++        plan->uses_product |= own->uses_product;
++        plan->uses_sum |= own->uses_sum;
++        plan->uses_array |= own->uses_array;
++        plan->uses_bool_layout |= own->uses_bool_layout;
++        plan->uses_heap |= own->uses_heap;
++        plan->tries_heap |= own->tries_heap;
++        plan->releases_heap |= own->releases_heap;
++        plan->copies_elements |= own->copies_elements;
++        plan->copies_raw_bytes |= own->copies_raw_bytes;
++        plan->uses_assertion |= own->uses_assertion;
++        plan->uses_division_trap |= own->uses_division_trap;
++        plan->uses_grants |= own->uses_grants;
++        definition_note(fn, "made", NULL);
++        free(own);
++    }
++}
++
++/* Writes the C of each definition and frees its evidence at once. */
++static int definitions_only(const NLSyntaxTree *unit,
++                            const NLSemanticContext *context, FILE *out)
++{
++    const NLSyntaxView *const root =
++        nl_syntax_node_view(nl_syntax_tree_root(unit));
++    size_t made = 0, lost = 0;
++    for (const NLSyntaxNode *n = root->data.function_unit.declarations; n;
++         n = nl_syntax_next_argument(n)) {
++        const NLSyntaxView *const d = nl_syntax_node_view(n);
++        if (d->kind != NL_SYNTAX_FUNCTION)
++            continue;
++        ExportCall call = {.declaration = d};
++        for (size_t i = 0; i < context->function_count; ++i)
++            if (nl_array4_word(root->kind ? nl_syntax_tree_source(unit)
++                                          : NULL,
++                               d->data.function.name,
++                               context->functions[i].name))
++                call.function = i + 1;
++        if (!call.function || !context->functions[call.function - 1].body ||
++            context->functions[call.function - 1].body->foreign)
++            continue;
++        NLCheckDiagnostic diagnostic = {0};
++        NLSemanticContext *world = NULL;
++        CopyCallPlan *const own = calloc(1, sizeof(*own));
++        const CopyCallFunction *fn = NULL;
++        if (export_call_check_in(&call, (NLSemanticContext *)context,
++                                 &diagnostic, &world) == NL_CHECK_OK &&
++            copy_call_enter(own, call.entry,
++                            nl_h_custody_entry_evidence(call.entry), true,
++                            true) == COPY_CALL_READY)
++            for (size_t j = 0; j < own->count; ++j)
++                if (own->functions[j].id == call.function)
++                    fn = &own->functions[j];
++        nl_h_custody_hold(call.entry);
++        if (fn && copy_call_emit_function(out, fn, own, true))
++            ++made;
++        else
++            ++lost;
++        nl_h_custody_release(call.entry);
++        nl_checked_destroy(call.entry);
++        nl_syntax_tree_destroy(call.tree);
++        nl_parser_destroy(call.parser);
++        nl_source_destroy(call.source);
++        nl_semantic_destroy(world);
++        free(own);
++    }
++    fprintf(stderr, "ONLY made %zu lost %zu\n", made, lost);
++    return 0;
++}
++
+ /* Checks every exported function as C calls it (section 31.1). With a library,
+  * it then emits the functions, their C definitions and the header. */
+ static int compile_exports(const char *path, const NLSource *source,
+@@ -6585,9 +6706,12 @@ static int compile_exports(const char *path, const NLSource *source,
+ {
+     const NLSyntaxView *const root =
+         nl_syntax_node_view(nl_syntax_tree_root(unit));
++    if (library && c_from("only"))
++        return definitions_only(unit, context, library->source);
+     ExportCall *const calls =
+         calloc(root->data.function_unit.count, sizeof(*calls));
+-    CopyCallPlan plan = {.assume_contracts = assume_contracts,
++    CopyCallPlan plan = {.last = c_from("last"),
++                         .assume_contracts = assume_contracts,
+                          .library = library ? library->name : NULL};
+     size_t count = 0;
+     int result = 1;
+@@ -6658,6 +6782,8 @@ static int compile_exports(const char *path, const NLSource *source,
+             "EXPORT-NONE", "a C library needs an export(c) function", path, 4);
+         goto done;
+     }
++    if (c_from("def"))
++        definition_bodies(&plan, context);
+     if (copy_call_complete(&plan, context) != COPY_CALL_READY) {
+         result = report_error("V1-BACKEND-UNSUPPORTED",
+                               "a type of the unit has no C17 carrier", path, 4);
+@@ -6794,6 +6920,8 @@ static int compile_v0_reading(const char *path, bool check_only,
+         result = render_parse_failure(source, &parse_diagnostic);
+         goto cleanup;
+     }
++    if (getenv("NL_C_FROM"))
++        reading->ordinary = true;
+     if (reading->ordinary)
+         nl_syntax_ordinary_links(unit);
+     for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next)
+@@ -6951,7 +7079,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+     const NLCheckedNodeId root = nl_checked_root(entry);
+     const NLCheckedNodeView *root_view = nl_checked_node_view(entry, root);
+     const NLCheckedFragment *entry_body = nl_checked_call_body(entry, root);
+-    CopyCallPlan copy_calls = {0};
++    CopyCallPlan copy_calls = {.last = c_from("last")};
+     CopyCallAdmission admission = COPY_CALL_UNSUPPORTED;
+     bool guarded_formal = false;
+     if (reading->ordinary && !export_name) {
+@@ -7195,6 +7323,8 @@ copy_call:
+         goto cleanup;
+     }
+     if (admission == COPY_CALL_READY) {
++        if (c_from("def"))
++            definition_bodies(&copy_calls, context);
+         copy_calls.assume_contracts = assume_contracts;
+         /* Emission only reads the graph that the plan has validated. */
+         nl_h_custody_hold(entry);
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 644e26a2..80c1f303 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -21863,6 +21863,123 @@ failure:
+     return status;
+ }
+ 
++/* MEASURING ONLY. The formals of a definition as the arguments of one call:
++ * the constructions of check_definition_path, in an otherwise empty world. */
++static NLValueId definition_argument(Check *check, NLTypeId type,
++                                     NLDomainId *governs)
++{
++    NLSemanticContext *const c = check->context;
++    const NLSourceSpan at = {0};
++    const NLSemanticTypeView t = c->types[type - 1].view;
++    NLSemanticValueView value = {.type = type};
++    if (nl_owner_product_type(c, type))
++        return unknown_owner_product(check, type, at);
++    NLValueId domain = 0;
++    if (getenv("NL_C_GOVERNS")) {
++        if (type == nl_semantic_domain_type(c) ||
++            ordinary_domain_read_ref(c, type)) {
++            /* One Domain formal governs every pointer formal. */
++            if (*governs ||
++                !host(check, nl_sem_new_domain(c, governs, &domain), at))
++                return 0;
++            for (NLPlaceId p = 1; p <= c->place_count; ++p)
++                if (c->places[p - 1].independent_root &&
++                    !c->places[p - 1].governing_domain && c->places[p - 1].stand_in)
++                    c->places[p - 1].stand_in = false,
++                    govern_symbolic_root(c, p, *governs);
++            if (type == nl_semantic_domain_type(c))
++                return domain;
++        }
++        if (t.kind == NL_TYPE_PTR) {
++            NLPlaceId place;
++            const NLCheckStatus layout =
++                nl_allocated_prepare_layout(c, t.target);
++            const NLValueId referent =
++                unknown_product_member(check, t.target, at, 0);
++            if ((layout != NL_CHECK_SEMANTIC_UNSUPPORTED &&
++                 !host(check, layout, at)) ||
++                !referent ||
++                !host(check,
++                      nl_sem_new_place(c, t.target, 0, true, referent, &place),
++                      at))
++                return 0;
++            value.reference = (NLReferenceFacts){
++                .place = place,
++                .incarnation = c->places[place - 1].incarnation,
++                .provenance = NL_PROVENANCE_VALID,
++                .readable = true,
++                .writable = true};
++            /* stand_in marks a root that waits for its Domain formal */
++            if (*governs)
++                govern_symbolic_root(c, place, *governs);
++            else
++                c->places[place - 1].stand_in = true;
++            return new_value(check, value, at);
++        }
++    }
++    if (t.kind == NL_TYPE_REF) {
++        const NLValueId referent =
++            domain ? domain : nl_owner_product_type(c, t.target)
++                ? unknown_owner_product(check, t.target, at)
++                : unknown_product_member(check, t.target, at, 0);
++        NLPlaceId place;
++        NLScopeId scope;
++        if (!referent ||
++            !host(check,
++                  nl_sem_new_place(c, t.target, 0, true, referent, &place),
++                  at) ||
++            !host(check, nl_sem_new_scope(c, 0, true, &scope), at))
++            return 0;
++        c->places[place - 1].implicit_local = true;
++        value.reference =
++            (NLReferenceFacts){.place = place,
++                               .incarnation = c->places[place - 1].incarnation,
++                               .scope = scope,
++                               .provenance = NL_PROVENANCE_VALID,
++                               .readable = true,
++                               .writable = t.access == NL_ACCESS_WRITE};
++    }
++    if (t.kind == NL_TYPE_SPAN && !unknown_span(check, 0, &value, at))
++        return 0;
++    if (nl_ordinary_copy_product_type(c, type) || nl_fixed_array_type(c, type))
++        return unknown_product_member(check, type, at, 0);
++    const NLValueId argument = new_value(check, value, at);
++    bool fresh;
++    return argument && nl_span_option_type(c, type)
++               ? formal_span_option(check, 0, argument, at, &fresh)
++               : argument;
++}
++
++NLCheckStatus nl_semantic_definition_world(const NLSemanticContext *context,
++                                           size_t function,
++                                           const char *const *names,
++                                           NLSemanticContext **out)
++{
++    Check check = {0};
++    NLDomainId governs = 0;
++    NLCheckStatus status = nl_sem_clone(context, &check.context);
++    if (status != NL_CHECK_OK)
++        return status;
++    clear_definition_state(check.context);
++    const size_t count = check.context->functions[function - 1].count;
++    for (size_t i = 0; i < count; ++i) {
++        const NLValueId value = definition_argument(
++            &check, check.context->functions[function - 1].parameters[i],
++            &governs);
++        NLSymbolId symbol;
++        status = !value ? check.status
++                        : nl_sem_bind_in_scope(check.context, names[i], value,
++                                               0, &symbol);
++        if (status != NL_CHECK_OK || !value) {
++            nl_semantic_destroy(check.context);
++            return status ? status : NL_CHECK_INTERNAL_ERROR;
++        }
++    }
++    check.context->external_arguments = true;
++    *out = check.context;
++    return NL_CHECK_OK;
++}
++
+ static bool check_definition_paths(Check *registration, size_t function_id,
+                                    bool owner_selector, size_t arm)
+ {
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index fbe151a4..f7f25ab4 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -230,6 +230,10 @@ struct NLSemanticContext {
+     bool *specialized; /* borrowed: a specialized route took a loop, or NULL */
+     NLUnenteredArms *unentered; /* borrowed, or NULL */
+ };
++NLCheckStatus nl_semantic_definition_world(const NLSemanticContext *context,
++                                           size_t function,
++                                           const char *const *names,
++                                           NLSemanticContext **out);
+ /* Binds one name for each parameter of the function, to a value of which only
+  * the type is known. A call with these names stands for every call from C. */
+ NLCheckStatus nl_semantic_bind_external_arguments(NLSemanticContext *context,
