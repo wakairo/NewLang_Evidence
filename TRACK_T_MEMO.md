@@ -8,6 +8,15 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 第17回（#2570、2026-12-27）
+
+基点は main `a5341244`。どれも、候補の中身を見る前に固定した。
+- **規模（#2567）。** 例5本と線は [道具](archive/cycle17-scale) `scale.py`（1つずつ、空いた機械で）、`grow.py`。線は10秒、1,024 MB、多段は1秒。mainは5本とも満たさず、きついのはメモリ。[固定](https://github.com/wakairo/NewLang_Compiler/issues/2567#issuecomment-8111159239)
+- **機能3つまでの組合せ。** [道具](archive/cycle17-triples) `triples.py`（12,838本、約80秒）、`least.py`、`same_owner.py`、`scalars.py`。非公開の半分の形は共有フォルダの track-t-2570-private。[固定](https://github.com/wakairo/NewLang_Compiler/issues/2570#issuecomment-8111309181)
+- **条項ごとの4列。** [道具](archive/cycle17-clauses) `clauses.py`（5秒）、`examples.py`。mainは版の中の99行中81行。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2570#issuecomment-8111552149)
+- **PR 2566 の `3a81021b`。** 誤受理0。`joins.py` の種171で、mainの受理4本を失う（最小の例は `let v = y / u8(16); if (y < v) { x / v }`）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8111566096)
+- **教訓。** 自分の「誤りの例」が本当に誤りかを、模型で確かめる。最初の版の組合せには、弱めても正しいままの例と、関数だけでは正しくない「正しい例」が混ざっていた。
+
 ## 第11回：loop、field、HeapArray の集合と、費用（#2509、2026-12-25）
 
 基点は main `077e340f`。どれも、Track Pの候補より前に固定した。
