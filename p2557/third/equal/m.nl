@@ -1,0 +1,1 @@
+fn f(n: usize) -> usize { let i = loop (i = usize(0)) { if (i == usize(9)) { break i; } else { unit }; continue(i + usize(1)); }; let a = Array<u8,10>{u8(0),u8(1),u8(2),u8(3),u8(4),u8(5),u8(6),u8(7),u8(8),u8(9)}; let r = loan_read(a) { |r| read(element(array_span(r), i)) }; i }

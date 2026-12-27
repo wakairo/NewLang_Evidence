@@ -1,0 +1,1 @@
+fn f(s: span<read,u8>) -> u32 { loop (i = usize(0), c = u32(0)) { if (i >= len(s)) { return c; } else { unit }; let next = loop (k = usize(0), r = read(element(s, i)), d = c) { if (k == usize(8)) { break d; } else { unit }; continue(k + usize(1), r, d); }; continue(i + usize(1), next); } }

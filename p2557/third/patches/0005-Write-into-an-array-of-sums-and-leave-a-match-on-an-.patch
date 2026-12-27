@@ -1,16 +1,31 @@
-From a88bab374537ec1bba8ad05ee2d4e498265e8290 Mon Sep 17 00:00:00 2001
+From c37bd6aec498479586c3e5cb708cbb5d17ef7972 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
-Date: Sun, 27 Dec 2026 10:59:43 +0000
-Subject: [PATCH 5/6] wip: let an arm leave an element match, and store a sum
- by a variable index
+Date: Sun, 27 Dec 2026 11:20:49 +0000
+Subject: [PATCH 5/6] Write into an array of sums, and leave a match on an
+ element by any edge
 
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
 ---
- src/fixed_field.c    |  2 +-
- src/semantic_check.c | 22 +++++++++++++++++++---
- 2 files changed, 20 insertions(+), 4 deletions(-)
+ src/c17_copy_call_internal.h |  1 +
+ src/fixed_field.c            |  4 ++--
+ src/semantic_check.c         | 24 ++++++++++++++++++++----
+ 3 files changed, 23 insertions(+), 6 deletions(-)
 
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index d6860d1c..65342c32 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -3242,6 +3242,7 @@ static bool copy_call_retained_array_change(CopyCallPlan *plan,
+     NLSemanticValueView package;
+     if (!frame->function || !root ||
+         !(nl_ordinary_copy_member_type(f->context, incoming->type) ||
++          nl_ordinary_copy_sum_type(f->context, incoming->type) ||
+           nl_fixed_array_type(f->context, incoming->type)) ||
+         !copy_call_package(f->context, incoming->type,
+                            incoming->results[0].value, 0, &package))
 diff --git a/src/fixed_field.c b/src/fixed_field.c
-index 1fab8dec..56c23749 100644
+index 1fab8dec..fd254cda 100644
 --- a/src/fixed_field.c
 +++ b/src/fixed_field.c
 @@ -223,7 +223,7 @@ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
@@ -22,8 +37,17 @@ index 1fab8dec..56c23749 100644
          return value.carrier == (place   ? NL_CARRIER_PLACE
                                   : owner ? NL_CARRIER_AGGREGATE
                                           : NL_CARRIER_LOOSE) &&
+@@ -543,7 +543,7 @@ static NLCheckStatus refresh_fixed_descendants(NLSemanticContext *c,
+         if (s != NL_CHECK_OK)
+             return s;
+         member->current_value = value;
+-        if (nl_link_type(c, member->type)) {
++        if (nl_ordinary_copy_sum_type(c, member->type)) {
+             s = refresh_link(c, child);
+         } else if (member->fixed_field_count) {
+             s = refresh_fixed_descendants(c, child);
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index 208e4547..246f04f3 100644
+index 32cfa688..f8213dd9 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
 @@ -104,6 +104,7 @@ typedef struct BorrowedArm {
@@ -38,7 +62,7 @@ index 208e4547..246f04f3 100644
                       * another variant, so no execution enters this arm. Its
                       * types, names and duties are still checked. */
      const BorrowedArm *borrowed_arm; /* borrowed through this function body */
-+    NLValueId element_match; /* the stand-in that the current match reads */
++    NLValueId element_match;   /* the stand-in that the current match reads */
      bool allocation_some_path; /* nearest trial outcome, not ancestor success */
      bool closure_probe;   /* isolated #244 certificate integration, never CLI */
      bool recursive_grant; /* a trial of a recursive target is around this */
@@ -88,6 +112,15 @@ index 208e4547..246f04f3 100644
          payload_formal_loan(check, ref, access))
          return origin.place;
      return (root.implicit_local || check->definition) &&
+@@ -11207,7 +11217,7 @@ static bool ordinary_copy_arm_post(const Check *check,
+         const NLSemanticPlaceView before = entry->places[i];
+         holds[i] = held[i];
+         if (held[i] || !before.live || !before.parent_aggregate ||
+-            !nl_link_type(entry, before.type) ||
++            !nl_ordinary_copy_sum_type(entry, before.type) ||
+             same_current_place(before, edge->places[i]))
+             continue;
+         const NLValueId payload =
 @@ -17416,7 +17426,8 @@ static BorrowedArm borrowed_arm_entry(const Check *arm,
          .fact = c->places[root - 1].current_fact,
          .variant = c->values[c->places[root - 1].current_value - 1].variant,
