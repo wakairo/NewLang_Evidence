@@ -19,7 +19,7 @@ Build: Release, Clang 18, frontend only. CTest was not run. `rec` = the recursio
   (life, matmul). The writer knows the language, so this is not an independent measurement.
 - The length of a span: a count that starts at 1 is refused and one that starts at 0 is accepted (`pairs/count_start1.nl`,
   `count_plain.nl`), because a span of 2^64-1 elements would make it overflow. The specification already excludes such a span: the section on HeapArray
-  (allocation) and the checks at the C boundary both stop at PTRDIFF_MAX. The patch tells the checker so in four places. It is an
+  (allocation) and the checks at the C boundary (31.1) both stop at PTRDIFF_MAX. The patch tells the checker so in four places. It is an
   experiment, not reviewed. It accepts csv, ring, count_start1 and two earlier inputs (memmem, strstr), loses none of the 1,753,
   removes the first of the two reasons of L06, and does not change the count of 25 of the 40.
 - Random changes (`tools/fuzz.py`), C run 1,500 times each under ASan/UBSan/LSan with allocation failures: 445 accepted programs, no memory
