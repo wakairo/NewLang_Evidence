@@ -1,0 +1,357 @@
+--- 1-shelf.c	2026-12-27 18:32:39.026045697 +0000
++++ 2-shelf.c	2026-12-27 18:32:39.027201531 +0000
+@@ -2,7 +2,7 @@
+ #include <stdbool.h>
+ #include <stdlib.h>
+ 
+-enum { SIZE = 2, HEAD = 1 + SIZE, COUNT = 4 };
++enum { SIZE = 4, HEAD = 1 + SIZE, COUNT = 4 };
+ #define BAD SIZE_MAX
+ 
+ /* What command number k (from 0) makes: a tag of `size` bytes at in[at], added `times` times.
+@@ -12,6 +12,38 @@
+ /* A tag on the shelf and the one that links to it, both counted from 1. 0: none; for `before`: the head. */
+ struct found { size_t it, before; };
+ 
++/*@
++  // out[to ..] at L is what in[from ..] was at K.
++  predicate copied{K, L}(uint8_t *out, integer to, uint8_t *in, integer from, integer size) =
++    \forall integer x; to <= x < to + size ==> \at(out[x], L) == \at(in[x - to + from], K);
++  predicate stays{K, L}(uint8_t *out, integer to) =
++    \forall integer x; 0 <= x < to ==> \at(out[x], L) == \at(out[x], K);
++  lemma stays_on{J, K, L}: \forall uint8_t *p, integer n;
++    stays{J, K}(p, n) && stays{K, L}(p, n) ==> stays{J, L}(p, n);
++  lemma copied_from{J, K, L}: \forall uint8_t *out, *in, integer to, from, size, n;
++    copied{K, L}(out, to, in, from, size) && stays{J, K}(in, n) && 0 <= from && from + size <= n ==>
++      copied{J, L}(out, to, in, from, size);
++*/
++
++/* out[to ..] = in[from ..] */
++/*@ requires \valid(out + (to .. to + size - 1)) && \valid_read(in + (from .. from + size - 1));
++    requires \separated(out + (to .. to + size - 1), in + (from .. from + size - 1));
++    requires to + size <= 0x7FFFFFFFFFFFFFFF && from + size <= 0x7FFFFFFFFFFFFFFF;
++    assigns out[to .. to + size - 1];
++    ensures copied{Pre, Post}(out, to, in, from, size); */
++static void copy(uint8_t *out, size_t to, const uint8_t *in, size_t from, size_t size) {
++    /*@ loop invariant 0 <= i <= size;
++        loop invariant copied{Pre, Here}(out, to, in, from, i);
++        loop invariant \forall integer y; from <= y < from + size ==> in[y] == \at(in[y], Pre);
++        loop assigns i, out[to .. to + size - 1];
++        loop variant size - i; */
++    for (size_t i = 0; i < size; i++) {
++        out[to + i] = in[from + i];
++        //@ assert out[to + i] == \at(in[\at(from + i, Here)], Pre);
++        //@ assert \forall integer x; to <= x < to + i ==> out[x] == \at(in[\at(x - to + from, Here)], Pre);
++    }
++}
++
+ /* ---- The chains. ---- */
+ /* For the proof only: when each tag came to the front of its chain. The links go to smaller ranks. */
+ //@ ghost int rank[100001];
+@@ -256,19 +288,22 @@
+    owner m t:  the command that put it at the place that it has then; -1: not on the shelf
+    room m k:   the bytes of output for the tags of the commands 0 .. k-1, after m commands */
+ /*@
+-  logic integer size_at{L}(uint8_t *in, integer p) = in[p + 1] * 256 + in[p + 2];
++  logic integer four{L}(uint8_t *in, integer p) =
++    in[p] * 16777216 + in[p + 1] * 65536 + in[p + 2] * 256 + in[p + 3];
++  lemma four_range{L}: \forall uint8_t *in, integer p; 0 <= four(in, p) <= 4294967295;
++  logic integer size_at{L}(uint8_t *in, integer p) = four(in, p + 1);
+   logic integer pos{L}(uint8_t *in, integer k) =
+-    k <= 0 ? 0 : pos(in, k - 1) + 3 + size_at(in, pos(in, k - 1));
++    k <= 0 ? 0 : pos(in, k - 1) + 5 + size_at(in, pos(in, k - 1));
+   logic integer size{L}(uint8_t *in, integer k) = size_at(in, pos(in, k));
+   logic integer kind{L}(uint8_t *in, integer k) = in[pos(in, k)];
+ 
+   predicate eq{L}(uint8_t *in, integer a, integer b, integer len) =
+     \forall integer i; 0 <= i < len ==> in[a + i] == in[b + i];
+   predicate same{L}(uint8_t *in, integer a, integer b) =
+-    size(in, a) == size(in, b) && eq(in, pos(in, a) + 3, pos(in, b) + 3, size(in, a));
++    size(in, a) == size(in, b) && eq(in, pos(in, a) + 5, pos(in, b) + 5, size(in, a));
+ 
+   predicate good{L}(uint8_t *in, integer n, integer k) =
+-    pos(in, k) + 3 <= n && pos(in, k) + 3 + size(in, k) <= n &&
++    pos(in, k) + 5 <= n && pos(in, k) + 5 + size(in, k) <= n &&
+     (kind(in, k) == 'A' || kind(in, k) == 'D');
+   predicate ok{L}(uint8_t *in, integer n, integer k) =
+     \forall integer j; 0 <= j < k ==> good(in, n, j);
+@@ -284,15 +319,12 @@
+     owner(in, m - 1, t);
+ 
+   logic integer room{L}(uint8_t *in, integer m, integer k) =
+-    k <= 0 ? 0 : room(in, m, k - 1) + (owner(in, m, k - 1) == k - 1 ? 6 + size(in, k - 1) : 0);
++    k <= 0 ? 0 : room(in, m, k - 1) + (owner(in, m, k - 1) == k - 1 ? 8 + size(in, k - 1) : 0);
+ 
+   // The tag of command j stands in the output, at its place: size, times, text.
+   predicate written{P, L}(uint8_t *in, uint8_t *out, integer m, integer j, integer o) =
+-    \at(out[o], L) * 256 + \at(out[o + 1], L) == size{P}(in, j) &&
+-    \at(out[o + 2], L) * 16777216 + \at(out[o + 3], L) * 65536 +
+-      \at(out[o + 4], L) * 256 + \at(out[o + 5], L) == times{P}(in, m, j) &&
+-    \forall integer x; o + 6 <= x < o + 6 + size{P}(in, j) ==>
+-      \at(out[x], L) == \at(in[x - o - 6 + pos{P}(in, j) + 3], P);
++    four{L}(out, o) == size{P}(in, j) && four{L}(out, o + 4) == times{P}(in, m, j) &&
++    copied{P, L}(out, o + 8, in, pos{P}(in, j) + 5, size{P}(in, j));
+   predicate outputs{P, L}(uint8_t *in, uint8_t *out, integer m, integer k) =
+     \forall integer j; 0 <= j < k && owner{P}(in, m, j) == j ==>
+       written{P, L}(in, out, m, j, room{P}(in, m, j));
+@@ -300,9 +332,7 @@
+   // The tags of the commands 0 .. k-1 have their place in out[0 .. to-1], and what stands there stays.
+   predicate places{P}(uint8_t *in, integer m, integer k, integer to) =
+     \forall integer j; 0 <= j < k && owner{P}(in, m, j) == j ==>
+-      0 <= room{P}(in, m, j) && room{P}(in, m, j) + 6 + size{P}(in, j) <= to && 0 <= size{P}(in, j);
+-  predicate stays{K, L}(uint8_t *out, integer to) =
+-    \forall integer x; 0 <= x < to ==> \at(out[x], L) == \at(out[x], K);
++      0 <= room{P}(in, m, j) && room{P}(in, m, j) + 8 + size{P}(in, j) <= to && 0 <= size{P}(in, j);
+   lemma outputs_stay{P, K, L}: \forall uint8_t *in, uint8_t *out, integer m, k, to;
+     places{P}(in, m, k, to) && outputs{P, K}(in, out, m, k) && stays{K, L}(out, to) ==> outputs{P, L}(in, out, m, k);
+ */
+@@ -321,11 +351,11 @@
+   logic integer hash{L}(uint8_t *in, integer a, integer len) =
+     len <= 0 ? 5381 : (hash(in, a, len - 1) * 33 + in[a + len - 1]) % 4294967291;
+   logic integer slot{L}(uint8_t *in, integer slots, integer k) =
+-    hash(in, pos(in, k) + 3, size(in, k)) % slots;
++    hash(in, pos(in, k) + 5, size(in, k)) % slots;
+ 
+   predicate facts{L}(uint8_t *in, struct item *items, integer slots, integer k) =
+     \forall integer j; 0 <= j < k ==>
+-      items[j].at == pos(in, j) + 3 && items[j].size == size(in, j) && size(in, j) <= 65535 &&
++      items[j].at == pos(in, j) + 5 && items[j].size == size(in, j) && size(in, j) <= 4294967295 &&
+       items[j].slot == slot(in, slots, j) && items[j].slot < slots;
+   predicate same_slot{L}(uint8_t *in, integer slots) =
+     \forall integer a, b; same(in, a, b) ==> slot(in, slots, a) == slot(in, slots, b);
+@@ -337,11 +367,11 @@
+      ensures same_slot(in, slots); @/
+   void hash_lemma(const uint8_t *in, size_t slots) {
+     size_t i = 0;
+-    /@ loop invariant 0 <= i <= 65535;
++    /@ loop invariant 0 <= i <= 4294967295;
+        loop invariant \forall integer a, b, l; l <= i && eq(in, a, b, l) ==> hash(in, a, l) == hash(in, b, l);
+        loop assigns i;
+-       loop variant 65535 - i; @/
+-    while (i < 65535) {
++       loop variant 4294967295 - i; @/
++    while (i < 4294967295) {
+       /@ assert \forall integer a, b; eq(in, a, b, i + 1) ==> eq(in, a, b, i); @/
+       /@ assert \forall integer a, b; eq(in, a, b, i + 1) ==> in[a + i] == in[b + i]; @/
+       /@ assert \forall integer a, b; eq(in, a, b, i + 1) ==> hash(in, a, i) == hash(in, b, i); @/
+@@ -352,40 +382,28 @@
+   }
+ */
+ 
+-/*@ requires \valid_read(p + (0 .. 1));
++/*@ requires i <= 0x7FFFFFFFFFFFFFF0 && \valid_read(in + (i .. i + 3));
+     assigns \nothing;
+-    ensures \result == p[0] * 256 + p[1];
+-    ensures \result <= 65535; */
+-static size_t get(const uint8_t *p) {
+-    return (size_t)p[0] * 256 + p[1];
+-}
+-
+-/*@ requires \valid(p + (0 .. 5));
+-    requires size <= 0xFFFF && times <= 0xFFFFFFFF;
+-    assigns p[0 .. 5];
+-    ensures p[0] * 256 + p[1] == size;
+-    ensures p[2] * 16777216 + p[3] * 65536 + p[4] * 256 + p[5] == times; */
+-static void put(uint8_t *p, size_t size, size_t times) {
+-    p[0] = (uint8_t)(size / 256);
+-    p[1] = (uint8_t)(size % 256);
+-    p[2] = (uint8_t)(times / 16777216);
+-    p[3] = (uint8_t)(times / 65536 % 256);
+-    p[4] = (uint8_t)(times / 256 % 256);
+-    p[5] = (uint8_t)(times % 256);
+-}
+-
+-/* out[to ..] = in[from ..] */
+-/*@ requires \valid(out + (to .. to + size - 1)) && \valid_read(in + (from .. from + size - 1));
+-    requires \separated(out + (to .. to + size - 1), in + (from .. from + size - 1));
+-    requires to + size <= 0x7FFFFFFFFFFFFFFF && from + size <= 0x7FFFFFFFFFFFFFFF;
+-    assigns out[to .. to + size - 1];
+-    ensures \forall integer x; to <= x < to + size ==> out[x] == \old(in[x - to + from]); */
+-static void copy(uint8_t *out, size_t to, const uint8_t *in, size_t from, size_t size) {
+-    /*@ loop invariant 0 <= i <= size;
+-        loop invariant \forall integer x; to <= x < to + i ==> out[x] == \at(in[x - to + from], Pre);
+-        loop assigns i, out[to .. to + size - 1];
+-        loop variant size - i; */
+-    for (size_t i = 0; i < size; i++) out[to + i] = in[from + i];
++    ensures \result == four(in, i);
++    ensures \result <= 4294967295; */
++static size_t get(const uint8_t *in, size_t i) {
++    return (size_t)in[i] * 16777216 + (size_t)in[i + 1] * 65536 + (size_t)in[i + 2] * 256 + in[i + 3];
++}
++
++/*@ requires to <= 0x7FFFFFFFFFFFFFF0 && \valid(out + (to .. to + 7));
++    requires size <= 0xFFFFFFFF && times <= 0xFFFFFFFF;
++    assigns out[to .. to + 7];
++    ensures four(out, to) == size;
++    ensures four(out, to + 4) == times; */
++static void put(uint8_t *out, size_t to, size_t size, size_t times) {
++    out[to] = (uint8_t)(size / 16777216);
++    out[to + 1] = (uint8_t)(size / 65536 % 256);
++    out[to + 2] = (uint8_t)(size / 256 % 256);
++    out[to + 3] = (uint8_t)(size % 256);
++    out[to + 4] = (uint8_t)(times / 16777216);
++    out[to + 5] = (uint8_t)(times / 65536 % 256);
++    out[to + 6] = (uint8_t)(times / 256 % 256);
++    out[to + 7] = (uint8_t)(times % 256);
+ }
+ 
+ /*@ requires 0 < slots;
+@@ -422,7 +440,7 @@
+       room_for(items, heads, slots) && ok(in, n, k) && facts(in, items, slots, k) &&
+       chains(items, heads, slots, k);
+     predicate here{L}(uint8_t *in, integer n, integer k, integer at, integer size) =
+-      good(in, n, k) && at == pos(in, k) + 3 && size == size(in, k); */
++      good(in, n, k) && at == pos(in, k) + 5 && size == size(in, k); */
+ 
+ /* The tag on the shelf with the text of command k, which is in[at .. at + size - 1], in slot h.
+    Moves it to the front of its chain, so `before` is 0 when there is one. */
+@@ -562,7 +580,7 @@
+ /* Command k with the text in[at .. at + size - 1]: puts the tag, or takes it away. */
+ /*@ requires table(in, n, items, heads, slots, k) && here(in, n, k, at, size);
+     requires counts(in, items, k) && alike(in, k) && owned(in, k) && same_slot(in, slots);
+-    requires k < 100000 && size <= 65535;
++    requires k < 100000 && size <= 4294967295;
+     requires put ? kind(in, k) == 'A' : kind(in, k) == 'D';
+     requires 0 <= clock <= 2 * k;
+     assigns items[0 .. slots - 1], heads[0 .. slots - 1], rank[0 .. 100000], clock;
+@@ -587,7 +605,7 @@
+     //@ assert !put && f.it > 0 ==> count(in, k + 1, f.it - 1) == 0;
+     fill(items, k, at, size, h) /*@ ghost (heads, slots) */;
+     //@ assert facts(in, items, slots, k);
+-    //@ assert items[k].at == pos(in, k) + 3 && items[k].size == size(in, k) && items[k].slot == slot(in, slots, k);
++    //@ assert items[k].at == pos(in, k) + 5 && items[k].size == size(in, k) && items[k].slot == slot(in, slots, k);
+     //@ assert facts(in, items, slots, k + 1);
+     //@ assert counts_but(in, items, k, k + 1, f.it - 1);
+     if (!f.it) {
+@@ -595,6 +613,8 @@
+         //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts_but(in, items, k, k + 1, f.it - 1);
+         //@ assert facts(in, items, slots, k + 1);
++        //@ assert \forall integer j; 0 <= j < k ==> items[j].times == count(in, k + 1, j);
++        //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts(in, items, k + 1);
+     } else if (put) {
+         more(items, f.it) /*@ ghost (heads, slots, k + 1) */;
+@@ -602,6 +622,8 @@
+         //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts_but(in, items, k, k + 1, f.it - 1);
+         //@ assert facts(in, items, slots, k + 1);
++        //@ assert \forall integer j; 0 <= j < k ==> items[j].times == count(in, k + 1, j);
++        //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts(in, items, k + 1);
+     } else {
+         unlink(items, heads, h, f) /*@ ghost (slots, k + 1) */;
+@@ -609,13 +631,15 @@
+         //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts_but(in, items, k, k + 1, f.it - 1);
+         //@ assert facts(in, items, slots, k + 1);
++        //@ assert \forall integer j; 0 <= j < k ==> items[j].times == count(in, k + 1, j);
++        //@ assert items[k].times == count(in, k + 1, k);
+         //@ assert counts(in, items, k + 1);
+     }
+ }
+ 
+ /* The number of commands, or BAD. */
+ /*@ requires n <= 0x4000000000000000 && \valid_read(in + (0 .. n - 1));
+-    requires slots == n / 3 + 1;
++    requires slots == n / 5 + 1;
+     requires \valid(items + (0 .. slots - 1)) && \valid(heads + (0 .. slots - 1));
+     requires \separated(items + (0 .. slots - 1), heads + (0 .. slots - 1));
+     requires \forall integer h; 0 <= h < slots ==> heads[h] == 0;
+@@ -628,7 +652,7 @@
+     size_t k = 0;
+     //@ ghost hash_lemma(in, slots);
+     //@ ghost clock = 0;
+-    /*@ loop invariant 0 <= i <= n && i == pos(in, k) && 0 <= 3 * k <= i;
++    /*@ loop invariant 0 <= i <= n && i == pos(in, k) && 0 <= 5 * k <= i;
+         loop invariant ok(in, n, k);
+         loop invariant k <= 100000;
+         loop invariant facts(in, items, slots, k);
+@@ -641,9 +665,10 @@
+         loop variant n - i; */
+     for (size_t i = 0; i < n; k++) {
+         if (n - i < HEAD) return BAD;
+-        size_t size = get(in + i + 1);
++        size_t size = get(in, i + 1);
+         if (size > n - i - HEAD) return BAD;
+         if (in[i] != 'A' && in[i] != 'D') return BAD;
++        //@ assert size == size(in, k) && in[i] == kind(in, k);
+         //@ assert good(in, n, k);
+         //@ assert ok(in, n, k + 1);
+         //@ assert k < 100000;
+@@ -668,9 +693,9 @@
+ static bool write_all(const uint8_t *in, const struct item *items, size_t m,
+                       uint8_t *out, size_t cap, size_t *used) /*@ ghost (size_t n, size_t slots) */ {
+     size_t to = 0;
+-    /*@ loop invariant 0 <= k <= m;
++    /*@ loop invariant 0 <= k <= m && 0 <= pos{Pre}(in, k);
+         loop invariant to == room{Pre}(in, m, k) && to <= cap;
+-        loop invariant \forall integer y; 0 <= y < n ==> in[y] == \at(in[y], Pre);
++        loop invariant stays{Pre, Here}(in, n);
+         loop invariant places{Pre}(in, m, k, to);
+         loop invariant outputs{Pre, Here}(in, out, m, k);
+         loop assigns k, to, out[0 .. cap - 1];
+@@ -678,7 +703,12 @@
+     for (size_t k = 0; k < m; k++) {
+         const struct item *it = &items[k];
+         //@ assert owner{Pre}(in, m, k) == k <==> it->times > 0;
+-        if (!it->times) continue;
++        if (!it->times) {
++            //@ assert owner{Pre}(in, m, k) != k;
++            //@ assert places{Pre}(in, m, k + 1, to);
++            //@ assert outputs{Pre, Here}(in, out, m, k + 1);
++            continue;
++        }
+         //@ assert good{Pre}(in, n, k);
+         if (cap - to < SIZE + COUNT || it->size > cap - to - SIZE - COUNT) {
+             //@ assert room{Pre}(in, m, k + 1) > cap;
+@@ -689,30 +719,34 @@
+                 while (j < m) j++; */
+             return false;
+         }
++        //@ assert it->at == pos{Pre}(in, k) + 5 && it->size == size{Pre}(in, k) && it->times == times{Pre}(in, m, k);
++        //@ assert it->at + it->size <= n && to + 8 + it->size <= cap;
+         //@ ghost putting: ;
+-        put(out + to, it->size, it->times);
+-        //@ assert \forall integer y; 0 <= y < n ==> in[y] == \at(in[y], Pre);
++        put(out, to, it->size, it->times);
++        //@ ghost copying: ;
++        /*@ assert \forall integer y; 0 <= y < n ==> in[y] == \at(in[y], putting); */
++        //@ assert stays{Pre, putting}(in, n);
++        //@ assert stays{Pre, Here}(in, n);
+         //@ assert \forall integer x; 0 <= x < to ==> out[x] == \at(out[x], putting);
+         copy(out, to + SIZE + COUNT, in, it->at, it->size);
+         /*@ assert \forall integer i; 0 <= i < to ==> out[i] == \at(out[i], putting); */
+-        //@ assert \forall integer y; 0 <= y < n ==> in[y] == \at(in[y], Pre);
+-        //@ assert it->at == pos{Pre}(in, k) + 3 && it->size == size{Pre}(in, k) && 0 <= pos{Pre}(in, k);
+-        //@ assert \forall integer x; to + 6 <= x < to + 6 + it->size ==> out[x] == in[x - to - 6 + it->at];
+-        //@ assert \forall integer x; to + 6 <= x < to + 6 + it->size ==> 0 <= x - to - 6 + it->at < n;
+-        /*@ assert \forall integer x; to + 6 <= x < to + 6 + it->size ==>
+-              out[x] == \at(in[\at(x - to - 6 + it->at, Here)], Pre); */
+-        /*@ assert \forall integer x; to + 6 <= x < to + 6 + size{Pre}(in, k) ==>
+-              out[x] == \at(in[\at(x - to - 6 + pos{Pre}(in, k) + 3, Here)], Pre); */
+-        //@ assert out[to] * 256 + out[to + 1] == size{Pre}(in, k);
+-        /*@ assert out[to + 2] * 16777216 + out[to + 3] * 65536 + out[to + 4] * 256 + out[to + 5] ==
+-              times{Pre}(in, m, k); */
++        /*@ assert \forall integer y; 0 <= y < n ==> in[y] == \at(in[y], copying); */
++        //@ assert stays{Pre, copying}(in, n);
++        //@ assert stays{Pre, Here}(in, n);
++        //@ assert it->at == pos{Pre}(in, k) + 5 && it->size == size{Pre}(in, k) && 0 <= pos{Pre}(in, k);
++        //@ assert copied{copying, Here}(out, to + 8, in, it->at, it->size);
++        //@ assert copied{Pre, Here}(out, to + 8, in, it->at, it->size);
++        //@ assert stays{copying, Here}(out, to + 8);
++        //@ assert four(out, to) == four{copying}(out, to) && four(out, to + 4) == four{copying}(out, to + 4);
++        //@ assert four(out, to) == size{Pre}(in, k);
++        //@ assert four(out, to + 4) == times{Pre}(in, m, k);
+         //@ assert written{Pre, Here}(in, out, m, k, to);
+         //@ assert stays{putting, Here}(out, to);
+         //@ assert outputs{Pre, Here}(in, out, m, k);
+         //@ assert outputs{Pre, Here}(in, out, m, k + 1);
+-        //@ assert places{Pre}(in, m, k, to + 6 + it->size);
++        //@ assert places{Pre}(in, m, k, to + 8 + it->size);
+         //@ assert room{Pre}(in, m, k) == to && it->size == size{Pre}(in, k) && 0 <= size{Pre}(in, k);
+-        //@ assert places{Pre}(in, m, k + 1, to + 6 + it->size);
++        //@ assert places{Pre}(in, m, k + 1, to + 8 + it->size);
+         to += SIZE + COUNT + it->size;
+     }
+     *used = to;

@@ -1,0 +1,26 @@
+#!/bin/bash
+# The C entry `run` (written by the Pank compiler) never refuses an allowed call: CBMC, all addresses and lengths, no loop.
+# The body of the Pank function `run` is cut out here; proof/prove covers it.
+cd /home/user/same19/pank; python3 - <<'P'
+import re
+c=open('port.c').read(); f=re.search(r'return (nl_fn_\d+)\(\(nl_read_span', c)[1]
+heads=c[:c.index('static size_t nl_fn_') if 'static size_t nl_fn_' in c else 0]
+heads=re.sub(r'#error.*','',re.sub(r'(?m)^static .*nl_fn_\d+\(.*\);$','',heads))
+tail=c[c.index('static _Noreturn void nl_refuse'):]
+tail=tail.replace('    abort();','    __CPROVER_assert(0, "refused"); __CPROVER_assume(0);')
+open('tmp/entry.c','w').write(heads+'''
+static int32_t %s(nl_read_span_type_6 a, nl_write_span_type_6 b, size_t *u) { __CPROVER_assert(0, "REACHED"); return 0; }
+'''%f+tail+'''
+uintptr_t nondet_a(void); size_t nondet_n(void);
+int main(void) {
+    uintptr_t a = nondet_a(), b = nondet_a(), u = nondet_a(); size_t n = nondet_n(), cap = nondet_n();
+    const size_t most = (size_t)1 << 62;
+    __CPROVER_assume(a && b && u && n <= most && cap <= most);              /* P1, P2 */
+    __CPROVER_assume(a + n >= a && b + cap >= b && u + 8 > u && u % 8 == 0); /* an object does not pass the last address; used is aligned */
+    __CPROVER_assume(!n || a + n <= u || u + 8 <= a);                       /* no overlap with used */
+    __CPROVER_assume(!cap || b + cap <= u || u + 8 <= b);
+    size_t *p = (size_t *)u; run((const uint8_t *)a, n, (uint8_t *)b, cap, p);
+}
+''')
+P
+./log cbmc tmp/entry.c -I. 2>&1 | tail -14
