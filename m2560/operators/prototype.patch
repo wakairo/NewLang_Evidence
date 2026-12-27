@@ -1,0 +1,190 @@
+diff --git a/src/parser.c b/src/parser.c
+index e26265e9..b45e391c 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -1,3 +1,5 @@
++#include <stdlib.h>
++#define OPS_LEVEL (getenv("OPS") ? atoi(getenv("OPS")) : 0)
+ #include "newlang/parser.h"
+ #include "array4_source_internal.h"
+ #include "newlang/lexer.h"
+@@ -1377,6 +1379,37 @@ static NLSyntaxNode *source_primary(NLParser *parser)
+         result = source_block(parser);
+         goto done;
+     }
++    if (getenv("OPSA") && punct(parser, '!')) {
++        const NLSourceSpan sign = parser->token.span;
++        consume(parser);
++        NLSyntaxNode *inner = source_primary(parser);
++        if (inner == NULL)
++            goto done;
++        const NLSourceSpan all = {sign.start_byte, inner->view.span.end_byte};
++        result = node(parser, NL_SYNTAX_IF, all);
++        NLSyntaxNode *arm[2];
++        for (int i = 0; i < 2; ++i) {
++            arm[i] = node(parser, NL_SYNTAX_BLOCK, sign);
++            NLSyntaxNode *value = node(parser, NL_SYNTAX_BOOL_LITERAL, sign);
++            value->view.data.name = (NLSourceSpan){0, (size_t)i};
++            arm[i]->view.data.block.tail = value;
++        }
++        result->view.data.conditional.condition = inner;
++        result->view.data.conditional.then_block = arm[0];
++        result->view.data.conditional.else_block = arm[1];
++        goto done;
++    }
++    if (OPS_LEVEL && punct(parser, '(')) {
++        consume(parser);
++        const bool previous = parser->match_scrutinee;
++        parser->match_scrutinee = false;
++        result = source_expression(parser);
++        parser->match_scrutinee = previous;
++        if (result == NULL ||
++            !expect_punct(parser, ')', "P5-EXPECTED-GROUP-END", "expected )"))
++            goto done;
++        goto done;
++    }
+ ordinary_name:
+     if (!ordinary_unchecked && parser->token.kind != NL_TOKEN_WORD) {
+         fail(parser,
+@@ -1768,11 +1801,10 @@ static NLSyntaxNode *source_term(NLParser *parser)
+ /* Operands are ordinary expressions in their respective source positions.
+  * The selected infix spelling still has one operator at each syntactic level.
+  */
+-static NLSyntaxNode *source_single_operator(NLParser *parser)
++static NLSyntaxNode *binary(NLParser *parser, NLSyntaxNode *left,
++                            NLSyntaxNode *(*operand)(NLParser *),
++                            bool allow_next)
+ {
+-    NLSyntaxNode *left = source_term(parser);
+-    if (left == NULL || !flat_operator(parser))
+-        return left;
+     const bool equality = punct(parser, '=');
+     const bool inequality = punct(parser, '!');
+     const bool addition = punct(parser, '+');
+@@ -1803,10 +1835,10 @@ static NLSyntaxNode *source_single_operator(NLParser *parser)
+     if (suffix || shift)
+         consume(parser);
+     const bool ordering = (greater && !shift) || (less && suffix);
+-    NLSyntaxNode *right = source_term(parser);
++    NLSyntaxNode *right = operand(parser);
+     if (right == NULL)
+         return NULL;
+-    if (flat_operator(parser)) {
++    if (!allow_next && flat_operator(parser)) {
+         fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, operator_span,
+              remainder        ? "USIZE-REMAINDER-SOURCE-PRECISION"
+              : division       ? "USIZE-DIVISION-SOURCE-PRECISION"
+@@ -1847,6 +1879,76 @@ static NLSyntaxNode *source_single_operator(NLParser *parser)
+     return result;
+ }
+ 
++/* 1: comparison, 2: + and -, 3: * / %, 4: shift, 0: none */
++static int operator_class(NLParser *parser)
++{
++    if (!flat_operator(parser))
++        return 0;
++    if (punct(parser, '+') || punct(parser, '-'))
++        return 2;
++    if (punct(parser, '*') || punct(parser, '/') || punct(parser, '%'))
++        return 3;
++    const bool less = punct(parser, '<'), more = punct(parser, '>');
++    const size_t end = parser->token.span.end_byte;
++    NLSourceView next;
++    if ((less || more) && end < nl_source_length(parser->source) &&
++        nl_source_view(parser->source, (NLSourceSpan){end, end + 1}, &next) &&
++        next.bytes[0] == (less ? '<' : '>'))
++        return 4;
++    return 1;
++}
++
++static NLSyntaxNode *product_after(NLParser *parser, NLSyntaxNode *left)
++{
++    while (left != NULL && operator_class(parser) == 3)
++        left = binary(parser, left, source_term, true);
++    return left;
++}
++
++static NLSyntaxNode *source_product(NLParser *parser)
++{
++    return product_after(parser, source_term(parser));
++}
++
++/* The next operator needs parentheses. */
++static NLSyntaxNode *ungrouped(NLParser *parser)
++{
++    fail(parser, NL_PARSE_SYNTAX_UNSUPPORTED, parser->token.span,
++         "OPERATOR-GROUPING", "write parentheses to show the order");
++    return NULL;
++}
++
++static NLSyntaxNode *source_arithmetic(NLParser *parser)
++{
++    NLSyntaxNode *left = source_term(parser);
++    if (left == NULL || operator_class(parser) < 2)
++        return left;
++    if (operator_class(parser) == 4 || OPS_LEVEL < 3) {
++        left = binary(parser, left, source_term, true);
++    } else {
++        left = product_after(parser, left);
++        while (left != NULL && operator_class(parser) == 2)
++            left = binary(parser, left, source_product, true);
++    }
++    return left != NULL && operator_class(parser) >= 2 ? ungrouped(parser)
++                                                       : left;
++}
++
++static NLSyntaxNode *source_single_operator(NLParser *parser)
++{
++    if (OPS_LEVEL < 2) {
++        NLSyntaxNode *left = source_term(parser);
++        return left == NULL || !flat_operator(parser)
++                   ? left
++                   : binary(parser, left, source_term, false);
++    }
++    NLSyntaxNode *left = source_arithmetic(parser);
++    if (left == NULL || !flat_operator(parser))
++        return left;
++    left = binary(parser, left, source_arithmetic, true);
++    return left != NULL && flat_operator(parser) ? ungrouped(parser) : left;
++}
++
+ static bool logical_term(NLParser *parser, const NLSyntaxNode *term)
+ {
+     switch (term->view.kind) {
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 83c81795..67c91444 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1,3 +1,4 @@
++#include <stdlib.h>
+ #include "address_data_internal.h"
+ #include "allocated_node_internal.h"
+ #include "array4_source_internal.h"
+@@ -6959,6 +6960,17 @@ static bool assertion_operand_syntax(const NLSyntaxView *node)
+     case NL_SYNTAX_LOGICAL_IF:
+     case NL_SYNTAX_SHORT_CIRCUIT_BOOL:
+         return true;
++    case NL_SYNTAX_IF:
++    case NL_SYNTAX_USIZE_ADDITION:
++    case NL_SYNTAX_USIZE_SUBTRACTION:
++    case NL_SYNTAX_USIZE_MULTIPLICATION:
++    case NL_SYNTAX_USIZE_DIVISION:
++    case NL_SYNTAX_USIZE_REMAINDER:
++        return getenv("OPSA") != NULL;
++    case NL_SYNTAX_EXPR_CALL:
++        return getenv("OPSA") != NULL &&
++               node->data.call.callee.end_byte -
++                       node->data.call.callee.start_byte == 3;
+     case NL_SYNTAX_BLOCK:
+         return !node->data.block.items && node->data.block.tail;
+     default:
+@@ -7289,7 +7301,8 @@ static NLCheckedNodeId evaluated_expression(Check *check,
+         result = sum_match(check, node);
+     } else if (node->kind == NL_SYNTAX_BOOL_LITERAL) {
+         result = constant_bool(check, NL_CHECKED_BOOL_LITERAL, node->span,
+-                               equal_name(check, node->span, "true"));
++                               node->data.name.end_byte == 1 ||
++                                   equal_name(check, node->span, "true"));
+     } else if (node->kind == NL_SYNTAX_SHORT_CIRCUIT_BOOL) {
+         const size_t arm = nl_logical_decisive_arm(check->source, node->span);
+         if (arm >= 2) {
