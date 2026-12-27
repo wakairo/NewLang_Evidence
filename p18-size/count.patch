@@ -1,0 +1,212 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 8b93b275..0a14e869 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -143,6 +143,16 @@ static const NLCheckedFragment *function_fragment(const NLCheckedFragment *f)
+     return f;
+ }
+ 
++size_t x_low = (size_t)-1; /* EXPERIMENT: outermost body that a proof reached */
++static void x_cross(const NLCheckedFragment *f)
++{
++    size_t d = 0;
++    for (; f; f = f->value_caller ? f->value_caller : range_parent(f))
++        d += f->value_caller != NULL;
++    if (d < x_low)
++        x_low = d;
++}
++
+ /* The body of this call when it issued the result of the call. */
+ static const NLCheckedFragment *
+ value_callee(const NLCheckedFragment *f, NLCheckedNodeId call, NLValueId value)
+@@ -285,6 +295,7 @@ static NLValueId copy_origin_from(const NLCheckedFragment *home,
+         }
+         if (f->value_caller && f != home && value <= f->caller_values) {
+             f = f->value_caller;
++            x_cross(f);
+             continue;
+         }
+         const NLCheckedNodeView *copy = NULL;
+@@ -3066,7 +3077,10 @@ static bool linear_evaluated(const NLIntegerLinear *l, size_t index,
+         } else if (f->scalar_loop_owner) {
+             return false;
+         } else {
++            const bool x_out = !f->grant_parent && f->value_caller;
+             f = f->grant_parent ? f->grant_parent : f->value_caller;
++            if (x_out)
++                x_cross(f);
+         }
+     }
+     return false;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 83c81795..cf002bb7 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2919,6 +2919,120 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+ }
+ 
+ static NLCheckedNodeId source_block(Check *, const NLSyntaxView *);
++/* EXPERIMENT: a key of what the arguments reach, with ids renamed. */
++typedef struct {
++    const NLSemanticContext *c;
++    uint64_t h;
++    size_t *v, *p, *i, nv, np, ni;
++} XK;
++static void xm(XK *k, uint64_t x)
++{
++    k->h = (k->h ^ (x + 0x9e3779b97f4a7c15u + (k->h << 6) + (k->h >> 2))) *
++           0x100000001b3u;
++}
++static void xv(XK *k, NLValueId id);
++static void xp(XK *k, NLPlaceId id)
++{
++    if (!id) { xm(k, 0); return; }
++    if (k->p[id]) { xm(k, 1000000 + k->p[id]); return; }
++    k->p[id] = ++k->np;
++    const NLSemanticPlaceView *const p = &k->c->places[id - 1];
++    xm(k, p->type); xm(k, p->live); xm(k, p->independent_root);
++    xm(k, p->stand_in); xm(k, p->parent_field_index);
++    xm(k, p->governing_domain); xm(k, p->placement.region);
++    xv(k, p->current_value);
++    xp(k, p->parent_aggregate); xp(k, p->parent_sum);
++}
++static void xr(XK *k, const NLReferenceFacts *r)
++{
++    xp(k, r->place); xm(k, r->provenance); xm(k, r->readable);
++    xm(k, r->writable); xm(k, r->assumed);
++    xm(k, r->occurrence_dependency != 0);
++    xm(k, r->place && k->c->places[r->place - 1].incarnation == r->incarnation);
++}
++static void xv(XK *k, NLValueId id)
++{
++    if (!id) { xm(k, 0); return; }
++    if (k->v[id]) { xm(k, 2000000 + k->v[id]); return; }
++    k->v[id] = ++k->nv;
++    const NLSemanticValueView *const v = &k->c->values[id - 1];
++    xm(k, v->type); xm(k, v->carrier); xm(k, v->domain); xr(k, &v->reference);
++    for (size_t i = 0; i < v->reference_count; ++i) xr(k, &v->references[i]);
++    xm(k, v->span_start); xm(k, v->span_length); xm(k, v->span_open);
++    xm(k, v->span_formal); xv(k, v->length_value); xm(k, v->allocation_region);
++    xm(k, v->variant); xm(k, v->absent_variants); xm(k, v->scalar_known);
++    xm(k, v->scalar_known ? v->scalar_value : 0);
++    const unsigned char *const b = (const unsigned char *)&v->scalar_bounds;
++    for (size_t i = 0; i < sizeof v->scalar_bounds; ++i) xm(k, b[i]);
++    for (size_t i = 0; v->fields && i < v->field_count; ++i) xv(k, v->fields[i]);
++    xv(k, v->sum_payload);
++    if (v->payload_bounds)
++        for (size_t i = 0; i < k->c->types[v->type - 1].view.variant_count; ++i)
++            xv(k, v->payload_bounds[i]);
++}
++static uint64_t x_key(const NLSemanticContext *c, const NLValueId *ids,
++                      size_t n, uint64_t seed)
++{
++    XK k = {.c = c, .h = seed,
++            .v = calloc(c->value_count + 1, sizeof(size_t)),
++            .p = calloc(c->place_count + 1, sizeof(size_t))};
++    for (size_t i = 0; i < n; ++i) xv(&k, ids[i]);
++    free(k.v); free(k.p);
++    return k.h;
++}
++
++/* EXPERIMENT: how many values of a finished call can still be named. */
++static size_t x_made, x_kept, x_calls;
++static void x_mark(const NLSemanticContext *c, bool *seen, NLValueId id)
++{
++    if (!id || id > c->value_count || seen[id])
++        return;
++    seen[id] = true;
++    const NLSemanticValueView *const v = &c->values[id - 1];
++    x_mark(c, seen, v->length_value);
++    x_mark(c, seen, v->aggregate_owner);
++    x_mark(c, seen, v->sum_payload);
++    x_mark(c, seen, v->sum_owner);
++    for (size_t i = 0; v->fields && i < v->field_count; ++i)
++        x_mark(c, seen, v->fields[i]);
++    if (v->payload_bounds)
++        for (size_t i = 0; i < c->types[v->type - 1].view.variant_count; ++i)
++            x_mark(c, seen, v->payload_bounds[i]);
++}
++static void x_report(void)
++{
++    fprintf(stderr, "X calls %zu made %zu kept %zu\n", x_calls, x_made, x_kept);
++}
++static void x_count(NLSemanticContext *c, size_t floor, size_t bindings,
++                    NLValueId result, bool definition, const char *name)
++{
++    bool *const seen = calloc(c->value_count + 1, 1);
++    for (size_t i = 0; i < bindings; ++i)
++        x_mark(c, seen, c->places[c->bindings[i].view.place - 1].current_value);
++    for (size_t i = 0; i < c->place_count; ++i)
++        if (c->places[i].live)
++            x_mark(c, seen, c->places[i].current_value);
++    x_mark(c, seen, result);
++    size_t kept = 0;
++    for (size_t i = floor + 1; i <= c->value_count; ++i)
++        kept += seen[i];
++    const char *const wipe = getenv("XP");
++    if (wipe && (definition || *wipe == '2'))
++        for (size_t i = floor + 1; i <= c->value_count; ++i)
++            if (!seen[i])
++                c->values[i - 1] = (NLSemanticValueView){
++                    .type = 1, .carrier = NL_CARRIER_ENDED};
++    free(seen);
++    if (!x_calls++ && getenv("XR"))
++        atexit(x_report);
++    x_made += c->value_count - floor;
++    x_kept += kept;
++    if (getenv("XV"))
++        fprintf(stderr, "X %s %s made %zu kept %zu total %zu\n",
++                definition ? "def" : "entry", name, c->value_count - floor,
++                kept, c->value_count);
++}
++
+ static bool run_body(Check *, NLCheckedNodeId, const NLFunctionEntry *,
+                      const NLCheckedNodeId *, NLTypeId);
+ 
+@@ -9266,6 +9380,20 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     }
+     ++*caller->body_budget;
+     NLSemanticContext *c = caller->context;
++    const size_t x_floor = c->value_count;
++    NLValueId x_ids[NL_SEMANTIC_MAX_PARAMETERS + 1] = {0};
++    for (size_t i = 0; i < function->count; ++i)
++        x_ids[i] = view(caller, arguments[i])->results[0].value;
++    const uint64_t x_in = x_key(c, x_ids, function->count, caller->definition);
++    const size_t x_count_args = function->count;
++    static size_t x_depth;
++    if (getenv("XK"))
++        fprintf(stderr, "K> %zu %s %016llx\n", x_depth, function->name,
++                (unsigned long long)x_in);
++    ++x_depth;
++    extern size_t x_low;
++    const size_t x_saved = x_low;
++    x_low = (size_t)-1;
+     const NLFunctionBody *const source = function->body;
+     NLValueId spans[NL_SEMANTIC_MAX_PARAMETERS] = {0};
+     bool fresh[NL_SEMANTIC_MAX_PARAMETERS] = {false};
+@@ -9817,6 +9945,25 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     nl_h_custody_commit(caller->artifact, body.artifact, NL_CUSTODY_BODY,
+                         count);
+     nl_h_origin_take_body(caller->artifact, body.artifact, call_id, count);
++    --x_depth;
++    size_t x_own = 0;
++    for (const NLCheckedFragment *f = body.artifact; f;
++         f = f->value_caller         ? f->value_caller
++             : f->if_parent           ? f->if_parent
++             : f->result_match_parent ? f->result_match_parent
++             : f->scalar_loop_owner   ? f->scalar_loop_owner
++                                      : f->grant_parent)
++        x_own += f->value_caller != NULL;
++    const bool x_dep = x_low < x_own;
++    if (x_saved < x_low)
++        x_low = x_saved;
++    if (getenv("XK")) {
++        x_ids[x_count_args] = view(caller, call_id)->results[0].value;
++        fprintf(stderr, "K< %zu %016llx %d\n", x_depth,
++                (unsigned long long)x_key(c, x_ids, x_count_args + 1, 7), x_dep);
++    }
++    x_count(c, x_floor, binding_floor, view(caller, call_id)->results[0].value,
++            caller->definition, c->functions[view(caller, call_id)->function - 1].name);
+     return true;
+ failure:
+     nl_semantic_destroy(owner_before);
