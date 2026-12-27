@@ -1,0 +1,107 @@
+fn run_length(data: span<read,u8>, start: usize) -> usize {
+    if (start < len(data)) {
+        let first = read(element(data, start));
+        loop (n = usize(1)) {
+            if (n < len(data) - start && n < usize(255)) {
+                if (read(element(data, start + n)) == first) {
+                    continue(n + usize(1));
+                } else {
+                    break n;
+                }
+            } else {
+                break n;
+            }
+        }
+    } else {
+        usize(0)
+    }
+}
+
+fn pack(out: span<write,u8>, data: span<read,u8>) -> Option<usize> {
+    loop (i = usize(0), used = usize(0)) {
+        if (i < len(data)) {
+            let n = run_length(data, i);
+            if (n == usize(0) || n > usize(255) || n > len(data) - i) {
+                break Option<usize>::None;
+            } else { };
+            if (len(out) - used < usize(2)) {
+                break Option<usize>::None;
+            } else { };
+            store(element(out, used), u8(n));
+            store(element(out, used + usize(1)), read(element(data, i)));
+            continue(i + n, used + usize(2));
+        } else {
+            break Option<usize>::Some(used);
+        }
+    }
+}
+
+fn fill(out: span<write,u8>, value: u8) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(out)) {
+            store(element(out, i), value);
+            continue(i + usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn unpack(out: span<write,u8>, packed: span<read,u8>) -> Option<usize> {
+    if (len(packed) % usize(2) != usize(0)) {
+        return Option<usize>::None;
+    } else { };
+    loop (pair = usize(0), used = usize(0)) {
+        if (pair < len(packed) / usize(2)) {
+            let n = usize(read(element(packed, pair * usize(2))));
+            let value = read(element(packed, pair * usize(2) + usize(1)));
+            if (n <= len(out) - used) {
+                fill(subspan(out, used, n), value);
+                continue(pair + usize(1), used + n);
+            } else {
+                return Option<usize>::None;
+            }
+        } else {
+            return Option<usize>::Some(used);
+        }
+    }
+}
+
+fn differences(a: span<read,u8>, b: span<read,u8>) -> usize {
+    loop (i = usize(0), found = usize(0)) {
+        if (i < len(a) && i < len(b)) {
+            if (read(element(a, i)) == read(element(b, i))) {
+                continue(i + usize(1), found);
+            } else {
+                continue(i + usize(1), found + usize(1));
+            }
+        } else {
+            break found;
+        }
+    }
+}
+
+fn or_zero(n: Option<usize>) -> usize {
+    match n {
+        None => { usize(0) },
+        Some(v) => { v },
+    }
+}
+
+fn main() -> unit {
+    let data = @"aaaaaaaabccccddddddddd";
+    let packed = Array<u8,16>{@0*16};
+    let again = Array<u8,22>{@0*22};
+    let used = loan_read(data) { |r|
+        loan_write(packed) { |w| or_zero(pack(array_span(w), array_span(r))) }
+    };
+    assert(used == usize(8));
+    let back = loan_read(packed) { |r|
+        loan_write(again) { |w| or_zero(unpack(array_span(w), subspan(array_span(r), usize(0), used))) }
+    };
+    assert(back == usize(22));
+    let wrong = loan_read(data) { |a|
+        loan_read(again) { |b| differences(array_span(a), array_span(b)) }
+    };
+    assert(wrong == usize(0));
+}

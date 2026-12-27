@@ -1,0 +1,55 @@
+struct Node { next: Option<ptr<Node>>, value: u32 }
+
+fn build_and_sum(first: OneBacking, second: OneBacking) -> u32 {
+    let OneBacking { allocation: a_memory, raw: a_raw } = first;
+    let OneBacking { allocation: b_memory, raw: b_raw } = second;
+    let a_slot = into_slot<Node>(a_raw);
+    let b_slot = into_slot<Node>(b_raw);
+    let life = lifetime_domain();
+    let b = loan_read(life) { |stable|
+        initialize(b_slot, Node { next: Option<ptr<Node>>::None, value: u32(30) }, stable)
+    };
+    let a = loan_read(life) { |stable|
+        initialize(a_slot, Node { next: Option<ptr<Node>>::Some(b), value: u32(12) }, stable)
+    };
+    let total = loan_read(life) { |stable|
+        let head = ref_from_ptr(read, a, stable);
+        let rest = match read(head@next) {
+            None => { u32(0) },
+            Some(p) => {
+                let node = ref_from_ptr(read, p, stable);
+                read(node@value)
+            },
+        };
+        let own = read(head@value);
+        if (rest <= u32(4294967295) - own) { own + rest } else { u32(0) }
+    };
+    loan_read(life) { |stable|
+        let head = ref_from_ptr(write, a, stable);
+        store(head@next, Option<ptr<Node>>::None);
+    };
+    let b_empty = loan_exclusive_read(life) { |ending| destroy(b, ending) };
+    let a_empty = loan_exclusive_read(life) { |ending| destroy(b, ending) };
+    finalize_domain(life);
+    deallocate(b_memory, erase_slot<Node>(b_empty));
+    deallocate(a_memory, erase_slot<Node>(a_empty));
+    total
+}
+
+fn main() -> unit {
+    match try_allocate_one<Node>() {
+        None => { unit },
+        Some(first) => {
+            match try_allocate_one<Node>() {
+                None => {
+                    let OneBacking { allocation, raw } = first;
+                    deallocate(allocation, raw)
+                },
+                Some(second) => {
+                    let total = build_and_sum(first, second);
+                    assert(total == u32(42))
+                },
+            }
+        },
+    }
+}

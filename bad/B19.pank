@@ -1,0 +1,100 @@
+struct Sample { sensor: u32, time: u32, temperature: i32, alarm: bool }
+sum DecodeError { WrongLength, WrongVersion(u8), WrongSum, }
+
+fn put_u32(out: span<write,byte>, value: u32) -> unit {
+    loop (i = usize(0), rest = value) {
+        if (i < len(out)) {
+            store(element(out, i), byte(u8(rest % u32(256))));
+            continue(i + usize(1), rest / u32(256));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn get_u32(bytes: span<read,byte>) -> u32 {
+    if (len(bytes) == usize(4)) {
+        let a = u32(u8(read(element(bytes, usize(0)))));
+        let b = u32(u8(read(element(bytes, usize(1)))));
+        let c = u32(u8(read(element(bytes, usize(2)))));
+        let d = u32(u8(read(element(bytes, usize(3)))));
+        a + b * u32(256) + c * u32(65536) + d * u32(16777216)
+    } else {
+        u32(0)
+    }
+}
+
+fn checksum(bytes: span<read,byte>) -> u32 {
+    loop (i = usize(0), sum = u32(1)) {
+        if (i < len(bytes)) {
+            let next = { sum % u32(65521) } * u32(31) + u32(u8(read(element(bytes, i))));
+            continue(i + usize(1), next);
+        } else {
+            break sum % u32(65521);
+        }
+    }
+}
+
+fn encode(record: span<write,byte>, s: Sample) -> bool {
+    if (len(record) != usize(16)) {
+        return false;
+    } else { };
+    put_u32(subspan(record, usize(0), usize(4)), s@sensor);
+    put_u32(subspan(record, usize(4), usize(4)), s@time);
+    let shifted = i64(s@temperature) + i64(2147483648);
+    put_u32(subspan(record, usize(8), usize(4)), u32(shifted));
+    store(element(record, usize(12)), byte(if (s@alarm) { u8(1) } else { u8(0) }));
+    store(element(record, usize(13)), byte(u8(1)));
+    put_u32(subspan(record, usize(14), usize(4)), checksum(subspan(record, usize(0), usize(14))));
+    true
+}
+
+fn decode(record: span<read,byte>) -> Result<Sample,DecodeError> {
+    if (len(record) != usize(16)) {
+        return Result<Sample,DecodeError>::Err(DecodeError::WrongLength);
+    } else { };
+    let version = u8(read(element(record, usize(13))));
+    if (version != u8(1)) {
+        return Result<Sample,DecodeError>::Err(DecodeError::WrongVersion(version));
+    } else { };
+    let low = u32(u8(read(element(record, usize(14)))));
+    let high = u32(u8(read(element(record, usize(15)))));
+    if (low + high * u32(256) != checksum(subspan(record, usize(0), usize(14)))) {
+        return Result<Sample,DecodeError>::Err(DecodeError::WrongSum);
+    } else { };
+    let shifted = i64(get_u32(subspan(record, usize(8), usize(4))));
+    Result<Sample,DecodeError>::Ok(Sample {
+        sensor: get_u32(subspan(record, usize(0), usize(4))),
+        time: get_u32(subspan(record, usize(4), usize(4))),
+        temperature: i32(shifted - i64(2147483648)),
+        alarm: u8(read(element(record, usize(12)))) != u8(0),
+    })
+}
+
+fn main() -> unit {
+    let record = Array<byte,16>{byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0)), byte(u8(0))};
+    let sample = Sample { sensor: u32(77), time: u32(1700000000), temperature: i32(-125), alarm: true };
+    let written = loan_write(record) { |w| encode(array_span(w), sample) };
+    assert(written);
+    match loan_read(record) { |r| decode(array_span(r)) } {
+        Ok(back) => {
+            assert(back@sensor == u32(77));
+            assert(back@time == u32(1700000000));
+            assert(back@temperature == i32(-125));
+            assert(back@alarm);
+        },
+        Err(e) => { assert(false) },
+    };
+    loan_write(record) { |w| store(element(array_span(w), usize(4)), byte(u8(255))) };
+    let refused = match loan_read(record) { |r| decode(array_span(r)) } {
+        Ok(back) => { u8(0) },
+        Err(e) => {
+            match e {
+                WrongLength => { u8(1) },
+                WrongVersion(v) => { u8(2) },
+                WrongSum => { u8(3) },
+            }
+        },
+    };
+    assert(refused == u8(3));
+}

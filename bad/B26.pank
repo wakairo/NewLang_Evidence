@@ -1,0 +1,54 @@
+struct Parcel { data: HeapArray<u8>, attempts: u32 }
+struct Link { busy_for: u32, delivered: u32 }
+sum Sent { Done(usize), Refused(Parcel), }
+
+fn send(link: ref<write,Link>, parcel: Parcel) -> Sent {
+    let busy = read(link@busy_for);
+    if (busy > u32(0)) {
+        store(link@busy_for, busy - u32(1));
+        let Parcel { data, attempts } = parcel;
+        let tried = if (attempts < u32(100)) { attempts + u32(1) } else { attempts };
+        return Sent::Refused(Parcel { data: data, attempts: tried });
+    } else { };
+    let delivered = read(link@delivered);
+    if (delivered < u32(4294967295)) { store(link@delivered, delivered + u32(1)) } else { };
+    let Parcel { data, attempts } = parcel;
+    release_heap(data);
+    let size = loan_read(data) { |r| len(array_span(r)) };
+    Sent::Done(size)
+}
+
+fn deliver(link: ref<write,Link>, parcel: Parcel, retries: u32) -> usize {
+    match send(link, parcel) {
+        Done(size) => { size },
+        Refused(back) => {
+            if (retries > u32(0)) {
+                deliver(link, back, retries - u32(1))
+            } else {
+                let Parcel { data, attempts } = back;
+                release_heap(data);
+                usize(0)
+            }
+        },
+    }
+}
+
+fn post(link: ref<write,Link>, size: usize) -> usize {
+    match try_heap_array<u8>(size) {
+        None => { usize(0) },
+        Some(data) => { deliver(link, Parcel { data: data, attempts: u32(0) }, u32(2)) },
+    }
+}
+
+fn main() -> unit {
+    let link = Link { busy_for: u32(2), delivered: u32(0) };
+    let first = loan_write(link) { |w| post(w, usize(40)) };
+    let second = loan_write(link) { |w| post(w, usize(25)) };
+    loan_write(link@busy_for) { |w| store(w, u32(5)) };
+    let third = loan_write(link) { |w| post(w, usize(60)) };
+    assert(first == usize(40));
+    assert(second == usize(25));
+    assert(third == usize(0));
+    assert(link@delivered == u32(2));
+    assert(link@busy_for == u32(2));
+}

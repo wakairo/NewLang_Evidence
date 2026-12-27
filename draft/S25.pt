@@ -1,0 +1,77 @@
+struct Event { at: u32, code: u8 }
+struct Log { events: HeapArray<Event>, next: usize, count: usize }
+
+fn record(log: ref<write,Log>, event: Event) -> unit {
+    let events = array_span(log@events);
+    let next = read(log@next);
+    let count = read(log@count);
+    if (next < len(events)) {
+        store(element(events, next), event);
+        store(log@next, { next + usize(1) } % len(events));
+        if (count < len(events)) { store(log@count, count + usize(1)) } else { }
+    } else { }
+}
+
+fn recent(log: ref<read,Log>, back: usize) -> Option<Event> {
+    let events = array_span(log@events);
+    let next = read(log@next);
+    let count = read(log@count);
+    if (back >= count || count > len(events) || next >= len(events)) {
+        return Option<Event>::None;
+    } else { };
+    let steps = back + usize(1);
+    let at = if (steps <= next) { next - steps } else { len(events) - { steps - next } };
+    Option<Event>::Some(read(element(events, at)))
+}
+
+fn count_code(log: ref<read,Log>, code: u8) -> usize {
+    loop (back = usize(0), found = usize(0)) {
+        match recent(log, back) {
+            None => { break found; },
+            Some(event) => {
+                if (back == usize(1000000)) {
+                    break found;
+                } else { };
+                continue(back + usize(1), if (event@code == code) { found + usize(1) } else { found });
+            },
+        }
+    }
+}
+
+fn code_or_zero(e: Option<Event>) -> u8 {
+    match e {
+        None => { u8(0) },
+        Some(event) => { event@code },
+    }
+}
+
+fn end_log(log: Log) -> unit {
+    let Log { events, next, count } = log;
+    release_heap(events)
+}
+
+fn main() -> unit {
+    match try_heap_array<Event>(usize(4)) {
+        None => { unit },
+        Some(events) => {
+            let log = Log { events: events, next: usize(0), count: usize(0) };
+            loan_write(log) { |w|
+                record(w, Event { at: u32(10), code: u8(1) });
+                record(w, Event { at: u32(20), code: u8(2) });
+                record(w, Event { at: u32(30), code: u8(3) });
+                record(w, Event { at: u32(40), code: u8(2) });
+                record(w, Event { at: u32(50), code: u8(5) });
+                record(w, Event { at: u32(60), code: u8(6) });
+            };
+            let newest = loan_read(log) { |r| code_or_zero(recent(r, usize(0))) };
+            let oldest = loan_read(log) { |r| code_or_zero(recent(r, usize(3))) };
+            let beyond = loan_read(log) { |r| code_or_zero(recent(r, usize(4))) };
+            let twos = loan_read(log) { |r| count_code(r, u8(2)) };
+            end_log(log);
+            assert(newest == u8(6));
+            assert(oldest == u8(3));
+            assert(beyond == u8(0));
+            assert(twos == usize(1));
+        },
+    }
+}

@@ -1,0 +1,404 @@
+struct Counts { objects: u32, arrays: u32, strings: u32, numbers: u32, words: u32 }
+struct Reader { at: usize, written: usize, deepest: u32, sum: i64, counts: Counts }
+sum JsonError { Unexpected(usize), EndOfText, BadString(usize), BadNumber(usize), TooDeep(usize), OutputFull, }
+
+fn new_reader() -> Reader {
+    Reader {
+        at: usize(0),
+        written: usize(0),
+        deepest: u32(0),
+        sum: i64(0),
+        counts: Counts { objects: u32(0), arrays: u32(0), strings: u32(0), numbers: u32(0), words: u32(0) },
+    }
+}
+
+fn is_space(c: u8) -> bool {
+    c == u8(32) || c == u8(10) || c == u8(13) || c == u8(9)
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= u8(48) && c <= u8(57)
+}
+
+fn bump(n: ref<write,u32>) -> unit {
+    let old = read(n);
+    if (old < u32(4294967295)) { store(n, old + u32(1)) } else { }
+}
+
+fn skip_space(r: ref<write,Reader>, text: span<read,u8>) -> unit {
+    loop (i = read(r@at)) {
+        if (i < len(text)) {
+            if (is_space(read(element(text, i)))) {
+                continue(i + usize(1));
+            } else {
+                store(r@at, i);
+                break unit;
+            }
+        } else {
+            store(r@at, len(text));
+            break unit;
+        }
+    }
+}
+
+fn peek(r: ref<read,Reader>, text: span<read,u8>) -> Option<u8> {
+    let at = read(r@at);
+    if (at < len(text)) { Option<u8>::Some(read(element(text, at))) } else { Option<u8>::None }
+}
+
+fn copy_out(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, count: usize) -> Option<JsonError> {
+    let at = read(r@at);
+    let written = read(r@written);
+    if (at > len(text) || count > len(text) - at) {
+        return Option<JsonError>::Some(JsonError::EndOfText);
+    } else { };
+    if (written > len(out) || count > len(out) - written) {
+        return Option<JsonError>::Some(JsonError::OutputFull);
+    } else { };
+    copy_elements(subspan(out, written, count), subspan(text, at, count));
+    store(r@at, at + count);
+    store(r@written, written + count);
+    Option<JsonError>::None
+}
+
+fn expect(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, c: u8) -> Option<JsonError> {
+    skip_space(r, text);
+    match peek(r, text) {
+        None => { Option<JsonError>::Some(JsonError::EndOfText) },
+        Some(found) => {
+            if (found == c) {
+                copy_out(r, text, out, usize(1))
+            } else {
+                Option<JsonError>::Some(JsonError::Unexpected(read(r@at)))
+            }
+        },
+    }
+}
+
+fn string_size(text: span<read,u8>, start: usize) -> Option<usize> {
+    if (start >= len(text)) {
+        return Option<usize>::None;
+    } else { };
+    loop (i = start + usize(1), escaped = false) {
+        if (i > len(text)) {
+            break Option<usize>::None;
+        } else { };
+        let c = read(element(text, i));
+        if (c < u8(32)) {
+            break Option<usize>::None;
+        } else { };
+        if (escaped) {
+            continue(i + usize(1), false);
+        } else { };
+        if (c == u8(34)) {
+            break Option<usize>::Some(i - start + usize(1));
+        } else { };
+        continue(i + usize(1), c == u8(92));
+    }
+}
+
+fn read_string(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>) -> Option<JsonError> {
+    skip_space(r, text);
+    let at = read(r@at);
+    match peek(r, text) {
+        None => { return Option<JsonError>::Some(JsonError::EndOfText); },
+        Some(c) => {
+            if (c != u8(34)) {
+                return Option<JsonError>::Some(JsonError::Unexpected(at));
+            } else { };
+        },
+    };
+    match string_size(text, at) {
+        None => { Option<JsonError>::Some(JsonError::BadString(at)) },
+        Some(size) => { copy_out(r, text, out, size) },
+    }
+}
+
+fn digits_from(text: span<read,u8>, start: usize) -> usize {
+    loop (i = start) {
+        if (i < len(text)) {
+            if (is_digit(read(element(text, i)))) { continue(i + usize(1)); } else { break i; }
+        } else {
+            break len(text);
+        }
+    }
+}
+
+fn integer_value(digits: span<read,u8>) -> Option<i64> {
+    loop (i = usize(0), value = i64(0)) {
+        if (i < len(digits)) {
+            let c = read(element(digits, i));
+            if (c < u8(48) || c > u8(57) || value > i64(100000000000)) {
+                break Option<i64>::None;
+            } else { };
+            continue(i + usize(1), value * i64(10) + i64(c - u8(48)));
+        } else {
+            break Option<i64>::Some(value);
+        }
+    }
+}
+
+fn add_to_sum(r: ref<write,Reader>, value: i64) -> unit {
+    let sum = read(r@sum);
+    if (value >= i64(-1000000000000000) && value <= i64(1000000000000000)
+        && sum >= i64(-1000000000000000000) && sum <= i64(1000000000000000000)) {
+        store(r@sum, sum + value)
+    } else { }
+}
+
+fn read_number(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>) -> Option<JsonError> {
+    let start = read(r@at);
+    if (start >= len(text)) {
+        return Option<JsonError>::Some(JsonError::EndOfText);
+    } else { };
+    let negative = read(element(text, start)) == u8(45);
+    let first = if (negative) { start + usize(1) } else { start };
+    let end = digits_from(text, first);
+    if (end <= first || end > len(text)) {
+        return Option<JsonError>::Some(JsonError::BadNumber(start));
+    } else { };
+    if (read(element(text, first)) == u8(48) && end - first > usize(1)) {
+        return Option<JsonError>::Some(JsonError::BadNumber(start));
+    } else { };
+    match integer_value(subspan(text, first, end - first)) {
+        None => { return Option<JsonError>::Some(JsonError::BadNumber(start)); },
+        Some(value) => {
+            if (negative && value >= i64(0)) { add_to_sum(r, i64(0) - value) } else { add_to_sum(r, value) }
+        },
+    };
+    copy_out(r, text, out, end - start)
+}
+
+fn starts_with(text: span<read,u8>, word: span<read,u8>) -> bool {
+    if (len(word) > len(text)) {
+        return false;
+    } else { };
+    loop (i = usize(0)) {
+        if (i < len(word)) {
+            if (read(element(text, i)) == read(element(word, i))) { continue(i + usize(1)); } else { break false; }
+        } else {
+            break true;
+        }
+    }
+}
+
+fn read_word(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, word: span<read,u8>) -> Option<JsonError> {
+    let at = read(r@at);
+    if (at > len(text)) {
+        return Option<JsonError>::Some(JsonError::EndOfText);
+    } else { };
+    if (starts_with(subspan(text, at, len(text) - at), word)) {
+        copy_out(r, text, out, len(word))
+    } else {
+        Option<JsonError>::Some(JsonError::Unexpected(at))
+    }
+}
+
+fn read_member(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, depth: u32) -> Option<JsonError> {
+    match read_string(r, text, out) {
+        Some(e) => { return Option<JsonError>::Some(e); },
+        None => { unit },
+    };
+    match expect(r, text, out, u8(58)) {
+        Some(e) => { Option<JsonError>::Some(e) },
+        None => { read_value(r, text, out, depth) },
+    }
+}
+
+fn read_list(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, depth: u32, close: u8) -> Option<JsonError> {
+    match copy_out(r, text, out, usize(1)) {
+        Some(e) => { return Option<JsonError>::Some(e); },
+        None => { unit },
+    };
+    skip_space(r, text);
+    match peek(r, text) {
+        None => { return Option<JsonError>::Some(JsonError::EndOfText); },
+        Some(c) => {
+            if (c == close) {
+                return copy_out(r, text, out, usize(1));
+            } else { };
+        },
+    };
+    loop () {
+        let failed = if (close == u8(125)) {
+            read_member(r, text, out, depth)
+        } else {
+            read_value(r, text, out, depth)
+        };
+        match failed {
+            Some(e) => { break Option<JsonError>::Some(e); },
+            None => { unit },
+        };
+        skip_space(r, text);
+        match peek(r, text) {
+            None => { break Option<JsonError>::Some(JsonError::EndOfText); },
+            Some(c) => {
+                if (c == u8(44)) {
+                    match copy_out(r, text, out, usize(1)) {
+                        Some(e) => { break Option<JsonError>::Some(e); },
+                        None => { continue(); },
+                    }
+                } else {
+                    break expect(r, text, out, close);
+                }
+            },
+        }
+    }
+}
+
+fn read_value(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>, depth: u32) -> Option<JsonError> {
+    skip_space(r, text);
+    let at = read(r@at);
+    let c = match peek(r, text) {
+        None => { return Option<JsonError>::Some(JsonError::EndOfText); },
+        Some(found) => { found },
+    };
+    let counts = r@counts;
+    if (c == u8(123) || c == u8(91)) {
+        if (depth >= u32(20)) {
+            return Option<JsonError>::Some(JsonError::TooDeep(at));
+        } else { };
+        let inner = depth + u32(1);
+        if (inner > read(r@deepest)) { store(r@deepest, inner) } else { };
+        if (c == u8(123)) {
+            bump(counts@objects);
+            return read_list(r, text, out, inner, u8(125));
+        } else {
+            bump(counts@arrays);
+            return read_list(r, text, out, inner, u8(93));
+        }
+    } else { };
+    if (c == u8(34)) {
+        bump(counts@strings);
+        return read_string(r, text, out);
+    } else { };
+    if (c == u8(45) || is_digit(c)) {
+        bump(counts@numbers);
+        return read_number(r, text, out);
+    } else { };
+    bump(counts@words);
+    let yes = Array<u8,4>{u8(116), u8(114), u8(117), u8(101)};
+    let no = Array<u8,5>{u8(102), u8(97), u8(108), u8(115), u8(101)};
+    let nothing = Array<u8,4>{u8(110), u8(117), u8(108), u8(108)};
+    if (c == u8(116)) {
+        loan_read(yes) { |w| read_word(r, text, out, array_span(w)) }
+    } else {
+        if (c == u8(102)) {
+            loan_read(no) { |w| read_word(r, text, out, array_span(w)) }
+        } else {
+            loan_read(nothing) { |w| read_word(r, text, out, array_span(w)) }
+        }
+    }
+}
+
+fn read_document(r: ref<write,Reader>, text: span<read,u8>, out: span<write,u8>) -> Option<JsonError> {
+    match read_value(r, text, out, u32(0)) {
+        Some(e) => { return Option<JsonError>::Some(e); },
+        None => { unit },
+    };
+    skip_space(r, text);
+    let at = read(r@at);
+    if (at < len(text)) {
+        Option<JsonError>::Some(JsonError::Unexpected(at))
+    } else {
+        Option<JsonError>::None
+    }
+}
+
+fn compact(text: span<read,u8>, out: span<write,u8>) -> Result<Reader,JsonError> {
+    let reader = new_reader();
+    match loan_write(reader) { |w| read_document(w, text, out) } {
+        None => { Result<Reader,JsonError>::Ok(reader) },
+        Some(e) => { Result<Reader,JsonError>::Err(e) },
+    }
+}
+
+fn place(base: usize, at: usize) -> usize {
+    if (base <= usize(10000) && at < usize(1000)) { base + at } else { usize(99999) }
+}
+
+fn error_number(e: JsonError) -> usize {
+    match e {
+        Unexpected(at) => { place(usize(1000), at) },
+        EndOfText => { usize(2000) },
+        BadString(at) => { place(usize(3000), at) },
+        BadNumber(at) => { place(usize(4000), at) },
+        TooDeep(at) => { place(usize(5000), at) },
+        OutputFull => { usize(6000) },
+    }
+}
+
+fn outcome(text: span<read,u8>, space: usize) -> usize {
+    match try_heap_array<u8>(space) {
+        None => { usize(7000) },
+        Some(out) => {
+            let result = loan_write(out) { |w| compact(text, array_span(w)) };
+            release_heap(out);
+            match result {
+                Ok(reader) => { usize(0) },
+                Err(e) => { error_number(e) },
+            }
+        },
+    }
+}
+
+fn check_order(text: span<read,u8>, want: span<read,u8>) -> bool {
+    match try_heap_array<u8>(len(text)) {
+        None => { false },
+        Some(out) => {
+            let result = loan_write(out) { |w| compact(text, array_span(w)) };
+            let same = match result {
+                Err(e) => { false },
+                Ok(reader) => {
+                    let written = reader@written;
+                    loan_read(out) { |o|
+                        let all = array_span(o);
+                        written == len(want) && written <= len(all) && starts_with(all, want)
+                    }
+                },
+            };
+            release_heap(out);
+            match result {
+                Err(e) => { false },
+                Ok(reader) => {
+                    let counts = reader@counts;
+                    same
+                        && counts@objects == u32(3)
+                        && counts@arrays == u32(2)
+                        && counts@strings == u32(3)
+                        && counts@numbers == u32(5)
+                        && counts@words == u32(3)
+                        && reader@deepest == u32(3)
+                        && reader@sum == i64(1234)
+                },
+            }
+        },
+    }
+}
+
+fn main() -> unit {
+    let order = Array<u8,165>{u8(123), u8(32), u8(34), u8(105), u8(100), u8(34), u8(32), u8(58), u8(32), u8(49), u8(50), u8(48), u8(48), u8(44), u8(32), u8(34), u8(110), u8(97), u8(109), u8(101), u8(34), u8(58), u8(32), u8(34), u8(84), u8(101), u8(97), u8(32), u8(92), u8(34), u8(79), u8(111), u8(108), u8(111), u8(110), u8(103), u8(92), u8(34), u8(34), u8(44), u8(32), u8(34), u8(116), u8(97), u8(103), u8(115), u8(34), u8(58), u8(32), u8(91), u8(34), u8(104), u8(111), u8(116), u8(34), u8(44), u8(32), u8(34), u8(108), u8(101), u8(97), u8(102), u8(34), u8(93), u8(44), u8(10), u8(32), u8(32), u8(34), u8(108), u8(105), u8(110), u8(101), u8(115), u8(34), u8(58), u8(32), u8(91), u8(32), u8(123), u8(34), u8(113), u8(34), u8(58), u8(32), u8(50), u8(44), u8(32), u8(34), u8(112), u8(34), u8(58), u8(32), u8(45), u8(49), u8(53), u8(125), u8(44), u8(32), u8(123), u8(32), u8(34), u8(113), u8(34), u8(58), u8(32), u8(52), u8(48), u8(44), u8(32), u8(34), u8(111), u8(107), u8(34), u8(58), u8(32), u8(116), u8(114), u8(117), u8(101), u8(44), u8(32), u8(34), u8(110), u8(111), u8(116), u8(101), u8(34), u8(58), u8(32), u8(110), u8(117), u8(108), u8(108), u8(32), u8(125), u8(32), u8(93), u8(44), u8(32), u8(34), u8(115), u8(117), u8(109), u8(34), u8(58), u8(32), u8(55), u8(44), u8(32), u8(34), u8(112), u8(97), u8(105), u8(100), u8(34), u8(58), u8(32), u8(102), u8(97), u8(108), u8(115), u8(101), u8(32), u8(125)};
+    let compacted = Array<u8,135>{u8(123), u8(34), u8(105), u8(100), u8(34), u8(58), u8(49), u8(50), u8(48), u8(48), u8(44), u8(34), u8(110), u8(97), u8(109), u8(101), u8(34), u8(58), u8(34), u8(84), u8(101), u8(97), u8(32), u8(92), u8(34), u8(79), u8(111), u8(108), u8(111), u8(110), u8(103), u8(92), u8(34), u8(34), u8(44), u8(34), u8(116), u8(97), u8(103), u8(115), u8(34), u8(58), u8(91), u8(34), u8(104), u8(111), u8(116), u8(34), u8(44), u8(34), u8(108), u8(101), u8(97), u8(102), u8(34), u8(93), u8(44), u8(34), u8(108), u8(105), u8(110), u8(101), u8(115), u8(34), u8(58), u8(91), u8(123), u8(34), u8(113), u8(34), u8(58), u8(50), u8(44), u8(34), u8(112), u8(34), u8(58), u8(45), u8(49), u8(53), u8(125), u8(44), u8(123), u8(34), u8(113), u8(34), u8(58), u8(52), u8(48), u8(44), u8(34), u8(111), u8(107), u8(34), u8(58), u8(116), u8(114), u8(117), u8(101), u8(44), u8(34), u8(110), u8(111), u8(116), u8(101), u8(34), u8(58), u8(110), u8(117), u8(108), u8(108), u8(125), u8(93), u8(44), u8(34), u8(115), u8(117), u8(109), u8(34), u8(58), u8(55), u8(44), u8(34), u8(112), u8(97), u8(105), u8(100), u8(34), u8(58), u8(102), u8(97), u8(108), u8(115), u8(101), u8(125)};
+    let ordered = loan_read(order) { |r| loan_read(compacted) { |c| check_order(array_span(r), array_span(c)) } };
+    assert(ordered);
+    let missing = Array<u8,7>{u8(123), u8(34), u8(97), u8(34), u8(32), u8(49), u8(125)};
+    let open = Array<u8,5>{u8(91), u8(49), u8(44), u8(32), u8(50)};
+    let zero = Array<u8,5>{u8(91), u8(48), u8(49), u8(50), u8(93)};
+    let quote = Array<u8,5>{u8(91), u8(34), u8(97), u8(98), u8(93)};
+    let extra = Array<u8,4>{u8(91), u8(93), u8(32), u8(120)};
+    let empty = Array<u8,8>{u8(91), u8(91), u8(93), u8(44), u8(32), u8(123), u8(125), u8(93)};
+    let a = loan_read(missing) { |r| outcome(array_span(r), usize(100)) };
+    let b = loan_read(open) { |r| outcome(array_span(r), usize(100)) };
+    let c = loan_read(zero) { |r| outcome(array_span(r), usize(100)) };
+    let d = loan_read(quote) { |r| outcome(array_span(r), usize(100)) };
+    let e = loan_read(extra) { |r| outcome(array_span(r), usize(100)) };
+    let f = loan_read(empty) { |r| outcome(array_span(r), usize(100)) };
+    let g = loan_read(empty) { |r| outcome(array_span(r), usize(3)) };
+    assert(a == usize(1005));
+    assert(b == usize(2000));
+    assert(c == usize(4001));
+    assert(d == usize(3001));
+    assert(e == usize(1003));
+    assert(f == usize(0));
+    assert(g == usize(6000));
+}

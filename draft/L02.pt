@@ -1,0 +1,777 @@
+struct Token { kind: u8, value: i64, start: usize, end: usize }
+struct Name { start: usize, size: usize }
+struct Op { code: u8, value: i64 }
+
+struct Compiler {
+    ops: HeapArray<Op>,
+    op_count: usize,
+    names: HeapArray<Name>,
+    name_count: usize,
+    at: usize,
+    failed: u8,
+    failed_at: usize,
+}
+
+struct Machine {
+    stack: HeapArray<i64>,
+    depth: usize,
+    values: HeapArray<i64>,
+    printed: HeapArray<i64>,
+    print_count: usize,
+}
+
+sum Fault { Syntax(usize), UnknownName(usize), TooLarge(usize), DivideByZero(usize), Overflow(usize), StackLimit(usize), TimeLimit, NoMemory, }
+sum Step { Next, Jump(usize), Stop, Broken(Fault), }
+struct Summary { printed: usize, first: i64, last: i64, sum: i64 }
+
+fn is_digit(c: u8) -> bool {
+    c >= u8(48) && c <= u8(57)
+}
+
+fn is_letter(c: u8) -> bool {
+    c >= u8(97) && c <= u8(122) || c >= u8(65) && c <= u8(90) || c == u8(95)
+}
+
+fn is_space(c: u8) -> bool {
+    c == u8(32) || c == u8(10) || c == u8(9) || c == u8(13)
+}
+
+fn skip_space(text: span<read,u8>, from: usize) -> usize {
+    loop (i = from) {
+        if (i < len(text)) {
+            if (is_space(read(element(text, i)))) { continue(i + usize(1)); } else { break i; }
+        } else {
+            break len(text);
+        }
+    }
+}
+
+fn number_token(text: span<read,u8>, start: usize) -> Token {
+    loop (i = start, value = i64(0)) {
+        if (i < len(text)) {
+            let c = read(element(text, i));
+            if (is_digit(c) && c >= u8(48)) {
+                if (value > i64(100000000000000000)) {
+                    break Token { kind: u8(33), value: i64(0), start: start, end: i };
+                } else { };
+                continue(i + usize(1), value * i64(10) + i64(c - u8(48)));
+            } else {
+                break Token { kind: u8(110), value: value, start: start, end: i };
+            }
+        } else {
+            break Token { kind: u8(110), value: value, start: start, end: i };
+        }
+    }
+}
+
+fn name_token(text: span<read,u8>, start: usize) -> Token {
+    loop (i = start) {
+        if (i < len(text)) {
+            let c = read(element(text, i));
+            if (is_letter(c) || is_digit(c)) {
+                continue(i + usize(1));
+            } else {
+                break Token { kind: u8(97), value: i64(0), start: start, end: i };
+            }
+        } else {
+            break Token { kind: u8(97), value: i64(0), start: start, end: i };
+        }
+    }
+}
+
+fn next_is(text: span<read,u8>, at: usize, c: u8) -> bool {
+    if (at < len(text)) {
+        if (at + usize(1) < len(text)) { read(element(text, at + usize(1))) == c } else { false }
+    } else {
+        false
+    }
+}
+
+fn next_token(text: span<read,u8>, from: usize) -> Token {
+    let start = skip_space(text, from);
+    if (start >= len(text)) {
+        return Token { kind: u8(0), value: i64(0), start: len(text), end: len(text) };
+    } else { };
+    let c = read(element(text, start));
+    if (is_digit(c)) {
+        return number_token(text, start);
+    } else { };
+    if (is_letter(c)) {
+        return keyword_or_name(text, name_token(text, start));
+    } else { };
+    if (c == u8(61) && next_is(text, start, u8(61)) && start + usize(1) < len(text)) {
+        return Token { kind: u8(69), value: i64(0), start: start, end: start + usize(2) };
+    } else { };
+    let known = c == u8(43) || c == u8(45) || c == u8(42) || c == u8(47) || c == u8(37)
+        || c == u8(40) || c == u8(41) || c == u8(123) || c == u8(125)
+        || c == u8(59) || c == u8(61) || c == u8(60) || c == u8(62);
+    Token { kind: if (known) { c } else { u8(33) }, value: i64(0), start: start, end: start + usize(1) }
+}
+
+fn same_text(a: span<read,u8>, b: span<read,u8>) -> bool {
+    if (len(a) != len(b)) {
+        return false;
+    } else { };
+    loop (i = usize(0)) {
+        if (i < len(a)) {
+            if (read(element(a, i)) == read(element(b, i))) { continue(i + usize(1)); } else { break false; }
+        } else {
+            break true;
+        }
+    }
+}
+
+fn token_is(text: span<read,u8>, t: Token, want: span<read,u8>) -> bool {
+    if (t@start <= t@end && t@end <= len(text)) {
+        same_text(subspan(text, t@start, t@end - t@start), want)
+    } else {
+        false
+    }
+}
+
+fn keyword_or_name(text: span<read,u8>, t: Token) -> Token {
+    let print_word = @"print";
+    let while_word = @"while";
+    let if_word = @"if";
+    let else_word = @"else";
+    let kind = if (loan_read(print_word) { |r| token_is(text, t, array_span(r)) }) {
+        u8(80)
+    } else {
+        if (loan_read(while_word) { |r| token_is(text, t, array_span(r)) }) {
+            u8(87)
+        } else {
+            if (loan_read(if_word) { |r| token_is(text, t, array_span(r)) }) {
+                u8(73)
+            } else {
+                if (loan_read(else_word) { |r| token_is(text, t, array_span(r)) }) { u8(76) } else { t@kind }
+            }
+        }
+    };
+    Token { kind: kind, value: t@value, start: t@start, end: t@end }
+}
+
+fn fail(p: ref<write,Compiler>, reason: u8, at: usize) -> bool {
+    if (read(p@failed) == u8(0)) {
+        store(p@failed, reason);
+        store(p@failed_at, at);
+    } else { };
+    false
+}
+
+fn peek(p: ref<read,Compiler>, text: span<read,u8>) -> Token {
+    next_token(text, read(p@at))
+}
+
+fn accept(p: ref<write,Compiler>, text: span<read,u8>, kind: u8) -> bool {
+    let t = peek(p, text);
+    if (t@kind == kind) {
+        store(p@at, t@end);
+        true
+    } else {
+        false
+    }
+}
+
+fn expect(p: ref<write,Compiler>, text: span<read,u8>, kind: u8) -> bool {
+    let t = peek(p, text);
+    accept(p, text, kind) || fail(p, u8(1), t@start)
+}
+
+fn emit(p: ref<write,Compiler>, code: u8, value: i64) -> bool {
+    let ops = array_span(p@ops);
+    let count = read(p@op_count);
+    if (count < len(ops)) {
+        store(element(ops, count), Op { code: code, value: value });
+        store(p@op_count, count + usize(1));
+        true
+    } else {
+        fail(p, u8(3), read(p@at))
+    }
+}
+
+fn patch(p: ref<write,Compiler>, at: usize) -> bool {
+    let ops = array_span(p@ops);
+    let here = read(p@op_count);
+    if (at < len(ops) && here <= usize(1000000)) {
+        let op = element(ops, at);
+        store(op@value, i64(here));
+        true
+    } else {
+        fail(p, u8(3), read(p@at))
+    }
+}
+
+fn find_name(p: ref<read,Compiler>, text: span<read,u8>, t: Token) -> Option<usize> {
+    let names = array_span(p@names);
+    let count = read(p@name_count);
+    loop (i = usize(0)) {
+        if (i < count && i < len(names)) {
+            let name = read(element(names, i));
+            if (name@start <= len(text) && name@size <= len(text) - name@start) {
+                if (token_is(text, t, subspan(text, name@start, name@size))) {
+                    return Option<usize>::Some(i);
+                } else { };
+            } else { };
+            continue(i + usize(1));
+        } else {
+            return Option<usize>::None;
+        }
+    }
+}
+
+fn declare_name(p: ref<write,Compiler>, text: span<read,u8>, t: Token) -> Option<usize> {
+    match find_name(p, text, t) {
+        Some(i) => { return Option<usize>::Some(i); },
+        None => { unit },
+    };
+    let names = array_span(p@names);
+    let count = read(p@name_count);
+    if (count < len(names) && t@start <= t@end) {
+        store(element(names, count), Name { start: t@start, size: t@end - t@start });
+        store(p@name_count, count + usize(1));
+        Option<usize>::Some(count)
+    } else {
+        fail(p, u8(3), t@start);
+        Option<usize>::None
+    }
+}
+
+fn emit_slot(p: ref<write,Compiler>, code: u8, slot: usize) -> bool {
+    if (slot <= usize(1000000)) { emit(p, code, i64(slot)) } else { fail(p, u8(3), read(p@at)) }
+}
+
+fn parse_primary(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (depth == u32(0)) {
+        return fail(p, u8(3), read(p@at));
+    } else { };
+    let t = peek(p, text);
+    if (t@kind == u8(110)) {
+        store(p@at, t@end);
+        return emit(p, u8(110), t@value);
+    } else { };
+    if (t@kind == u8(97)) {
+        store(p@at, t@end);
+        return match find_name(p, text, t) {
+            None => { fail(p, u8(2), t@start) },
+            Some(slot) => { emit_slot(p, u8(97), slot) },
+        };
+    } else { };
+    if (t@kind == u8(45)) {
+        store(p@at, t@end);
+        return emit(p, u8(110), i64(0)) && parse_primary(p, text, depth - u32(1)) && emit(p, u8(45), i64(0));
+    } else { };
+    if (t@kind == u8(40)) {
+        store(p@at, t@end);
+        return parse_comparison(p, text, depth - u32(1)) && expect(p, text, u8(41));
+    } else { };
+    fail(p, u8(1), t@start)
+}
+
+fn parse_product(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (!parse_primary(p, text, depth)) {
+        return false;
+    } else { };
+    loop () {
+        let t = peek(p, text);
+        if (t@kind == u8(42) || t@kind == u8(47) || t@kind == u8(37)) {
+            store(p@at, t@end);
+            if (parse_primary(p, text, depth) && emit(p, t@kind, i64(0))) { continue(); } else { break false; }
+        } else {
+            break true;
+        }
+    }
+}
+
+fn parse_sum(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (!parse_product(p, text, depth)) {
+        return false;
+    } else { };
+    loop () {
+        let t = peek(p, text);
+        if (t@kind == u8(43) || t@kind == u8(45)) {
+            store(p@at, t@end);
+            if (parse_product(p, text, depth) && emit(p, t@kind, i64(0))) { continue(); } else { break false; }
+        } else {
+            break true;
+        }
+    }
+}
+
+fn parse_comparison(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (!parse_sum(p, text, depth)) {
+        return false;
+    } else { };
+    let t = peek(p, text);
+    if (t@kind == u8(60) || t@kind == u8(62) || t@kind == u8(69)) {
+        store(p@at, t@end);
+        parse_sum(p, text, depth) && emit(p, t@kind, i64(0))
+    } else {
+        true
+    }
+}
+
+fn parse_block(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (!expect(p, text, u8(123))) {
+        return false;
+    } else { };
+    loop () {
+        if (accept(p, text, u8(125))) {
+            break true;
+        } else { };
+        if (parse_statement(p, text, depth)) { continue(); } else { break false; }
+    }
+}
+
+fn parse_while(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    let top = read(p@op_count);
+    if (!parse_comparison(p, text, depth)) {
+        return false;
+    } else { };
+    let exit = read(p@op_count);
+    emit(p, u8(70), i64(0))
+        && parse_block(p, text, depth)
+        && emit_slot(p, u8(74), top)
+        && patch(p, exit)
+}
+
+fn parse_if(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (!parse_comparison(p, text, depth)) {
+        return false;
+    } else { };
+    let skip = read(p@op_count);
+    if (!emit(p, u8(70), i64(0)) || !parse_block(p, text, depth)) {
+        return false;
+    } else { };
+    if (accept(p, text, u8(76))) {
+        let finish = read(p@op_count);
+        emit(p, u8(74), i64(0)) && patch(p, skip) && parse_block(p, text, depth) && patch(p, finish)
+    } else {
+        patch(p, skip)
+    }
+}
+
+fn parse_assignment(p: ref<write,Compiler>, text: span<read,u8>, name: Token, depth: u32) -> bool {
+    if (!expect(p, text, u8(61)) || !parse_comparison(p, text, depth)) {
+        return false;
+    } else { };
+    match declare_name(p, text, name) {
+        None => { false },
+        Some(slot) => { emit_slot(p, u8(83), slot) && expect(p, text, u8(59)) },
+    }
+}
+
+fn parse_statement(p: ref<write,Compiler>, text: span<read,u8>, depth: u32) -> bool {
+    if (depth == u32(0)) {
+        return fail(p, u8(3), read(p@at));
+    } else { };
+    let t = peek(p, text);
+    let inner = depth - u32(1);
+    store(p@at, t@end);
+    if (t@kind == u8(80)) {
+        return parse_comparison(p, text, inner) && emit(p, u8(80), i64(0)) && expect(p, text, u8(59));
+    } else { };
+    if (t@kind == u8(87)) {
+        return parse_while(p, text, inner);
+    } else { };
+    if (t@kind == u8(73)) {
+        return parse_if(p, text, inner);
+    } else { };
+    if (t@kind == u8(97)) {
+        return parse_assignment(p, text, t, inner);
+    } else { };
+    fail(p, u8(1), t@start)
+}
+
+fn parse_program(p: ref<write,Compiler>, text: span<read,u8>) -> bool {
+    loop () {
+        if (accept(p, text, u8(0))) {
+            break emit(p, u8(72), i64(0));
+        } else { };
+        if (parse_statement(p, text, u32(50))) { continue(); } else { break false; }
+    }
+}
+
+fn compile_fault(p: ref<read,Compiler>) -> Fault {
+    let at = read(p@failed_at);
+    let reason = read(p@failed);
+    if (reason == u8(1)) {
+        Fault::Syntax(at)
+    } else {
+        if (reason == u8(2)) { Fault::UnknownName(at) } else { Fault::TooLarge(at) }
+    }
+}
+
+fn open_compiler(ops: usize, names: usize) -> Option<Compiler> {
+    match try_heap_array<Op>(ops) {
+        None => { Option<Compiler>::None },
+        Some(op_table) => {
+            match try_heap_array<Name>(names) {
+                None => {
+                    release_heap(op_table);
+                    Option<Compiler>::None
+                },
+                Some(name_table) => {
+                    Option<Compiler>::Some(Compiler {
+                        ops: op_table,
+                        op_count: usize(0),
+                        names: name_table,
+                        name_count: usize(0),
+                        at: usize(0),
+                        failed: u8(0),
+                        failed_at: usize(0),
+                    })
+                },
+            }
+        },
+    }
+}
+
+fn close_compiler(p: Compiler) -> unit {
+    let Compiler { ops, op_count, names, name_count, at, failed, failed_at } = p;
+    release_heap(ops);
+    release_heap(names)
+}
+
+fn open_machine(stack: usize, values: usize, printed: usize) -> Option<Machine> {
+    let stack_memory = match try_heap_array<i64>(stack) {
+        None => { return Option<Machine>::None; },
+        Some(b) => { b },
+    };
+    let value_memory = match try_heap_array<i64>(values) {
+        None => {
+            release_heap(stack_memory);
+            return Option<Machine>::None;
+        },
+        Some(b) => { b },
+    };
+    match try_heap_array<i64>(printed) {
+        None => {
+            release_heap(stack_memory);
+            release_heap(value_memory);
+            Option<Machine>::None
+        },
+        Some(print_memory) => {
+            Option<Machine>::Some(Machine {
+                stack: stack_memory,
+                depth: usize(0),
+                values: value_memory,
+                printed: print_memory,
+                print_count: usize(0),
+            })
+        },
+    }
+}
+
+fn close_machine(m: Machine) -> unit {
+    let Machine { stack, depth, values, printed, print_count } = m;
+    release_heap(stack);
+    release_heap(values);
+    release_heap(printed)
+}
+
+fn push(m: ref<write,Machine>, value: i64) -> bool {
+    let stack = array_span(m@stack);
+    let depth = read(m@depth);
+    if (depth < len(stack)) {
+        store(element(stack, depth), value);
+        store(m@depth, depth + usize(1));
+        true
+    } else {
+        false
+    }
+}
+
+fn pop(m: ref<write,Machine>) -> Option<i64> {
+    let stack = array_span(m@stack);
+    let depth = read(m@depth);
+    if (depth > usize(0) && depth <= len(stack)) {
+        let top = depth - usize(1);
+        store(m@depth, top);
+        Option<i64>::Some(read(element(stack, top)))
+    } else {
+        Option<i64>::None
+    }
+}
+
+fn checked_add(a: i64, b: i64) -> Option<i64> {
+    if (b >= i64(0)) {
+        if (a <= i64(9223372036854775807) - b) { Option<i64>::Some(a + b) } else { Option<i64>::None }
+    } else {
+        if (a >= i64(-9223372036854775808) - b) { Option<i64>::Some(a + b) } else { Option<i64>::None }
+    }
+}
+
+fn checked_subtract(a: i64, b: i64) -> Option<i64> {
+    if (b >= i64(0)) {
+        if (a >= i64(-9223372036854775808) + b) { Option<i64>::Some(a - b) } else { Option<i64>::None }
+    } else {
+        if (a <= i64(9223372036854775807) + b) { Option<i64>::Some(a - b) } else { Option<i64>::None }
+    }
+}
+
+
+fn checked_multiply(a: i64, b: i64) -> Option<i64> {
+    if (a >= i64(-3000000000) && a <= i64(3000000000) && b >= i64(-3000000000) && b <= i64(3000000000)) {
+        Option<i64>::Some(a * b)
+    } else {
+        Option<i64>::None
+    }
+}
+
+fn truth(b: bool) -> i64 {
+    if (b) { i64(1) } else { i64(0) }
+}
+
+fn combine(code: u8, a: i64, b: i64, at: usize) -> Result<i64,Fault> {
+    if (code == u8(60)) {
+        return Result<i64,Fault>::Ok(truth(a < b));
+    } else { };
+    if (code == u8(62)) {
+        return Result<i64,Fault>::Ok(truth(a > b));
+    } else { };
+    if (code == u8(69)) {
+        return Result<i64,Fault>::Ok(truth(a == b));
+    } else { };
+    if (code == u8(47) || code == u8(37)) {
+        if (b == i64(0)) {
+            return Result<i64,Fault>::Err(Fault::DivideByZero(at));
+        } else { };
+        if (code == u8(37)) {
+            return Result<i64,Fault>::Ok(a % b);
+        } else { };
+        if (a == i64(-9223372036854775808) && b == i64(-1)) {
+            return Result<i64,Fault>::Err(Fault::Overflow(at));
+        } else { };
+        return Result<i64,Fault>::Ok(a / b);
+    } else { };
+    let answer = if (code == u8(43)) {
+        checked_add(a, b)
+    } else {
+        if (code == u8(45)) { checked_subtract(a, b) } else { checked_multiply(a, b) }
+    };
+    match answer {
+        None => { Result<i64,Fault>::Err(Fault::Overflow(at)) },
+        Some(v) => { Result<i64,Fault>::Ok(v) },
+    }
+}
+
+fn target_of(value: i64) -> Step {
+    if (value >= i64(0) && value <= i64(1000000)) { Step::Jump(usize(value)) } else { Step::Broken(Fault::TooLarge(usize(0))) }
+}
+
+fn load_value(m: ref<read,Machine>, slot: i64) -> i64 {
+    let values = array_span(m@values);
+    if (slot >= i64(0)) {
+        let i = usize(slot);
+        if (i < len(values)) { read(element(values, i)) } else { i64(0) }
+    } else {
+        i64(0)
+    }
+}
+
+fn save_value(m: ref<write,Machine>, slot: i64, value: i64) -> unit {
+    let values = array_span(m@values);
+    if (slot >= i64(0)) {
+        let i = usize(slot);
+        if (i < len(values)) { store(element(values, i), value) } else { }
+    } else { }
+}
+
+fn print_value(m: ref<write,Machine>, value: i64) -> unit {
+    let printed = array_span(m@printed);
+    let count = read(m@print_count);
+    if (count < len(printed)) {
+        store(element(printed, count), value);
+        store(m@print_count, count + usize(1));
+    } else { }
+}
+
+fn pushed(ok: bool, at: usize) -> Step {
+    if (ok) { Step::Next } else { Step::Broken(Fault::StackLimit(at)) }
+}
+
+fn run_op(m: ref<write,Machine>, op: Op, at: usize) -> Step {
+    let code = op@code;
+    if (code == u8(72)) {
+        return Step::Stop;
+    } else { };
+    if (code == u8(110)) {
+        return pushed(push(m, op@value), at);
+    } else { };
+    if (code == u8(97)) {
+        return pushed(push(m, load_value(m, op@value)), at);
+    } else { };
+    if (code == u8(74)) {
+        return target_of(op@value);
+    } else { };
+    let right = match pop(m) {
+        None => { return Step::Broken(Fault::StackLimit(at)); },
+        Some(v) => { v },
+    };
+    if (code == u8(83)) {
+        save_value(m, op@value, right);
+        return Step::Next;
+    } else { };
+    if (code == u8(80)) {
+        print_value(m, right);
+        return Step::Next;
+    } else { };
+    if (code == u8(70)) {
+        return if (right == i64(0)) { target_of(op@value) } else { Step::Next };
+    } else { };
+    let left = match pop(m) {
+        None => { return Step::Broken(Fault::StackLimit(at)); },
+        Some(v) => { v },
+    };
+    match combine(code, left, right, at) {
+        Ok(v) => { pushed(push(m, v), at) },
+        Err(e) => { Step::Broken(e) },
+    }
+}
+
+fn run_program(m: ref<write,Machine>, ops: span<read,Op>, budget: u32) -> Option<Fault> {
+    loop (at = usize(0), left = budget) {
+        if (at >= len(ops)) {
+            break Option<Fault>::None;
+        } else { };
+        if (left == u32(0)) {
+            break Option<Fault>::Some(Fault::TimeLimit);
+        } else { };
+        match run_op(m, read(element(ops, at)), at) {
+            Next => { continue(at + usize(1), left - u32(1)); },
+            Jump(to) => { continue(to, left - u32(1)); },
+            Stop => { break Option<Fault>::None; },
+            Broken(e) => { break Option<Fault>::Some(e); },
+        }
+    }
+}
+
+fn summarize(m: ref<read,Machine>) -> Summary {
+    let printed = array_span(m@printed);
+    let count = read(m@print_count);
+    loop (i = usize(0), s = Summary { printed: count, first: i64(0), last: i64(0), sum: i64(0) }) {
+        if (i < count && i < len(printed)) {
+            let v = read(element(printed, i));
+            let sum = match checked_add(s@sum, v) {
+                None => { s@sum },
+                Some(total) => { total },
+            };
+            let first = if (i == usize(0)) { v } else { s@first };
+            continue(i + usize(1), Summary { printed: count, first: first, last: v, sum: sum });
+        } else {
+            break s;
+        }
+    }
+}
+
+fn execute(p: ref<read,Compiler>, budget: u32) -> Result<Summary,Fault> {
+    match open_machine(usize(32), read(p@name_count), usize(64)) {
+        None => { Result<Summary,Fault>::Err(Fault::NoMemory) },
+        Some(m) => {
+            let ops = array_span(p@ops);
+            let count = read(p@op_count);
+            let fault = loan_write(m) { |w|
+                if (count <= len(ops)) {
+                    run_program(w, subspan(ops, usize(0), count), budget)
+                } else {
+                    Option<Fault>::Some(Fault::NoMemory)
+                }
+            };
+            let summary = loan_read(m) { |r| summarize(r) };
+            close_machine(m);
+            match fault {
+                None => { Result<Summary,Fault>::Ok(summary) },
+                Some(e) => { Result<Summary,Fault>::Err(e) },
+            }
+        },
+    }
+}
+
+fn run_text(text: span<read,u8>, budget: u32) -> Result<Summary,Fault> {
+    match open_compiler(usize(200), usize(20)) {
+        None => { Result<Summary,Fault>::Err(Fault::NoMemory) },
+        Some(p) => {
+            let compiled = loan_write(p) { |w| parse_program(w, text) };
+            let result = loan_read(p) { |r|
+                if (compiled) { execute(r, budget) } else { Result<Summary,Fault>::Err(compile_fault(r)) }
+            };
+            close_compiler(p);
+            result
+        },
+    }
+}
+
+fn fault_number(e: Fault) -> usize {
+    match e {
+        Syntax(at) => { near(usize(1000), at) },
+        UnknownName(at) => { near(usize(2000), at) },
+        TooLarge(at) => { near(usize(3000), at) },
+        DivideByZero(at) => { near(usize(4000), at) },
+        Overflow(at) => { near(usize(5000), at) },
+        StackLimit(at) => { near(usize(6000), at) },
+        TimeLimit => { usize(7000) },
+        NoMemory => { usize(8000) },
+    }
+}
+
+fn near(base: usize, at: usize) -> usize {
+    if (base <= usize(9000) && at < usize(1000)) { base + at } else { usize(9999) }
+}
+
+fn fault_of(result: Result<Summary,Fault>) -> usize {
+    match result {
+        Ok(s) => { usize(0) },
+        Err(e) => { fault_number(e) },
+    }
+}
+
+fn main() -> unit {
+    let fibonacci = @"a = 0; b = 1; n = 0;
+while n < 10 { print a; c = a + b; a = b; b = c; n = n + 1; }";
+    let primes = @"n = 2; count = 0;
+while n < 60 {
+  d = 2; prime = 1;
+  while d * d < n + 1 { if n % d == 0 { prime = 0; d = n; } else { d = d + 1; } }
+  if prime { print n; count = count + 1; }
+  n = n + 1;
+}
+print count;";
+    let nested = @"print -(2 + 3) * (10 - 4) / 7 + 100 % 9;";
+    let broken = @"x = 4; print x + ;";
+    let unknown = @"print total;";
+    let zero = @"x = 5; print 10 / (x - 5);";
+    let large = @"x = 3; while x { x = x * x; }";
+    let forever = @"x = 1; while x { x = 1; }";
+
+    match loan_read(fibonacci) { |r| run_text(array_span(r), u32(10000)) } {
+        Err(e) => { assert(false) },
+        Ok(s) => {
+            assert(s@printed == usize(10));
+            assert(s@last == i64(34));
+            assert(s@sum == i64(88));
+        },
+    };
+    match loan_read(primes) { |r| run_text(array_span(r), u32(100000)) } {
+        Err(e) => { assert(false) },
+        Ok(s) => {
+            assert(s@printed == usize(18));
+            assert(s@first == i64(2));
+            assert(s@last == i64(17));
+            assert(s@sum == i64(457));
+        },
+    };
+    match loan_read(nested) { |r| run_text(array_span(r), u32(100)) } {
+        Err(e) => { assert(false) },
+        Ok(s) => { assert(s@first == i64(-3)) },
+    };
+    let a = loan_read(broken) { |r| fault_of(run_text(array_span(r), u32(100))) };
+    let b = loan_read(unknown) { |r| fault_of(run_text(array_span(r), u32(100))) };
+    let c = loan_read(zero) { |r| fault_of(run_text(array_span(r), u32(100))) };
+    let d = loan_read(large) { |r| fault_of(run_text(array_span(r), u32(100))) };
+    let e = loan_read(forever) { |r| fault_of(run_text(array_span(r), u32(100))) };
+    assert(a == usize(1017));
+    assert(b == usize(2006));
+    assert(c == usize(4006));
+    assert(d == usize(5006));
+    assert(e == usize(7000));
+}

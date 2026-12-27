@@ -1,0 +1,87 @@
+struct Buffers { input: HeapArray<u8>, output: HeapArray<u8>, sums: HeapArray<u32> }
+
+fn open_buffers(width: usize) -> Option<Buffers> {
+    let input = match try_heap_array<u8>(width) {
+        None => { return Option<Buffers>::None; },
+        Some(b) => { b },
+    };
+    let output = match try_heap_array<u8>(width) {
+        None => {
+            release_heap(input);
+            return Option<Buffers>::None;
+        },
+        Some(b) => { b },
+    };
+    match try_heap_array<u32>(width) {
+        None => {
+            release_heap(input);
+            release_heap(output);
+            release_heap(input);
+            Option<Buffers>::None
+        },
+        Some(sums) => { Option<Buffers>::Some(Buffers { input: input, output: output, sums: sums }) },
+    }
+}
+
+fn close_buffers(b: Buffers) -> unit {
+    let Buffers { input, output, sums } = b;
+    release_heap(input);
+    release_heap(output);
+    release_heap(sums)
+}
+
+fn fill_row(row: span<write,u8>) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(row)) {
+            store(element(row, i), u8({ i % usize(256) } * usize(10) % usize(256)));
+            continue(i + usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn pixel(row: span<read,u8>, at: usize) -> u8 {
+    if (at < len(row)) { read(element(row, at)) } else { u8(0) }
+}
+
+fn blur(b: ref<write,Buffers>) -> unit {
+    let input = array_span(b@input);
+    let output = array_span(b@output);
+    let sums = array_span(b@sums);
+    loop (i = usize(0)) {
+        if (i < len(input) && i < len(sums) && i < len(output)) {
+            let left = if (i > usize(0)) { pixel(input, i - usize(1)) } else { pixel(input, usize(0)) };
+            let right = if (i + usize(1) < len(input)) { pixel(input, i + usize(1)) } else { pixel(input, i) };
+            let sum = u32(left) + u32(pixel(input, i)) * u32(2) + u32(right);
+            store(element(sums, i), sum);
+            store(element(output, i), u8(sum / u32(4)));
+            continue(i + usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn main() -> unit {
+    match open_buffers(usize(6)) {
+        None => { unit },
+        Some(b) => {
+            loan_write(b) { |w|
+                fill_row(array_span(w@input));
+                blur(w);
+            };
+            let first = loan_read(b) { |r| pixel(array_span(r@output), usize(0)) };
+            let middle = loan_read(b) { |r| pixel(array_span(r@output), usize(3)) };
+            let last = loan_read(b) { |r| pixel(array_span(r@output), usize(5)) };
+            close_buffers(b);
+            assert(first == u8(2));
+            assert(middle == u8(30));
+            assert(last == u8(47));
+        },
+    };
+    match open_buffers(usize(4611686018427387904)) {
+        None => { unit },
+        Some(b) => { close_buffers(b); assert(false) },
+    }
+}

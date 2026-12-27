@@ -1,0 +1,42 @@
+struct Account { id: u32, balance: i64 }
+
+fn deposit(account: ref<write,Account>, amount: i64) -> bool {
+    let balance = read(account@balance);
+    if (amount > i64(0) && balance <= i64(9000000000000000000) - amount) {
+        store(account@balance, balance + amount);
+        true
+    } else {
+        false
+    }
+}
+
+fn main() -> unit {
+    match try_allocate_one<Account>() {
+        None => { unit },
+        Some(grant) => {
+            let OneBacking { allocation, raw } = grant;
+            let place = into_slot<Account>(raw);
+            let life = lifetime_domain();
+            let account = loan_read(life) { |stable|
+                initialize(place, Account { id: u32(7), balance: i64(1000) }, stable)
+            };
+            let ok = loan_read(life) { |stable|
+                deposit(ref_from_ptr(write, account, stable), i64(250))
+            };
+            let before = loan_read(life) { |stable|
+                let r = ref_from_ptr(write, account, stable);
+                replace(r, Account { id: u32(8), balance: i64(-40) })
+            };
+            let seen = loan_read(life) { |stable| read(ref_from_ptr(read, account, stable)) };
+            let final_id = seen@id;
+            let empty = loan_exclusive_read(life) { |ending| destroy(account, ending) };
+            finalize_domain(life);
+            deallocate(allocation, erase_slot<Account>(empty));
+            assert(ok);
+            assert(before@id == u32(7));
+            assert(before@balance == i64(1250));
+            assert(final_id == u32(8));
+            assert(seen@balance == i64(-40));
+        },
+    }
+}

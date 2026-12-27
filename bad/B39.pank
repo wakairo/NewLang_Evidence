@@ -1,0 +1,522 @@
+struct Account { id: u32, kind: u8, balance: i64, floor: i64, sent_today: i64 }
+struct Entry { kind: u8, from: u32, to: u32, amount: i64 }
+struct Outcome { entry: usize, reason: u8, fee: i64 }
+struct Line { account: u32, amount: i64, balance: i64 }
+struct Pair { from: usize, to: usize }
+struct Tally { accepted: u32, refused: u32, fees: i64 }
+
+struct Bank {
+    accounts: HeapArray<Account>,
+    count: usize,
+    outcomes: HeapArray<Outcome>,
+    outcome_count: usize,
+    lines: HeapArray<Line>,
+    line_count: usize,
+}
+
+sum Reason { BadAmount, UnknownAccount(u32), SameAccount, NoMoney(i64), OverDailyLimit, BadKind, BooksFull, }
+
+fn is_money(x: i64) -> bool {
+    x >= i64(-1000000000000) && x <= i64(1000000000000)
+}
+
+fn daily_limit() -> i64 {
+    i64(500000)
+}
+
+fn find(bank: ref<read,Bank>, id: u32) -> Option<usize> {
+    let accounts = array_span(bank@accounts);
+    let count = read(bank@count);
+    loop (i = usize(0)) {
+        if (i < count && i < len(accounts)) {
+            let account = element(accounts, i);
+            if (read(account@id) == id) { break Option<usize>::Some(i); } else { continue(i + usize(1)); }
+        } else {
+            break Option<usize>::None;
+        }
+    }
+}
+
+fn open_account(bank: ref<write,Bank>, id: u32, kind: u8, floor: i64) -> bool {
+    match find(bank, id) {
+        Some(i) => { return false; },
+        None => { unit },
+    };
+    let accounts = array_span(bank@accounts);
+    let count = read(bank@count);
+    if (count < len(accounts)) {
+        store(element(accounts, count), Account { id: id, kind: kind, balance: i64(0), floor: floor, sent_today: i64(0) });
+        store(bank@count, count + usize(1));
+        true
+    } else {
+        false
+    }
+}
+
+fn add_money(balance: i64, change: i64) -> Option<i64> {
+    if (balance < i64(-1000000000000) || balance > i64(1000000000000)) {
+        return Option<i64>::None;
+    } else { };
+    if (change < i64(-1000000000000)) {
+        return Option<i64>::None;
+    } else { };
+    let after = balance + change;
+    if (is_money(after)) { Option<i64>::Some(after) } else { Option<i64>::None }
+}
+
+fn write_line(bank: ref<write,Bank>, line: Line) -> bool {
+    let lines = array_span(bank@lines);
+    let count = read(bank@line_count);
+    if (count < len(lines)) {
+        store(element(lines, count), line);
+        store(bank@line_count, count + usize(1));
+        true
+    } else {
+        false
+    }
+}
+
+fn lines_left(bank: ref<read,Bank>) -> usize {
+    let size = len(array_span(bank@lines));
+    let count = read(bank@line_count);
+    if (count <= size) { size - count } else { usize(0) }
+}
+
+fn change_balance(bank: ref<write,Bank>, at: usize, change: i64) -> bool {
+    let accounts = array_span(bank@accounts);
+    if (at >= len(accounts)) {
+        return false;
+    } else { };
+    let account = element(accounts, at);
+    let after = match add_money(read(account@balance), change) {
+        None => { return false; },
+        Some(v) => { v },
+    };
+    if (write_line(bank, Line { account: read(account@id), amount: change, balance: after })) {
+        store(account@balance, after);
+        true
+    } else {
+        false
+    }
+}
+
+fn account_at(bank: ref<read,Bank>, at: usize) -> Option<Account> {
+    let accounts = array_span(bank@accounts);
+    if (at < len(accounts)) { Option<Account>::Some(read(element(accounts, at))) } else { Option<Account>::None }
+}
+
+fn move_money(bank: ref<write,Bank>, pair: Pair, amount: i64) -> Option<Reason> {
+    if (amount <= i64(0) || amount > i64(1000000000000)) {
+        return Option<Reason>::Some(Reason::BadAmount);
+    } else { };
+    if (lines_left(bank) < usize(2)) {
+        return Option<Reason>::Some(Reason::BooksFull);
+    } else { };
+    if (!change_balance(bank, pair@from, i64(0) - amount)) {
+        return Option<Reason>::Some(Reason::BooksFull);
+    } else { };
+    if (change_balance(bank, pair@to, amount)) {
+        Option<Reason>::None
+    } else {
+        change_balance(bank, pair@from, amount);
+        Option<Reason>::Some(Reason::BooksFull)
+    }
+}
+
+fn fee_for(account: Account, amount: i64) -> i64 {
+    if (account@kind == u8(1)) {
+        i64(0)
+    } else {
+        if (amount < i64(10000)) {
+            i64(110)
+        } else {
+            if (amount <= i64(1000000000000)) { i64(220) + amount / i64(1000) } else { i64(220) }
+        }
+    }
+}
+
+fn both_accounts(bank: ref<read,Bank>, entry: Entry) -> Result<Pair,Reason> {
+    if (entry@from == entry@to) {
+        return Result<Pair,Reason>::Err(Reason::SameAccount);
+    } else { };
+    match find(bank, entry@from) {
+        None => { Result<Pair,Reason>::Err(Reason::UnknownAccount(entry@from)) },
+        Some(from) => {
+            match find(bank, entry@to) {
+                None => { Result<Pair,Reason>::Err(Reason::UnknownAccount(entry@to)) },
+                Some(to) => { Result<Pair,Reason>::Ok(Pair { from: from, to: to }) },
+            }
+        },
+    }
+}
+
+fn check_funds(account: Account, cost: i64) -> Option<Reason> {
+    if (account@floor > i64(0) || account@floor < i64(-1000000000000)) {
+        return Option<Reason>::Some(Reason::NoMoney(i64(0)));
+    } else { };
+    match add_money(account@balance, i64(0) - account@floor) {
+        None => { Option<Reason>::Some(Reason::NoMoney(i64(0))) },
+        Some(available) => {
+            if (cost > available) { Option<Reason>::Some(Reason::NoMoney(available)) } else { Option<Reason>::None }
+        },
+    }
+}
+
+fn note_sent(bank: ref<write,Bank>, at: usize, amount: i64) -> unit {
+    let accounts = array_span(bank@accounts);
+    if (at < len(accounts)) {
+        let account = element(accounts, at);
+        match add_money(read(account@sent_today), amount) {
+            None => { unit },
+            Some(total) => { store(account@sent_today, total) },
+        }
+    } else { }
+}
+
+fn transfer(bank: ref<write,Bank>, entry: Entry) -> Result<i64,Reason> {
+    let amount = entry@amount;
+    if (amount <= i64(0) || amount > i64(1000000000)) {
+        return Result<i64,Reason>::Err(Reason::BadAmount);
+    } else { };
+    let pair = match both_accounts(bank, entry) {
+        Ok(p) => { p },
+        Err(e) => { return Result<i64,Reason>::Err(e); },
+    };
+    let sender = match account_at(bank, pair@from) {
+        None => { return Result<i64,Reason>::Err(Reason::UnknownAccount(entry@from)); },
+        Some(a) => { a },
+    };
+    match add_money(sender@sent_today, amount) {
+        None => { return Result<i64,Reason>::Err(Reason::OverDailyLimit); },
+        Some(total) => {
+            if (total > daily_limit()) {
+                return Result<i64,Reason>::Err(Reason::OverDailyLimit);
+            } else { };
+        },
+    };
+    let fee = fee_for(sender, amount);
+    if (fee < i64(0) || fee > i64(1000000000)) {
+        return Result<i64,Reason>::Err(Reason::BadAmount);
+    } else { };
+    match check_funds(sender, amount + fee) {
+        Some(e) => { return Result<i64,Reason>::Err(e); },
+        None => { unit },
+    };
+    match move_money(bank, pair, amount) {
+        Some(e) => { return Result<i64,Reason>::Err(e); },
+        None => { unit },
+    };
+    note_sent(bank, pair@from, amount);
+    if (fee > i64(0)) {
+        match move_money(bank, Pair { from: pair@from, to: usize(0) }, fee) {
+            None => { Result<i64,Reason>::Ok(fee) },
+            Some(e) => { Result<i64,Reason>::Ok(i64(0)) },
+        }
+    } else {
+        Result<i64,Reason>::Ok(i64(0))
+    }
+}
+
+fn cash(bank: ref<write,Bank>, entry: Entry) -> Result<i64,Reason> {
+    let at = match find(bank, entry@to) {
+        None => { return Result<i64,Reason>::Err(Reason::UnknownAccount(entry@to)); },
+        Some(i) => { i },
+    };
+    if (at == usize(0)) {
+        return Result<i64,Reason>::Err(Reason::SameAccount);
+    } else { };
+    match move_money(bank, Pair { from: usize(0), to: at }, entry@amount) {
+        None => { Result<i64,Reason>::Ok(i64(0)) },
+        Some(e) => { Result<i64,Reason>::Err(e) },
+    }
+}
+
+fn apply(bank: ref<write,Bank>, entry: Entry) -> Result<i64,Reason> {
+    if (entry@kind == u8(84)) {
+        transfer(bank, entry)
+    } else {
+        if (entry@kind == u8(68)) { cash(bank, entry) } else { Result<i64,Reason>::Err(Reason::BadKind) }
+    }
+}
+
+fn reason_number(reason: Reason) -> u8 {
+    match reason {
+        BadAmount => { u8(1) },
+        UnknownAccount(id) => { u8(2) },
+        SameAccount => { u8(3) },
+        NoMoney(available) => { u8(4) },
+        OverDailyLimit => { u8(5) },
+        BadKind => { u8(6) },
+        BooksFull => { u8(7) },
+    }
+}
+
+fn record(bank: ref<write,Bank>, outcome: Outcome) -> unit {
+    let outcomes = array_span(bank@outcomes);
+    let count = read(bank@outcome_count);
+    if (count < len(outcomes)) {
+        store(element(outcomes, count), outcome);
+        store(bank@outcome_count, count + usize(1))
+    } else { }
+}
+
+fn add_one(n: u32) -> u32 {
+    if (n < u32(4294967295)) { n + u32(1) } else { n }
+}
+
+fn run_entries(bank: ref<write,Bank>, entries: span<read,Entry>) -> Tally {
+    loop (i = usize(0), tally = Tally { accepted: u32(0), refused: u32(0), fees: i64(0) }) {
+        if (i < len(entries)) {
+            match apply(bank, read(element(entries, i))) {
+                Ok(fee) => {
+                    record(bank, Outcome { entry: i, reason: u8(0), fee: fee });
+                    let fees = match add_money(tally@fees, fee) {
+                        None => { tally@fees },
+                        Some(v) => { v },
+                    };
+                    continue(i + usize(1), Tally { accepted: add_one(tally@accepted), refused: tally@refused, fees: fees });
+                },
+                Err(reason) => {
+                    record(bank, Outcome { entry: i, reason: reason_number(reason), fee: i64(0) });
+                    continue(i + usize(1), Tally { accepted: tally@accepted, refused: add_one(tally@refused), fees: tally@fees });
+                },
+            }
+        } else {
+            break tally;
+        }
+    }
+}
+
+fn interest_on(account: Account) -> i64 {
+    let balance = account@balance;
+    if (balance >= i64(-1000000000000) && balance <= i64(1000000000000)) {
+        if (balance >= i64(0)) { balance * i64(2) / i64(10000) } else { balance * i64(14) / i64(10000) }
+    } else {
+        i64(0)
+    }
+}
+
+fn pay_interest(bank: ref<write,Bank>) -> i64 {
+    let count = read(bank@count);
+    loop (i = usize(1), paid = i64(0)) {
+        if (i >= count) {
+            break paid;
+        } else { };
+        let interest = match account_at(bank, i) {
+            None => { break paid; },
+            Some(account) => { interest_on(account) },
+        };
+        let moved = if (interest > i64(0)) {
+            move_money(bank, Pair { from: usize(0), to: i }, interest)
+        } else {
+            if (interest < i64(0) && interest > i64(-1000000000000)) {
+                move_money(bank, Pair { from: i, to: usize(0) }, i64(0) - interest)
+            } else {
+                Option<Reason>::Some(Reason::BadAmount)
+            }
+        };
+        let after = match moved {
+            Some(e) => { paid },
+            None => {
+                match add_money(paid, interest) {
+                    None => { paid },
+                    Some(v) => { v },
+                }
+            },
+        };
+        continue(i + usize(1), after);
+    }
+}
+
+fn start_next_day(bank: ref<write,Bank>) -> unit {
+    let accounts = array_span(bank@accounts);
+    loop (i = usize(0)) {
+        if (i < len(accounts)) {
+            let account = element(accounts, i);
+            store(account@sent_today, i64(0));
+            continue(i + usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn sum_of_balances(bank: ref<read,Bank>) -> Option<i64> {
+    let accounts = array_span(bank@accounts);
+    loop (i = usize(0), sum = i64(0)) {
+        if (i < len(accounts)) {
+            let account = element(accounts, i);
+            match add_money(sum, read(account@balance)) {
+                None => { break Option<i64>::None; },
+                Some(v) => { continue(i + usize(1), v); },
+            }
+        } else {
+            break Option<i64>::Some(sum);
+        }
+    }
+}
+
+fn lines_agree(bank: ref<read,Bank>, id: u32, balance: i64) -> bool {
+    let lines = array_span(bank@lines);
+    let count = read(bank@line_count);
+    let last = loop (i = usize(0), running = i64(0)) {
+        if (i < count && i < len(lines)) {
+            let line = read(element(lines, i));
+            if (line@account != id) {
+                continue(i + usize(1), running);
+            } else { };
+            match add_money(running, line@amount) {
+                None => { return false; },
+                Some(v) => {
+                    if (v == line@balance) { continue(i + usize(1), v); } else { return false; }
+                },
+            }
+        } else {
+            break running;
+        }
+    };
+    last == balance
+}
+
+fn all_lines_agree(bank: ref<read,Bank>) -> bool {
+    let count = read(bank@count);
+    loop (i = usize(0)) {
+        if (i >= count) {
+            break true;
+        } else { };
+        match account_at(bank, i) {
+            None => { break false; },
+            Some(account) => {
+                if (lines_agree(bank, account@id, account@balance)) { continue(i + usize(1)); } else { break false; }
+            },
+        }
+    }
+}
+
+fn balance_of(bank: ref<read,Bank>, id: u32) -> i64 {
+    match find(bank, id) {
+        None => { i64(-1) },
+        Some(at) => {
+            match account_at(bank, at) {
+                None => { i64(-1) },
+                Some(account) => { account@balance },
+            }
+        },
+    }
+}
+
+fn reason_of(bank: ref<read,Bank>, entry: usize) -> u8 {
+    let outcomes = array_span(bank@outcomes);
+    let count = read(bank@outcome_count);
+    if (entry < count && entry < len(outcomes)) {
+        let outcome = element(outcomes, entry);
+        read(outcome@reason)
+    } else {
+        u8(255)
+    }
+}
+
+fn open_bank(accounts: usize, entries: usize, lines: usize) -> Option<Bank> {
+    let account_table = match try_heap_array<Account>(accounts) {
+        None => { return Option<Bank>::None; },
+        Some(b) => { b },
+    };
+    let outcome_table = match try_heap_array<Outcome>(entries) {
+        None => {
+            release_heap(account_table);
+            return Option<Bank>::None;
+        },
+        Some(b) => { b },
+    };
+    match try_heap_array<Line>(lines) {
+        None => {
+            release_heap(account_table);
+            release_heap(outcome_table);
+            Option<Bank>::None
+        },
+        Some(line_table) => {
+            Option<Bank>::Some(Bank {
+                accounts: account_table,
+                count: usize(0),
+                outcomes: outcome_table,
+                outcome_count: usize(0),
+                lines: line_table,
+                line_count: usize(0),
+            })
+        },
+    }
+}
+
+fn close_bank(bank: Bank) -> unit {
+    let Bank { accounts, count, outcomes, outcome_count, lines, line_count } = bank;
+    release_heap(lines);
+    release_heap(outcomes);
+    release_heap(accounts)
+}
+
+fn main() -> unit {
+    let entries = Array<Entry,11>{
+        Entry { kind: u8(68), from: u32(0), to: u32(101), amount: i64(300000) },
+        Entry { kind: u8(68), from: u32(0), to: u32(102), amount: i64(50000) },
+        Entry { kind: u8(84), from: u32(101), to: u32(102), amount: i64(9000) },
+        Entry { kind: u8(84), from: u32(102), to: u32(103), amount: i64(40000) },
+        Entry { kind: u8(84), from: u32(103), to: u32(101), amount: i64(60000) },
+        Entry { kind: u8(84), from: u32(103), to: u32(101), amount: i64(1) },
+        Entry { kind: u8(84), from: u32(101), to: u32(999), amount: i64(500) },
+        Entry { kind: u8(84), from: u32(101), to: u32(101), amount: i64(500) },
+        Entry { kind: u8(84), from: u32(102), to: u32(101), amount: i64(-5) },
+        Entry { kind: u8(84), from: u32(101), to: u32(102), amount: i64(499000) },
+        Entry { kind: u8(88), from: u32(101), to: u32(102), amount: i64(100) }
+    };
+    match open_bank(usize(4), usize(20), usize(60)) {
+        None => { unit },
+        Some(bank) => {
+            let opened = loan_write(bank) { |w|
+                open_account(w, u32(1), u8(1), i64(-1000000000000))
+                    && open_account(w, u32(101), u8(2), i64(0))
+                    && open_account(w, u32(102), u8(2), i64(0))
+                    && open_account(w, u32(103), u8(1), i64(-20000))
+            };
+            let twice = loan_write(bank) { |w| open_account(w, u32(102), u8(1), i64(0)) };
+            let tally = loan_write(bank) { |w| loan_read(entries) { |e| run_entries(w, array_span(e)) } };
+            let short = loan_read(bank) { |r| reason_of(r, usize(5)) };
+            let unknown = loan_read(bank) { |r| reason_of(r, usize(6)) };
+            let same = loan_read(bank) { |r| reason_of(r, usize(7)) };
+            let negative = loan_read(bank) { |r| reason_of(r, usize(8)) };
+            let limit = loan_read(bank) { |r| reason_of(r, usize(9)) };
+            let kind = loan_read(bank) { |r| reason_of(r, usize(10)) };
+            let before = loan_read(bank) { |r| balance_of(r, u32(101)) };
+            let interest = loan_write(bank) { |w| pay_interest(w) };
+            loan_write(bank) { |w| start_next_day(w) };
+            let first = loan_read(bank) { |r| balance_of(r, u32(101)) };
+            let second = loan_read(bank) { |r| balance_of(r, u32(102)) };
+            let third = loan_read(bank) { |r| balance_of(r, u32(103)) };
+            let own = loan_read(bank) { |r| balance_of(r, u32(1)) };
+            let sum = loan_read(bank) { |r| sum_of_balances(r) };
+            let agree = loan_read(bank) { |r| all_lines_agree(r) };
+            close_bank(bank);
+            assert(opened);
+            assert(!twice);
+            assert(tally@accepted == u32(5));
+            assert(tally@refused == u32(6));
+            assert(tally@fees == i64(370));
+            assert(short == u8(4));
+            assert(unknown == u8(2));
+            assert(same == u8(3));
+            assert(negative == u8(1));
+            assert(limit == u8(5));
+            assert(kind == u8(6));
+            assert(before == i64(350890));
+            assert(interest == i64(45));
+            assert(first == i64(350960));
+            assert(second == i64(18743));
+            assert(third == i64(-20028));
+            assert(own == i64(-349675));
+            match sum {
+                None => { assert(false) },
+                Some(v) => { assert(v == i64(0)) },
+            };
+            assert(agree);
+        },
+    }
+}

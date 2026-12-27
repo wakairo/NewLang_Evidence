@@ -1,0 +1,90 @@
+struct Sale { item: u8, change: u32 }
+sum State { Idle, Holding(u32), Sold(Sale), }
+sum Event { Coin(u32), Choose(u8), Cancel, }
+struct Totals { sold: u32, returned: u32 }
+
+fn price(item: u8) -> Option<u32> {
+    if (item == u8(1)) {
+        Option<u32>::Some(u32(120))
+    } else {
+        if (item == u8(2)) { Option<u32>::Some(u32(150)) } else { Option<u32>::None }
+    }
+}
+
+fn insert_coin(held: u32, coin: u32) -> State {
+    let accepted = coin == u32(10) || coin == u32(50) || coin == u32(100) || coin == u32(500);
+    if (accepted && held <= u32(2000)) {
+        State::Holding(held + coin)
+    } else {
+        if (held == u32(0)) { State::Idle } else { State::Holding(held) }
+    }
+}
+
+fn step(state: State, event: Event) -> State {
+    let held = match state {
+        Idle => { u32(0) },
+        Holding(amount) => { amount },
+        Sold(sale) => { u32(0) },
+    };
+    match event {
+        Coin(coin) => { insert_coin(held, coin) },
+        Choose(item) => {
+            match price(item) {
+                None => { state },
+                Some(cost) => {
+                    if (cost <= held) {
+                        State::Sold(Sale { item: item, change: held - cost })
+                    } else {
+                        state
+                    }
+                },
+            }
+        },
+        Cancel => { State::Idle },
+    }
+}
+
+fn add_capped(a: u32, b: u32) -> u32 {
+    if (b <= u32(4294967295) - a) { a + b } else { u32(4294967295) }
+}
+
+fn run(events: Array<Event,9>) -> Totals {
+    loan_read(events) { |r|
+        let all = array_span(r);
+        loop (i = usize(0), state = State::Idle, totals = Totals { sold: u32(0), returned: u32(0) }) {
+            if (i < len(all)) {
+                let next = step(state, read(element(all, i)));
+                match next {
+                    Idle => { continue(i + usize(1), next, totals); },
+                    Holding(amount) => { continue(i + usize(1), next, totals); },
+                    Sold(sale) => {
+                        let after = Totals {
+                            sold: add_capped(totals@sold, u32(1)),
+                            returned: add_capped(totals@returned, sale@change),
+                        };
+                        continue(i + usize(1), State::Idle, after);
+                    },
+                }
+            } else {
+                break totals;
+            }
+        }
+    }
+}
+
+fn main() -> unit {
+    let events = Array<Event,9>{
+        Event::Coin(u32(100)),
+        Event::Choose(u8(1)),
+        Event::Coin(u32(50)),
+        Event::Choose(u8(1)),
+        Event::Coin(u32(500)),
+        Event::Coin(u32(7)),
+        Event::Choose(u8(2)),
+        Event::Coin(u32(10)),
+        Event::Cancel
+    };
+    let totals = run(events);
+    assert(totals@sold == u32(2));
+    assert(totals@returned == u32(380));
+}

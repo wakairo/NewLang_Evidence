@@ -1,0 +1,127 @@
+struct Job { priority: u32, id: u32 }
+struct Queue { jobs: HeapArray<Job>, used: usize }
+
+fn sift_up(jobs: span<write,Job>, start: usize) -> unit {
+    loop (at = start) {
+        if (at > usize(0) && at < len(jobs)) {
+            let parent = { at - usize(1) } / usize(2);
+            let mine = read(element(jobs, at));
+            let above = read(element(jobs, parent));
+            if (mine@priority > above@priority) {
+                swap(element(jobs, at), element(jobs, parent));
+                continue(parent);
+            } else {
+                break unit;
+            }
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn larger_child(jobs: span<read,Job>, at: usize) -> Option<usize> {
+    if (at >= len(jobs) / usize(2)) {
+        return Option<usize>::None;
+    } else { };
+    let left = at * usize(2) + usize(1);
+    let right = left + usize(1);
+    if (right < len(jobs)) {
+        let a = read(element(jobs, left));
+        let b = read(element(jobs, right));
+        if (b@priority > a@priority) { Option<usize>::Some(right) } else { Option<usize>::Some(left) }
+    } else {
+        Option<usize>::Some(left)
+    }
+}
+
+fn sift_down(jobs: span<write,Job>) -> unit {
+    loop (at = usize(0)) {
+        match larger_child(jobs, at) {
+            None => { break unit; },
+            Some(child) => {
+                if (at < len(jobs) && child < len(jobs)) {
+                    let mine = read(element(jobs, at));
+                    let below = read(element(jobs, child));
+                    if (below@priority > mine@priority) {
+                        swap(element(jobs, at), element(jobs, child));
+                        continue(child);
+                    } else {
+                        break unit;
+                    }
+                } else {
+                    break unit;
+                }
+            },
+        }
+    }
+}
+
+fn push(q: ref<write,Queue>, job: Job) -> bool {
+    let jobs = array_span(q@jobs);
+    let used = read(q@used);
+    if (used < len(jobs)) {
+        store(element(jobs, used), job);
+        store(q@used, used + usize(1));
+        sift_up(jobs, used);
+        true
+    } else {
+        false
+    }
+}
+
+fn pop(q: ref<write,Queue>) -> Option<Job> {
+    let jobs = array_span(q@jobs);
+    let used = read(q@used);
+    if (used > len(jobs)) {
+        return Option<Job>::None;
+    } else { };
+    let last = used - usize(1);
+    let top = read(element(jobs, usize(0)));
+    store(element(jobs, usize(0)), read(element(jobs, last)));
+    store(q@used, last);
+    sift_down(subspan(jobs, usize(0), last));
+    Option<Job>::Some(top)
+}
+
+fn next_id(q: ref<write,Queue>) -> u32 {
+    match pop(q) {
+        None => { u32(0) },
+        Some(job) => { job@id },
+    }
+}
+
+fn close(q: Queue) -> unit {
+    let Queue { jobs, used } = q;
+    release_heap(jobs)
+}
+
+fn main() -> unit {
+    match try_heap_array<Job>(usize(5)) {
+        None => { unit },
+        Some(room) => {
+            let q = Queue { jobs: room, used: usize(0) };
+            let last_push = loan_write(q) { |w|
+                push(w, Job { priority: u32(3), id: u32(101) });
+                push(w, Job { priority: u32(9), id: u32(102) });
+                push(w, Job { priority: u32(1), id: u32(103) });
+                push(w, Job { priority: u32(7), id: u32(104) });
+                push(w, Job { priority: u32(8), id: u32(105) });
+                push(w, Job { priority: u32(5), id: u32(106) })
+            };
+            let a = loan_write(q) { |w| next_id(w) };
+            let b = loan_write(q) { |w| next_id(w) };
+            let c = loan_write(q) { |w| next_id(w) };
+            let d = loan_write(q) { |w| next_id(w) };
+            let e = loan_write(q) { |w| next_id(w) };
+            let f = loan_write(q) { |w| next_id(w) };
+            close(q);
+            assert(!last_push);
+            assert(a == u32(102));
+            assert(b == u32(105));
+            assert(c == u32(104));
+            assert(d == u32(101));
+            assert(e == u32(103));
+            assert(f == u32(0));
+        },
+    }
+}

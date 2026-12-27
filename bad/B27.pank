@@ -1,0 +1,101 @@
+struct Numbers { data: HeapArray<i32>, used: usize }
+
+fn grow(v: ref<write,Numbers>) -> bool {
+    let size = len(array_span(v@data));
+    if (size > usize(1000000)) {
+        return false;
+    } else { };
+    match try_heap_array<i32>(size * usize(2) + usize(1)) {
+        None => { false },
+        Some(bigger) => {
+            loan_write(bigger) { |w|
+                let from = array_span(v@data);
+                copy_elements(subspan(array_span(w), usize(0), len(from)), from);
+            };
+            release_heap(replace(v@data, bigger));
+            true
+        },
+    }
+}
+
+fn push(v: ref<write,Numbers>, x: i32) -> bool {
+    let used = read(v@used);
+    let data = array_span(v@data);
+    if (used == len(data)) {
+        if (!grow(v)) {
+            return false;
+        } else { };
+    } else { };
+    if (used <= len(data)) {
+        store(element(data, used), x);
+        store(v@used, used + usize(1));
+        true
+    } else {
+        false
+    }
+}
+
+fn pop(v: ref<write,Numbers>) -> Option<i32> {
+    let data = array_span(v@data);
+    let used = read(v@used);
+    if (used > usize(0) && used <= len(data)) {
+        store(v@used, used - usize(1));
+        Option<i32>::Some(read(element(data, used - usize(1))))
+    } else {
+        Option<i32>::None
+    }
+}
+
+fn sum(v: ref<read,Numbers>) -> i64 {
+    let data = array_span(v@data);
+    let used = read(v@used);
+    loop (i = usize(0), total = i64(0)) {
+        if (i < used && i < len(data) && i < usize(1000000000)) {
+            let x = i64(read(element(data, i)));
+            if (total > i64(4000000000000000000) || total < i64(-4000000000000000000)) {
+                break total;
+            } else { };
+            continue(i + usize(1), total + x);
+        } else {
+            break total;
+        }
+    }
+}
+
+fn push_odds(v: ref<write,Numbers>, count: i32) -> i32 {
+    loop (i = i32(0)) {
+        if (i < count && i < i32(1000000)) {
+            if (push(v, i * i32(2) + i32(1))) { continue(i + i32(1)); } else { break i; }
+        } else {
+            break i;
+        }
+    }
+}
+
+fn end_numbers(v: Numbers) -> unit {
+    let Numbers { data, used } = v;
+    release_heap(data)
+}
+
+fn main() -> unit {
+    match try_heap_array<i32>(usize(0)) {
+        None => { unit },
+        Some(data) => {
+            let v = Numbers { data: data, used: usize(0) };
+            let pushed = loan_write(v) { |w| push_odds(w, i32(20)) };
+            let total = loan_read(v) { |r| sum(r) };
+            let last = loan_write(v) { |w|
+                match pop(w) {
+                    None => { i32(-1) },
+                    Some(x) => { x },
+                }
+            };
+            let after = loan_read(v) { |r| sum(r) };
+            end_numbers(v);
+            assert(pushed == i32(20));
+            assert(total == i64(400));
+            assert(last == i32(39));
+            assert(after == i64(361));
+        },
+    }
+}

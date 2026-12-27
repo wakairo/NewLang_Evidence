@@ -1,0 +1,468 @@
+struct Field { size: usize, next: usize, last: bool, good: bool }
+struct Row { region: usize, month: u32, quantity: u32, amount: u64 }
+struct Group { region: usize, month: u32, quantity: u64, amount: u64 }
+struct Loaded { rows: u32, rejected: u32 }
+
+struct Report {
+    groups: HeapArray<Group>,
+    group_count: usize,
+    names: HeapArray<u8>,
+    sizes: HeapArray<usize>,
+    region_count: usize,
+}
+
+sum RowError { BadQuote, WrongColumns, BadDate, BadNumber, TooManyRegions, }
+
+fn put(out: span<write,u8>, at: usize, c: u8) -> usize {
+    if (at < len(out)) {
+        store(element(out, at), c);
+        at + usize(1)
+    } else {
+        at
+    }
+}
+
+fn finish_field(text: span<read,u8>, at: usize, size: usize) -> Field {
+    if (at >= len(text)) {
+        return Field { size: size, next: len(text), last: true, good: true };
+    } else { };
+    let c = read(element(text, at));
+    if (c == u8(44)) {
+        Field { size: size, next: at + usize(1), last: false, good: true }
+    } else {
+        if (c == u8(10)) {
+            Field { size: size, next: at + usize(1), last: true, good: true }
+        } else {
+            Field { size: size, next: at, last: false, good: false }
+        }
+    }
+}
+
+fn quoted_field(text: span<read,u8>, start: usize, out: span<write,u8>) -> Field {
+    loop (i = start, size = usize(0)) {
+        if (i >= len(text)) {
+            break Field { size: size, next: len(text), last: true, good: false };
+        } else { };
+        let c = read(element(text, i));
+        if (c != u8(34)) {
+            continue(i + usize(1), put(out, size, c));
+        } else { };
+        let after = i + usize(1);
+        if (after < len(text)) {
+            if (read(element(text, after)) == u8(34)) {
+                continue(after + usize(1), put(out, size, u8(34)));
+            } else { };
+        } else { };
+        break finish_field(text, after, size);
+    }
+}
+
+fn plain_field(text: span<read,u8>, start: usize, out: span<write,u8>) -> Field {
+    loop (i = start, size = usize(0)) {
+        if (i >= len(text)) {
+            break finish_field(text, i, size);
+        } else { };
+        let c = read(element(text, i));
+        if (c == u8(44) || c == u8(10)) {
+            break finish_field(text, i, size);
+        } else {
+            continue(i + usize(1), put(out, size, c));
+        }
+    }
+}
+
+fn read_field(text: span<read,u8>, start: usize, out: span<write,u8>) -> Field {
+    if (start < len(text)) {
+        if (read(element(text, start)) == u8(34)) {
+            return quoted_field(text, start + usize(1), out);
+        } else { };
+    } else { };
+    plain_field(text, start, out)
+}
+
+fn skip_line(text: span<read,u8>, start: usize) -> usize {
+    loop (i = start) {
+        if (i < len(text)) {
+            if (read(element(text, i)) == u8(10)) { break i + usize(1); } else { continue(i + usize(1)); }
+        } else {
+            break len(text);
+        }
+    }
+}
+
+fn number(digits: span<read,u8>) -> Option<u32> {
+    if (len(digits) == usize(0) || len(digits) > usize(9)) {
+        return Option<u32>::None;
+    } else { };
+    loop (i = usize(0), value = u32(0)) {
+        if (i < len(digits)) {
+            let c = read(element(digits, i));
+            if (c < u8(48) || c > u8(57) || value > u32(99999999)) {
+                break Option<u32>::None;
+            } else { };
+            continue(i + usize(1), value * u32(10) + u32(c - u8(48)));
+        } else {
+            break Option<u32>::Some(value);
+        }
+    }
+}
+
+fn month_of(date: span<read,u8>) -> Option<u32> {
+    if (len(date) != usize(10)) {
+        return Option<u32>::None;
+    } else { };
+    if (read(element(date, usize(4))) != u8(45) || read(element(date, usize(7))) != u8(45)) {
+        return Option<u32>::None;
+    } else { };
+    let year = match number(subspan(date, usize(0), usize(4))) {
+        None => { return Option<u32>::None; },
+        Some(v) => { v },
+    };
+    let month = match number(subspan(date, usize(5), usize(2))) {
+        None => { return Option<u32>::None; },
+        Some(v) => { v },
+    };
+    let day = match number(subspan(date, usize(8), usize(2))) {
+        None => { return Option<u32>::None; },
+        Some(v) => { v },
+    };
+    if (year <= u32(9999) && month >= u32(1) && month <= u32(12) && day >= u32(1) && day <= u32(31)) {
+        Option<u32>::Some(year * u32(100) + month)
+    } else {
+        Option<u32>::None
+    }
+}
+
+fn equal(a: span<read,u8>, b: span<read,u8>) -> bool {
+    if (len(a) != len(b)) {
+        return false;
+    } else { };
+    loop (i = usize(0)) {
+        if (i < len(a)) {
+            if (read(element(a, i)) == read(element(b, i))) { continue(i + usize(1)); } else { break false; }
+        } else {
+            break true;
+        }
+    }
+}
+
+fn region_is(report: ref<read,Report>, region: usize, name: span<read,u8>) -> bool {
+    let names = array_span(report@names);
+    let sizes = array_span(report@sizes);
+    if (region >= len(sizes) || region >= len(names) / usize(16)) {
+        return false;
+    } else { };
+    let size = read(element(sizes, region));
+    if (size <= usize(16)) {
+        equal(subspan(names, region * usize(16), size), name)
+    } else {
+        false
+    }
+}
+
+fn region_number(report: ref<write,Report>, name: span<read,u8>) -> Option<usize> {
+    let count = read(report@region_count);
+    let found = loop (i = usize(0)) {
+        if (i < count) {
+            if (region_is(report, i, name)) { break Option<usize>::Some(i); } else { continue(i + usize(1)); }
+        } else {
+            break Option<usize>::None;
+        }
+    };
+    match found {
+        Some(i) => { return Option<usize>::Some(i); },
+        None => { unit },
+    };
+    let names = array_span(report@names);
+    let sizes = array_span(report@sizes);
+    if (count < len(sizes) && count < len(names) / usize(16) && len(name) <= usize(16) && len(name) > usize(0)) {
+        copy_elements(subspan(names, count * usize(16), len(name)), name);
+        store(element(sizes, count), len(name));
+        store(report@region_count, count + usize(1));
+        Option<usize>::Some(count)
+    } else {
+        Option<usize>::None
+    }
+}
+
+fn number_in(buffer: span<read,u8>, field: Field) -> Option<u32> {
+    if (field@size <= len(buffer)) { number(subspan(buffer, usize(0), field@size)) } else { Option<u32>::None }
+}
+
+fn month_in(buffer: span<read,u8>, field: Field) -> Option<u32> {
+    if (field@size <= len(buffer)) { month_of(subspan(buffer, usize(0), field@size)) } else { Option<u32>::None }
+}
+
+fn region_in(report: ref<write,Report>, buffer: span<read,u8>, field: Field) -> Option<usize> {
+    if (field@size <= len(buffer)) {
+        region_number(report, subspan(buffer, usize(0), field@size))
+    } else {
+        Option<usize>::None
+    }
+}
+
+fn read_row(report: ref<write,Report>, text: span<read,u8>, start: usize) -> Result<Row,RowError> {
+    let buffer = Array<u8,40>{u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0)};
+    let date = loan_write(buffer) { |w| read_field(text, start, array_span(w)) };
+    if (!date@good) {
+        return Result<Row,RowError>::Err(RowError::BadQuote);
+    } else { };
+    let month = match loan_read(buffer) { |r| month_in(array_span(r), date) } {
+        None => { return Result<Row,RowError>::Err(RowError::BadDate); },
+        Some(m) => { m },
+    };
+    if (date@last) {
+        return Result<Row,RowError>::Err(RowError::WrongColumns);
+    } else { };
+
+    let area = loan_write(buffer) { |w| read_field(text, date@next, array_span(w)) };
+    if (!area@good) {
+        return Result<Row,RowError>::Err(RowError::BadQuote);
+    } else { };
+    if (area@last) {
+        return Result<Row,RowError>::Err(RowError::WrongColumns);
+    } else { };
+    let area_name = buffer;
+
+    let amount = loan_write(buffer) { |w| read_field(text, area@next, array_span(w)) };
+    if (!amount@good || amount@last) {
+        return Result<Row,RowError>::Err(RowError::WrongColumns);
+    } else { };
+    let quantity = match loan_read(buffer) { |r| number_in(array_span(r), amount) } {
+        None => { return Result<Row,RowError>::Err(RowError::BadNumber); },
+        Some(v) => { v },
+    };
+
+    let cost = loan_write(buffer) { |w| read_field(text, amount@next, array_span(w)) };
+    if (!cost@good || !cost@last) {
+        return Result<Row,RowError>::Err(RowError::WrongColumns);
+    } else { };
+    let price = match loan_read(buffer) { |r| number_in(array_span(r), cost) } {
+        None => { return Result<Row,RowError>::Err(RowError::BadNumber); },
+        Some(v) => { v },
+    };
+
+    match loan_read(area_name) { |r| region_in(report, array_span(r), area) } {
+        None => { Result<Row,RowError>::Err(RowError::TooManyRegions) },
+        Some(region) => {
+            Result<Row,RowError>::Ok(Row {
+                region: region,
+                month: month,
+                quantity: quantity,
+                amount: u64(quantity) * u64(price),
+            })
+        },
+    }
+}
+
+fn add_capped(a: u64, b: u64) -> u64 {
+    if (b <= u64(18446744073709551615) - a) { a + b } else { u64(18446744073709551615) }
+}
+
+fn add_row(report: ref<write,Report>, row: Row) -> bool {
+    let groups = array_span(report@groups);
+    let count = read(report@group_count);
+    loop (i = usize(0)) {
+        if (i < count && i < len(groups)) {
+            let group = read(element(groups, i));
+            if (group@region == row@region && group@month == row@month) {
+                store(element(groups, i), Group {
+                    region: group@region,
+                    month: group@month,
+                    quantity: add_capped(group@quantity, u64(row@quantity)),
+                    amount: add_capped(group@amount, row@amount),
+                });
+                break true;
+            } else {
+                continue(i + usize(1));
+            }
+        } else {
+            if (i < len(groups)) {
+                store(element(groups, i), Group {
+                    region: row@region,
+                    month: row@month,
+                    quantity: u64(row@quantity),
+                    amount: row@amount,
+                });
+                store(report@group_count, i + usize(1));
+                break true;
+            } else {
+                break false;
+            }
+        }
+    }
+}
+
+fn add_one(n: u32) -> u32 {
+    if (n < u32(4294967295)) { n + u32(1) } else { n }
+}
+
+fn load(report: ref<write,Report>, text: span<read,u8>) -> Loaded {
+    loop (at = skip_line(text, usize(0)), done = Loaded { rows: u32(0), rejected: u32(0) }) {
+        if (at >= len(text)) {
+            break done;
+        } else { };
+        let next = skip_line(text, at);
+        if (next <= at || next > len(text)) {
+            break done;
+        } else { };
+        let kept = match read_row(report, subspan(text, at, next - at), usize(0)) {
+            Ok(row) => { add_row(report, row) },
+            Err(e) => { false },
+        };
+        if (kept) {
+            continue(next, Loaded { rows: add_one(done@rows), rejected: done@rejected });
+        } else {
+            continue(next, Loaded { rows: done@rows, rejected: add_one(done@rejected) });
+        }
+    }
+}
+
+fn comes_first(a: Group, b: Group) -> bool {
+    if (a@amount == b@amount) {
+        if (a@month == b@month) { a@region < b@region } else { a@month < b@month }
+    } else {
+        a@amount > b@amount
+    }
+}
+
+fn sort_groups(groups: span<write,Group>) -> unit {
+    loop (i = usize(1)) {
+        if (i < len(groups)) {
+            settle(subspan(groups, usize(0), i + usize(1)));
+            continue(i + usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn settle(groups: span<write,Group>) -> unit {
+    loop (left = len(groups)) {
+        if (left < usize(2)) {
+            break unit;
+        } else { };
+        let here = element(groups, left - usize(1));
+        let before = element(groups, left - usize(2));
+        if (comes_first(read(here), read(before))) {
+            swap(here, before);
+            continue(left - usize(1));
+        } else {
+            break unit;
+        }
+    }
+}
+
+fn put_number(out: span<write,u8>, at: usize, value: u64) -> usize {
+    let next = if (value >= u64(10)) { put_number(out, at, value / u64(10)) } else { at };
+    put(out, next, u8(48) + u8(value % u64(10)))
+}
+
+fn put_region(out: span<write,u8>, start: usize, name: span<read,u8>) -> usize {
+    let opened = put(out, start, u8(34));
+    let end = loop (i = usize(0), at = opened) {
+        if (i < len(name)) {
+            let c = read(element(name, i));
+            if (c == u8(34)) {
+                continue(i + usize(1), put(out, put(out, at, c), c));
+            } else {
+                continue(i + usize(1), put(out, at, c));
+            }
+        } else {
+            break at;
+        }
+    };
+    put(out, end, u8(34))
+}
+
+fn write_group(out: span<write,u8>, start: usize, report: ref<read,Report>, group: Group) -> usize {
+    let names = array_span(report@names);
+    let sizes = array_span(report@sizes);
+    let region = group@region;
+    if (region >= len(sizes) || region >= len(names) / usize(16)) {
+        return start;
+    } else { };
+    let size = read(element(sizes, region));
+    if (size > usize(16)) {
+        return start;
+    } else { };
+    let named = put_region(out, start, subspan(names, region * usize(16), size));
+    let dated = put_number(out, put(out, named, u8(44)), u64(group@month));
+    let counted = put_number(out, put(out, dated, u8(44)), group@quantity);
+    let valued = put_number(out, put(out, counted, u8(44)), group@amount);
+    put(out, valued, u8(10))
+}
+
+fn write_groups(out: span<write,u8>, report: ref<read,Report>) -> usize {
+    let groups = array_span(report@groups);
+    let count = read(report@group_count);
+    loop (i = usize(0), at = usize(0)) {
+        if (i < count && i < len(groups)) {
+            continue(i + usize(1), write_group(out, at, report, read(element(groups, i))));
+        } else {
+            break at;
+        }
+    }
+}
+
+fn open_report(groups: usize, regions: usize) -> Option<Report> {
+    if (regions > usize(1000)) {
+        return Option<Report>::None;
+    } else { };
+    match try_heap_array<Group>(groups) {
+        None => { Option<Report>::None },
+        Some(group_table) => {
+            match try_heap_array<u8>(regions * usize(16)) {
+                None => {
+                    Option<Report>::None
+                },
+                Some(names) => {
+                    match try_heap_array<usize>(regions) {
+                        None => {
+                            release_heap(names);
+                            release_heap(group_table);
+                            Option<Report>::None
+                        },
+                        Some(sizes) => {
+                            Option<Report>::Some(Report {
+                                groups: group_table,
+                                group_count: usize(0),
+                                names: names,
+                                sizes: sizes,
+                                region_count: usize(0),
+                            })
+                        },
+                    }
+                },
+            }
+        },
+    }
+}
+
+fn close_report(report: Report) -> unit {
+    let Report { groups, group_count, names, sizes, region_count } = report;
+    release_heap(groups);
+    release_heap(names);
+    release_heap(sizes)
+}
+
+export(c) fn summarize_sales(nonnull csv: span<read,u8>, nonnull out: span<write,u8>, nonnull written: ref<write,usize>, nonnull rejected: ref<write,u32>) -> bool {
+    store(written, usize(0));
+    store(rejected, u32(0));
+    match open_report(usize(50), usize(8)) {
+        None => { false },
+        Some(report) => {
+            let loaded = loan_write(report) { |w| load(w, csv) };
+            loan_write(report) { |w|
+                let groups = array_span(w@groups);
+                let count = read(w@group_count);
+                if (count <= len(groups)) { sort_groups(subspan(groups, usize(0), count)) } else { }
+            };
+            let size = loan_read(report) { |r| write_groups(out, r) };
+            close_report(report);
+            store(written, size);
+            store(rejected, loaded@rejected);
+            size < len(out)
+        },
+    }
+}
