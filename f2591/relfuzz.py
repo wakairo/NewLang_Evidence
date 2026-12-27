@@ -44,7 +44,7 @@ def names(t,s):
         if len(t)==2 and t[0]=='v': s.add(t[1])
         for z in t: names(z,s)
 def mutate(R,P):
-    out=[]; nodes(P,out); t=R.choice(out); o=t[0] if isinstance(t[0],str) else None; s=set(); names(P,s); s=sorted(s)
+    out=[]; nodes(P,out); t=R.choice(out); o=t[0] if isinstance(t[0],str) else None; s=set(); names(P,s); s=sorted(s) or ['n']
     def put(v): t[:]=copy.deepcopy(v)
     if o in('<','<='): put(R.choice([['<=' if o=='<' else '<',t[1],t[2]],[o,t[2],t[1]],[o,t[1],B('+',t[2],one)],[o,B('+',t[1],one),t[2]],['!=',t[1],t[2]]]))
     elif o in('==','!='): put(R.choice([['!=' if o=='==' else '==',t[1],t[2]],['<',t[1],t[2]],['<=',t[1],t[2]]]))
