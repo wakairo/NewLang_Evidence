@@ -1,0 +1,14 @@
+# Pankらしい書き方の検討（#2572、第17回）
+
+コンパイラは main `a5341244`。既にある `full-move/pico/` の道具と試験を使う。
+
+| 場所 | 中身 |
+| --- | --- |
+| `guide/` | AIの試験（#2568）へ渡す短い手引き `GUIDE.md`。**固定した版は commit e384a0df。** 例と診断の照合は `check.py` |
+| `doc/check.py` | 文書 `docs/Pankish_Style.md`（NewLang_Compiler）の例と、載せた誤りの照合 |
+| `pico/` | picohttpparserの解析を「切って、部分を渡す」形にした `p3.nl`。`run.sh` は上流の試験と元のCとの比較、`count.py` は組の数と、働かない早い `return`、`speed.sh` は速さ |
+| `cursor/` | オーナーの助言（2026-12-27）の「先頭、範囲、その中の位置」を持つ `struct` と関数群。`a.nl` 入力は隣、`b.nl` Cの `struct`、`c.nl` 入力を持つ、`d.nl` 切って渡す。`wrong/` は誤りの例、答えは `wrong.txt` |
+| `two/` | 入力を2つ使う仕事を3つの形で。`swap.py` は取り違えを1つずつ入れる |
+
+- `pico/run.sh`：gcc 14 は `-O3` と ASan・UBSan、Clang は `-O3` で、上流の7つと、解析682,048回、復号約75万回が一致した。**Clang の ASan はこの環境に部品が無く、流していない。**
+- 見つけた実装の漏れ：`Option<u8>::Some(u8(c))`（`c` は `i32` か `u32`、範囲は確かめ済み）は CHECK を通り、Cの生成で `V1-BACKEND-UNSUPPORTED` になる。`let y = u8(c);` と先に名前を付ければ通る。
