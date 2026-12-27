@@ -29,6 +29,8 @@ def arms(n):        # one function with more and more branches, each on the valu
     return t+f'    x{(n-7)//5}\n}}\n'+main_fn('    long(s, a)')
 def straight(n):    # one long function with one test at the top: reads, sums and writes in a row
     return 'fn long(s: span<write,u8>, a: usize) -> usize {\n    if (len(s) < usize(64) || a > usize(1000)) { return usize(0); } else { unit };\n    let y0 = a;\n'+''.join(f'    let y{i+1} = {{ y{i} / usize({i%7+2}) }} + usize({i%50});\n    store(element(s, usize({i%64})), u8({i%200}));\n' for i in range((n-10)//2))+f'    y{(n-10)//2}\n}}\n'+main_fn('    long(s, a)')
+def apart(n):       # as `straight`, but no step uses the one before it (added after main was seen, before any candidate)
+    return 'fn long(s: span<write,u8>, a: usize) -> usize {\n    if (len(s) < usize(64) || a > usize(1000)) { return usize(0); } else { unit };\n'+''.join(f'    let y{i} = {{ a / usize({i%7+2}) }} + usize({i%50});\n    store(element(s, usize({i%64})), u8({i%200}));\n' for i in range((n-10)//2))+f'    y0\n}}\n'+main_fn('    long(s, a)')
 def functions(n):   # functions that do not call each other
     k=(n-10)//10; return ''.join(leaf(f'f{i}',i) for i in range(k))+main_fn(f'    f{k-1}(s, a)')
 def calls(n):       # the same function, called from one place per two lines, with unknown arguments
@@ -47,11 +49,11 @@ def others(n):      # a fixed program of about 100 lines, and declarations and f
     fixed=''.join(leaf(f'f{i}',i,f' let b = f{i-1}(s, a / usize(2));' if i else '') for i in range(9)); t=''; k=(n-110)//14
     for i in range(k): t+=f'struct S{i} {{\n    a: usize,\n    b: u32,\n    c: bool,\n}}\nsum E{i} {{\n    None,\n    One(u32),\n    Two(S{i}),\n}}\nfn unused{i}(x: S{i}) -> usize {{\n    if (x@c) {{ x@a }} else {{ usize(x@b) }}\n}}\n\n'
     return t+fixed+main_fn('    f8(s, a)')
-AXES=dict(arms=arms,straight=straight,functions=functions,calls=calls,known=known,depth=depth,mutual=mutual,rings=rings,ring=ring,others=others)
+AXES=dict(arms=arms,straight=straight,apart=apart,functions=functions,calls=calls,known=known,depth=depth,mutual=mutual,rings=rings,ring=ring,others=others)
 def text(axis,n,bad):
     t=AXES[axis](n)
     if not bad: return t
-    if axis in('arms','straight'): m=re.search(r'    \w+\n\}\nexport',t).start(); return t[:m]+'    store(element(s, a), u8(1));\n'+t[m:]
+    if axis in('arms','straight','apart'): m=re.search(r'    \w+\n\}\nexport',t).start(); return t[:m]+'    store(element(s, a), u8(1));\n'+t[m:]
     i=t.index('export(c)'); return t[:i]+BADTAIL+t[i:]
 def run(c):
     f=tempfile.TemporaryFile(); p=subprocess.Popen(c,stdout=subprocess.DEVNULL,stderr=f,preexec_fn=lambda:(resource.setrlimit(resource.RLIMIT_CPU,(120,120)),resource.setrlimit(resource.RLIMIT_AS,(8<<30,8<<30))))
