@@ -8,6 +8,7 @@
 - `pad.py NEWLANGC…`: 関係の無い比較と計算を足して、答えが変わらないかを見る（`examples/mid.nl` を使う）。
 - `joins.py`: 腕の合流の乱数。`same.py 元 候補 出力 集合…`: 集合の判定と時間の比較。
 - `loopsum.py NEWLANGC 種 本数 [比べる元]`: くり返しの合計、符号付きの和と差、割り算の後の掛け算を乱数で作り、小さい型で値を全部試して、誤受理と失う受理を数える。
+- `signedquot.py NEWLANGC [比べる元]`: 符号付きの割り算の後の掛け算を、決まった1,296通りの書き方で調べる。
 - `emitloop.py`: 受理した物をCにして動かす。`callref.py`: 定義は通るのに呼出しで断られる物を調べる。
 - `noise-5a.txt`: Track T の `cycle16-limits/noise.py` を試作に流した結果。
 
