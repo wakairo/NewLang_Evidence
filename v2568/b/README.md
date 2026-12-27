@@ -5,7 +5,7 @@
 変えた所：試験Aと同じ通算の帳面（`../wallet.py`）、全部の組の段0を先に流して、組み立たなければ止まる、点検役が契約ごとに答える、コンパイラは試験Aと別の版（`PLAN.md` の4）、手引きと仕様書の固定版。
 
 ```sh
-# compiler/ に、PLAN.md の4の版のコンパイラを置いてから
+mkdir -p compiler && git -C COMPILER archive ba1dbf775b7ebec2b20dac95fcc447477701c817 | tar -x -C compiler   # COMPILER は newlang_compiler の clone
 docker build -t pank-b .                                                       # 試験Aの箱 pank-a の上に作る
 docker run --rm --network none -v "$PWD":/bench:ro pank-b python3 /bench/self.py
 python3 test_run.py                                                            # 偽のAIで、CとPankの5段を最後まで。約7分
