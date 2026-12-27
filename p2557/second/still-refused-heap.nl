@@ -1,0 +1,1 @@
+fn main() -> unit { match try_heap_array<u8>(usize(4)) { None => { unit }, Some(h) => { let m = loop (i = usize(0), c = h) { if (i < usize(3)) { continue(i + usize(1), c); } else { break c; } }; release_heap(m); unit } } }
