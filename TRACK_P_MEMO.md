@@ -10,6 +10,18 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## 第18回の統合（2026-12-27。main `73012644` に採用）
+
+候補は Compiler の [PR 2588](https://github.com/wakairo/NewLang_Compiler/pull/2588) の `c7f100ce`。1本目の [PR 2587](https://github.com/wakairo/NewLang_Compiler/pull/2587) を丸ごと含むので、2587 は閉じた。道具は Evidence の branch `claude/project-thread-e26tky` の `cycle18_int/`。
+
+必須CIを3回落とした。どれもpushの前に手元で分かる物だった。
+
+1. **`newlangc` だけでなく、`BUILD_TESTING=ON` の全targetを組み立てる。** 試験が `src` を直接取り込むので、一部のtargetだけに渡した定義は届かない。
+2. **試験を消したら、名前を `.github` と `ci/minimum` でも探す。** 前の回のメモ（下の #2476 の4）にもあったが、見落とした。必須の一覧を変えるのはCの裁定が要る。
+3. **UBSanの組み立てでも試験を流す。** 空の鍵の `memcmp` と、構造体の中の配列の範囲外は、ReleaseとASanでは見えなかった。関数の番号は、初めから登録してある関数も数えるので、宣言の数の上限では足りない。
+4. **`src` の文を変えたら、その文を探してわざと壊す試験も直す**（`tests/p2545/run.py`）。
+5. 残り：`linear_join` の速さの直し（[案と数](https://github.com/wakairo/NewLang_Compiler/pull/2587#issuecomment-8121572697) ）。`break-first` が約2.3秒から約0.9秒になり、判定の違いは0。
+
 ## #2557 普通のプログラムが通る割合を上げる（第18回の準備、2026-12-27。mainには未採用）
 
 Compiler の branch `claude/project-thread-90ny58`。`6a94bd64` は、くり返しの入れ子、直和の配列、`==` で終わる数え上げ。`fd630ca3` は、その上に `HeapArray` の入替え（errata A10）。[A10の報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8120174319) 、道具は Evidence の同じ名前のbranchの `p2557/third/`。
