@@ -1,4 +1,4 @@
-# candidate1-1ce8a1a3
+# superseded1-1ce8a1a3
 
 ## 正しい例
 
