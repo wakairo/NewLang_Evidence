@@ -1,0 +1,2 @@
+fn f(a: span<read,u8>, w: usize, h: usize) -> u8 { if (w > usize(1000) || h > usize(1000)) { return u8(0); } else { unit }; if (len(a) != w * h) { return u8(0); } else { unit }; loop (y = usize(0)) { if (y == h) { break u8(0); } else { unit }; let r = loop (x = usize(0)) { if (x == w) { break u8(0); } else { unit }; let v = read(element(a, y * w + x)); if (v == u8(9)) { break v; } else { continue(x + usize(1)); } }; if (r == u8(9)) { break r; } else { continue(y + usize(1)); } } }
+fn main() -> unit { unit }
