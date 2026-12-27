@@ -1,0 +1,238 @@
+diff --cc src/same_continuation.c
+index d53b3bd,cc1e3a0..32c94b8
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@@ -19,8 -19,8 +19,8 @@@ typedef struct 
+  
+  /* A member that is added to these views has to be compared below. The reading
+   * of the unit (ordinary_only, specialized) is the same in all its worlds. */
+ -_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 440 &&
+ +_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 320 &&
+-                                        sizeof(NLSemanticPlaceView) == 128 &&
++                                        sizeof(NLSemanticPlaceView) == 144 &&
+                                         sizeof(NLBindingEntry) == 48 &&
+                                         sizeof(NLReferenceFacts) == 40 &&
+                                         sizeof(NLScalarBounds) == 24 &&
+diff --cc src/semantic_check.c
+index 9b0c8e7,e9ced6a..74421fc
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@@ -11837,11 -11865,72 +12038,75 @@@ static void keep_heap_lengths(NLSemanti
+          keep_heap_lengths(c, old->fields[i], value->fields[i]);
+  }
+  
++ /* The last value and value fact from before the edges of a join parted. Newer
++  * ones can have one number on each edge, and what is known of a newer value
++  * can depend on the edge. */
++ typedef struct {
++     NLValueId value;
++     NLValueFactId fact;
+++    /* The last value that is one value on every edge. The parameters of a loop
+++     * come later, because each round has its own. */
+++    NLValueId shared;
++ } EdgesParted;
++ 
++ /* Whether no edge changed the contents of this place. */
++ static bool same_on_edges(const NLSemanticContext *c, NLPlaceId place,
++                           const CopyIncoming *incoming, size_t count,
++                           EdgesParted parted)
++ {
++     const NLSemanticPlaceView before = c->places[place - 1];
++     if (before.current_value > parted.value ||
++         nl_sem_contents_fact(c, place) > parted.fact)
++         return false;
++     for (size_t edge = 0; edge < count; ++edge) {
++         const NLSemanticContext *const world = incoming[edge].world;
++         const NLSemanticPlaceView after = world->places[place - 1];
++         if (!same_place_frame(before, after) ||
++             before.payload_occurrence != after.payload_occurrence ||
++             nl_sem_contents_fact(c, place) !=
++                 nl_sem_contents_fact(world, place))
++             return false;
++     }
++     return true;
++ }
++ 
++ /* The same for some part of it. */
++ static bool part_same_on_edges(const NLSemanticContext *c, NLPlaceId place,
++                                const CopyIncoming *incoming, size_t count,
++                                EdgesParted parted)
++ {
++     if (same_on_edges(c, place, incoming, count, parted))
++         return true;
++     const NLSemanticPlaceView whole = c->places[place - 1];
++     for (size_t i = 0; i < whole.fixed_field_count; ++i)
++         if (part_same_on_edges(c, whole.fixed_fields[i], incoming, count,
++                                parted))
++             return true;
++     return false;
++ }
++ 
+  static bool join_copy_place(Check *check, NLPlaceId place,
+                              const CopyIncoming *incoming, size_t count,
+-                             NLSourceSpan span)
++                             EdgesParted parted, NLSourceSpan span)
+  {
+      NLSemanticContext *c = check->context;
++     /* A part that every edge left alone still holds what it did. */
++     if (same_on_edges(c, place, incoming, count, parted))
++         return true;
++     if (part_same_on_edges(c, place, incoming, count, parted)) {
++         const NLSemanticPlaceView whole = c->places[place - 1];
++         for (size_t i = 0; i < whole.fixed_field_count; ++i) {
++             const NLPlaceId field = whole.fixed_fields[i];
++             CopyIncoming fields[COPY_JOIN_EDGES];
++             for (size_t edge = 0; edge < count; ++edge)
++                 fields[edge] = (CopyIncoming){
++                     incoming[edge].world,
++                     incoming[edge].world->places[field - 1].current_value};
++             if (!join_copy_place(check, field, fields, count, parted, span))
++                 return false;
++         }
++         return true;
++     }
+      if (!c->places[place - 1].parent_aggregate &&
+          nl_ordinary_copy_sum_type(c, c->places[place - 1].type))
+          return join_copy_sum(check, place, incoming, count, span);
+@@@ -11861,40 -11950,12 +12126,38 @@@
+      return true;
+  }
+  
+ +static void if_precision(Check *check, NLSourceSpan span)
+ +{
+ +    fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span, "P13-JOIN-PRECISION",
+ +         "conditional package identity or correlated state is not "
+ +         "representable");
+ +}
+ +
+ +/* Some edge has changed the bytes of a raw backing of this world. */
+ +static bool raw_bytes_changed(const NLSemanticContext *c,
+ +                              const NLSemanticContext *const *post,
+ +                              size_t count)
+ +{
+ +    for (size_t i = 0; i < c->region_count; ++i)
+ +        for (size_t edge = 0; c->regions[i].view.live && edge < count; ++edge)
+ +            if (!nl_raw_same_bytes(&c->regions[i], &post[edge]->regions[i]))
+ +                return true;
+ +    return false;
+ +}
+ +
+- /* Each edge has its own values after the shared ones. */
+- static bool join_copy_changes(Check *check,
+-                               const NLSemanticContext *const *post,
+-                               size_t count, size_t shared_values,
+-                               const NLSemanticContext *selected_array_edge,
+-                               const bool *updates, NLSourceSpan span)
++ static bool
++ join_copy_changes(Check *check, const NLSemanticContext *const *post,
++                   size_t count, const NLSemanticContext *selected_array_edge,
++                   const bool *updates, EdgesParted parted, NLSourceSpan span)
+  {
+      NLSemanticContext *c = check->context;
+-     const NLCheckStatus raw = nl_raw_join(c, post, count, shared_values);
+++    const NLCheckStatus raw = nl_raw_join(c, post, count, parted.shared);
+ +    if (raw == NL_CHECK_ANALYSIS_PRECISION_LIMIT)
+ +        if_precision(check, span);
+ +    else
+ +        (void)host(check, raw, span);
+ +    if (raw != NL_CHECK_OK)
+ +        return false;
+      for (size_t i = 0; i < c->place_count; ++i) {
+          if (!updates[i])
+              continue;
+@@@ -13023,8 -13097,9 +13286,10 @@@ static NLCheckedNodeId source_if(Check 
+              ? post[observed.scalar_value ? 0 : 1]
+              : NULL;
+      if (ordinary &&
+-         !join_copy_changes(check, post, 2, evidence[0]->branch_value_prefix,
+-                            selected_array_edge, updates, syntax->span))
++         !join_copy_changes(check, post, 2, selected_array_edge, updates,
+ -                           (EdgesParted){c->value_count, c->last_value_fact},
+++                           (EdgesParted){c->value_count, c->last_value_fact,
+++                                         evidence[0]->branch_value_prefix},
++                            syntax->span))
+          return 0;
+      if (field_join_root) {
+          if (!host(check, nl_if_field_commit(check->artifact, id, c),
+@@@ -13417,7 -13492,10 +13682,10 @@@ static bool follow_function_exit(Check 
+                        x.current_fact > check->function_fact_prefix ||
+                        x.current_value > check->function_value_prefix);
+      }
+-     if (!join_copy_changes(check, &edge.world, 1, 0, NULL, updates, span))
++     if (!join_copy_changes(check, &edge.world, 1, NULL, updates,
+ -                           (EdgesParted){check->function_value_prefix,
+ -                                         check->function_fact_prefix},
+++                           (EdgesParted){.value = check->function_value_prefix,
+++                                         .fact = check->function_fact_prefix},
++                            span))
+          return false;
+      if (final.value) {
+          const NLValueId old = final.value;
+@@@ -13516,7 -13594,10 +13784,11 @@@ static bool join_if_function_exits(Chec
+          }
+          const NLSemanticContext *post[2] = {
+              check->terminated && i == 0 ? edge : check->context, edge};
+-         if (!join_copy_changes(check, post, 2, 0, NULL, fields, root.span))
+ -        if (!join_copy_changes(check, post, 2, NULL, fields,
+ -                               (EdgesParted){check->function_value_prefix,
+ -                                             check->function_fact_prefix},
+ -                               root.span))
+++        if (!join_copy_changes(
+++                check, post, 2, NULL, fields,
+++                (EdgesParted){.value = check->function_value_prefix,
+++                              .fact = check->function_fact_prefix},
+++                root.span))
+              return false;
+      }
+      if (member_package_type(check->context, final.type)) {
+@@@ -15409,8 -15506,9 +15697,10 @@@ static bool enter_iteration(Check *body
+      }
+      if (!previous)
+          return true;
+-     if (!join_copy_changes(body, posts, count, entry->value_count, NULL,
+-                            changes, span))
++     const NLValueFactId before = c->last_value_fact;
+ -    if (!join_copy_changes(body, posts, count, NULL, changes,
+ -                           (EdgesParted){c->value_count, before}, span))
+++    if (!join_copy_changes(
+++            body, posts, count, NULL, changes,
+++            (EdgesParted){c->value_count, before, entry->value_count}, span))
+          return false;
+      for (size_t i = 0; i < loop->places; ++i)
+          if (changes[i])
+@@@ -15895,10 -15992,10 +16184,13 @@@ check_body
+                                     body.artifact->exits, NL_EXIT_BREAK, j + 1,
+                                     syntax->span)))
+                  goto cleanup;
+--        if (copy_frame && !join_copy_changes(
+-                               check, posts, post_count,
+-                               nl_control_state_context(loop.entry)->value_count,
+-                               NULL, updates, syntax->span))
+ -                              check, posts, post_count, NULL, updates,
+ -                              (EdgesParted){c->value_count, c->last_value_fact},
+ -                              syntax->span))
+++        if (copy_frame &&
+++            !join_copy_changes(
+++                check, posts, post_count, NULL, updates,
+++                (EdgesParted){
+++                    c->value_count, c->last_value_fact,
+++                    nl_control_state_context(loop.entry)->value_count},
+++                syntax->span))
+              goto cleanup;
+          /* End consumed public-prefix affine packages only when every normal
+           * Break certificate proves that ending. Never duplicate a body owner.
+@@@ -17146,8 -17241,9 +17438,10 @@@ static bool join_normal_arms(Check *che
+          edges = 1;
+      }
+      changed |= target != 0;
+-     if (!join_copy_changes(check, post, edges, shared_values, NULL, updates,
+ -    if (!join_copy_changes(check, post, edges, NULL, updates,
+ -                           (EdgesParted){c->value_count, c->last_value_fact},
+--                           span))
+++    if (!join_copy_changes(
+++            check, post, edges, NULL, updates,
+++            (EdgesParted){c->value_count, c->last_value_fact, shared_values},
+++            span))
+          return false;
+      CopyIncoming incoming[COPY_JOIN_EDGES];
+      NLValueId joined = 0;
