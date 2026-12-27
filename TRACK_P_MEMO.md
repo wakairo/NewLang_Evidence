@@ -10,6 +10,15 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2557 適合の残り（第17回、2026-12-27。1回目は統合版1に入り、2回目は審査前）
+
+1回目は Compiler の PR 2566 の `f7e6218` まで（統合版1は PR 2579 の `a5229d62`）。2回目は同じ PR の `0a9227ca`。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8113122692) 、道具は Evidence の branch `claude/project-thread-90ny58` の `p2557/second/`。
+
+1. **番号をほかのTrackへ渡すのは、全CTestの後にする。** 比較の差が0だったので待たずに `aa256ea` を渡し、必須CIが赤になった。`tests/p2476/specialized` は原本に1行足してから検査するので、`.nl` の比較に出ない。
+2. **矛盾した事実は、全部を捨てずに、減らして聞き直す。** 比較1つで言える「0でない」が、相手の範囲との食い違いで消えていた。公開の集合には、この形が1本も無い。Tの `joins.py` が見つけた。
+3. **値の番号を数える所は、型の一覧でなく `is_copy` で分ける。** 型の一覧で分けた版は、試験だけが使う型で後退した。
+4. 残り：くり返しの変数の持ち主の組み直し、新しい `LifetimeDomain` への交代、2つの入替え、`HeapArray`、`unit` を運ぶ形。終わったポインタの `addr`。
+
 ## #2545 同じ証明の問いの答えを覚える（2026-12-26 採用）
 
 Compiler の PR 2552（`813992ff`、基点 main `3ec29202`）を main `56c8f060` に採用。設計は #2545 issuecomment-8091856304、道具は Evidence の branch `claude/project-thread-90ny58` の `p2545/`。
