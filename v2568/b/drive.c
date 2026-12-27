@@ -81,6 +81,8 @@ int main(int argc, char **argv) {
         else if (code != (int)h[4]) printf("BAD %ld result returned %d instead of %d%s\n", k, code, (int)h[4], failed ? " after a failed allocation" : "");
         else if (used != h[5]) printf("BAD %ld result used %zu instead of %zu\n", k, used, (size_t)h[5]);
         else if (memcmp(out, want, used)) { size_t i = 0; while (out[i] == want[i]) i++; printf("BAD %ld result output differs at byte %zu\n", k, i); }
+        /* `*used` より後ろは、元のまま。前の行で別の食い違いを書いていても、別に書く */
+        if (!timing) for (size_t i = used; i < h[1]; i++) if (out[i] != 0xAA) { printf("BAD %ld result byte %zu of the output, past used %zu, was changed\n", k, i, used); break; }
         fflush(stdout);
         __real_free(in); __real_free(out);
     }

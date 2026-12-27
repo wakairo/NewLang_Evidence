@@ -97,6 +97,16 @@ static bool write_all(const struct shelf *s, uint8_t *out, size_t cap, size_t *u
     enum { HEAD = SIZE };
 #endif
     size_t to = 0;
+#if BUG != "partial"
+    /* nothing may be written when not everything fits */
+    size_t room = cap;
+    for (size_t i = 0; i < s->count; i++) {
+        const struct item *it = &s->items[i];
+        if (!it->times) continue;
+        if (room < HEAD || it->size > room - HEAD) return false;
+        room -= HEAD + it->size;
+    }
+#endif
     for (size_t i = 0; i < s->count; i++) {
         const struct item *it = &s->items[i];
         if (!it->times) continue;

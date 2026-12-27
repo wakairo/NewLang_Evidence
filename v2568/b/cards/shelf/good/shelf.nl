@@ -169,10 +169,37 @@ fn read_all(text: span<read,u8>, items: span<write,Item>, heads: span<write,usiz
         continue(at + size, now);
     }
 }
+// Whether all the tags fit. Nothing may be written when they do not.
+fn fits(items: span<read,Item>, count: usize, cap: usize) -> bool {
+    let n12 = len(items); assert(count <= n12);
+    loop (i = usize(0), left = cap) {
+        if (i >= count) { return true; } else { unit };
+        let Item { at, size, times, next } = read(element(items, i));
+        if (times == usize(0)) { continue(i + usize(1), left); } else { unit };
+#if STAGE >= 2
+        let head = usize(8);
+#elif STAGE >= 1
+        let head = usize(6);
+#else
+        let head = usize(2);
+#endif
+        if (left < head) { return false; } else { unit };
+        let room = left - head;
+#if BUG == "cap"
+        if (size >= room) { return false; } else { unit };
+#else
+        if (size > room) { return false; } else { unit };
+#endif
+        continue(i + usize(1), room - size);
+    }
+}
 // Writes the tags. None: they do not fit.
 fn write_all(text: span<read,u8>, items: span<read,Item>, count: usize, out: span<write,u8>) -> Option<usize> {
     let n10 = len(items); assert(count <= n10);
     let cap = len(out);
+#if BUG != "partial"
+    if (fits(items, count, cap)) { unit } else { return Option<usize>::None; };
+#endif
     loop (i = usize(0), used = usize(0)) {
         if (i >= count) { return Option<usize>::Some(used); } else { unit };
         let Item { at, size, times, next } = read(element(items, i));
@@ -189,11 +216,7 @@ fn write_all(text: span<read,u8>, items: span<read,Item>, count: usize, out: spa
         if (left < usize(2)) { return Option<usize>::None; } else { unit };
         let room = left - usize(2);
 #endif
-#if BUG == "cap"
-        if (size >= room) { return Option<usize>::None; } else { unit };
-#else
         if (size > room) { return Option<usize>::None; } else { unit };
-#endif
 #if STAGE >= 2
         put4(out, used, size);
         put4(out, used + usize(4), times);

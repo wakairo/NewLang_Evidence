@@ -10,12 +10,14 @@ docker build -t pank-b .                                                       #
 docker run --rm --network none -v "$PWD":/bench:ro pank-b python3 /bench/self.py
 python3 test_run.py                                                            # 偽のAIで、CとPankの5段を最後まで。約7分
 python3 run.py                                                                 # 何も送らず、回数、足りない物、帳面を見る
-python3 run.py b --cards DIR                                                   # 流す（オーナーだけ）
+python3 cards.py cards-reviewed.zip                                            # 要求の版と試験を、中身を見せずに確かめる。約10分
+python3 run.py b --cards ~/pank-cards                                                   # 流す（オーナーだけ）
 ```
 
 | ファイル | 役目 |
 | --- | --- |
 | `REQUEST.md` | 要求を書く外のAIに、そのまま貼る文 |
+| `cards.py` | 要求のファイルを開き、`check_card.py` を流して「よし」「だめ」だけを出す |
 | `check_card.py` | 届いた要求を、中身を画面に出さずに確かめる。M が流す |
 | `promises.tsv` | どの題材にもある重要な契約8つ |
 | `GUIDE.md` | 固定したPankの手引き |
