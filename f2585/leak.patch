@@ -1,0 +1,268 @@
+diff --git a/src/main.c b/src/main.c
+index a652b0a..cfb990a 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -7249,6 +7249,13 @@ static bool close_stage(DiagnosticStage *stage, bool selected)
+  * that refusal is reported before one by CHECK. Of two refusals by CHECK, the
+  * ordinary one tells about a loop, and the first about a declaration. A host
+  * failure is no refusal: it is reported as it is. */
++extern int nl_f_assumed;
++static bool f_is(const char *n)
++{
++    const char *const v = getenv("F_LEAK");
++    return v && !strcmp(v, n);
++}
++
+ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+                                         const char *export_name, FILE *output,
+                                         const ExportLibrary *library,
+@@ -7273,9 +7280,15 @@ static int compile_v0_to_with_contracts(const char *path, bool check_only,
+     };
+     for (size_t i = 0; i < 2; ++i) {
+         diagnostics = stages[i].stream;
++        nl_f_assumed = 0;
+         results[i] =
+             compile_v0_reading(path, check_only, export_name, output, library,
+                                assume_contracts, &readings[i]);
++        if (results[i] == 0 && nl_f_assumed && !f_is("all") && !f_is("world") &&
++            !f_is("def") && !f_is("call") && !(f_is("emit") && !check_only)) {
++            results[i] = f_is("exit") ? nl_f_assumed & 255 : CHECK_REFUSED;
++            (void)report_error("F-ASSUMED", "assumed", path, 3);
++        }
+         diagnostics = NULL;
+         const NLCheckStatus status = readings[i].status;
+         const bool decided = results[i] <= 1 ||
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 32c94b8..767670d 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -29,7 +29,7 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 320 &&
+                                        sizeof(NLSemanticOccurrenceView) == 32 &&
+                                        sizeof(NLRawInterval) == 24 &&
+                                        sizeof(NLRawRegionEntry) == 200 &&
+-                                       sizeof(NLSemanticContext) == 216),
++                                       sizeof(NLSemanticContext) == 224),
+                "compare the new member of a semantic view");
+ 
+ static bool same_id(size_t entry, size_t a, size_t b)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 83c8179..c65970d 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -291,6 +291,33 @@ static void fail(Check *check, NLCheckStatus status, NLSourceSpan span,
+ 
+ /* A condition without a proof. The user can do something else about a search
+  * that stopped early than about comparisons that do not say enough. */
++/* Track F, #2585: a crude "assume and go on", only to see which leak the cases
++ * find. F_LEAK names the leak; unset, every assumption refuses the program. */
++int nl_f_assumed;
++static bool f_sticky;
++static NLSourceSpan f_span;
++static const char *f_code;
++static bool f_leak(const char *name)
++{
++    const char *const leak = getenv("F_LEAK");
++    return leak && !strcmp(leak, name);
++}
++static bool f_late(void)
++{
++    return f_leak("all") || f_leak("exit") || f_leak("emit") || f_leak("world");
++}
++static bool f_assume(Check *check, NLSourceSpan span, const char *code)
++{
++    if (check->status != NL_CHECK_OK || (f_sticky && f_leak("stick")))
++        return check->status == NL_CHECK_OK;
++    f_sticky = true;
++    if (!nl_f_assumed++) {
++        f_span = span;
++        f_code = code;
++    }
++    ++check->context->f_assumed;
++    return true;
++}
+ static void unproved(Check *check, NLSourceSpan span, const char *code,
+                      const char *message)
+ {
+@@ -5413,6 +5440,13 @@ static NLCheckedNodeId integer_binary(Check *check, const NLSyntaxView *syntax,
+     }
+     if (check->status != NL_CHECK_OK)
+         return 0;
++    if ((result == NL_INTEGER_UNPROVEN || result == NL_INTEGER_ZERO_DIVISOR) &&
++        f_assume(check, operator, integer->kind == NL_TYPE_USIZE ?
++                 "USIZE-DIVISION-NONZERO" : "INTEGER-ARITHMETIC-PRECISION")) {
++        known = false;
++        bits = 0;
++        result = NL_INTEGER_PROVEN;
++    }
+     if (result != NL_INTEGER_PROVEN) {
+         if (integer->kind == NL_TYPE_USIZE && nl_integer_divrem(op) &&
+             (result == NL_INTEGER_UNPROVEN ||
+@@ -5922,6 +5956,13 @@ static NLCheckedNodeId usize_arithmetic(Check *check,
+         if (check->status != NL_CHECK_OK)
+             return 0;
+     }
++    if (!dependent && !known && !guarded && !loop_proof &&
++        f_assume(check, syntax->data.equality.operator_span,
++                 multiplication ? "USIZE-MULTIPLICATION-PRECISION"
++                 : subtraction  ? "USIZE-SUBTRACTION-PRECISION"
++                                : "USIZE-ADDITION-PRECISION"))
++        return integer_binary_result(check, syntax, left, right, lhs.type,
++                                     false, 0);
+     if (dependent || (!known && !guarded && !loop_proof)) {
+         unproved(check, syntax->data.equality.operator_span,
+                  multiplication ? "USIZE-MULTIPLICATION-PRECISION"
+@@ -6636,6 +6677,9 @@ static NLCheckedNodeId array_intrinsic(Check *check, const NLSyntaxView *s,
+             (void)host(check, NL_CHECK_OUT_OF_MEMORY, s->span);
+             return 0;
+         }
++        if ((nl_integer_range_empty(index) || index.upper >= length) && length &&
++            f_assume(check, s->span, "SPAN-ELEMENT-BOUNDS"))
++            index = (NLIntegerRange){0, length - 1};
+         if (nl_integer_range_empty(index) || index.upper >= length) {
+             unproved(check, s->span, "SPAN-ELEMENT-BOUNDS",
+                      "element needs an index below the span length");
+@@ -7004,7 +7048,13 @@ static bool closed_trial(Check *check, const NLSyntaxView *node,
+                             .destroy_context = nl_semantic_destroy};
+     status = nl_h_custody_attach(check->artifact, branch.artifact);
+     if (status == NL_CHECK_OK) {
++        const int f_before = nl_f_assumed;
+         const NLCheckedNodeId id = call(&branch, node, expected_parameter);
++        if (getenv("F_TRACE"))
++            fprintf(stderr, "closed trial, assumed %d\n",
++                    nl_f_assumed - f_before);
++        if (f_leak("closed"))
++            nl_f_assumed = f_before;
+         const NLCheckedNodeView *const end = id ? view(&branch, id) : NULL;
+         if (branch.status == NL_CHECK_OUT_OF_MEMORY)
+             status = branch.status;
+@@ -9250,7 +9300,7 @@ static bool element_written(Check *check, NLValueId given, NLValueId now,
+     return true;
+ }
+ 
+-static bool run_body(Check *caller, NLCheckedNodeId call_id,
++static bool run_body_real(Check *caller, NLCheckedNodeId call_id,
+                      const NLFunctionEntry *function,
+                      const NLCheckedNodeId *arguments,
+                      NLTypeId expected_parameter)
+@@ -9836,6 +9886,18 @@ failure:
+     return false;
+ }
+ 
++static bool run_body(Check *caller, NLCheckedNodeId call_id,
++                     const NLFunctionEntry *function,
++                     const NLCheckedNodeId *arguments,
++                     NLTypeId expected_parameter)
++{
++    const int f_before = nl_f_assumed;
++    const bool ok = run_body_real(caller, call_id, function, arguments, expected_parameter);
++    if (f_leak("call"))
++        nl_f_assumed = f_before;
++    return ok;
++}
++
+ /* P6 is a finite branch checker, not a general CFG/relational solver. Arm
+  * contexts own hypothetical cases; their IDs never enter the committed state.
+  */
+@@ -19911,6 +19973,22 @@ static NLCheckStatus check_fragment_paths(LoopRoutes *routes,
+     return walk.status;
+ }
+ 
++static NLCheckStatus f_verdict(NLCheckStatus status, NLSemanticContext *context,
++                               NLCheckDiagnostic *diagnostic)
++{
++    if (status == NL_CHECK_OK && (f_leak("world") ? context->f_assumed : nl_f_assumed && !f_late())) {
++        memset(diagnostic, 0, sizeof *diagnostic);
++        diagnostic->span = f_span;
++        diagnostic->diagnostic.code = f_code;
++        diagnostic->diagnostic.category = "precision";
++        diagnostic->diagnostic.message = "assumed";
++        if (!f_leak("world"))
++            nl_f_assumed = 0;
++        return NL_CHECK_ANALYSIS_PRECISION_LIMIT;
++    }
++    return status;
++}
++
+ static NLCheckStatus check_fragment(NLSemanticContext *context,
+                                     const NLSyntaxTree *tree,
+                                     NLCheckedFragment **out,
+@@ -19922,16 +20000,24 @@ static NLCheckStatus check_fragment(NLSemanticContext *context,
+         diagnostic = &unread;
+     NLCheckStatus status =
+         check_fragment_by(&routes, NULL, context, tree, out, diagnostic, entry);
++    status = f_verdict(status, context, diagnostic);
+     if (status == NL_CHECK_ANALYSIS_PRECISION_LIMIT && routes.shaped) {
+         routes.ordinary_only = true;
+         status = check_fragment_by(&routes, NULL, context, tree, out,
+                                    diagnostic, entry);
++        if (!f_leak("paths"))
++            status = f_verdict(status, context, diagnostic);
+     }
+-    return paths_may_differ(status, diagnostic) &&
+-                   (entry == CHECK_SOURCE || entry == CHECK_EXPRESSION)
+-               ? check_fragment_paths(&routes, context, tree, out, diagnostic,
+-                                      entry, status)
+-               : status;
++    if (!paths_may_differ(status, diagnostic) ||
++        (entry != CHECK_SOURCE && entry != CHECK_EXPRESSION))
++        return status;
++    if (!f_late())
++        nl_f_assumed = 0;
++    status = check_fragment_paths(&routes, context, tree, out, diagnostic,
++                                  entry, status);
++    if (f_leak("paths"))
++        nl_f_assumed = 0;
++    return f_verdict(status, context, diagnostic);
+ }
+ 
+ NLCheckStatus nl_semantic_check_type(NLSemanticContext *c,
+@@ -20783,8 +20869,22 @@ failure:
+ static bool check_definition_paths(Check *registration, size_t function_id,
+                                    bool owner_selector, size_t arm)
+ {
+-    if (check_definition_path(registration, function_id, owner_selector, arm))
++    const int f_before = nl_f_assumed;
++    const bool f_ok =
++        check_definition_path(registration, function_id, owner_selector, arm);
++    if (f_ok && f_leak("def"))
++        nl_f_assumed = f_before;
++    if (f_ok && nl_f_assumed == f_before)
++        return true;
++    if (f_ok && !f_late()) {
++        registration->status = NL_CHECK_OK;
++        fail(registration, NL_CHECK_ANALYSIS_PRECISION_LIMIT, f_span, f_code,
++             "assumed");
++    } else if (f_ok) {
+         return true;
++    }
++    if (!f_late())
++        nl_f_assumed = f_before;
+     if (!paths_may_differ(registration->status, &registration->diagnostic))
+         return false;
+     const Check joined = *registration;
+@@ -20796,6 +20896,13 @@ static bool check_definition_paths(Check *registration, size_t function_id,
+         registration->status = NL_CHECK_OK;
+         (void)check_definition_path(registration, function_id, owner_selector,
+                                     arm);
++        if (getenv("F_TRACE"))
++            fprintf(stderr, "pass %s status %d changed %d closing %d assumed %d limited %d %s\n", registration->context->functions[function_id-1].name, registration->status, sites.changed, sites.closing, nl_f_assumed - f_before, paths.limited, registration->diagnostic.diagnostic.code ? registration->diagnostic.diagnostic.code : "");
++        if (registration->status == NL_CHECK_OK && !sites.changed && nl_f_assumed != f_before &&
++            !f_leak("paths"))
++            fail(registration, NL_CHECK_ANALYSIS_PRECISION_LIMIT, f_span,
++                 f_code, "assumed");
++        nl_f_assumed = f_before;
+     } while (another_path(registration, &joined, &worlds));
+     registration->paths = NULL;
+     free(sites.sites);
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 4b9db45..61f4190 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -180,6 +180,7 @@ typedef struct {
+     NLFunctionBody *body; /* owned retained plan, NULL for signature-only */
+ } NLFunctionEntry;
+ struct NLSemanticContext {
++    size_t f_assumed;
+     NLValueLists *lists;
+     NLFrozenParts *frozen; /* for the copies made of this world */
+     NLSemanticOccurrenceView *occurrences;
