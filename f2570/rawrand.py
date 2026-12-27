@@ -1,5 +1,5 @@
 """生のバイトの操作（#2576）の乱数。 python3 rawrand.py 開始 終了 newlangc…
-種が奇数の時は、操作ごとに貸し出す（この時だけ return を混ぜる）。4バイトの確保2つ（s, d）に、書く、読む、写すを、if、match、くり返し、return と混ぜる。
+種が奇数の時は、操作ごとに貸し出す（この時だけ return と、Storage をくり返しの変数で運ぶ形を混ぜる）。4バイトの確保2つ（s, d）に、書く、読む、写すを、if、match、くり返し、return と混ぜる。
 模型は全部の入力で動かし、範囲の外と、書いていないバイトの読みを見つける。
 `!!!` は、悪い入力があるのに受理した物。 RUN=1 で、受理した物をCで動かして答えを比べる。"""
 import random,subprocess,sys,collections,os,tempfile
@@ -56,7 +56,7 @@ def gen(R,W=False):
     return [('all',x) for x in 'sd' if R.random()<.45]+P
 def text(P,W=False):
     def o(e): return f'usize({e[1]})' if e[0]=='c' else e[1] if e[0]=='v' else f'{{ {e[1]} + usize({e[2]}) }} % usize(4)'
-    N=[0]
+    N=[0]; C={'s':'r1','d':'r2'}; H=[None]; A=[0]   # C：いま確保を持つ名前。H：くり返しで運んでいる名前
     def b(B,L):
         s=''
         for x in B:
@@ -69,14 +69,18 @@ def text(P,W=False):
                 e=x[2]; s+=f'let {x[1]} = '+(e[1] if e[0]=='v' else f'g({e[1]})' if e[0]=='g' else f'{e[1]} % usize({e[2]})' if e[0]=='q' else f'{{ {e[1]} + usize({e[2]}) }} % usize(4)' if e[0]=='m' else 'read(cell) % usize(4)')+'; '
             elif k=='set': s+=f'store(cell, {x[1]}); '
             elif k=='if':
-                t=x[1]; T='c' if t[0]=='b' else f'{t[1]} < usize({t[2]})' if t[0]=='lt' else f'{t[1]} == {t[2]}'
-                s+=f'if ({T}) {{ {b(x[2],L)}}} else {{ {b(x[3],L)}}}; '
-            elif k=='match': s+=f'match t {{ A({x[1]}0) => {{ let {x[1]} = {x[1]}0 % usize(4); {b(x[2],L)}}}, B({x[1]}0) => {{ let {x[1]} = {x[1]}0 % usize(4); {b(x[3],L)}}}, C => {{ {b(x[4],L)}}}, }}; '
+                A[0]+=1; t=x[1]; T='c' if t[0]=='b' else f'{t[1]} < usize({t[2]})' if t[0]=='lt' else f'{t[1]} == {t[2]}'
+                s+=f'if ({T}) {{ {b(x[2],L)}}} else {{ {b(x[3],L)}}}; '; A[0]-=1
+            elif k=='match': A[0]+=1; s+=f'match t {{ A({x[1]}0) => {{ let {x[1]} = {x[1]}0 % usize(4); {b(x[2],L)}}}, B({x[1]}0) => {{ let {x[1]} = {x[1]}0 % usize(4); {b(x[3],L)}}}, C => {{ {b(x[4],L)}}}, }}; '; A[0]-=1
+            elif k=='loop' and W and x[4] and not A[0]:   # Storage をくり返しの変数で運び、break で受け取る
+                g='sd'[x[2]%2]; o0=C[g]; C[g]=f'h{z}w'; H[0]=C[g]; T=b(x[3],x[1]); end=x[3] and x[3][-1][0] in('ret','brk','cnt')
+                s+=f'let k{z}w = loop ({x[1]} = usize(0), h{z}w = {o0}) {{ if ({x[1]} < usize({x[2]})) {{ {T if end else T[:-5]}'+('' if end else f'continue({x[1]} + usize(1), h{z}w); ')+f'}} else {{ break h{z}w; }} }}; '
+                C[g]=f'k{z}w'; H[0]=None
             elif k=='loop': s+=f'loop ({x[1]} = usize(0)) {{ if ({x[1]} < usize({x[2]})) {{ {b(x[3],x[1])[:-5] if not(x[3] and x[3][-1][0] in("ret","brk","cnt")) else b(x[3],x[1])}'+('' if x[3] and x[3][-1][0] in('ret','brk','cnt') else f'continue({x[1]} + usize(1)); ')+'} else { break unit; } }; '
-            elif k=='ret': return keep+'deallocate(a2, r2); deallocate(a1, r1); return unit; '
-            elif k=='brk': return keep+'break unit; '
-            elif k=='cnt': return keep+f'continue({L} + usize(1)); '
-            if W and k in('w','r','cp','all'): s=f'loan_read(r1) {{ |s| loan_read(r2) {{ |d| {s}unit }} }}; '
+            elif k=='ret': return keep+f'deallocate(a2, {C["d"]}); deallocate(a1, {C["s"]}); return unit; '
+            elif k=='brk': return keep+f'break {H[0] or "unit"}; '
+            elif k=='cnt': return keep+f'continue({L} + usize(1){", "+H[0] if H[0] else ""}); '
+            if W and k in('w','r','cp','all'): s=f'loan_read({C["s"]}) {{ |s| loan_read({C["d"]}) {{ |d| {s}unit }} }}; '
             s=keep+s
         return s+'unit '
     body=b(P,None); L=('','') if W else ('loan_read(r1) { |s| loan_read(r2) { |d| ','} };')
@@ -87,10 +91,10 @@ fn mix(a: ref<write,u8>, x: u8) -> unit {{ let o = read(a); store(a, {{ o / u8(2
 fn work(acc: ref<write,u8>, cell: ref<write,usize>, k: usize, m: usize, c: bool, t: T) -> unit {{
  if (k < usize(4) && m < usize(4)) {{ unit }} else {{ return unit; }};
  match try_allocate_one<Counter>() {{ None => {{ unit }}, Some(g1) => {{ let OneBacking {{ allocation: a1, raw: r1 }} = g1;
- match try_allocate_one<Counter>() {{ None => {{ unit }}, Some(g2) => {{ let OneBacking {{ allocation: a2, raw: r2 }} = g2;
+ match try_allocate_one<Counter>() {{ None => {{ deallocate(a1, r1); unit }}, Some(g2) => {{ let OneBacking {{ allocation: a2, raw: r2 }} = g2;
  {L[0]}{body}{L[1] or ';'}
- deallocate(a2, r2); unit }}, }};
- deallocate(a1, r1); unit }}, }}
+ deallocate(a2, {C['d']}); deallocate(a1, {C['s']}); unit }}, }};
+ unit }}, }}
 }}
 '''
 def run(P,k,m,c,t):
