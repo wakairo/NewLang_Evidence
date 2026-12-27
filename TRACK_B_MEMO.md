@@ -2,6 +2,13 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
+## 第18回 #2584 診断をJSONでも出す着手点（2026-12-27）
+
+- 版: compiler の `claude/project-thread-5wjbzu` の `21d542b9`（土台は `5c4acd41`）。mainには入れていない。結果と次の判断は #2584 issuecomment-8121622578。
+- 作り: `src/report.c` が1つのデータから文とJSONを書く。欄は `docs/diagnostic-json.md`。渡せない情報は `null`。
+- 次: 証明済みの事実。`INTEGER-ARITHMETIC-PRECISION` を出す所で `nl_integer_expression_range` を聞くのが入口。
+- 教訓: 見せる直しは、機械で当てて検査し直すまで信じない。変数で割った結果は、2か所に書くと検査器が同じ値と見ない。名前を付ける。
+
 ## 第18回の準備 #2584 1回の検査で誤りをまとめて出す（2026-12-27）
 
 - 版: compiler の `claude/project-thread-5wjbzu` の `5ae06d51`。PRは第18回の開始の後。結果は #2584 issuecomment-8119728434。
