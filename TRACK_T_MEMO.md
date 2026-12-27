@@ -16,7 +16,7 @@
 - **条項ごとの4列。** [道具](archive/cycle17-clauses) `clauses.py`（5秒）、`examples.py`。mainは版の中の99行中81行。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2570#issuecomment-8111552149)
 - **PR 2566 の `3a81021b`。** 誤受理0。`joins.py` の種171で、mainの受理4本を失う（最小の例は `let v = y / u8(16); if (y < v) { x / v }`）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8111566096)
 - **現在地。** 統合版1 `a5229d62` はmainに入った（[結果](https://github.com/wakairo/NewLang_Compiler/issues/2570#issuecomment-8112926563)）。統合版2 `f134f9d2`（PR 2580）は「可」（[結果](https://github.com/wakairo/NewLang_Compiler/issues/2570#issuecomment-8113794978)）。誤受理0、条項の表は81から92行。証拠は [results](archive/cycle17-results)。
-- **未達。** 規模の線は5本とも。`book` は `P13-BRANCH-WORK-LIMIT` で、上限を上げても11 GBを超えて止まる。PR 2577 は、乱数3,755本のうち3本を、通らない腕のために断る。§27.5 は一部だけ。
+- **未達。** 規模の線は5本とも。`book` は `P13-BRANCH-WORK-LIMIT` で、上限を上げても11 GBを超えて止まる。PR 2577 は、乱数3,755本のうち3本を、通らない腕のために断る。§27.5 と §27.8〜27.9 は一部だけ（後者の例は `archive/cycle17-loops/return-parameters.nl`）。
 - **未測定。** 10/34,990本と、上限を縮めた3本。
 - **乱数の道具。** [生のバイト](archive/cycle17-raw) `rawrand.py`、[読んだ値の事実](archive/cycle17-reads) `readrand.py`、[持ち主とくり返し](archive/cycle17-loops) `looprand.py`。どれも模型で誤りを判定する。
 - **教訓。** 乱数の道具は、誤受理が分かっている版で、見つけられるまで形を足す。`readrand.py` は、出口が2つとも `return` で同じ場所に書く形を足すまで、`0a88f9bd` の誤受理を1本も見つけなかった。
