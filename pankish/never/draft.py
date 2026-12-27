@@ -12,9 +12,11 @@ E = {  # name: (source, whether every arm that holds 99 is dead)
  'rest(5, 2)': ('fn rest(n: usize, at: usize) -> usize { if (at > n) { return usize(99); } else { n - at } }\nfn main() -> unit { let r = rest(usize(5), usize(2)); assert(r == usize(3)) }\n', False),
  'stale': ('fn f(r: ref<write,u8>) -> u8 { if (read(r) < u8(3)) { store(r, u8(9)); if (read(r) > u8(5)) { return u8(99); } else { u8(1) } } else { u8(0) } }' + M, False),
  'signed a < b, a > b, a == b': ('fn f(a: i32, b: i32) -> u8 { if (a < b) { u8(1) } else { if (a > b) { u8(2) } else { if (a == b) { u8(3) } else { return u8(99); } } } }' + M, False),
- # The draft refuses these two; the definition check of main alone says 'never comes'.
+ # The draft refuses these four; the definition check of main alone says 'never comes'.
  'same(p, p), main alone': ('fn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(9)); let k = read(a); if (k == u8(9)) { return u8(99); } else { u8(1) } }\nfn main() -> unit { let x = u8(1); let r = loan_write(x) { |p| f(p, p) }; assert(r == u8(1)) }\n', True),
  'the assert of clamp, main alone': ('fn clamp(n: usize) -> usize { assert(n < usize(5)); n }\nfn g(n: usize) -> u8 { let k = clamp(n); if (k >= usize(5)) { return u8(99); } else { u8(1) } }' + M, True),
+ 'field(p, p), main alone': ('struct Two { x: u8 }\nfn f(p: ref<write,Two>, q: ref<write,Two>) -> u8 { let a = p@x; let b = q@x; store(a, u8(1)); store(b, u8(9)); let k = read(a); if (k == u8(9)) { return u8(99); } else { u8(1) } }' + M, True),
+ 'minus, main alone': ('fn f(a: usize, b: usize) -> u8 { assert(b <= a); let k = a - b; if (k > a) { return u8(99); } else { u8(1) } }' + M, True),
 }
 bad = 0
 for n, (s, want) in E.items():
