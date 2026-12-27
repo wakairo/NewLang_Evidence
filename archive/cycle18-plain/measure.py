@@ -28,7 +28,7 @@ def driver(p,m,header):
             else: e+= [f'T(a{i}[{j}]=={lit(t,v)});' for j,_,v in cs]
         q=f'T(r!={lit(r,res[1])});' if isinstance(res,tuple) else '' if res is None else f'T(r=={lit(r,res)});'
         fr=''.join(f'free(a{i});' for i,x in enumerate(args) if isinstance(x,tuple))
-        o+=d+[f'static void c{n}(void){{int n={n};{"".join(f)} {CT[r]} r={name}({",".join(a)});(void)r; {q}{"".join(e)}{fr}}}']; calls.append(f'c{n}();'); n+=1
+        o+=d+[f'static void c{n}(void){{int n={n};{"".join(f)} {"" if r=="unit" else CT[r]+" r="}{name}({",".join(a)}); {q}{"".join(e)}{fr}}}']; calls.append(f'c{n}();'); n+=1
     return '\n'.join(o+['int main(void){'+''.join(calls)+f'printf("{n} runs, %d bad\\n",bad);return bad!=0;}}'])
 def sh(c,**k):
     t=time.time()
