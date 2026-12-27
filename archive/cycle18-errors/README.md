@@ -28,6 +28,13 @@ was taken away was not needed.
 A diagnostic names an error if its main place is a line of the key; if it names none that
 way, its notes are looked at. One diagnostic counts for one error only.
 
+## When an expression may hold several operators
+
+On 2026-12-27 it was decided (#2560) that an expression may hold more than one operator, with
+the usual precedence. Then the 5 errors `two operators in one expression` (8 in both halves)
+are right programs. The files stay as they are; `first.py COMPILER . precedence` leaves
+these errors out, for a compiler that has the new rule.
+
 ## Lines, fixed before a prototype was run
 
 For both halves, each on its own:

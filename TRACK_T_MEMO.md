@@ -8,6 +8,13 @@
 - **時間と登録数。** 2026-12-24 03:26:39 UTC 作成、04:00:25 UTC に最後のジョブ（GCC Release）が完了。経過 **2,026秒（33分46秒）**、子・集約を含む **18,078 runner秒（5時間1分18秒）**。Production は経過1,451秒、2,189 runner秒。GCC／GCC Release／Clang は各1,710、UBSan は855＋855、ASan は427＋429＋427＋430、Production は854＋855の CTest が成功した。GCC／ASan の追跡 `.nl` は各2,401件を照合。 [Compiler validation のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1) · [Production のジョブ一覧](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397335/attempts/1)
 - **計測の出発点。** #2472 の通常 PR は固定候補 `72a004b4` で511秒・2,061 runner秒。上の Full は採用後の実 main の基準とする。通常 PR は PR 範囲で、main push・手動・`ci-full`・`.github/` の変更・変更を特定できない場合は Full。旧検出実績19/20、35/40は採用前の数字。 [現行運用](https://github.com/wakairo/NewLang_Compiler/blob/3205cd0e5c180273a7614c861b1bb5b40b6b82e8/docs/Compiler_CI_2453.md) · [#2472 の PR 計測](https://github.com/wakairo/NewLang_Evidence/blob/0293a4c0a784cc1bc161f95fb34cd5c45cfe759b/archive/ci-2453/pr2472-72a004b4-attempt1.json)
 
+## 第18回の準備（#2585、2026-12-27）
+- 集合は2つ。`archive/cycle18-errors/`（誤りが複数あるプログラム27本、112個、直す場所の正解つき）と `archive/cycle18-plain/`（普通に書いた16本）。非公開の半分は、共有フォルダの track-t-2585-private。どちらもREADMEが入口で、線もそこ。
+- 候補ごとに流す物: `errs.py rounds`、`first.py`（公開と非公開）、`measure.py`、`byfn.py`、そして第17回の `triples.py` を `--errors=some` つきと無しで比べる（合否が漏れないこと）。
+- 測った版: main 9f7aa67a と、Track Bの試作 b43baba。数は #2585 の issuecomment-8118096017 と 8118236702。
+- **教訓。** (1) 1回に1つの診断しか出ないコンパイラでは、関数ごとに切って流すと、止まる所が全部見える。(2) 仕様書だけを見て書いても、私の書き損じが16本中5本に出た。集合の「正しい」は、解釈器と参照の両方で確かめる。(3) `--errors=some` は大きいプログラムで1分かかる。
+- 1つの式に演算子2つ以上は、#2560 で認めると決まった。その規則が入った版には `first.py ... precedence` を使う。
+
 ## 第17回（#2570、2026-12-27）
 
 基点は main `a5341244`。どれも、候補の中身を見る前に固定した。
