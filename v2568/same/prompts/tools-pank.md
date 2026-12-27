@@ -1,0 +1,3 @@
+- `./check` runs the Pank compiler on `shelf.nl` and prints every refusal it finds with the condition that is missing. A program that the compiler accepts has no undefined behaviour in its safe part: every bound, every arithmetic result, every use of memory and every release is proved for each function by itself. `assert(P)` stops the program when P is false. `unchecked` moves the duty to you.
+- You may also use any tool on the C that the compiler writes (`./check` leaves it in `port.c`); put `./log` in front of each such command.
+- `GUIDE.md` is a short guide to the language, `SPEC.md` is its specification (long; search in it). Since they were written, one expression may hold several operators in the usual order, `!` works, and `assert` may compute.

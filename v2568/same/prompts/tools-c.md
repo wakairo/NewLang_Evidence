@@ -1,0 +1,2 @@
+- `./prove [more options]` runs Frama-C/WP with the checks for run-time errors on `shelf.c` and prints what was proved. You may also run `frama-c` (WP, Eva), `cbmc`, `gcc-14 -fanalyzer`, `clang --analyze`, `z3` and `alt-ergo` directly; put `./log` in front of each such command.
+- ACSL contracts are allowed anywhere, and ghost code too. The program must still build without warnings with gcc-14 and clang.
