@@ -13,8 +13,9 @@ def arith(t): return re.sub(r'= \((uint8_t|uint32_t|size_t)\)\(\(uintmax_t\)(\w+
 def wrap(t): return re.sub(r'= \(\(uintmax_t\)(\w+) ([+-]) \(uintmax_t\)(\w+)\) & UINTMAX_C\(4294967295\)',r'= (uint32_t)\1 \2 (uint32_t)\3',t)
 BITS=r'const uintmax_t (nl_bits_\d+) = \(\(uintmax_t\)(\w+) ([+-]) \(uintmax_t\)(\w+)\) & UINTMAX_C\(4294967295\);\n( *const int32_t \w+ = )\(int32_t\)\([^;]*;'
 def signed(t,w):
-    t,n=re.subn(BITS,lambda m:m[5].strip()+(f' {m[2]} {m[3]} {m[4]};' if w=='32' else f' (int32_t)((intmax_t){m[2]} {m[3]} (intmax_t){m[4]});'),t); assert n==5,n; return t
+    t,n=re.subn(BITS,lambda m:m[5].strip()+(f' {m[2]} {m[3]} {m[4]};' if w=='32' else f' (int32_t)((uint32_t){m[2]} {m[3]} (uint32_t){m[4]});' if w=='u32' else f' (int32_t)((intmax_t){m[2]} {m[3]} (intmax_t){m[4]});'),t); assert n==5,n; return t
 V={'as is':base,'comparisons and unsigned + - without the cast':wrap(arith(cast(base,'[<>=!]=?'))),'inline keyword':kw(base),'signed + - as int32_t':signed(base,'32'),'signed + - in intmax_t':signed(base,'64')}
+V['signed + - in uint32_t']=signed(base,'u32'); V['signed + - in uint32_t, inline keyword']=kw(signed(base,'u32'))
 V['signed + - as int32_t, inline keyword']=kw(signed(base,'32')); V['signed + - in intmax_t, inline keyword']=kw(signed(base,'64'))
 f=lambda t:t.replace('static inline ','static inline __attribute__((always_inline)) ')
 V['signed + - as int32_t, every call inlined']=f(V['signed + - as int32_t, inline keyword'])
