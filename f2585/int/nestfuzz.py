@@ -3,6 +3,8 @@
 # 長さや値を確かめた後、割り算と添字の前に、入替え・書込み・別名を通した書込み・呼出しをはさむ。忘れるはずの事実を、3割は「まだ正しい」と思って使う
 import sys,random,collections,subprocess,tempfile,os
 from concurrent.futures import ProcessPoolExecutor
+IDLE='--idle' in sys.argv       # 呼ばれる側 h では入替えをしない（使い回しが働く）
+AGAIN='--again' in sys.argv     # 同じ呼出しを重ねる
 HEAD='struct T { data: HeapArray<usize>, used: usize }\nfn end(t: T) -> unit { let T { data, used } = t; release_heap(data) }\nfn rep(t: ref<write,T>, n: usize) -> unit { if (n < usize(9)) { match try_heap_array<usize>(n) { None => { unit }, Some(h) => { release_heap(replace(t@data, h)); unit }, } } else { unit } }\n'
 class G:
     def __init__(s,R): s.R=R; s.n=0; s.fs=[]
@@ -25,7 +27,9 @@ class G:
             if k<.08: v=s.new(); o.append(('len',v,S)); e['v'].append(v); e['ln'][v]=S
             elif k<.16: v=s.new(); o.append(('used',v,w)); e['v'].append(v); w in e['un'] and e['nz'].add(v)
             elif k<.24: x=s.val(e); o.append(('setu',w,x)); s.forget(e,w,False); (x in e['nz'] or (isinstance(x,int) and x)) and e['un'].add(w)
-            elif k<.36: o.append(('rep',w,s.val(e) if R.random()<.4 else R.choice([0,1,2,3,4]),R.random()<.5)); s.forget(e,w)
+            elif k<.36:
+                if IDLE and not s.fs: continue
+                o.append(('rep',w,s.val(e) if R.random()<.4 else R.choice([0,1,2,3,4]),R.random()<.5)); s.forget(e,w)
             elif k<.41: a=s.new('s'); o.append(('span',a,w)); e['s'][a]=w; e['lt']|={(v,a) for v,p in e['lt'] if p==w}
             elif k<.58:
                 c=[(v,p) for v,p in e['lt'] if p in 'wx' or p in e['s']]
@@ -66,10 +70,19 @@ class G:
                 if any(t[0] in('setu','call') for t in walk(A)): s.forget(e,'w',False)
             elif s.fs: f=R.choice(s.fs); x=s.new(); o.append(('call',x,f,R.choice(['wx','xw','ww','xx','wx']),s.val(e),s.val(e))); e['v'].append(x); s.forget(e,'w'); s.forget(e,'w',False)
         return o
+    def again(s,b):      # 同じ呼出しを、同じ形でもう一度、別の場所で行う（答えの使い回し #2567）
+        R=s.R
+        for t in list(b):
+            if t[0]=='if': s.again(t[2]); s.again(t[3])
+            if t[0]=='loop': s.again(t[6])
+            if (t[0]=='call' or (t[0]=='rep' and t[3])) and R.random()<.7:
+                for _ in range(R.randint(1,2)):
+                    u=('call',s.new())+t[2:] if t[0]=='call' else t; i=b.index(t); e=len(b)-(1 if b[-1][0] in('ret','brk','next') else 0)
+                    b.insert(R.randint(min(i+1,e),e),u)
     def make(s):
         P={}
-        for f in ['h','f'][s.R.randint(0,1):]:
-            e=s.env(); b=s.block(e,s.R.randint(4,8),3 if f=='f' else 2); P[f]=(b,s.val(e)); s.fs.append(f)
+        for f in ['h','f'][0 if IDLE else s.R.randint(0,1):]:
+            e=s.env(); b=s.block(e,s.R.randint(4,8),3 if f=='f' else 2); AGAIN and s.again(b); P[f]=(b,s.val(e)); s.fs.append(f)
         m=[(s.R.choice(['wx','xw','ww','wx']),s.R.randint(0,3),s.R.randint(0,3)) for _ in range(s.R.choice([1,1,2]))]
         return P,m,[(s.R.randint(0,4),s.R.randint(0,3)) for _ in 'wx']
 def walk(b):
@@ -183,7 +196,22 @@ def one(q):
         z=subprocess.run(['gcc-14','-w','-std=c17','-O0','-fsanitize=address,undefined','-fno-sanitize-recover=all',d+'/a.c','-o',d+'/a'],capture_output=True,text=True)
         if z.returncode: return seed,'gccが断る',z.stderr[:300]
         z=subprocess.run([d+'/a'],capture_output=True,text=True); return (seed,w,None) if z.returncode==0 else (seed,'答えが違う',z.stderr[:300])
+def two(q):              # 2つの版の合否、符号、場所、C を比べる
+    k,l,seed=q; P,m,ini=G(random.Random(seed)).make(); r,_=execute(P,m,ini); t=program(P,m,ini)
+    with tempfile.TemporaryDirectory() as d:
+        p=d+'/a.nl'; open(p,'w').write(t); x,y=(subprocess.run([c,p],capture_output=True,text=True) for c in(k,l)); L=lambda z:z.stderr.split('\n')[0]
+    if y.returncode==0 and r=='bad': return seed,'新しい版が誤受理',L(x)
+    if (x.returncode==0)!=(y.returncode==0): return seed,'合否が違う',L(x)+' / '+L(y)
+    if L(x)!=L(y): return seed,'診断が違う',L(x)+' / '+L(y)
+    return seed,('受理' if x.returncode==0 else '断る')+('、Cも同じ' if x.stdout==y.stdout else '、Cが違う'),None
 def main():
+    if '--two' in sys.argv:
+        k,l,n,s0=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); c=collections.Counter()
+        with ProcessPoolExecutor(2 if '-2' in sys.argv else 4) as p:
+            for seed,w,m in p.map(two,[(k,l,s0+j) for j in range(n)],chunksize=16):
+                c[w]+=1
+                if m and c[w]<4: print('!!!',w,'種',seed,m[-330:],flush=True)
+        return print(dict(c))
     k=sys.argv[1]; n=int(sys.argv[2]); s0=int(sys.argv[3]) if len(sys.argv)>3 and sys.argv[3].isdigit() else 1; c=collections.Counter()
     import time; t0=time.time(); W=4 if '-2' not in sys.argv else 2
     with ProcessPoolExecutor(W) as p:
