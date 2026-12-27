@@ -35,6 +35,10 @@ S2='s: span<write,usize>, t: span<write,usize>, n: usize'
 BS=lambda c:f'fn f({S2}) -> usize {{ if (usize(0) < len(s) && usize(0) < len(t)) {{ store(element(s, usize(0)), usize(3)); store(element(t, usize(0)), usize(0)); let z = read(element(s, usize(0))); let r = DIV(z); {N0} {c} }} }} else {{ usize(0) }} }}\n'
 add('悪','範囲どうし',BS(f'f(s, t, {R1})'),arr('f(s, s, usize(1))'))
 add('悪','範囲どうし、再帰の中で重なる',BS(f'f(t, t, {R1})'),arr('f(subspan(s, usize(0), usize(4)), subspan(s, usize(4), usize(4)), usize(2))'))
+# 今の版は、仮引数の範囲の要素に書いた値を覚えないので、上の範囲の例はそれだけで断られる。下の2つは ref の側の事実で見る
+ES=lambda c:f'fn f(s: span<write,usize>, e: ref<write,usize>, n: usize) -> usize {{ if (usize(0) < len(s)) {{ store(e, usize(3)); store(element(s, usize(0)), usize(0)); let z = read(e); let r = DIV(z); {N0} {c} }} }} else {{ usize(0) }} }}\n'
+add('悪','ref の事実が、範囲への書込みの後に残る',ES(f'f(s, e, {R1})'),arr('f(s, element(s, usize(0)), usize(1))'))
+add('悪','ref の事実が、範囲への書込みの後に残る、再帰の中で重なる',ES(f'f(s, element(s, usize(0)), {R1})'),arr('f(s, element(s, usize(5)), usize(2))'))
 add('悪','範囲と、要素の ref',f'fn f(s: span<write,usize>, e: ref<write,usize>, n: usize) -> usize {{ if (usize(0) < len(s)) {{ store(element(s, usize(0)), usize(3)); store(e, usize(0)); let z = read(element(s, usize(0))); let r = DIV(z); {N0} f(s, element(s, usize(0)), {R1}) }} }} else {{ usize(0) }} }}\n',arr('f(s, element(s, usize(5)), usize(2))'))
 add('悪','3つのうち、後ろの2つが重なる',W+f'fn f(p: ref<write,usize>, q: ref<write,usize>, w: ref<write,usize>, n: usize) -> usize {{ store(q, usize(3)); store(w, usize(0)); let z = read(q); let r = DIV(z); {N0} f(q, p, p, {R1}) }} }}\n',A8+'let r = '+lw('g','z','let s = array_span(z); f(element(s, usize(0)), element(s, usize(1)), element(s, usize(2)), usize(2))')+'; ')
 add('悪','くり返しの二周目だけで重なりが効く',W+f'fn f({P2}) -> usize {{ store(p@size, usize(3)); loop (i = usize(0)) {{ if (i < usize(2)) {{ let z = read(p@size); let r = DIV(z); store(q@size, usize(0)); continue(i + usize(1)); }} else {{ break unit; }} }}; {N0} f(p, q, {R1}) }} }}\n',two('f(x, x, usize(1))'))

@@ -6,7 +6,7 @@
 import sys,random,collections,os,subprocess,tempfile
 from concurrent.futures import ProcessPoolExecutor
 MAX=2**64-1; TOP=(0,MAX,frozenset())
-BUGS=['定義で重なりを見ない','呼んだ後も事実を残す','渡した名前の事実だけを捨てる','read で渡した物は変わらないとする','戻り値は0でないとする','戻り値は渡した添字以下とする','main の渡す添字を定義で使う','くり返しを1周だけ見る','片腕の書込みを忘れる','範囲の中身への書込みを忘れる','縮めた範囲の長さを元のままとする']
+BUGS=['定義で重なりを見ない','呼んだ後も事実を残す','渡した名前の事実だけを捨てる','read で渡した物は変わらないとする','戻り値は0でないとする','戻り値は渡した添字以下とする','main の渡す添字を定義で使う','くり返しを1周だけ見る','片腕の書込みを忘れる','範囲の中身への書込みを忘れる','main の渡す範囲の長さを定義で使う']
 def J(a,b): return (min(a[0],b[0]),max(a[1],b[1]),a[2]&b[2])
 class St:            # var: 値の範囲と「どの範囲の長さより小さいか」、pl: 場所の中身、ln: 範囲の長さの下限
     def __init__(s,v,p,l): s.v,s.p,s.l=v,p,l
@@ -26,19 +26,26 @@ class Ck:            # 模型の検査。f は関数の情報、bug は壊し方
             if Q==P: continue
             if s.bug==9 and (P[0] in 'st')!=(Q[0] in 'st'): continue
             if s.may(P,Q,main): z.p[Q]=J(z.p[Q],val)
-        z.p[P]=val
+        if P[0] not in 'st': z.p[P]=val
     def atom(s,z,a): return (a,a,frozenset()) if isinstance(a,int) else z.v[a]
     def ok(s,z,x):   # 割り算と添字の前提
         if z is None: return True
+        inside=lambda P:P[0] not in 'st' or P[1]<z.l[P[0]]     # 場所が範囲の中にある
         if x[0]=='div': return z.v[x[2]][0]>=1
+        if x[0]=='read': return inside(x[2])
+        if x[0]=='store': return inside(x[1])
+        if x[0]=='call': return all(inside(a) for a in x[3]) and all(a[0]=='g' or a[1]<=z.l[a[0]] for a in x[4])
         if x[0]=='at': v=z.v[x[3]]; return x[2] in v[2] or v[1]<z.l[x[2]]
         return True
     def step(s,z,x,F,main,bad):
         if z is None: return None
         k=x[0]
         if not s.ok(z,x): bad.append(x)
-        if k=='read': z.v[x[1]]=z.p.get(x[2],TOP); z.p.setdefault(x[2],TOP)
+        # 仮引数の範囲の要素は、書いた値も確かめた値も今の版が覚えないので、模型も覚えない
+        if k=='read' and x[2][0] in 'st': z.v[x[1]]=TOP
+        elif k=='read': z.v[x[1]]=z.p.get(x[2],TOP); z.p.setdefault(x[2],TOP)
         elif k=='store': s.store(z,x[1],s.atom(z,x[2]),main)
+        elif k=='need': z.l[x[1]]=max(z.l[x[1]],x[2]+1)
         elif k=='div': z.v[x[1]]=(0,9,frozenset())
         elif k=='at': z.v[x[1]]=TOP
         elif k=='call':
@@ -88,12 +95,14 @@ class Ck:            # 模型の検査。f は関数の情報、bug は壊し方
     def block(s,z,b,F,main,bad):
         for x in b: z=s.step(z,x,F,main,bad)
         return z
-    def start(s,F,iv=TOP):
-        return St({'i':iv if s.bug==6 else TOP},{},{'s':0,'t':0})
+    def start(s,F,iv=TOP,ln=1):
+        n=ln if s.bug==10 else 0
+        return St({'i':iv if s.bug==6 else TOP},{},{'s':n,'t':n})
     def prog(s):
         bad=[]
         ivs=[x[5] for x in walk(s.P['main']) if x[0]=='call']; iv=(min(ivs),max(ivs),frozenset())
-        for F in s.P['f']: s.block(s.start(F,iv),F['body'],F,False,bad)
+        ln=min(a[2] for x in walk(s.P['main']) if x[0]=='call' for a in x[4])
+        for F in s.P['f']: s.block(s.start(F,iv,ln),F['body'],F,False,bad)
         s.block(St({},{('g',c):(v,v,frozenset()) for c,v in enumerate(s.P['g'])},{'g':6}),s.P['main'],None,True,bad)
         return not bad
 def walk(b):
@@ -101,19 +110,26 @@ def walk(b):
         yield x
         for y in x:
             if isinstance(y,list) and y and isinstance(y[0],tuple) and isinstance(y[0][0],str) and y[0][0] in KIND: yield from walk(y)
-KIND={'read','store','div','at','call','ifnz','iflt','iflen','loop'}
+KIND={'need','read','store','div','at','call','ifnz','iflt','iflen','loop'}
 class Gen:
     def __init__(s,R,bug): s.R=R; s.n=0; s.bug=bug
     def new(s): s.n+=1; return f'v{s.n}'
     def make(s):
         R=s.R; nf=R.choice([1,1,1,2,2,3]); fs=[{'refs':[R.choice(['write','write','read']) for _ in range(2)],'spans':[R.choice(['write','write','read']) for _ in range(2)]} for _ in range(nf)]
+        for w in('refs','spans'):       # 渡せる write の物が無くて困らないように、どの関数も1つは write にするか、全部 read にする
+            if any('write' in F[w] for F in fs):
+                for F in fs:
+                    if 'write' not in F[w]: F[w][R.randrange(2)]='write'
         s.P={'f':fs,'g':[R.choice([0,1,2,3,3]) for _ in range(6)],'main':[]}; s.C=Ck(s.P,s.bug)
         if s.bug==6: s.P['main']=[]
         s.mi=R.randint(0,2)
         for j,F in enumerate(fs):
             s.cyc=(j+1)%nf; s.called=False
-            z=s.C.start(F,(0,2,frozenset())); F['body'],z=s.block(z,F,R.randint(3,7),2,False)
+            z=s.C.start(F,(0,2,frozenset())); pre=[('need',n,R.choice([0,0,1])) for n in 'st' if R.random()<.35]
+            for x in pre: z=s.C.step(z,x,F,False,[])
+            F['body'],z=s.block(z,F,R.randint(3,7),2,False)
             if not s.called or R.random()<.3: x=s.call(z,F,False,s.cyc); F['body'].append(x); z=s.C.step(z,x,F,False,[])
+            F['body'][:0]=pre
             F['ret']=R.choice([v for v in z.v]+[R.randint(0,3)]) if z else 0
         z=St({},{('g',c):(v,v,frozenset()) for c,v in enumerate(s.P['g'])},{'g':6})
         m,z=s.block(z,None,2,1,True); x=s.call(z,None,True,0); m.append(x); z=s.C.step(z,x,None,True,[])
@@ -128,13 +144,12 @@ class Gen:
         for m in G['refs']:
             a=s.place(z,F,main,m=='write') if z else None
             if a is None and not main: a=('p',0) if m=='read' or F['refs'][0]=='write' else ('q',0) if F['refs'][1]=='write' else None
-            if a is None: G['refs'][G['refs'].index(m)]='read'; a=('p',0)     # write の物が無ければ read に弱める
+            if refs and R.random()<.3 and (main or m=='read' or refs[0][0] in 'st' or F['refs']['pq'.index(refs[0][0])]=='write') and (m=='read' or refs[0][0] not in 'st' or F['spans']['st'.index(refs[0][0])]=='write'): a=refs[0]   # 同じ物を2つ渡す
             refs.append(a)
         for x,m in enumerate(list(G['spans'])):
             if main: a=('g',R.randint(0,3),R.choice([1,2,2,3]))
             else:
                 c=[n for n,w in zip('st',F['spans']) if w=='write' or m=='read']
-                if not c: G['spans'][x]='read'; c=['s','t']
                 n=R.choice(c); a=(n,R.choice([0,0,1]) if z and z.l[n]>=1 else 0)
             spans.append(a)
         i=R.randint(0,2) if main else R.choice([v for v in z.v]+[0,1]) if z else 0
@@ -153,13 +168,22 @@ class Gen:
                 if P: put(('read',s.new(),P))
             elif k<.42:
                 P=s.place(z,F,main,True)
-                if P: put(('store',P,R.choice(vs) if vs and R.random()<.3 else R.choice([0,0,1,3,9])))
+                E=[Q for Q in [('s',0),('t',0)] if not main and z.l[Q[0]]>0 and F['spans']['st'.index(Q[0])]=='write']
+                if E and R.random()<.5 and any(z.p[Q][0]>=1 for Q in z.p):
+                    use=[Q for Q in z.p if z.p[Q][0]>=1]; put(('store',R.choice(E),0)); use=[Q for Q in use if Q in z.p and z.p[Q][0]>=1]
+                    if use: v=s.new(); put(('read',v,R.choice(use))); put(('div',s.new(),v))
+                elif P: put(('store',P,R.choice(vs) if vs and R.random()<.3 else R.choice([0,0,1,3,9])))
             elif k<.55 and dv: put(('div',s.new(),R.choice(dv)))
             elif k<.65 and at: q,v=R.choice(at); put(('at',s.new(),q,v))
             elif k<.8: 
+                if R.random()<.5:       # 0でないと分かる物を作ってから呼ぶ
+                    P=s.place(z,F,main,True)
+                    if P and P[0] in 'pqg': put(('store',P,R.choice([1,3,9])))
                 c=s.call(z,F,main); put(c)
+                use=[P for P in z.p if z.p[P][0]>=1 and P[0] in 'pqg']
+                if use and R.random()<.6: v=s.new(); put(('read',v,R.choice(use))); put(('div',s.new(),v))
             elif d:
-                if k<.95:
+                if k<.92:
                     h=R.choice(['ifnz','iflt','iflen'] if vs else ['iflen'])
                     if h=='iflen' and main: continue
                     head=('ifnz',R.choice(vs)) if h=='ifnz' else ('iflt',R.choice(vs),R.choice(sp)) if h=='iflt' else ('iflen',R.choice(sp),R.randint(0,1))
@@ -173,7 +197,10 @@ class Gen:
                     put(head+(A,B))
                 else:
                     h=z.cp(); h.p={p:TOP for p in h.p} if s.bug!=7 else h.p
-                    A,_=s.block(h,F,R.randint(1,4),0,main); put(('loop',2,A))
+                    A=[]; use=[P for P in h.p if h.p[P][0]>=1 and P[0] in 'pqg']
+                    if use and R.random()<.7: v=s.new(); A+=[('read',v,R.choice(use)),('div',s.new(),v)]
+                    for x in A: h=s.C.step(h,x,F,main,[])
+                    B,_=s.block(h,F,R.randint(1,4),0,main); put(('loop',2,A+B))
         # 事実を使う所を増やす: 読んで割る
         if z is not None and R.random()<.7:
             c=[P for P in z.p if z.p[P][0]>=1 and (P[0] in 'pqg' or z.l[P[0]]>P[1])]
@@ -188,6 +215,7 @@ def text(b,nm,N,lab):
         k=x[0]
         if k=='read': o.append(f'let {x[1]} = read({pl(x[2])});')
         elif k=='store': o.append(f'store({pl(x[1])}, {at_(x[2])});')
+        elif k=='need': o.append(f'if (usize({x[2]}) < len({x[1]})) {{ unit }} else {{ return usize(0); }};')
         elif k=='div': o.append(f'let {x[1]} = usize(9) / {x[2]};')
         elif k=='at': o.append(f'let {x[1]} = read(element({x[2]}, {x[3]}));')
         elif k=='call':
@@ -205,7 +233,7 @@ def prints(P,K=None):
             nm=(lambda y:f'f{y}_{k+1}') if K else (lambda y:f'f{y}')
             o.append(f"fn f{j}{f'_{k}' if K else ''}(p: ref<{F['refs'][0]},usize>, q: ref<{F['refs'][1]},usize>, s: span<{F['spans'][0]},usize>, t: span<{F['spans'][1]},usize>, i: usize, n: usize) -> usize {{ if (n == usize(0)) {{ return usize({F.get('base',0)}); }} else {{ unit }}; let m = n - usize(1); {text(F['body'],nm,None,lab)} {at_(F['ret'])} }}")
     if K:
-        for j,F in enumerate(P['f']): o.append(f"fn f{j}_{K}(p: ref<{F['refs'][0]},usize>, q: ref<{F['refs'][1]},usize>, s: span<{F['spans'][0]},usize>, t: span<{F['spans'][1]},usize>, i: usize, n: usize) -> usize {{ usize(0) }}")
+        for j,F in enumerate(P['f']): o.append(f"fn f{j}_{K}(p: ref<{F['refs'][0]},usize>, q: ref<{F['refs'][1]},usize>, s: span<{F['spans'][0]},usize>, t: span<{F['spans'][1]},usize>, i: usize, n: usize) -> usize {{ usize({F.get('base',0)}) }}")
     nm=(lambda y:f'f{y}_0') if K else (lambda y:f'f{y}')
     end=' '.join(f'let e{c} = read(element(g, usize({c}))); assert(e{c} == usize({v}));' for c,v in enumerate(P.get('end',[])))
     o.append(f"fn main() -> unit {{ let a = Array<usize,6>{{{', '.join(f'usize({v})' for v in P['g'])}}}; loan_write(a) {{ |w| let g = array_span(w); {text(P['main'],nm,None,lab)} {end} unit }} }}")
@@ -213,6 +241,7 @@ def prints(P,K=None):
 # ---- 実行器
 class Bad(Exception): pass
 class Long(Exception): pass
+class Ret(Exception): pass
 def execute(P):
     G=list(P['g']); steps=[0]
     def go(b,E):
@@ -227,6 +256,8 @@ def execute(P):
                 return st+Q[1]
             if k=='read': E[x[1]]=G[L(x[2])]
             elif k=='store': G[L(x[1])]=A(x[2])
+            elif k=='need':
+                if x[2]>=E[x[1]][1]: raise Ret()
             elif k=='div':
                 if E[x[2]]==0: raise Bad('0で割る')
                 E[x[1]]=9//E[x[2]]
@@ -241,7 +272,9 @@ def execute(P):
                         sp.append((st+a[1],ln-a[1]))
                 F=P['f'][x[2]]; n=x[6] if len(x)>6 else E['n']-1
                 if n==0: E[x[1]]=F.get('base',0); [L(a) for a in x[3]]; continue
-                D={'p':L(x[3][0]),'q':L(x[3][1]),'s':sp[0],'t':sp[1],'i':A(x[5]),'n':n}; go(F['body'],D); r=F['ret']; E[x[1]]=r if isinstance(r,int) else D[r]
+                D={'p':L(x[3][0]),'q':L(x[3][1]),'s':sp[0],'t':sp[1],'i':A(x[5]),'n':n}
+                try: go(F['body'],D); r=F['ret']; E[x[1]]=r if isinstance(r,int) else D[r]
+                except Ret: E[x[1]]=0
             elif k=='loop':
                 for _ in range(x[1]): go(x[2],E)
             else:
@@ -259,7 +292,9 @@ def make(seed,bug=None):
         if cyclic(P): return P
 def cyclic(P): return any(x[0]=='call' for F in P['f'] for x in walk(F['body']))
 def cc(k,t,d):
-    p=d+'/a.nl'; open(p,'w').write(t); q=subprocess.run([k,'--check',p],capture_output=True,text=True)
+    p=d+'/a.nl'; open(p,'w').write(t); 
+    try: q=subprocess.run([k,'--check',p],capture_output=True,text=True,timeout=8)
+    except subprocess.TimeoutExpired: return '検査が8秒を超える',''
     if q.returncode: return 'no',q.stderr
     q=subprocess.run([k,p],capture_output=True,text=True)
     if q.returncode: return 'Cにならない',q.stderr
@@ -271,7 +306,7 @@ def one(a):
     k,seed,opened=a; P=make(seed); r,G=execute(P)
     if r=='long': return seed,'長い',None
     if r=='ok': P['end']=G       # 正しく終わる物は、最後の配列の中身も比べる
-    with tempfile.TemporaryDirectory() as d: c,m=cc(k,prints(P,4 if opened else None),d)
+    with tempfile.TemporaryDirectory() as d: c,m=cc(k,prints(P,3 if opened else None),d)
     M=Ck(P,None).prog()
     if c=='ok': return seed,'誤受理' if r=='bad' else '受理' if M else '受理（模型は断る）',None
     if c=='no':
