@@ -2,7 +2,7 @@
 import sys,subprocess,os,collections
 from concurrent.futures import ThreadPoolExecutor
 K,N,*D=sys.argv[1:]
-fs=[d+'/'+f for d inD for f in sorted(os.listdir(d))]
+fs=[d+'/'+f for d in D for f in sorted(os.listdir(d))]
 def one(f):
     x=subprocess.run([K,f],capture_output=True); y=subprocess.run([N,f],capture_output=True)
     e=x.stderr.decode(errors='replace')
