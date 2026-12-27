@@ -1,0 +1,379 @@
+From 685520fe7f4d5ac048a4b43d7dee84a17f0b5fec Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 03:32:44 +0000
+Subject: [PATCH] feat(limits): let a source of about ten thousand lines
+ through the counters (#2567)
+
+A source could have 4,096 syntax nodes, which is about 600 lines, and 128
+functions. Neither number protects time or memory: 46,085 nodes in 960
+functions take 1.7 s and 24 MB. The limits are now 65,536 nodes and 1,024
+functions. The walk that kept a table as large as the node limit on the stack
+keeps its old size under its own name.
+
+A body with too many operations now says so. The numbers in the messages about
+nodes and arms come from the constants.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
+---
+ CMakeLists.txt                     |  3 ++
+ ci/minimum/corpus.tsv              |  2 +-
+ docs/P2_MINIMAL_SYNTAX_CONTRACT.md |  2 +-
+ include/newlang/parser.h           |  4 +-
+ include/newlang/semantic.h         |  2 +-
+ src/parser.c                       |  6 ++-
+ src/pure_u8_internal.h             | 15 ++++--
+ src/semantic_check.c               | 18 ++++++--
+ tests/p2429/run.py                 |  2 +-
+ tests/p2557/messages.py            | 22 ++++++---
+ tests/p2567/long.py                | 73 ++++++++++++++++++++++++++++++
+ tests/unit/function_source_test.c  |  2 +-
+ 12 files changed, 129 insertions(+), 22 deletions(-)
+ create mode 100644 tests/p2567/long.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3b5c26e..e60b3e6 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -3028,6 +3028,9 @@ include(tests/p1455/CMakeLists.txt)
+     add_test(NAME p2557_names.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/names.py"
+         "$<TARGET_FILE:newlangc>")
++    add_test(NAME p2567_long.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2567/long.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2545_linear_memory.unit
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2545/run.py"
+         "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+diff --git a/ci/minimum/corpus.tsv b/ci/minimum/corpus.tsv
+index cbd17af..57a2a45 100644
+--- a/ci/minimum/corpus.tsv
++++ b/ci/minimum/corpus.tsv
+@@ -382,7 +382,7 @@ tests/generated/p2429/0f809c31fcef.nl	3	P3-STALE-POINTER
+ tests/generated/p2429/18058ede4405.nl	3	P3-DOMAIN-MISMATCH
+ tests/generated/p2429/214aac072677.nl	3	P3-UNKNOWN-PROVENANCE
+ tests/generated/p2429/27f87d9cb613.nl	3	FIELD-UNKNOWN
+-tests/generated/p2429/50984a98448d.nl	3	P2-NODE-LIMIT
++tests/generated/p2429/50984a98448d.nl	3	P2-DEPTH-LIMIT
+ tests/generated/p2429/60baf40c8380.nl	3	P14-CONTINUE-AVAILABILITY
+ tests/generated/p2429/67105d87d0bf.nl	3	P6-AVAILABILITY-JOIN
+ tests/generated/p2429/805e62e7a150.nl	3	ALLOCATED-DOMAIN-MISMATCH
+diff --git a/docs/P2_MINIMAL_SYNTAX_CONTRACT.md b/docs/P2_MINIMAL_SYNTAX_CONTRACT.md
+index 27d83bc..5546758 100644
+--- a/docs/P2_MINIMAL_SYNTAX_CONTRACT.md
++++ b/docs/P2_MINIMAL_SYNTAX_CONTRACT.md
+@@ -124,7 +124,7 @@ framework. Parser uses a streaming lexer and one lookahead token, resetting
+ for each standalone fragment; independently returned trees are immutable.
+ 
+ Resource budgets: at most 128 recursive type/expression levels, 128 body brace
+-levels and 4096 syntax nodes per fragment. Report RESOURCE_LIMIT with a bounded
++levels and 65536 syntax nodes per fragment. Report RESOURCE_LIMIT with a bounded
+ span and COMPILER-IMPLEMENTATION-LIMIT classification, not a language limit.
+ Zero-width EOF spans remain valid. Syntax errors/unsupported are never asserts.
+ 
+diff --git a/include/newlang/parser.h b/include/newlang/parser.h
+index 2058442..85cc7b1 100644
+--- a/include/newlang/parser.h
++++ b/include/newlang/parser.h
+@@ -18,7 +18,9 @@ typedef enum {
+ 
+ /* Implementation budgets, not NewLang grammar/language limits. */
+ #define NL_PARSER_MAX_DEPTH 128
+-#define NL_PARSER_MAX_NODES 4096
++/* A node is about 200 bytes and costs the parser no more than its tokens, so
++ * this only bounds memory. 1,000 lines have about 7,500 nodes (#2567). */
++#define NL_PARSER_MAX_NODES 65536
+ 
+ typedef struct {
+     NLDiagnostic diagnostic; /* Static borrowed strings; range/notes NULL. */
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 3079416..56667ad 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -477,7 +477,7 @@ NLCheckStatus nl_semantic_register_function_body(NLSemanticContext *,
+  * two-u8-field nominal declaration in one input; it is registered in the same
+  * candidate before body checking, not a general type declaration model.
+  * Names are collected in deterministic spelling order; IDs are not file IDs. */
+-#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 128
++#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 1024
+ typedef struct {
+     size_t input_index;
+     NLCheckDiagnostic diagnostic;
+diff --git a/src/parser.c b/src/parser.c
+index dd77125..13a89ab 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -155,12 +155,16 @@ static bool expect_word(NLParser *parser, const char *spelling,
+     return false;
+ }
+ 
++#define NUMBER_TEXT(number) #number
++#define NODE_TEXT(number) NUMBER_TEXT(number)
++
+ static NLSyntaxNode *node(NLParser *parser, NLSyntaxKind kind,
+                           NLSourceSpan span)
+ {
+     if (parser->tree->node_count >= NL_PARSER_MAX_NODES) {
+         fail(parser, NL_PARSE_RESOURCE_LIMIT, span, "P2-NODE-LIMIT",
+-             "the source has more than 4096 syntax nodes");
++             "the source has more than " NODE_TEXT(
++                 NL_PARSER_MAX_NODES) " syntax nodes");
+         return NULL;
+     }
+     NLSyntaxNode *const result =
+diff --git a/src/pure_u8_internal.h b/src/pure_u8_internal.h
+index 28b874f..e3a3f92 100644
+--- a/src/pure_u8_internal.h
++++ b/src/pure_u8_internal.h
+@@ -28,6 +28,11 @@ typedef struct {
+     size_t normal_arm, body_returns;
+ } NLPureU8Plan; /* transient owned-graph borrow; no allocation or issuer */
+ 
++/* A larger body is not one of these small shapes. The walk is on the stack. */
++enum {
++    PREDICATE_MAX_NODES = 4096
++};
++
+ typedef struct {
+     const NLCheckedFragment *body;
+     const NLSemanticContext *context;
+@@ -35,7 +40,7 @@ typedef struct {
+     const NLCheckedFragment *declarations; /* original prefix for arm Copies */
+     NLTypeId quantity, boolean, u8, parameter;
+     NLCheckedNodeId bindings[NL_SEMANTIC_MAX_ENTRIES];
+-    bool seen[NL_PARSER_MAX_NODES];
++    bool seen[PREDICATE_MAX_NODES];
+     bool guarded_narrowing, allow_widening, widened;
+     size_t depth, selections;
+     NLCheckedNodeId selection;
+@@ -45,7 +50,7 @@ static const NLCheckedNodeView *predicate_take(PredicateWalk *w,
+                                                NLCheckedNodeId id)
+ {
+     if (!id || id > nl_checked_node_count(w->body) ||
+-        id > NL_PARSER_MAX_NODES || w->seen[id - 1])
++        id > PREDICATE_MAX_NODES || w->seen[id - 1])
+         return NULL;
+     w->seen[id - 1] = true;
+     return nl_checked_node_view(w->body, id);
+@@ -252,7 +257,7 @@ static bool predicate_narrow_copy_arm(const PredicateWalk *w,
+                                       const NLCheckedNodeView *block)
+ {
+     if (!w->guarded_narrowing || w->incoming || arm->if_arm_index != 0 ||
+-        block->terminates || nl_checked_node_count(arm) > NL_PARSER_MAX_NODES)
++        block->terminates || nl_checked_node_count(arm) > PREDICATE_MAX_NODES)
+         return false;
+     PredicateWalk local = {.body = arm,
+                            .context = nl_checked_context(arm),
+@@ -669,7 +674,7 @@ static inline bool nl_pure_u8_unit_body_at(const NLCheckedFragment *f,
+     const NLTypeId unit = nl_semantic_unit_type(c);
+     const NLTypeId u8 = nl_semantic_core_type(c, NL_TYPE_U8);
+     if (!f || !formal || !u8 || f->body_count || f->arm_count ||
+-        nl_checked_node_count(f) > NL_PARSER_MAX_NODES)
++        nl_checked_node_count(f) > PREDICATE_MAX_NODES)
+         return false;
+     PredicateWalk w = {
+         .body = f, .context = c, .formal = formal, .u8 = u8, .parameter = u8};
+@@ -731,7 +736,7 @@ static bool nl_scalar_formals_at(const NLCheckedFragment *f, NLSymbolId formal,
+                        .allow_widening = readonly_u8 && result != u8};
+     const NLCheckedNodeView *root = predicate_take(&w, nl_checked_root(f));
+     if (!root || root->kind != NL_CHECKED_BLOCK ||
+-        nl_checked_node_count(f) > NL_PARSER_MAX_NODES)
++        nl_checked_node_count(f) > PREDICATE_MAX_NODES)
+         return false;
+     const bool computed_bool = !readonly_u8 && !incoming &&
+                                parameter == w.quantity && result == w.boolean;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 1d1ad61..8547634 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -456,7 +456,14 @@ static NLCheckedNodeView *view(Check *check, NLCheckedNodeId id)
+ static NLCheckedNodeId add(Check *check, NLCheckedNodeView node)
+ {
+     NLCheckedNodeId id = 0;
+-    (void)host(check, nl_checked_add(check->artifact, node, &id), node.span);
++    const NLCheckStatus status = nl_checked_add(check->artifact, node, &id);
++    if (status == NL_CHECK_RESOURCE_LIMIT)
++        too_many(check, node.span,
++                 "one body has more than " LIMIT_TEXT(
++                     NL_SEMANTIC_MAX_ENTRIES) " operations; move some of them "
++                                              "to another function");
++    else
++        (void)host(check, status, node.span);
+     return id;
+ }
+ 
+@@ -10572,13 +10579,16 @@ static bool arm_frame(Check *check, const NLSemanticContext *before,
+                                 changed, span, 0);
+ }
+ 
++#define MAX_ARMS 64
++
+ static bool save_arm(Check *check, NLCheckedNodeId match,
+                      NLCheckedFragment *arm, NLSourceSpan span)
+ {
+-    if (check->artifact->arm_count == 64) {
++    if (check->artifact->arm_count == MAX_ARMS) {
+         too_many(check, span,
+-                 "one body has more than 64 arms of if and match; move some "
+-                 "of them to another function");
++                 "one body has more than " LIMIT_TEXT(
++                     MAX_ARMS) " arms of if and match; move some of them to "
++                               "another function");
+         return false;
+     }
+     const size_t slot = check->artifact->arm_count;
+diff --git a/tests/p2429/run.py b/tests/p2429/run.py
+index 1e0fdcc..5454987 100644
+--- a/tests/p2429/run.py
++++ b/tests/p2429/run.py
+@@ -245,7 +245,7 @@ def main(compiler, host, sanitizer, part, extent="sample"):
+         limit = tmp / "limit.nl"
+         limit.write_text(Source(together(100, "raw")).text)
+         result = SUPPORT["run"](compiler, limit)
+-        assert result.returncode == 3 and not result.stdout and b"[P2-NODE-LIMIT]" in result.stderr, result
++        assert result.returncode == 3 and not result.stdout and b"[P2-DEPTH-LIMIT]" in result.stderr, result
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/tests/p2557/messages.py b/tests/p2557/messages.py
+index 27ecab1..dd06331 100644
+--- a/tests/p2557/messages.py
++++ b/tests/p2557/messages.py
+@@ -30,6 +30,15 @@ def arms(n):
+     return "fn f(a: u32) -> u32 { " + many(n, "if (a < u32({0})) {{ return a; }} else {{ unit }};") + " a }\n" + MAIN
+ 
+ 
++def lets(n, name="f"):
++    return f"fn {name}() -> unit {{ " + many(n, "let v{0} = u32(1);") + " unit }\n" + MAIN * (name == "f")
++
++
++# 603 syntax nodes in each function.
++def long(n):
++    return "".join(f"fn f{i}() -> unit {{ " + many(200, "let v{0} = u32(1);") + " unit }\n" for i in range(n)) + MAIN
++
++
+ # A call of this function adds about 120 values to its caller.
+ LONG = "fn f(a0: u32) -> u32 { " + " ".join(
+     f"let a{i + 1} = if (a{i} < u32(1000)) {{ a{i} + u32(1) }} else {{ a{i} }};" for i in range(30)) + " a30 }\n"
+@@ -53,9 +62,9 @@ LIMITS = {
+                    "fn f(" + names(129, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN, 1,
+                    "fn f(" + names(128, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN,
+                    PAIR + "fn f(p: P, " + names(127, "v{0}: u32") + ") -> u32 { v0 }\n" + MAIN),
+-    "functions": ("a unit has more than 128 functions",
+-                  many(128, "fn f{0}() -> unit {{ unit }}\n") + MAIN, 129,
+-                  many(127, "fn f{0}() -> unit {{ unit }}\n") + MAIN, None),
++    "functions": ("a unit has more than 1024 functions",
++                  many(1024, "fn f{0}() -> unit {{ unit }}\n") + MAIN, 1025,
++                  many(1023, "fn f{0}() -> unit {{ unit }}\n") + MAIN, None),
+     "loop": ("a loop has more than 16 parameters; put some of them into a struct",
+              "fn f() -> u32 { loop (" + names(17, "v{0} = u32(0)") + ") { break v0; } }\n" + MAIN, 1,
+              "fn f() -> u32 { loop (" + names(16, "v{0} = u32(0)") + ") { break v0; } }\n" + MAIN,
+@@ -73,9 +82,10 @@ LIMITS = {
+                calls(40), 1, calls(20),
+                LONG + "fn main() -> unit { loop (i = u32(0)) { if (i < u32(40)) { let r = f(i); "
+                "continue(i + u32(1)); } else { break unit; } } }\n"),
+-    "nodes": ("the source has more than 4096 syntax nodes",
+-              "fn f() -> unit { " + many(1500, "let v{0} = u32(1);") + " unit }\n" + MAIN, 1,
+-              "fn f() -> unit { " + many(1200, "let v{0} = u32(1);") + " unit }\n" + MAIN, None),
++    # Each let has three operations and three syntax nodes.
++    "operations": ("one body has more than 4096 operations; move some of them to another function",
++                   lets(1500), 1, lets(1300), lets(1300) + lets(1300, "g")),
++    "nodes": ("the source has more than 65536 syntax nodes", long(110), 109, long(108), None),
+ }
+ ENTRY = "a program starts at fn main() -> unit, and this main returns another type"
+ failures = []
+diff --git a/tests/p2567/long.py b/tests/p2567/long.py
+new file mode 100644
+index 0000000..391f611
+--- /dev/null
++++ b/tests/p2567/long.py
+@@ -0,0 +1,73 @@
++"""A long source ends with an answer, never with a crash (#2567).
++
++usage: long.py NEWLANGC
++
++The limit on the nodes of a source was once so low that it also bounded every walk over the source. Here one
++construct of each kind is repeated until it is over one of the limits. The answer is acceptance, or a refusal with
++a diagnostic."""
++import subprocess
++import sys
++import tempfile
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++newlangc = sys.argv[1]
++SIZES = 100, 2000, 30000
++MAIN = "fn main() -> unit { unit }\n"
++
++
++def many(n, text, between=""):
++    return between.join(text.replace("#", str(i)) for i in range(n))
++
++
++def body(text):
++    return f"fn g(a: u32) -> u32 {{ a }}\nfn f(a: u32, b: bool) -> u32 {{ {text} }}\n" + MAIN
++
++
++def nested(n, left, inner, right=""):
++    return left * n + inner + right * n
++
++
++SHAPES = {
++    "sum": lambda n: body("a" + " + a" * n),
++    "and": lambda n: body("let c = b" + " && b" * n + "; a"),
++    "or": lambda n: body("let c = b" + " || b" * n + "; a"),
++    "equal": lambda n: body("let c = a" + " == a" * n + "; a"),
++    "field": lambda n: body("let c = a" + "@x" * n + "; a"),
++    "minus": lambda n: body(nested(n, "- ", "a")),
++    "call": lambda n: body(nested(n, "g(", "a", ")")),
++    "block": lambda n: body(nested(n, "{ ", "a", " }")),
++    "if": lambda n: body(nested(n, "if (b) { ", "a", " } else { a }")),
++    "type": lambda n: f"fn f(a: {nested(n, 'Option<', 'u8', '>')}) -> u8 {{ u8(1) }}\n" + MAIN,
++    "arguments": lambda n: body("g(" + ", ".join("a" * n) + ")"),
++    "parameters": lambda n: f"fn f({many(n, 'a#: u8', ', ')}) -> u8 {{ a0 }}\n" + MAIN,
++    "fields": lambda n: f"struct S {{ {many(n, 'a#: u8', ', ')} }}\n" + MAIN,
++    "variants": lambda n: f"sum S {{ {many(n, 'A#', ', ')} }}\n" + MAIN,
++    "statements": lambda n: body("unit; " * n + "a"),
++    "lets": lambda n: body(many(n, "let c# = a; ") + "a"),
++    "calls": lambda n: body("g(a); " * n + "a"),
++    "returns": lambda n: body("if (b) { return a; } else { unit }; " * n + "a"),
++    "loops": lambda n: body("loop (i = a) { break unit; }; " * n + "a"),
++    "structs": lambda n: many(n, "struct S# { a: u8, b: u8 }\n") + MAIN,
++    "sums": lambda n: many(n, "sum S# { A(u8), B }\n") + MAIN,
++    "functions": lambda n: many(n, "fn f#(a: u8) -> u8 { a }\n") + MAIN,
++    "foreign": lambda n: "extern(c) type T;\n" + many(n, "unchecked extern(c) fn e#(a: ref<write,T>) -> u8;\n") + MAIN,
++}
++
++
++def answer(shape, n):
++    with tempfile.TemporaryDirectory() as directory:
++        path = Path(directory) / "a.nl"
++        path.write_text(SHAPES[shape](n))
++        done = subprocess.run([newlangc, "--check", str(path)], capture_output=True, text=True, timeout=300)
++    refused = done.returncode in (1, 3) and "error(" in done.stderr
++    if not refused and (done.returncode or done.stderr):
++        return f"{shape} {n}: {done.returncode}: {done.stderr[:2000]}"
++    return None
++
++
++with ThreadPoolExecutor(2) as pool:
++    failures = list(filter(None, pool.map(lambda job: answer(*job), [(s, n) for s in SHAPES for n in SIZES])))
++print(*failures, sep="\n")
++print(f"{len(SHAPES) * len(SIZES)} sources, {len(failures)} failures")
++sys.exit(bool(failures))
+diff --git a/tests/unit/function_source_test.c b/tests/unit/function_source_test.c
+index 5478274..ba2206f 100644
+--- a/tests/unit/function_source_test.c
++++ b/tests/unit/function_source_test.c
+@@ -524,7 +524,7 @@ static bool limits(void)
+           d.input_index == SIZE_MAX);
+     nl_syntax_tree_destroy(tree);
+     nl_source_destroy(source);
+-    char chain[8192] = "";
++    static char chain[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS * 40];
+     for (size_t i = 0; i < NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS; ++i) {
+         char declaration[80];
+         if (i + 1 == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS)
+-- 
+2.43.0
+

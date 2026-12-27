@@ -1,0 +1,87 @@
+diff --git a/include/newlang/parser.h b/include/newlang/parser.h
+index 2058442..381a54c 100644
+--- a/include/newlang/parser.h
++++ b/include/newlang/parser.h
+@@ -18,7 +18,7 @@ typedef enum {
+ 
+ /* Implementation budgets, not NewLang grammar/language limits. */
+ #define NL_PARSER_MAX_DEPTH 128
+-#define NL_PARSER_MAX_NODES 4096
++#define NL_PARSER_MAX_NODES 1048576
+ 
+ typedef struct {
+     NLDiagnostic diagnostic; /* Static borrowed strings; range/notes NULL. */
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 3079416..46ffa9b 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -477,7 +477,7 @@ NLCheckStatus nl_semantic_register_function_body(NLSemanticContext *,
+  * two-u8-field nominal declaration in one input; it is registered in the same
+  * candidate before body checking, not a general type declaration model.
+  * Names are collected in deterministic spelling order; IDs are not file IDs. */
+-#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 128
++#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 4096
+ typedef struct {
+     size_t input_index;
+     NLCheckDiagnostic diagnostic;
+diff --git a/src/main.c b/src/main.c
+index 13929a3..b5c67c7 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -32,6 +32,7 @@
+ #include "semantic_internal.h"
+ #include "syntax_internal.h"
+ 
++size_t nl_nodes(const void *);
+ #include <errno.h>
+ #include <stdbool.h>
+ #include <stdint.h>
+@@ -7286,6 +7287,7 @@ cleanup:
+     nl_parser_destroy(entry_parser);
+     nl_source_destroy(entry_source);
+     nl_semantic_destroy(context);
++    if (getenv("NODES")) fprintf(stderr, "nodes %zu\n", nl_nodes(unit));
+     nl_syntax_tree_destroy(unit);
+     nl_parser_destroy(parser);
+     return result;
+diff --git a/src/semantic.c b/src/semantic.c
+index 39486e3..b6ad82c 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -5,7 +5,13 @@
+ #include <stdlib.h>
+ #include <string.h>
+ 
+-static NLCheckStatus append_storage(void *old, size_t count, size_t size,
++size_t nl_peak[64];const char*nl_peakn[64];
++#define append_storage(o,c,z,p) (note(#c,(c)+1),append_storage_(o,c,z,p))
++#include <stdio.h>
++size_t nl_occ;
++static void note(const char*n,size_t c){int i=0;while(nl_peakn[i]&&strcmp(nl_peakn[i],n))++i;nl_peakn[i]=n;if(c>nl_peak[i])nl_peak[i]=c;}
++__attribute__((destructor)) static void peaks(void){if(getenv("NODES"))fprintf(stderr,"peak occurrence_count %zu\n",nl_occ);if(getenv("NODES"))for(int i=0;nl_peakn[i];++i)fprintf(stderr,"peak %s %zu\n",strstr(nl_peakn[i],"->")+2,nl_peak[i]);}
++static NLCheckStatus append_storage_(void *old, size_t count, size_t size,
+                                     void **out)
+ {
+     if (count >= NL_SEMANTIC_MAX_ENTRIES || size > SIZE_MAX / (count + 1)) {
+diff --git a/src/sum.c b/src/sum.c
+index 86693d7..bd9ae1a 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -215,6 +215,7 @@ NLCheckStatus nl_sum_attach(NLSemanticContext *c, NLPlaceId root)
+                    : NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+     if (v.sum_payload == 0)
+         return NL_CHECK_OK;
++    extern size_t nl_occ; if(c->occurrence_count+1>nl_occ) nl_occ=c->occurrence_count+1;
+     if (c->occurrence_count >= NL_SEMANTIC_MAX_ENTRIES)
+         return NL_CHECK_RESOURCE_LIMIT;
+     NLSemanticOccurrenceView *storage =
+diff --git a/src/syntax.c b/src/syntax.c
+index cecd874..4cdac65 100644
+--- a/src/syntax.c
++++ b/src/syntax.c
+@@ -69,3 +69,5 @@ const NLSyntaxNode *nl_syntax_next_argument(const NLSyntaxNode *node)
+ {
+     return node == NULL ? NULL : node->argument_next;
+ }
++size_t nl_nodes(const void *);
++size_t nl_nodes(const void *t){return ((const NLSyntaxTree*)t)->node_count;}
