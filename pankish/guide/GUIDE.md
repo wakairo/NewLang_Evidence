@@ -153,6 +153,7 @@ export(c) fn upper(nonnull in: span<read,u8>, nonnull out: span<write,u8>, nonnu
 | `P5-SCOPE-OBLIGATION` | その出口で、確保した物を返していない |
 | `P3-USE-AFTER-CONSUME` | 解放した物か、渡した物を使っている |
 | `P6-EXHAUSTIVENESS` | `match` に、書いていない場合がある |
+| `V1-BACKEND-UNSUPPORTED`（Cを作る時。場所は出ない） | `Option<u8>::Some(u8(n))` のように、型を直しながら包んでいる所を探し、`let c = u8(n);` と先に名前を付ける |
 | `P14-LOOP-NESTED`、`P11-RECURSIVE-…` | 内側のくり返しを関数に出す。再帰は、くり返しと自分の配列にする |
 
 **通っても、答えが正しいとは限らない。** 人が確かめるのは、答えと順番、数で持った位置の持ち主、同じ型の引数の順、`assert` が正しい入力で落ちないこと、「起きないはず」の枝、終わらないくり返し。

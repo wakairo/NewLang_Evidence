@@ -4,7 +4,7 @@
 
 | 場所 | 中身 |
 | --- | --- |
-| `guide/` | AIの試験（#2568）へ渡す短い手引き `GUIDE.md`。**固定した版は commit e384a0df。** 例と診断の照合は `check.py` |
+| `guide/` | AIの試験（#2568）へ渡す短い手引き `GUIDE.md`。**使う版は #2568 に書いた commit。** 例と診断の照合は `check.py` |
 | `doc/check.py` | 文書 `docs/Pankish_Style.md`（NewLang_Compiler）の例と、載せた誤りの照合 |
 | `pico/` | picohttpparserの解析を「切って、部分を渡す」形にした `p3.nl`。`run.sh` は上流の試験と元のCとの比較、`count.py` は組の数と、働かない早い `return`、`speed.sh` は速さ |
 | `cursor/` | オーナーの助言（2026-12-27）の「先頭、範囲、その中の位置」を持つ `struct` と関数群。`a.nl` 入力は隣、`b.nl` Cの `struct`、`c.nl` 入力を持つ、`d.nl` 切って渡す。`wrong/` は誤りの例、答えは `wrong.txt` |
