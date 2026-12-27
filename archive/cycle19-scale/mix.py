@@ -1,4 +1,4 @@
-"""mix.py COMPILER SEED COUNT [BASE] [--jobs N] [--each DIR]: random programs that mix the new abilities (#2591): recursion, loops that
+"""mix.py COMPILER SEED COUNT [BASE] [--jobs N] [--each DIR] (DEEP=5 in the environment: five more levels of three calls): random programs that mix the new abilities (#2591): recursion, loops that
 count or halve, the same function called again with known and unknown arguments, and an owned array that is exchanged for a longer one.
 Each step is right or, about one time in six, a little wrong. A program that COMPILER accepts is run by an interpreter written from the
 specification (pank.py here: that of cycle18-plain with the order of the operators). A run that breaks a condition is a FALSE ACCEPTANCE.
@@ -93,7 +93,14 @@ class G:
             if rec: s.recurse(o,V,[r.choice(rec)] if not two else [f'h{group[1] if i==group[0] else group[0]}'])
             if rec and r.random()<.3: o+=s.step(V,i,rec,own)
             T.append(f'fn h{i}(s: span<write,u8>, a: usize{", b: ref<write,Buf>" if own else ""}) -> usize {{\n    '+'\n    '.join(o)+f'\n    {s.val(V)}\n}}')
-        c=[]; x='a'; m=r.choice((1,2,3)); f=f'h{n-1}'
+        for i in range(n,n+DEEP):         # --deep: levels that call the one before three times, so that the table of values fills
+            own=s.own[i-1]; s.own.append(own); V=['a','len(s)']; o=[]; x=r.choice(['a','a',s.lit()])
+            for j in range(3):
+                y=s.new('r'); o.append(f'let {y} = h{i-1}(s, {x}{", b" if own else ""});'); V.append(y); x=r.choice([y,y,y,'a',s.lit()])
+                if r.random()<.12: o+=s.step(V,i,[],own)
+            T.append(f'fn h{i}(s: span<write,u8>, a: usize{", b: ref<write,Buf>" if own else ""}) -> usize {{\n    '+'\n    '.join(o)+f'\n    {r.choice(V)}\n}}')
+        if DEEP: at=n; n+=DEEP
+        c=[]; x=r.choice(['usize(0)','usize(0)','usize(3)','a']) if DEEP else 'a'; m=r.choice((1,2,3)); f=f'h{n-1}'
         for j in range(m): c.append(f'let v{j} = {f}(s, {x}{", w" if s.own[n-1] else ""});'); x=r.choice([s.lit(),f'v{j} / usize(2)',f'v{j}','a'])
         T.append(f'''export(c) fn go(nonnull s: span<write,u8>, a: usize) -> usize {{
     match try_heap_array<u8>(usize({r.choice((0,1,2,5))})) {{
@@ -109,7 +116,8 @@ class G:
 }}'''); return '\n'.join(T)+'\n'
 IN=[(l,a) for l in(0,1,2,3,7) for a in(0,1,2,3,6)]+[(3,50),(4,2**64-1)]
 data=lambda l,a:[(l*7+a*3+i*i+i)%4 for i in range(l)]
-STEPS=60000
+DEEP=int(os.environ.get('DEEP','0'))      # DEEP=5: see program()
+STEPS=60000 if not DEEP else 400000
 def oracle(t):
     pr=pank.Program(t); res=[]
     class Long(Exception): pass
