@@ -1,0 +1,1 @@
+fn f ( x : u8 , y : u8 ) -> u8 { assert ( x <= y ) ; let v1 = x / u8 ( 3 ) ; let v2 = if ( x <= u8 ( 1 ) ) { if ( y <= x ) { x - y } else { u8 ( 0 ) } } else { x % u8 ( 3 ) } ; if ( y < v1 ) { let z5 = v2 + x ; unit } else { unit } ; u8 ( 0 ) } fn main ( ) -> unit { unit }

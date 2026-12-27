@@ -1,0 +1,1 @@
+fn f ( x : u8 , y : u8 ) -> u8 { let v1 = u8 ( 1 ) / u8 ( 16 ) ; if ( v1 == x ) { let v5 = if ( x == v1 ) { x - x } else { x + u8 ( 1 ) } ; if ( x != v5 ) { let z6 = u8 ( 1 ) - v5 ; unit } else { unit } ; unit } else { unit } ; u8 ( 0 ) } fn main ( ) -> unit { unit }
