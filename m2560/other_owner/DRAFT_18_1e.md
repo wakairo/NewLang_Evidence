@@ -1,3 +1,5 @@
+**古い下書き。採用の文は `spec.patch`（2026-12-27、Joji採用）。** 下の「どちらもありうるものとして扱う」の1文は取り下げた。
+
 Track: M
 
 §18.1e の文案です。両腕が違う持ち主を選ぶ形を、仕様に足すかどうかをJojiに聞くための下書きで、PRにはしていません。[裁定の4](https://github.com/wakairo/NewLang_Compiler/issues/2476#issuecomment-8112510983) への答えです。
