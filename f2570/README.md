@@ -13,3 +13,4 @@
 - `nl/break-owner.nl`：mainにある、CHECKを通りCにならない形（くり返しの `break` で持ち主を渡す）。
 - `reuse.py newlangc [--write]`：検査の答えの使い回し（#2567 のイ）で取り違える反例、34組×3つの置き方。答えは `reuse.tsv`（main a5341244 に、参照の候補の一覧の直しを足した版の答え）。素の a5341244 は「約束が1回目だけの時の候補の一覧」の3つで食い違う（約束の漏れ）。
 - `assumejoin.py 元の写し newlangc`：約束つきの `ref` と、要らない `ref` を合流などで混ぜる。`../f2558/unref.py` の土台を使う。
+- `doubtrand.py`、`doubtreach.py`、`doubtguard.patch`、`nl/doubt-*.nl`：#2565 の守り2か所（決まらなかった事実を足して探し直す）を外すと答えが変わるプログラム。差が出た腕は、どれも実行では入らない。使った種は 0〜1万。
