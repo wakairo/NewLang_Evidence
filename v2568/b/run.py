@@ -58,7 +58,7 @@ class Box(base.Work):
         s.sandbox("show")
         if arm == "pank":
             shutil.copy(guide(), d / "GUIDE.md")
-            shutil.copy(HERE.parent / "a/compiler/docs/reference/NewLang_v0_spec.md", d / "SPEC.md")
+            shutil.copy(HERE / "SPEC.md", d / "SPEC.md")
 
     def sandbox(s, verb, *more, d=None):
         cmd = ["python3", "/bench/sandbox.py"]

@@ -2,9 +2,10 @@
 
 計画は `PLAN.md`。もとは `v2559/newdev/bench`（変えていない）。**本物のAPIとは、まだつないでいない。流せるのは、要求が届いて、M の点検が済んでから。**
 
-変えた所：試験Aと同じ通算の帳面（`../wallet.py`）、全部の組の段0を先に流して、組み立たなければ止まる、点検役が契約ごとに答える、コンパイラは main `a5341244`、手引きの固定版。
+変えた所：試験Aと同じ通算の帳面（`../wallet.py`）、全部の組の段0を先に流して、組み立たなければ止まる、点検役が契約ごとに答える、コンパイラは試験Aと別の版（`PLAN.md` の4）、手引きと仕様書の固定版。
 
 ```sh
+# compiler/ に、PLAN.md の4の版のコンパイラを置いてから
 docker build -t pank-b .                                                       # 試験Aの箱 pank-a の上に作る
 docker run --rm --network none -v "$PWD":/bench:ro pank-b python3 /bench/self.py
 python3 test_run.py                                                            # 偽のAIで、CとPankの5段を最後まで。約7分

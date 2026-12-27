@@ -107,6 +107,7 @@ def say(good, text):
     print("よし" if good else "だめ", text)
 
 
+first_asks = [b["input"][0]["content"] for b in seen]
 said = json.dumps([b["input"] for b in seen], ensure_ascii=False)
 for arm in "c", "pank":
     g = lambda k, w: r.get((arm, k, w), {})
@@ -120,6 +121,7 @@ for arm in "c", "pank":
     say(all(g(k, w).get("cost", 0) > 0 for k in range(CHANGES + 1) for w in ("author", "review1", "review2")), f"{arm} 費用が作業ごとに残る")
     say(all(t["ns"] for c in g(CHANGES, "speed").values() for t in c.values()) and len(g(CHANGES, "speed")) == 2, f"{arm} 速さを2つのコンパイラで測った")
     say((g(0, "author").get("manual_bytes", 0) > 0) == (arm == "pank"), f"{arm} 言語の資料を読んだ量")
+say(all("Tools do not show a wrong answer." in t for t in first_asks if "You are writing" in t), "点検の要点を、両方の組に同じ文で渡す")
 say("that file cannot be changed" in said, "点検役は、コードを書けない")
 say("no such file" in said, "外のファイルは読めない")
 say(not any(t in said for t in ("score_", "star, compared", '"by_name"', "test-key", "Track", "shelf.c", "shelf.nl", "cards/")), "隠した試験、採点、鍵、題材の名前を渡さない")
