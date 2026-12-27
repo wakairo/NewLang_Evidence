@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """断られたコードの記録を、候補のコンパイラに流し、「後の回に出た診断が、前の回でもう出ていたか」を数える。
-  python3 replay.py COMPILER CORPUS.json [--base COMPILER] [--runs]
+  python3 replay.py COMPILER CORPUS.json [--base COMPILER] [--flag=--errors=all] [--only A] [--runs]
 外へは何も送らない。出すのは数だけで、コードも名前も出さない。--base を付けると、受理と拒否が変わった回も数える。
 
 言葉
@@ -20,13 +20,13 @@ def diags(text):
     return list(dict.fromkeys((int(l), c) for l, c in DIAG.findall(text)))
 
 
-def run(compiler, src):
+def run(compiler, src, *flags):
     with tempfile.TemporaryDirectory() as x:
         f = pathlib.Path(x) / "port.nl"
         f.write_text(src)
         t = time.monotonic()
         try:
-            p = subprocess.run([str(compiler), "--emit-c-library", "port", "port.nl"], cwd=x, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
+            p = subprocess.run([str(compiler), *flags, "--emit-c-library", "port", "port.nl"], cwd=x, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=120)
             rc, out = p.returncode, p.stdout.decode(errors="replace")
         except subprocess.TimeoutExpired:
             rc, out = 124, ""
@@ -95,11 +95,15 @@ def main(argv=None):
     a.add_argument("compiler", type=pathlib.Path)
     a.add_argument("corpus", type=pathlib.Path)
     a.add_argument("--base", type=pathlib.Path)
+    a.add_argument("--flag", action="append", default=[], help="候補に足す指定。例：--flag=--errors=all")
+    a.add_argument("--only", default="", help="名前がこの文字で始まる本だけ")
     a.add_argument("--runs", action="store_true", help="1本ごとの数も出す")
     a = a.parse_args(argv)
     total, changed, shown = collections.Counter(), collections.Counter(), []
     for r in json.loads(a.corpus.read_text()):
-        said = [run(a.compiler.resolve(), s["src"]) for s in r["snaps"]]
+        if not r["name"].startswith(a.only):
+            continue
+        said = [run(a.compiler.resolve(), s["src"], *a.flag) for s in r["snaps"]]
         c = study(r, said)
         for s, x in zip(r["snaps"], said):
             c["落ちた・時間切れ"] += x["bad"]
