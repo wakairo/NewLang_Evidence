@@ -45,3 +45,7 @@ For both halves, each on its own:
 4. No program with an error is accepted, and every right program stays accepted.
 
 These are lines for the development. The result of the cycle is measured with new programs.
+
+## 版によって誤りでなくなる物
+
+`matrix-1` の2番目（`row <= 1000` の確かめを外す）は、`row < side` と `side <= 1000` から `row * side` を示せる版（`f6790d66` 以後）では誤りではありません。残る確かめで積は必ず収まるので、受理が正しい答えです。その版では、公開の誤りは64個と数えます。
