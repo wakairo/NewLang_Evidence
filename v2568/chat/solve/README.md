@@ -5,8 +5,8 @@
 - `make.py`：一式の zip を作る（要求の中身は画面に出さない）。`tool.py`：zip の中の `check.pyz`。`paste.txt`：貼る文（2枚とも同じ）。`grade.py`：返ってきた `result.zip` の採点。
 - 入れた物：要求、公開の例、`run.h`、固定の手引き、固定の仕様書、main `ba1dbf77` のコンパイラ、答えの無いでたらめな入力300個（隠した試験とは別の種）。**入れていない物：模型、隠した試験、正しい解、`assert` の直し方。**
 - 要求を含む zip は公開しない。SHA-256：
- `  - `9e915df470d18e5c3747471678226063a1c0d767a331becfc94cff360b85fa06  pank-task-1.zip
- `  - `d194170a4591f1d0f5e882c08c46fcb9cd0f13aa3e6c94f86bf790bc030990ed  pank-task-2.zip
+  - `pank-task-1.zip`：`9e915df470d18e5c3747471678226063a1c0d767a331becfc94cff360b85fa06`
+  - `pank-task-2.zip`：`d194170a4591f1d0f5e882c08c46fcb9cd0f13aa3e6c94f86bf790bc030990ed`
 - APIの試験との違い：静的解析の警告を出さない。検査は40回で、読む回数は数えない。モデルと推論の強さは画面の表示だけが頼り。ウェブ検索は設定で切れない。
 
 ## 流す前に決めた、見る数
