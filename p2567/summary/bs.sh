@@ -1,0 +1,1 @@
+cd /tmp/m/sum && git checkout -q src/semantic_check.c && python3 /tmp/m/patch_sum.py && cd /tmp/m && gcc-14 -w -g -DNEWLANG_HAVE_SOURCE_IDENTITY -Iupb/identity -Isum/include -Isum/src -O2 -DNDEBUG -D_GNU_SOURCE -std=c17 sum/src/*.c -o sS 2>&1 | grep -E "error" | head -30
