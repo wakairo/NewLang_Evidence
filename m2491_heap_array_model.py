@@ -29,7 +29,7 @@ class World:
         if not s.live[h[0]][0]: raise Hole("double release")
         s.live[h[0]][0] = False
 
-def trace(rng, off, future, focus=False, coarse=False):
+def trace(rng, off, future, focus=False, coarse=False, resize=False):
     w = World(); stat = collections.Counter()
     LIM = 16                                    # pretend object-size limit
     def alloc(big=False):
@@ -51,7 +51,7 @@ def trace(rng, off, future, focus=False, coarse=False):
         return p[0] == q[0] or (loose and "future:callee-alias" not in off)
     def spans(f): return [s for g in ([f] if f["param"] else frames) for s in g["spans"]]
     for _ in range(rng.randint(8, 26)):
-        f = frames[-1]; op = rng.choice(["loan","call","call","pop","spanA","spanA","use","use","rep","rep","alloc"] if focus else ["loan","loan","call","pop","spanA","spanW","use","use","use",
+        f = frames[-1]; op = rng.choice(["loan","call","call","pop","spanA","spanA","use","use","rep","rep","alloc"] + ["rsz","rsz"] * resize if focus else ["loan","loan","call","pop","spanA","spanW","use","use","use",
               "put","put","rep","rep","swap","move","alloc","release","big","append","append","pspan","puse","puse","fill","wat","wat","wat","rat","setf","resize"])
         if op == "loan" and not f["param"]:
             k = rng.choice("xy")
@@ -91,6 +91,15 @@ def trace(rng, off, future, focus=False, coarse=False):
                 elif any(may(place, p) for _h, p in spans(f)): continue
             old = st[r[0]][fld]; st[r[0]][fld] = owners.pop(); stat["replace"] += 1
             if old: w.free(old)
+        elif op == "rsz" and f["refs"]:                  # try_resize(place, n): the same check as replace
+            r = rng.choice(f["refs"]); fld = rng.choice("AW"); old = st[r[0]][fld]
+            if not future or fld not in f["effects"] or old is None: continue
+            if "resize-ends-refs" not in off and any(may((r[1], fld), p) for _h, p in spans(f)): continue
+            if rng.random() < .3:                        # no room: nothing changes
+                stat["resize-false"] += 1
+                if "resize-false-keeps-owner" in off: w.free(old)
+                continue
+            w.free(old); st[r[0]][fld] = w.new(rng.randint(1, 4)); stat["resize-true"] += 1   # maybe the same address
         elif op == "swap" and "no-replace" in off and len(f["refs"]) > 1:
             a, b = rng.sample(f["refs"], 2)
             st[a[0]]["A"], st[b[0]]["A"] = st[b[0]]["A"], st[a[0]]["A"]
@@ -153,12 +162,14 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(); ap.add_argument("-n", type=int, default=40000)
     ap.add_argument("--focus", action="store_true", help="only the operations around replace and calls")
     ap.add_argument("--coarse", action="store_true", help="replace needs that no range from any HeapArray is live")
+    ap.add_argument("--resize", action="store_true", help="with --focus: also resize a place in place (#2560)")
     a = ap.parse_args()
+    if a.resize: RULES += ["resize-ends-refs", "resize-false-keeps-owner"]; a.focus = True
     for future in ((True,) if a.focus else (False, True)):
         for off in [None] + [r for r in RULES if r.startswith("future") <= future and
-                             (not a.focus or r.startswith("future") or r in ("no-replace", "lent-local", "span-scope"))]:
+                             (not a.focus or r.startswith("future") or r in RULES[16:] or r in ("no-replace", "lent-local", "span-scope"))]:
             holes = collections.Counter(); tot = collections.Counter()
             for seed in range(a.n):
-                try: tot += trace(random.Random(seed), {off} if off else set(), future, a.focus, a.coarse)
+                try: tot += trace(random.Random(seed), {off} if off else set(), future, a.focus, a.coarse, a.resize)
                 except Hole as e: holes[str(e)] += 1
             print("replace-with-dependency-check" if future else "proposal", "| off:", off, "| holes:", sum(holes.values()), dict(holes), dict(tot) if not off else "")
