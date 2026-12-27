@@ -1,0 +1,55 @@
+From 54234705e98208958b0ba3b49b652e626557b9c9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 13:06:37 +0000
+Subject: [PATCH] Let the build choose to check every call again (#2567)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
+---
+ CMakeLists.txt       | 3 +++
+ src/semantic_check.c | 8 +++++---
+ 2 files changed, 8 insertions(+), 3 deletions(-)
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 340a33d9..46f8d549 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -19,6 +19,7 @@ if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0)
+     message(FATAL_ERROR "P0 CMake policy is >=3.28,<4.0")
+ endif()
+ 
++option(NEWLANG_REUSE_ANSWERS "OFF checks the body of a function again for every call of it" ON)
+ set(NEWLANG_SANITIZER "none" CACHE STRING "none, address, or undefined")
+ set_property(CACHE NEWLANG_SANITIZER PROPERTY STRINGS none address undefined)
+ add_library(newlang_options INTERFACE)
+@@ -105,6 +106,8 @@ target_link_libraries(newlang_parser PUBLIC newlang_syntax newlang_lexer newlang
+ add_library(newlang_checked STATIC src/checked.c)
+ target_link_libraries(newlang_checked PUBLIC newlang_syntax)
+ add_library(newlang_semantic STATIC src/copy_body.c src/if_field.c src/array4.c src/integer_guard.c src/usize_addition.c src/semantic.c src/same_continuation.c src/value_lists.c src/frozen_copy.c src/linear_facts.c src/semantic_check.c src/unchecked_ref_internal.c src/h_origin_internal.c src/recursive_type.c src/allocated_node.c src/allocated_join.c src/captured_closure.c src/node_join.c src/node_links.c src/fixed_field.c src/sum.c src/raw_storage.c src/function_body.c src/typed_owner.c src/control.c)
++target_compile_definitions(newlang_semantic PRIVATE
++    NL_REUSE_ANSWERS=$<BOOL:${NEWLANG_REUSE_ANSWERS}>)
+ target_link_libraries(newlang_semantic PUBLIC newlang_checked newlang_diagnostic newlang_parser)
+ add_library(newlang_diagnose STATIC src/diagnose.c src/diagnose_syntax.c src/diagnose_proof.c)
+ target_link_libraries(newlang_diagnose PUBLIC newlang_semantic newlang_parser)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 56df3512..1d06b5d0 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -9719,9 +9719,11 @@ static CallAnswer *answer_key(const Check *caller, size_t id,
+                               const NLCheckedNodeId *arguments)
+ {
+     const NLSemanticContext *const c = caller->context;
+-    if (!caller->answers || caller->paths || caller->unreached ||
+-        caller->allocated_slice || caller->symbolic_domains ||
+-        f->body->foreign || !plain_data(c, f->result, 0))
++    /* 0 walks every body again, to compare with (NEWLANG_REUSE_ANSWERS). */
++    if (!NL_REUSE_ANSWERS || !caller->answers || caller->paths ||
++        caller->unreached || caller->allocated_slice ||
++        caller->symbolic_domains || f->body->foreign ||
++        !plain_data(c, f->result, 0))
+         return NULL;
+     for (size_t i = 0; i < f->count; ++i) {
+         const NLSemanticTypeView t = c->types[f->parameters[i] - 1].view;
+-- 
+2.43.0
+
