@@ -2,11 +2,11 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 現在地（2026-12-26 JST）
+## 現在地（2026-12-28 JST）
 
-- main は [`56c8f060`](https://github.com/wakairo/NewLang_Compiler/commit/56c8f0607c5c0cd19a53a72749c784f874a6c010)（PR #2551）。全件試験は16件すべて成功。
-- 15回目のサイクルまで完了。結果と16回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8094487325) 、指標は [#2256](https://github.com/wakairo/NewLang_Compiler/issues/2256#issuecomment-8094496145) 、証拠は [索引](https://github.com/wakairo/NewLang_Evidence/tree/bfc9cdb453eb40270e77b60caa1d6e1d66a3a780/archive/cycle15) 。16回目はオーナーの指示で始める。
-- 動いている物：保守の実験の手順の試し（#2536。オーナーが自分のPCで流す）。次の候補は #2538。確定して未実装の仕様は #2520。移行の実験の題材は #2518（取り置きは開かない）。
+- main は [`64ecc574`](https://github.com/wakairo/NewLang_Compiler/commit/64ecc5744908946d67ae45c8c00484465ae3bdd0)（PR #2594）。全件試験は16件すべて成功。
+- 19回目のサイクルまで完了。結果と20回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8131068843) 。20回目はオーナーの指示で始める。
+- 途中の物：数の関係 PR #2593（安全は可、今通る物を失うので未採用）、関数の要約（#2567。20回目の芯の案）、その代わりの PR #2595（draft、未審査）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
 
 7回目までの詳しい経過と引き継ぎは、[この版より前のメモ](https://github.com/wakairo/NewLang_Evidence/blob/2cdf54543cb439af63d17e5534fb88544627b4ff/TRACK_C_MEMO.md) にある。
@@ -26,6 +26,13 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 今はスクラップアンドビルドもあり得る段階。何が問題で、どう直すとよいかがある程度分かるまでは、ぐちゃぐちゃな応急手当をせず、mainの穴が開いたままでもよい。
 - 締めは、mainの全件試験を待たない（2026-12-25）。裁定に「実行中」と書いて閉じ、合格なら1行追記、失敗なら開き直す。Cが足した条件：結果が出るまで次のmergeはしない。
 - 保全が要るファイルは NewLang_Evidence へ移し、GitHubから復元できる不要なファイルは消す。後回しにしない。
+
+## 19回目のサイクルから（2026-12-28 JST）
+
+- **採否の線は、結果の前に数で書く。** 数の関係の試作は、新しく1,013本を通し3本を失った。差し引きは良いが、先に決めた線を超えたので採らなかった。線を後で動かすと、次から誰も信じない。
+- **採否は、担当が直しに使っていない種の乱数で決める。** 同じ集合だけ見ると、直すたびに別の1本を失うことが見えなかった。
+- **1本ずつの直しが2回続いたら、仕組みを替える。** 3回直しても別の物を失った。「mainが通す物は必ず通る」形を先に作るべきだった。
+- **独立Rには、最後の版が決まるまで題材ごとの結果を出さないよう頼む。** 先に出ると、担当が答えを見て直せる。
 
 ## 15回目のサイクルから（2026-12-26 JST）
 
