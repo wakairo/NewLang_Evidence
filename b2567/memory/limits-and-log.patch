@@ -1,0 +1,75 @@
+diff -ruN main/include/newlang/parser.h mp/include/newlang/parser.h
+--- main/include/newlang/parser.h	2026-12-27 03:05:33.327574464 +0000
++++ mp/include/newlang/parser.h	2026-12-27 03:53:24.120102699 +0000
+@@ -18,7 +18,7 @@
+ 
+ /* Implementation budgets, not NewLang grammar/language limits. */
+ #define NL_PARSER_MAX_DEPTH 128
+-#define NL_PARSER_MAX_NODES 4096
++#define NL_PARSER_MAX_NODES 65536
+ 
+ typedef struct {
+     NLDiagnostic diagnostic; /* Static borrowed strings; range/notes NULL. */
+diff -ruN main/include/newlang/semantic.h mp/include/newlang/semantic.h
+--- main/include/newlang/semantic.h	2026-12-27 03:05:33.327574464 +0000
++++ mp/include/newlang/semantic.h	2026-12-27 03:53:24.122420895 +0000
+@@ -309,7 +309,7 @@
+                                                 size_t, NLCustodyDefinition *);
+ 
+ /* Implementation budgets, not NewLang limits. */
+-#define NL_SEMANTIC_MAX_ENTRIES 4096
++#define NL_SEMANTIC_MAX_ENTRIES 32768
+ #define NL_SEMANTIC_MAX_PARAMETERS 128
+ #define NL_SEMANTIC_MAX_DEPTH 128
+ 
+@@ -477,7 +477,7 @@
+  * two-u8-field nominal declaration in one input; it is registered in the same
+  * candidate before body checking, not a general type declaration model.
+  * Names are collected in deterministic spelling order; IDs are not file IDs. */
+-#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 128
++#define NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS 1024
+ typedef struct {
+     size_t input_index;
+     NLCheckDiagnostic diagnostic;
+diff -ruN main/src/semantic_check.c mp/src/semantic_check.c
+--- main/src/semantic_check.c	2026-12-27 03:05:33.377278418 +0000
++++ mp/src/semantic_check.c	2026-12-27 03:57:17.240687718 +0000
+@@ -1,3 +1,6 @@
++#include <malloc.h>
++#include <stdio.h>
++#include <time.h>
+ #include "address_data_internal.h"
+ #include "allocated_node_internal.h"
+ #include "array4_source_internal.h"
+@@ -2781,6 +2784,7 @@
+ }
+ 
+ static NLCheckedNodeId source_block(Check *, const NLSyntaxView *);
++static void wlog(const char *, const char *, size_t);
+ static bool run_body(Check *, NLCheckedNodeId, const NLFunctionEntry *,
+                      const NLCheckedNodeId *, NLTypeId);
+ 
+@@ -10042,6 +10046,7 @@
+     nl_h_custody_commit(caller->artifact, body.artifact, NL_CUSTODY_BODY,
+                         count);
+     nl_h_origin_take_body(caller->artifact, body.artifact, call_id, count);
++    { size_t d = 0; for (const Check *q = caller; q; q = q->caller) ++d; if (d <= (getenv("WDEPTH") ? (size_t)atoi(getenv("WDEPTH")) : 1)) { char b[16]; snprintf(b, sizeof b, "body%zu", d); wlog(b, c->functions[body.body_function - 1].name, c->value_count); } }
+     return true;
+ failure:
+     nl_semantic_destroy(owner_before);
+@@ -22038,8 +22043,15 @@
+     return registration->status == NL_CHECK_OK;
+ }
+ 
++static void wlog(const char *k, const char *n, size_t v)
++{
++    if (!getenv("WLOG")) return;
++    struct mallinfo2 m = mallinfo2();
++    fprintf(stderr, "WLOG %s %s values %zu live %zu MB\n", k, n, v, (m.uordblks + m.hblkhd) >> 20);
++}
+ static bool check_definition(Check *registration, size_t function_id)
+ {
++    wlog("define", registration->context->functions[function_id - 1].name, registration->context->value_count);
+     const NLFunctionEntry *entry =
+         &registration->context->functions[function_id - 1];
+     const bool owner_selector = nl_owner_choice_signature(

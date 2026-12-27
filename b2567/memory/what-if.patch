@@ -1,0 +1,123 @@
+diff -ruN mp/src/h_result_state_internal.h mq/src/h_result_state_internal.h
+--- mp/src/h_result_state_internal.h	2026-12-26 19:20:30.000000000 +0000
++++ mq/src/h_result_state_internal.h	2026-12-27 04:05:01.736289658 +0000
+@@ -89,8 +89,15 @@
+     return n == NULL;
+ }
+ 
++#include <stdio.h>
++#include <stdlib.h>
++static size_t wseal[8], wseals;
++__attribute__((destructor)) static void wseal_out(void) { if (getenv("WSEAL")) fprintf(stderr, "SEAL worlds %zu MB: header %zu types %zu bindings %zu values %zu places %zu small %zu functions+syntax+source %zu names %zu\n", wseals, wseal[0] >> 20, wseal[1] >> 20, wseal[2] >> 20, wseal[3] >> 20, wseal[4] >> 20, wseal[5] >> 20, wseal[6] >> 20, wseal[7] >> 20); }
++#define WM(k) do { if (s->bytes && !s->compare) wseal[k] += s->used - wmark; wmark = s->used; } while (0)
+ static bool result_world(HResultBytes *s, const NLSemanticContext *c)
+ {
++    size_t wmark = s->used;
++    if (s->bytes && !s->compare) ++wseals;
+     if (!c || !result_bytes(s, c, sizeof(*c)))
+         return false;
+ #define ARRAY(member, count)                                                   \
+@@ -100,15 +107,23 @@
+     } while (0)
+     /* Their bases/counts are authenticated by the context header above.
+      * All pointed-element headers must match before the nested reads below. */
++    WM(0);
+     ARRAY(types, type_count);
++    WM(1);
+     ARRAY(bindings, binding_count);
++    WM(2);
+     ARRAY(values, value_count);
++    WM(3);
+     ARRAY(places, place_count);
++    WM(4);
+     ARRAY(domains, domain_count);
+     ARRAY(scopes, scope_count);
++    WM(5);
+     ARRAY(functions, function_count);
++    WM(6);
+     ARRAY(regions, region_count);
+     ARRAY(occurrences, occurrence_count);
++    WM(5);
+ #undef ARRAY
+     if (c->nominal_family) {
+         const NLNominalFamily *family = c->nominal_family;
+@@ -140,7 +155,8 @@
+     for (size_t i = 0; i < c->binding_count; ++i)
+         if (!result_string(s, c->bindings[i].name))
+             return false;
+-    for (size_t i = 0; i < c->function_count; ++i) {
++    WM(7);
++    for (size_t i = 0; !getenv("W5") && i < c->function_count; ++i) {
+         const NLFunctionEntry *fn = &c->functions[i];
+         if (!result_string(s, fn->name) ||
+             (fn->parameters && !result_array(s, fn->parameters, fn->count,
+@@ -160,6 +176,7 @@
+                     return false;
+         }
+     }
++    WM(6);
+     return true;
+ }
+ 
+diff -ruN mp/src/main.c mq/src/main.c
+--- mp/src/main.c	2026-12-26 19:20:30.000000000 +0000
++++ mq/src/main.c	2026-12-27 03:59:27.055323833 +0000
+@@ -6591,11 +6591,13 @@
+         /* A C library keeps every checked entry in one context. Otherwise
+          * nothing that is checked for one entry is visible to another one. */
+         NLSemanticContext *alone = NULL;
++        const bool apart = getenv("WAPART") != NULL;
+         NLCheckStatus status =
+-            library ? NL_CHECK_OK : nl_sem_clone(context, &alone);
++            library && !apart ? NL_CHECK_OK : nl_sem_clone(context, &alone);
+         if (status == NL_CHECK_OK)
+             status =
+-                export_call_check(call, library ? context : alone, &diagnostic);
++                export_call_check(call, library && !apart ? context : alone, &diagnostic);
++        if (library && apart && status == NL_CHECK_OK) continue;
+         if (alone) {
+             nl_checked_destroy(call->entry);
+             call->entry = NULL;
+diff -ruN mp/src/semantic_check.c mq/src/semantic_check.c
+--- mp/src/semantic_check.c	2026-12-27 03:57:17.240687718 +0000
++++ mq/src/semantic_check.c	2026-12-27 04:06:35.669496116 +0000
+@@ -2785,6 +2785,7 @@
+ 
+ static NLCheckedNodeId source_block(Check *, const NLSyntaxView *);
+ static void wlog(const char *, const char *, size_t);
++static void strip(NLCheckedFragment *);
+ static bool run_body(Check *, NLCheckedNodeId, const NLFunctionEntry *,
+                      const NLCheckedNodeId *, NLTypeId);
+ 
+@@ -10046,6 +10047,7 @@
+     nl_h_custody_commit(caller->artifact, body.artifact, NL_CUSTODY_BODY,
+                         count);
+     nl_h_origin_take_body(caller->artifact, body.artifact, call_id, count);
++    if (caller->definition && getenv("W6")) strip(body.artifact);
+     { size_t d = 0; for (const Check *q = caller; q; q = q->caller) ++d; if (d <= (getenv("WDEPTH") ? (size_t)atoi(getenv("WDEPTH")) : 1)) { char b[16]; snprintf(b, sizeof b, "body%zu", d); wlog(b, c->functions[body.body_function - 1].name, c->value_count); } }
+     return true;
+ failure:
+@@ -12333,7 +12335,7 @@
+     for (size_t i = 0; i < 2; ++i)
+         (void)nl_integer_guard_at(check->artifact, c, id, i,
+                                   &guarded_edges[i].guard);
+-    if (!host(check, nl_if_field_prepare(check->artifact, id, c), syntax->span))
++    if (!(getenv("W3") && check->definition) && !host(check, nl_if_field_prepare(check->artifact, id, c), syntax->span))
+         return 0;
+     const NLSyntaxNode *arms[] = {syntax->data.conditional.then_block,
+                                   syntax->data.conditional.else_block};
+@@ -22043,6 +22045,14 @@
+     return registration->status == NL_CHECK_OK;
+ }
+ 
++/* what-if: a definition is only checked, so drop the evidence of a finished call inside it */
++static void strip(NLCheckedFragment *f)
++{
++    if (f->if_fields && f->destroy_if_fields) { f->destroy_if_fields(f); f->if_fields = NULL; f->destroy_if_fields = NULL; }
++    nl_control_exits_destroy(f->exits); f->exits = NULL;
++    nl_control_exits_destroy(f->loop_returns); f->loop_returns = NULL;
++    for (size_t i = 0; i < f->arm_count; ++i) strip(f->arms[i].artifact);
++}
+ static void wlog(const char *k, const char *n, size_t v)
+ {
+     if (!getenv("WLOG")) return;
