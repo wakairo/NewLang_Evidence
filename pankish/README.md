@@ -11,4 +11,4 @@
 | `two/` | 入力を2つ使う仕事を3つの形で。`swap.py` は取り違えを1つずつ入れる |
 
 - `pico/run.sh`：gcc 14 は `-O3` と ASan・UBSan、Clang は `-O3` で、上流の7つと、解析682,048回、復号約75万回が一致した。**Clang の ASan はこの環境に部品が無く、流していない。**
-- 見つけた実装の漏れ：`Option<u8>::Some(u8(c))`（`c` は `i32` か `u32`、範囲は確かめ済み）は CHECK を通り、Cの生成で `V1-BACKEND-UNSUPPORTED` になる。`let y = u8(c);` と先に名前を付ければ通る。
+- 途中で当たった実装の漏れ（#2557 の G7 として既知、issuecomment-8096127706）：`Option<u8>::Some(u8(c))`（`c` は `i32` か `u32`、範囲は確かめ済み）は CHECK を通り、Cの生成で `V1-BACKEND-UNSUPPORTED` になる。`let y = u8(c);` と先に名前を付ければ通る。
