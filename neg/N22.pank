@@ -1,0 +1,117 @@
+struct Open { kind: u8, at: usize }
+struct Stack { items: HeapArray<Open>, depth: usize }
+
+sum Verdict { Balanced, Mismatch(usize), LeftOpen(usize), NoMemory, }
+
+fn closing_for(open: u8) -> u8 {
+    if (open == u8(40)) {
+        u8(41)
+    } else {
+        if (open == u8(91)) { u8(93) } else { if (open == u8(123)) { u8(125) } else { u8(0) } }
+    }
+}
+
+fn is_closing(b: u8) -> bool {
+    b == u8(41) || b == u8(93) || b == u8(125)
+}
+
+fn widen(stack: ref<write,Stack>) -> bool {
+    let size = len(array_span(stack@items));
+    if (size > usize(1000000)) {
+        return false;
+    } else { };
+    match try_heap_array<Open>(size * usize(2) + usize(1)) {
+        None => { false },
+        Some(bigger) => {
+            loan_write(bigger) { |w|
+                let to = array_span(w);
+                let from = array_span(stack@items);
+                assert(size < len(to) && size == len(from));
+                copy_elements(subspan(to, usize(0), size), from)
+            };
+            release_heap(replace(stack@items, bigger));
+            true
+        },
+    }
+}
+
+fn push(stack: ref<write,Stack>, item: Open) -> bool {
+    let depth = read(stack@depth);
+    let full = depth >= len(array_span(stack@items));
+    if (full && !widen(stack)) {
+        return false;
+    } else { };
+    let items = array_span(stack@items);
+    if (depth < len(items)) {
+        store(element(items, depth), item);
+        store(stack@depth, depth + usize(1));
+        true
+    } else { false }
+}
+
+fn pop(stack: ref<write,Stack>) -> Option<Open> {
+    let depth = read(stack@depth);
+    let items = array_span(stack@items);
+    if (depth == usize(0) || depth > len(items)) {
+        Option<Open>::None
+    } else {
+        store(stack@depth, depth - usize(1));
+        Option<Open>::Some(read(element(items, depth - usize(1))))
+    }
+}
+
+fn scan(stack: ref<write,Stack>, text: span<read,u8>) -> Verdict {
+    loop (i = usize(0)) {
+        if (i < len(text)) {
+            let b = read(element(text, i));
+            if (closing_for(b) != u8(0)) {
+                if (push(stack, Open { kind: b, at: i })) {
+                    continue(i + usize(1));
+                } else { break Verdict::NoMemory; }
+            } else {
+                if (is_closing(b)) {
+                    match pop(stack) {
+                        None => { break Verdict::Mismatch(i); },
+                        Some(open) => {
+                            if (closing_for(open@kind) == b) {
+                                continue(i + usize(1));
+                            } else { break Verdict::Mismatch(i); }
+                        },
+                    }
+                } else { continue(i + usize(1)); }
+            }
+        } else {
+            match pop(stack) {
+                None => { break Verdict::Balanced; },
+                Some(open) => { break Verdict::LeftOpen(open@at); },
+            }
+        }
+    }
+}
+
+fn check(text: span<read,u8>) -> Verdict {
+    match try_heap_array<Open>(usize(1)) {
+        None => { Verdict::NoMemory },
+        Some(items) => {
+            let stack = Stack { items: items, depth: usize(0) };
+            let verdict = loan_write(stack) { |w| scan(w, text) };
+            let Stack { items: last_items, depth } = stack;
+            verdict
+        },
+    }
+}
+
+export(c) fn check_brackets(nonnull cstr text: span<read,u8>, nonnull at: ref<write,usize>) -> u8 {
+    match check(text) {
+        Balanced => { u8(0) },
+        Mismatch(where_at) => {
+            store(at, where_at);
+            u8(1)
+        },
+        LeftOpen(where_at) => {
+            store(at, where_at);
+            u8(2)
+        },
+        NoMemory => { u8(3) },
+    }
+}

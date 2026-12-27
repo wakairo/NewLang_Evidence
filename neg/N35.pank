@@ -1,0 +1,365 @@
+struct Match { distance: usize, size: usize }
+struct Cursor { at: usize, failed: bool }
+struct Packed { data: HeapArray<u8>, used: usize }
+
+sum Refusal { TooShort, WrongMark, BadSize, BadPayload(usize), BadCheck, NoMemory, }
+sum PackResult { Boxed(Packed), PackFailed, }
+sum UnpackResult { Plain(HeapArray<u8>), Refused(Refusal), }
+
+fn header_size() -> usize { usize(10) }
+
+fn smaller(a: usize, b: usize) -> usize {
+    if (a < b) { a } else { b }
+}
+
+fn make_sample(data: span<write,u8>) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(data)) {
+            if (i < usize(40)) {
+                store(element(data, i), u8(65) + u8(i % usize(4)));
+            } else {
+                store(element(data, i), u8(200) + u8(i % usize(10)));
+            };
+            continue(i + usize(1));
+        } else { break unit; }
+    }
+}
+
+fn check_value(data: span<read,u8>) -> u32 {
+    loop (i = usize(0), low = u32(1), high = u32(0)) {
+        if (i < len(data)) {
+            let next_low = { low % u32(65521) + u32(read(element(data, i))) } % u32(65521);
+            let next_high = { high % u32(65521) + next_low } % u32(65521);
+            continue(i + usize(1), next_low, next_high);
+        } else {
+            break { high % u32(65521) } * u32(65536) + low % u32(65521);
+        }
+    }
+}
+
+fn match_size(data: span<read,u8>, at: usize, distance: usize, longest: usize) -> usize {
+    if (distance == usize(0) || distance > at) {
+        return usize(0);
+    } else { };
+    loop (size = usize(0)) {
+        if (size < longest && at < len(data) && size < len(data) - at) {
+            let here = at + size;
+            let there = here - distance;
+            if (read(element(data, here)) == read(element(data, there))) {
+                continue(size + usize(1));
+            } else { break size; }
+        } else { break size; }
+    }
+}
+
+fn find_match(data: span<read,u8>, at: usize) -> Match {
+    let farthest = smaller(at, usize(256));
+    loop (distance = usize(1), best = Match { distance: usize(0), size: usize(0) }) {
+        if (distance <= farthest && distance <= usize(256)) {
+            let size = match_size(data, at, distance, usize(130));
+            if (size > best@size) {
+                continue(distance + usize(1), Match { distance: distance, size: size });
+            } else { continue(distance + usize(1), best); }
+        } else { break best; }
+    }
+}
+
+fn put_byte(out: span<write,u8>, cursor: Cursor, b: u8) -> Cursor {
+    let at = cursor@at;
+    if (cursor@failed || at >= len(out)) {
+        Cursor { at: at, failed: true }
+    } else {
+        store(element(out, at), b);
+        Cursor { at: at + usize(1), failed: false }
+    }
+}
+
+fn put_u32(out: span<write,u8>, cursor: Cursor, value: u32) -> Cursor {
+    let a = put_byte(out, cursor, u8(value >> usize(24)));
+    let b = put_byte(out, a, u8({ value >> usize(16) } % u32(256)));
+    let c = put_byte(out, b, u8({ value >> usize(8) } % u32(256)));
+    put_byte(out, c, u8(value % u32(256)))
+}
+
+fn get_u32(data: span<read,u8>, at: usize) -> Option<u32> {
+    if (at > len(data) || len(data) - at < usize(4)) {
+        Option<u32>::None
+    } else {
+        let part = subspan(data, at, usize(4));
+        let a = u32(read(element(part, usize(0))));
+        let b = u32(read(element(part, usize(1))));
+        let c = u32(read(element(part, usize(2))));
+        let d = u32(read(element(part, usize(4))));
+        Option<u32>::Some(a * u32(16777216) + b * u32(65536) + c * u32(256) + d)
+    }
+}
+
+fn put_literals(out: span<write,u8>, cursor: Cursor, bytes: span<read,u8>) -> Cursor {
+    if (len(bytes) == usize(0)) {
+        return cursor;
+    } else { };
+    if (len(bytes) > usize(128)) {
+        return Cursor { at: cursor@at, failed: true };
+    } else { };
+    let tagged = put_byte(out, cursor, u8(len(bytes) - usize(1)));
+    loop (i = usize(0), c = tagged) {
+        if (i < len(bytes)) {
+            continue(i + usize(1), put_byte(out, c, read(element(bytes, i))));
+        } else { break c; }
+    }
+}
+
+fn put_match(out: span<write,u8>, cursor: Cursor, m: Match) -> Cursor {
+    if (m@size < usize(3) || m@size > usize(130) || m@distance == usize(0) || m@distance > usize(256)) {
+        Cursor { at: cursor@at, failed: true }
+    } else {
+        let tagged = put_byte(out, cursor, u8(m@size - usize(3) + usize(128)));
+        put_byte(out, tagged, u8(m@distance - usize(1)))
+    }
+}
+
+fn pack_payload(data: span<read,u8>, out: span<write,u8>, start: Cursor) -> Cursor {
+    loop (at = usize(0), waiting = usize(0), cursor = start) {
+        assert(waiting <= at && at <= len(data));
+        let literals = subspan(data, at - waiting, waiting);
+        if (at == len(data)) {
+            break put_literals(out, cursor, literals);
+        } else {
+            let m = find_match(data, at);
+            if (m@size >= usize(3) && m@size <= len(data) - at) {
+                let flushed = put_literals(out, cursor, literals);
+                continue(at + m@size, usize(0), put_match(out, flushed, m));
+            } else {
+                if (waiting == usize(128)) {
+                    continue(at + usize(1), usize(1), put_literals(out, cursor, literals));
+                } else {
+                    assert(waiting < usize(128));
+                    continue(at + usize(1), waiting + usize(1), cursor);
+                }
+            }
+        }
+    }
+}
+
+fn pack_into(data: span<read,u8>, out: span<write,u8>) -> Cursor {
+    let start = Cursor { at: usize(0), failed: len(data) > usize(1000000) };
+    if (start@failed) {
+        return start;
+    } else { };
+    let size = len(data);
+    assert(size <= usize(1000000));
+    let marked = put_byte(out, put_byte(out, start, u8(80)), u8(75));
+    let sized = put_u32(out, marked, u32(size));
+    let checked = put_u32(out, sized, check_value(data));
+    pack_payload(data, out, checked)
+}
+
+fn pack(data: span<read,u8>) -> PackResult {
+    if (len(data) > usize(1000000)) {
+        return PackResult::PackFailed;
+    } else { };
+    match try_heap_array<u8>(len(data) * usize(2) + usize(16)) {
+        None => { PackResult::PackFailed },
+        Some(out) => {
+            let cursor = loan_write(out) { |w| pack_into(data, array_span(w)) };
+            if (cursor@failed) {
+                release_heap(out);
+                PackResult::PackFailed
+            } else {
+                PackResult::Boxed(Packed { data: out, used: cursor@at })
+            }
+        },
+    }
+}
+
+fn copy_back(out: span<write,u8>, at: usize, distance: usize, size: usize) -> bool {
+    if (distance == usize(0) || distance > at || at > len(out)) {
+        return false;
+    } else { };
+    if (size > len(out) - at) {
+        return false;
+    } else { };
+    loop (i = usize(0)) {
+        if (i < size) {
+            let here = at + i;
+            store(element(out, here), read(element(out, here - distance)));
+            continue(i + usize(1));
+        } else { break true; }
+    }
+}
+
+fn unpack_payload(payload: span<read,u8>, out: span<write,u8>) -> Option<usize> {
+    loop (from = usize(0), to = usize(0)) {
+        if (from >= len(payload)) {
+            if (to == len(out)) { break Option<usize>::None; } else { break Option<usize>::Some(from); }
+        } else {
+            let tag = usize(read(element(payload, from)));
+            if (tag < usize(128)) {
+                let size = tag + usize(1);
+                let first = from + usize(1);
+                if (to <= len(out) && size <= len(payload) - first) {
+                    if (size <= len(out) - to) {
+                        copy_elements(subspan(out, to, size), subspan(payload, first, size));
+                        continue(first + size, to + size);
+                    } else { break Option<usize>::Some(from); }
+                } else { break Option<usize>::Some(from); }
+            } else {
+                let size = tag - usize(128) + usize(3);
+                if (len(payload) - from < usize(2)) {
+                    break Option<usize>::Some(from);
+                } else {
+                    let distance = usize(read(element(payload, from + usize(1)))) + usize(1);
+                    if (copy_back(out, to, distance, size)) {
+                        assert(to <= len(out) && size <= len(out) - to);
+                        continue(from + usize(2), to + size);
+                    } else { break Option<usize>::Some(from); }
+                }
+            }
+        }
+    }
+}
+
+fn read_header(box: span<read,u8>) -> Result<u32,Refusal> {
+    if (len(box) < usize(10)) {
+        return Result<u32,Refusal>::Err(Refusal::TooShort);
+    } else { };
+    if (read(element(box, usize(0))) != u8(80) || read(element(box, usize(1))) != u8(75)) {
+        return Result<u32,Refusal>::Err(Refusal::WrongMark);
+    } else { };
+    match get_u32(box, usize(2)) {
+        None => { Result<u32,Refusal>::Err(Refusal::TooShort) },
+        Some(size) => {
+            if (size > u32(1000000)) {
+                Result<u32,Refusal>::Err(Refusal::BadSize)
+            } else { Result<u32,Refusal>::Ok(size) }
+        },
+    }
+}
+
+fn unpack_checked(box: span<read,u8>, out: span<write,u8>) -> Option<Refusal> {
+    let start = header_size();
+    if (start > len(box)) {
+        return Option<Refusal>::Some(Refusal::TooShort);
+    } else { };
+    match unpack_payload(subspan(box, start, len(box) - start), out) {
+        Some(at) => { Option<Refusal>::Some(Refusal::BadPayload(at)) },
+        None => {
+            match get_u32(box, usize(6)) {
+                None => { Option<Refusal>::Some(Refusal::TooShort) },
+                Some(expected) => {
+                    if (check_value(out) == expected) {
+                        Option<Refusal>::None
+                    } else { Option<Refusal>::Some(Refusal::BadCheck) }
+                },
+            }
+        },
+    }
+}
+
+fn unpack(box: span<read,u8>) -> UnpackResult {
+    let size = match read_header(box) {
+        Err(problem) => { return UnpackResult::Refused(problem); },
+        Ok(n) => { n },
+    };
+    match try_heap_array<u8>(usize(size)) {
+        None => { UnpackResult::Refused(Refusal::NoMemory) },
+        Some(out) => {
+            let problem = loan_write(out) { |w| unpack_checked(box, array_span(w)) };
+            match problem {
+                None => { UnpackResult::Plain(out) },
+                Some(p) => {
+                    release_heap(out);
+                    UnpackResult::Refused(p)
+                },
+            }
+        },
+    }
+}
+
+fn same_bytes(a: span<read,u8>, b: span<read,u8>) -> bool {
+    if (len(a) != len(b)) {
+        return false;
+    } else { };
+    loop (i = usize(0)) {
+        if (i < len(a)) {
+            if (read(element(a, i)) == read(element(b, i))) { continue(i + usize(1)); } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn code_of(problem: Refusal) -> u32 {
+    match problem {
+        TooShort => { u32(1) },
+        WrongMark => { u32(2) },
+        BadSize => { u32(3) },
+        BadPayload(at) => { if (at < usize(1000)) { u32(100) + u32(at) } else { u32(1100) } },
+        BadCheck => { u32(4) },
+        NoMemory => { u32(5) },
+    }
+}
+
+fn unpack_and_compare(box: span<read,u8>, original: span<read,u8>) -> u32 {
+    match unpack(box) {
+        Refused(problem) => { code_of(problem) },
+        Plain(data) => {
+            let same = loan_read(data) { |r| same_bytes(array_span(r), original) };
+            release_heap(data);
+            if (same) { u32(0) } else { u32(99) }
+        },
+    }
+}
+
+fn try_damaged(box: span<write,u8>, at: usize, damage: u8, original: span<read,u8>) -> u32 {
+    if (at < len(box)) {
+        let place = element(box, at);
+        let old = replace(place, damage);
+        let code = unpack_and_compare(box, original);
+        store(place, old);
+        code
+    } else { u32(999) }
+}
+
+fn check_box(box: span<write,u8>, original: span<read,u8>) -> unit {
+    let good = unpack_and_compare(box, original);
+    assert(good == u32(0));
+    let short = unpack_and_compare(subspan(box, usize(0), smaller(len(box), usize(9))), original);
+    assert(short == u32(1));
+    let wrong_mark = try_damaged(box, usize(1), u8(0), original);
+    assert(wrong_mark == u32(2));
+    let bad_size = try_damaged(box, usize(2), u8(255), original);
+    assert(bad_size == u32(3));
+    let bad_check = try_damaged(box, usize(9), u8(1), original);
+    assert(bad_check == u32(4));
+    let bad_distance = try_damaged(box, usize(16), u8(200), original);
+    assert(bad_distance == u32(105));
+    let again = unpack_and_compare(box, original);
+    assert(again == u32(0));
+}
+
+fn round_trip(data: span<read,u8>) -> usize {
+    match pack(data) {
+        PackFailed => { usize(0) },
+        Boxed(box) => {
+            let used = box@used;
+            loan_write(box) { |b|
+                let cells = array_span(b@data);
+                if (used <= len(cells)) { check_box(subspan(cells, usize(0), used), data) } else { }
+            };
+            let Packed { data: bytes, used: last_used } = box;
+            release_heap(bytes);
+            last_used
+        },
+    }
+}
+
+fn main() -> unit {
+    match try_heap_array<u8>(usize(50)) {
+        None => { assert(false) },
+        Some(data) => {
+            loan_write(data) { |w| make_sample(array_span(w)) };
+            let used = loan_read(data) { |r| round_trip(array_span(r)) };
+            release_heap(data);
+            assert(used == usize(28))
+        },
+    }
+}

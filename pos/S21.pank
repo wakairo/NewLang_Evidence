@@ -1,0 +1,104 @@
+struct Search { distance: HeapArray<u32>, queue: HeapArray<usize>, tail: usize }
+
+fn visit(search: ref<write,Search>, maze: span<read,u8>, at: usize, mark: u32) -> unit {
+    let distance = array_span(search@distance);
+    let queue = array_span(search@queue);
+    let tail = read(search@tail);
+    if (at < len(maze) && at < len(distance) && tail < len(queue)) {
+        if (read(element(maze, at)) == u8(0) && read(element(distance, at)) == u32(0)) {
+            store(element(distance, at), mark);
+            store(element(queue, tail), at);
+            store(search@tail, tail + usize(1));
+        } else { }
+    } else { }
+}
+
+fn visit_around(search: ref<write,Search>, maze: span<read,u8>, width: usize, at: usize, mark: u32) -> unit {
+    if (width == usize(0) || at >= len(maze)) {
+        unit
+    } else {
+        let column = at % width;
+        if (column > usize(0)) { visit(search, maze, at - usize(1), mark); } else { };
+        if (column + usize(1) < width) { visit(search, maze, at + usize(1), mark); } else { };
+        if (at >= width) { visit(search, maze, at - width, mark); } else { };
+        if (width < len(maze) - at) { visit(search, maze, at + width, mark); } else { };
+    }
+}
+
+fn explore(search: ref<write,Search>, maze: span<read,u8>, width: usize, goal: usize) -> Option<u32> {
+    visit(search, maze, usize(0), u32(1));
+    loop (head = usize(0)) {
+        let queue = array_span(search@queue);
+        let distance = array_span(search@distance);
+        if (head < read(search@tail) && head < len(queue)) {
+            let at = read(element(queue, head));
+            if (at < len(distance)) {
+                let mark = read(element(distance, at));
+                if (mark == u32(0) || mark == u32(4294967295)) {
+                    break Option<u32>::None;
+                } else {
+                    if (at == goal) {
+                        break Option<u32>::Some(mark - u32(1));
+                    } else {
+                        visit_around(search, maze, width, at, mark + u32(1));
+                        continue(head + usize(1));
+                    }
+                }
+            } else { break Option<u32>::None; }
+        } else { break Option<u32>::None; }
+    }
+}
+
+fn end_search(search: Search) -> unit {
+    let Search { distance, queue, tail } = search;
+    release_heap(queue);
+    release_heap(distance)
+}
+
+fn shortest(maze: span<read,u8>, width: usize, goal: usize) -> Option<u32> {
+    match try_heap_array<u32>(len(maze)) {
+        None => { Option<u32>::None },
+        Some(distance) => {
+            match try_heap_array<usize>(len(maze)) {
+                None => {
+                    release_heap(distance);
+                    Option<u32>::None
+                },
+                Some(queue) => {
+                    let search = Search { distance: distance, queue: queue, tail: usize(0) };
+                    let steps = loan_write(search) { |w| explore(w, maze, width, goal) };
+                    end_search(search);
+                    steps
+                },
+            }
+        },
+    }
+}
+
+fn main() -> unit {
+    let maze = Array<u8,36>{
+        u8(0), u8(0), u8(1), u8(0), u8(0), u8(0),
+        u8(1), u8(0), u8(1), u8(0), u8(1), u8(0),
+        u8(0), u8(0), u8(0), u8(0), u8(1), u8(0),
+        u8(0), u8(1), u8(1), u8(1), u8(1), u8(0),
+        u8(0), u8(0), u8(0), u8(0), u8(1), u8(0),
+        u8(1), u8(1), u8(1), u8(0), u8(0), u8(0)
+    };
+    let direct = loan_read(maze) { |r| shortest(array_span(r), usize(6), usize(35)) };
+    match direct {
+        None => { assert(false) },
+        Some(steps) => { assert(steps == u32(12)) },
+    };
+    loan_write(maze) { |w| store(element(array_span(w), usize(34)), u8(1)) };
+    let around = loan_read(maze) { |r| shortest(array_span(r), usize(6), usize(35)) };
+    match around {
+        None => { assert(false) },
+        Some(steps) => { assert(steps == u32(14)) },
+    };
+    loan_write(maze) { |w| store(element(array_span(w), usize(9)), u8(1)) };
+    let blocked = loan_read(maze) { |r| shortest(array_span(r), usize(6), usize(35)) };
+    match blocked {
+        None => { unit },
+        Some(steps) => { assert(false) },
+    }
+}

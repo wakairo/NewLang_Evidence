@@ -1,0 +1,91 @@
+struct Event { kind: u8, amount: u32 }
+struct Cursor { first: usize, count: usize }
+
+fn push(events: span<write,Event>, cursor: ref<write,Cursor>, e: Event) -> bool {
+    let room = len(events);
+    let state = read(cursor);
+    if (room == usize(0) || state@first >= room || state@count > room) {
+        false
+    } else {
+        if (state@count < room) {
+            let gap = room - state@first;
+            let at = if (state@count < gap) { state@first + state@count } else { state@count - gap };
+            store(element(events, at), e);
+            store(cursor, Cursor { first: state@first, count: state@count + usize(1) });
+            true
+        } else {
+            store(element(events, state@first), e);
+            store(cursor, Cursor { first: { state@first + usize(1) } % room, count: state@count });
+            true
+        }
+    }
+}
+
+fn newest(events: span<read,Event>, cursor: Cursor, back: usize) -> Option<Event> {
+    let room = len(events);
+    if (cursor@first < room && cursor@count <= room && back < cursor@count) {
+        let ahead = cursor@count - usize(1) - back;
+        let gap = room - cursor@first;
+        let at = if (ahead < gap) { cursor@first + ahead } else { ahead - gap };
+        Option<Event>::Some(read(element(events, at)))
+    } else { Option<Event>::None }
+}
+
+fn sum_newest(events: span<read,Event>, cursor: Cursor, wanted: usize) -> u64 {
+    loop (back = usize(0), acc = u64(0)) {
+        if (back < wanted) {
+            match newest(events, cursor, back) {
+                None => { break acc; },
+                Some(e) => {
+                    if (acc > u64(1000000000000)) {
+                        break acc;
+                    } else {
+                        continue(back + usize(1), acc + u64(e@amount));
+                    }
+                },
+            }
+        } else { break acc; }
+    }
+}
+
+fn count_kind(events: span<read,Event>, cursor: Cursor, kind: u8) -> usize {
+    loop (back = usize(0), found = usize(0)) {
+        match newest(events, cursor, back) {
+            None => { break found; },
+            Some(e) => {
+                assert(back < usize(1000000) && found <= back);
+                if (e@kind == kind) {
+                    continue(back + usize(1), found + usize(1));
+                } else { continue(back + usize(1), found); }
+            },
+        }
+    }
+}
+
+fn push_many(events: span<write,Event>, cursor: ref<write,Cursor>, count: u32) -> bool {
+    loop (i = u32(0)) {
+        if (i < count && i < u32(1000)) {
+            let e = Event { kind: u8(i % u32(2)) + u8(1), amount: { i + u32(1) } * u32(10) };
+            if (push(events, cursor, e)) { continue(i + u32(1)); } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn main() -> unit {
+    let blank = Event { kind: u8(0), amount: u32(0) };
+    let events = Array<Event,4>{blank, blank, blank, blank};
+    let cursor = Cursor { first: usize(0), count: usize(0) };
+    let pushed = loan_write(events) { |e| loan_write(cursor) { |c| push_many(array_span(e), c, u32(6)) } };
+    assert(pushed);
+    assert(cursor@first == usize(2) && cursor@count == usize(4));
+    let recent = loan_read(events) { |r| sum_newest(array_span(r), cursor, usize(3)) };
+    let everything = loan_read(events) { |r| sum_newest(array_span(r), cursor, usize(99)) };
+    assert(recent == u64(150) && everything == u64(180));
+    let ones = loan_read(events) { |r| count_kind(array_span(r), cursor, u8(1)) };
+    assert(ones == usize(2));
+    let latest = loan_read(events) { |r| newest(array_span(r), cursor, usize(0)) };
+    match latest {
+        None => { assert(false) },
+        Some(e) => { assert(e@amount == u32(60) && e@kind == u8(2)) },
+    }
+}

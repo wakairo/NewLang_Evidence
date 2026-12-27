@@ -1,0 +1,149 @@
+struct Slot { state: u8, key: u32, value: u32 }
+struct Table { slots: HeapArray<Slot>, used: usize }
+
+fn empty_state() -> u8 { u8(0) }
+fn full_state() -> u8 { u8(1) }
+fn removed_state() -> u8 { u8(2) }
+
+fn home_of(key: u32, size: usize) -> usize {
+    if (size == usize(0)) {
+        usize(0)
+    } else {
+        let mixed = m32(usize(key)) * m32(2654435761);
+        usize(mixed) % size
+    }
+}
+
+fn step_from(at: usize, size: usize) -> usize {
+    if (at < size && at + usize(1) < size) { at + usize(1) } else { usize(0) }
+}
+
+fn find_key(slots: span<read,Slot>, key: u32) -> Option<usize> {
+    loop (tries = usize(0), at = home_of(key, len(slots))) {
+        if (tries < len(slots) && at < len(slots)) {
+            let slot = read(element(slots, at));
+            if (slot@state == empty_state()) {
+                break Option<usize>::None;
+            } else {
+                if (slot@state == full_state() && slot@key == key) {
+                    break Option<usize>::Some(at);
+                } else {
+                    continue(tries + usize(1), step_from(at, len(slots)));
+                }
+            }
+        } else { break Option<usize>::None; }
+    }
+}
+
+fn find_free(slots: span<read,Slot>, key: u32) -> Option<usize> {
+    loop (tries = usize(0), at = home_of(key, len(slots))) {
+        if (tries < len(slots) && at < len(slots)) {
+            let slot = read(element(slots, at));
+            if (slot@state != full_state()) {
+                break Option<usize>::Some(at);
+            } else {
+                continue(tries + usize(1), step_from(at, len(slots)));
+            }
+        } else { break Option<usize>::None; }
+    }
+}
+
+fn put(table: ref<write,Table>, key: u32, value: u32) -> bool {
+    let slots = array_span(table@slots);
+    match find_key(slots, key) {
+        Some(at) => {
+            if (at < len(slots)) {
+                store(element(slots, at), Slot { state: full_state(), key: key, value: value });
+                true
+            } else { false }
+        },
+        None => {
+            match find_free(slots, key) {
+                None => { false },
+                Some(at) => {
+                    let used = read(table@used);
+                    if (at < len(slots) && used < len(slots)) {
+                        store(element(slots, at), Slot { state: full_state(), key: key, value: value });
+                        store(table@used, used + usize(1));
+                        true
+                    } else { false }
+                },
+            }
+        },
+    }
+}
+
+fn get(table: ref<read,Table>, key: u32) -> Option<u32> {
+    let slots = array_span(table@slots);
+    match find_key(slots, key) {
+        None => { Option<u32>::None },
+        Some(at) => {
+            if (at < len(slots)) {
+                let slot = read(element(slots, at));
+                Option<u32>::Some(slot@value)
+            } else { Option<u32>::None }
+        },
+    }
+}
+
+fn forget(table: ref<write,Table>, key: u32) -> bool {
+    let slots = array_span(table@slots);
+    match find_key(slots, key) {
+        None => { false },
+        Some(at) => {
+            let used = read(table@used);
+            if (at < len(slots) && used > usize(0)) {
+                store(element(slots, at), Slot { state: removed_state(), key: u32(0), value: u32(0) });
+                store(table@used, used - usize(1));
+                true
+            } else { false }
+        },
+    }
+}
+
+fn get_or(table: ref<read,Table>, key: u32, missing: u32) -> u32 {
+    match get(table, key) {
+        Some(v) => { v },
+        None => { missing },
+    }
+}
+
+fn fill(table: ref<write,Table>, count: u32) -> bool {
+    loop (k = u32(0)) {
+        if (k < count) {
+            if (k < u32(1000)) {
+                if (put(table, k * u32(7), k + u32(100))) { continue(k + u32(1)); } else { break false; }
+            } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn end_table(table: Table) -> unit {
+    let Table { slots, used } = table;
+    release_heap(slots)
+}
+
+fn main() -> unit {
+    match try_heap_array<Slot>(usize(16)) {
+        None => { assert(false) },
+        Some(slots) => {
+            let table = Table { slots: slots, used: usize(0) };
+            let filled = loan_write(table) { |w| fill(w, u32(16)) };
+            assert(filled);
+            let extra = loan_write(table) { |w| put(w, u32(5000), u32(1)) };
+            assert(!extra);
+            let found = loan_read(table) { |r| get_or(r, u32(21), u32(0)) };
+            assert(found == u32(103));
+            let gone = loan_write(table) { |w| forget(w, u32(21)) };
+            let again = loan_write(table) { |w| forget(w, u32(21)) };
+            assert(gone && !again);
+            let after = loan_read(table) { |r| get_or(r, u32(105), u32(0)) };
+            assert(after == u32(115));
+            let changed = loan_write(table) { |w| put(w, u32(105), u32(9)) };
+            let current = loan_read(table) { |r| get_or(r, u32(105), u32(0)) };
+            let used = table@used;
+            assert(changed && current == u32(9) && used == usize(15));
+            end_table(table)
+        },
+    }
+}

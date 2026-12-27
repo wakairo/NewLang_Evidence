@@ -1,0 +1,122 @@
+struct List { data: HeapArray<u32>, used: usize }
+
+fn resize(list: ref<write,List>, size: usize) -> bool {
+    match try_heap_array<u32>(size) {
+        None => { false },
+        Some(fresh) => {
+            let used = read(list@used);
+            let fits = loan_write(fresh) { |w|
+                let to = array_span(w);
+                let from = array_span(list@data);
+                if (used <= len(from) && used <= len(to)) {
+                    copy_elements(subspan(to, usize(0), used), subspan(from, usize(0), used));
+                    true
+                } else { false }
+            };
+            if (fits) {
+                release_heap(replace(list@data, fresh));
+                true
+            } else {
+                release_heap(fresh);
+                false
+            }
+        },
+    }
+}
+
+fn capacity(list: ref<read,List>) -> usize {
+    len(array_span(list@data))
+}
+
+fn append(list: ref<write,List>, value: u32) -> bool {
+    let used = read(list@used);
+    let size = capacity(list);
+    let ready = if (used < size) {
+        true
+    } else {
+        if (size == usize(0)) {
+            resize(list, usize(4))
+        } else {
+            if (size <= usize(1000000)) { resize(list, size * usize(2)) } else { false }
+        }
+    };
+    if (ready) {
+        let cells = array_span(list@data);
+        if (used < len(cells)) {
+            store(element(cells, used), value);
+            store(list@used, used + usize(1));
+            true
+        } else { false }
+    } else { false }
+}
+
+fn pop(list: ref<write,List>) -> Option<u32> {
+    let used = read(list@used);
+    let cells = array_span(list@data);
+    if (used > usize(0) && used <= len(cells)) {
+        let last = used - usize(1);
+        store(list@used, last);
+        Option<u32>::Some(read(element(cells, last)))
+    } else { Option<u32>::None }
+}
+
+fn remove_at(list: ref<write,List>, at: usize) -> bool {
+    let used = read(list@used);
+    let cells = array_span(list@data);
+    if (at < used && used <= len(cells)) {
+        let after = used - at - usize(1);
+        copy_elements(subspan(cells, at, after), subspan(cells, at + usize(1), after));
+        store(list@used, used - usize(1));
+        true
+    } else { false }
+}
+
+fn item_or(list: ref<read,List>, at: usize, missing: u32) -> u32 {
+    let cells = array_span(list@data);
+    if (at < read(list@used) && at < len(cells)) { read(element(cells, at)) } else { missing }
+}
+
+fn append_squares(list: ref<write,List>, count: u32) -> bool {
+    loop (i = u32(1)) {
+        if (i <= count && i <= u32(1000)) {
+            if (append(list, i * i)) { continue(i + u32(1)); } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn end_list(list: List) -> unit {
+    let List { data, used } = list;
+    release_heap(data)
+}
+
+fn main() -> unit {
+    match try_heap_array<u32>(usize(0)) {
+        None => { assert(false) },
+        Some(data) => {
+            let list = List { data: data, used: usize(0) };
+            let nothing = loan_write(list) { |w| pop(w) };
+            match nothing {
+                None => { unit },
+                Some(v) => { assert(false) },
+            };
+            let added = loan_write(list) { |w| append_squares(w, u32(20)) };
+            let size = loan_read(list) { |r| capacity(r) };
+            assert(added && size == usize(32));
+            let removed = loan_write(list) { |w| remove_at(w, usize(2)) };
+            let third = loan_read(list) { |r| item_or(r, usize(2), u32(0)) };
+            assert(removed && third == u32(16));
+            let top = loan_write(list) { |w| pop(w) };
+            match top {
+                None => { assert(false) },
+                Some(v) => { assert(v == u32(400)) },
+            };
+            let used = list@used;
+            assert(used == usize(18));
+            let shrunk = loan_write(list) { |w| resize(w, used) };
+            let tight = loan_read(list) { |r| capacity(r) };
+            let last = loan_read(list) { |r| item_or(r, usize(17), u32(0)) };
+            assert(shrunk && tight == usize(18) && last == u32(361));
+            end_list(list)
+        },
+    }
+}

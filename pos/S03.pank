@@ -1,0 +1,81 @@
+sum ParseError { Empty, BadDigit(usize), TooLarge, }
+
+fn digit_value(b: u8) -> Option<i32> {
+    if (u8(48) <= b && b <= u8(57)) {
+        Option<i32>::Some(i32(b - u8(48)))
+    } else {
+        Option<i32>::None
+    }
+}
+
+fn parse_negative(text: span<read,u8>, start: usize) -> Result<i32,ParseError> {
+    loop (i = start, value = i32(0)) {
+        if (i < len(text)) {
+            match digit_value(read(element(text, i))) {
+                None => { return Result<i32,ParseError>::Err(ParseError::BadDigit(i)); },
+                Some(digit) => {
+                    if (value < i32(-214748364)) {
+                        return Result<i32,ParseError>::Err(ParseError::TooLarge);
+                    } else {
+                        let scaled = value * i32(10);
+                        if (digit < i32(0) || digit > i32(9)) {
+                            return Result<i32,ParseError>::Err(ParseError::BadDigit(i));
+                        } else {
+                            if (scaled < i32(-2147483648) + digit) {
+                                return Result<i32,ParseError>::Err(ParseError::TooLarge);
+                            } else {
+                                continue(i + usize(1), scaled - digit);
+                            }
+                        }
+                    }
+                },
+            }
+        } else {
+            return Result<i32,ParseError>::Ok(value);
+        }
+    }
+}
+
+fn parse_int(text: span<read,u8>) -> Result<i32,ParseError> {
+    if (len(text) == usize(0)) {
+        Result<i32,ParseError>::Err(ParseError::Empty)
+    } else {
+        let sign = read(element(text, usize(0)));
+        let signed_text = sign == u8(45) || sign == u8(43);
+        let start = if (signed_text) { usize(1) } else { usize(0) };
+        if (start == len(text)) {
+            Result<i32,ParseError>::Err(ParseError::Empty)
+        } else {
+            match parse_negative(text, start) {
+                Err(e) => { Result<i32,ParseError>::Err(e) },
+                Ok(value) => {
+                    if (sign == u8(45)) {
+                        Result<i32,ParseError>::Ok(value)
+                    } else {
+                        if (value < i32(-2147483647) || value > i32(0)) {
+                            Result<i32,ParseError>::Err(ParseError::TooLarge)
+                        } else {
+                            Result<i32,ParseError>::Ok(i32(0) - value)
+                        }
+                    }
+                },
+            }
+        }
+    }
+}
+
+export(c) fn parse_i32(nonnull cstr text: span<read,u8>, nonnull value: ref<write,i32>) -> u8 {
+    match parse_int(text) {
+        Ok(n) => {
+            store(value, n);
+            u8(0)
+        },
+        Err(e) => {
+            match e {
+                Empty => { u8(1) },
+                BadDigit(at) => { u8(2) },
+                TooLarge => { u8(3) },
+            }
+        },
+    }
+}

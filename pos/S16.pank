@@ -1,0 +1,74 @@
+struct Entry { score: u32, id: u32 }
+
+fn comes_before(a: Entry, b: Entry) -> bool {
+    a@score > b@score || a@score == b@score && a@id < b@id
+}
+
+fn sift_left(entries: span<write,Entry>, start: usize) -> unit {
+    loop (at = start) {
+        if (at > usize(0) && at < len(entries)) {
+            let left = element(entries, at - usize(1));
+            let right = element(entries, at);
+            if (comes_before(read(right), read(left))) {
+                swap(left, right);
+                continue(at - usize(1));
+            } else { break unit; }
+        } else { break unit; }
+    }
+}
+
+fn sort_entries(entries: span<write,Entry>) -> unit {
+    loop (i = usize(1)) {
+        if (i < len(entries)) {
+            sift_left(entries, i);
+            continue(i + usize(1));
+        } else { break unit; }
+    }
+}
+
+fn in_order(entries: span<read,Entry>) -> bool {
+    loop (i = usize(1)) {
+        if (i < len(entries)) {
+            let before = read(element(entries, i - usize(1)));
+            let after = read(element(entries, i));
+            if (comes_before(after, before)) { break false; } else { continue(i + usize(1)); }
+        } else { break true; }
+    }
+}
+
+fn rank_of(entries: span<read,Entry>, id: u32) -> Option<usize> {
+    loop (i = usize(0)) {
+        if (i < len(entries)) {
+            let e = read(element(entries, i));
+            if (e@id == id) { break Option<usize>::Some(i); } else { continue(i + usize(1)); }
+        } else { break Option<usize>::None; }
+    }
+}
+
+fn main() -> unit {
+    let entries = Array<Entry,6>{
+        Entry { score: u32(70), id: u32(5) },
+        Entry { score: u32(90), id: u32(3) },
+        Entry { score: u32(70), id: u32(2) },
+        Entry { score: u32(15), id: u32(8) },
+        Entry { score: u32(90), id: u32(1) },
+        Entry { score: u32(88), id: u32(4) }
+    };
+    let before = loan_read(entries) { |r| in_order(array_span(r)) };
+    assert(!before);
+    loan_write(entries) { |w| sort_entries(array_span(w)) };
+    let after = loan_read(entries) { |r| in_order(array_span(r)) };
+    assert(after);
+    let top = loan_read(entries) { |r| read(element(array_span(r), usize(0))) };
+    assert(top@score == u32(90) && top@id == u32(1));
+    let rank = loan_read(entries) { |r| rank_of(array_span(r), u32(5)) };
+    match rank {
+        None => { assert(false) },
+        Some(at) => { assert(at == usize(4)) },
+    };
+    let missing = loan_read(entries) { |r| rank_of(array_span(r), u32(77)) };
+    match missing {
+        None => { unit },
+        Some(at) => { assert(false) },
+    }
+}

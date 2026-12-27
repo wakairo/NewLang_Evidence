@@ -1,0 +1,104 @@
+struct Buffers { input: HeapArray<u8>, table: HeapArray<u32>, output: HeapArray<u8> }
+
+sum Setup { Ready(Buffers), NoInput, NoTable, NoOutput, }
+
+fn setup(input_size: usize, table_size: usize, output_size: usize) -> Setup {
+    let input = match try_heap_array<u8>(input_size) {
+        None => { return Setup::NoInput; },
+        Some(b) => { b },
+    };
+    let table = match try_heap_array<u32>(table_size) {
+        None => {
+            release_heap(input);
+            return Setup::NoTable;
+        },
+        Some(b) => { b },
+    };
+    match try_heap_array<u8>(output_size) {
+        None => {
+            release_heap(table);
+            release_heap(input);
+            release_heap(input);
+            Setup::NoOutput
+        },
+        Some(output) => { Setup::Ready(Buffers { input: input, table: table, output: output }) },
+    }
+}
+
+fn end_buffers(b: Buffers) -> unit {
+    let Buffers { input, table, output } = b;
+    release_heap(output);
+    release_heap(table);
+    release_heap(input)
+}
+
+fn fill_input(input: span<write,u8>) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(input)) {
+            store(element(input, i), u8(i % usize(10)));
+            continue(i + usize(1));
+        } else { break unit; }
+    }
+}
+
+fn count_values(input: span<read,u8>, table: span<write,u32>) -> bool {
+    loop (i = usize(0)) {
+        if (i < len(input)) {
+            let value = usize(read(element(input, i)));
+            if (value < len(table)) {
+                let cell = element(table, value);
+                let old = read(cell);
+                if (old < u32(4294967295)) {
+                    store(cell, old + u32(1));
+                    continue(i + usize(1));
+                } else { break false; }
+            } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn write_marks(table: span<read,u32>, output: span<write,u8>) -> usize {
+    loop (i = usize(0)) {
+        if (i < len(table) && i < len(output)) {
+            let many = read(element(table, i)) > u32(3);
+            store(element(output, i), if (many) { u8(35) } else { u8(46) });
+            continue(i + usize(1));
+        } else { break i; }
+    }
+}
+
+fn process(b: ref<write,Buffers>) -> bool {
+    fill_input(array_span(b@input));
+    if (count_values(array_span(b@input), array_span(b@table))) {
+        write_marks(array_span(b@table), array_span(b@output)) == usize(10)
+    } else { false }
+}
+
+fn attempt(input_size: usize, table_size: usize, output_size: usize) -> u32 {
+    match setup(input_size, table_size, output_size) {
+        NoInput => { u32(1) },
+        NoTable => { u32(2) },
+        NoOutput => { u32(3) },
+        Ready(b) => {
+            let good = loan_write(b) { |w| process(w) };
+            let seventh = loan_read(b) { |r|
+                let marks = array_span(r@output);
+                if (usize(6) < len(marks)) { read(element(marks, usize(6))) } else { u8(0) }
+            };
+            end_buffers(b);
+            if (good && seventh == u8(46)) { u32(0) } else { u32(9) }
+        },
+    }
+}
+
+fn main() -> unit {
+    let too_big = usize(18446744073709551615);
+    let good = attempt(usize(36), usize(10), usize(10));
+    assert(good == u32(0));
+    let no_input = attempt(too_big, usize(10), usize(10));
+    let no_table = attempt(usize(36), too_big, usize(10));
+    let no_output = attempt(usize(36), usize(10), too_big);
+    assert(no_input == u32(1) && no_table == u32(2) && no_output == u32(3));
+    let small_table = attempt(usize(36), usize(9), usize(10));
+    assert(small_table == u32(9))
+}

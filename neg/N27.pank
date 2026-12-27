@@ -1,0 +1,832 @@
+struct Token { kind: u8, start: usize, size: usize, value: i64 }
+struct Node { kind: u8, left: usize, right: usize, extra: usize, value: i64, at: usize }
+struct Variable { start: usize, size: usize, value: i64 }
+struct Fault { code: u8, at: usize }
+
+struct Parser {
+    tokens: HeapArray<Token>,
+    token_count: usize,
+    nodes: HeapArray<Node>,
+    node_count: usize,
+    next: usize,
+    fault: Fault
+}
+
+struct Machine { variables: HeapArray<Variable>, variable_count: usize, printed: usize }
+
+sum Scan { Found(Token), Finished, BadByte(usize), NumberTooLarge(usize), }
+sum Eval { Value(i64), Failed(Fault), }
+sum Run { Completed, Stopped(Fault), }
+
+fn fault_none() -> u8 { u8(0) }
+fn fault_bad_byte() -> u8 { u8(1) }
+fn fault_number() -> u8 { u8(2) }
+fn fault_syntax() -> u8 { u8(3) }
+fn fault_too_long() -> u8 { u8(4) }
+fn fault_unknown_name() -> u8 { u8(5) }
+fn fault_zero() -> u8 { u8(6) }
+fn fault_overflow() -> u8 { u8(7) }
+fn fault_output() -> u8 { u8(8) }
+fn fault_memory() -> u8 { u8(9) }
+
+fn token_end() -> u8 { u8(0) }
+fn token_number() -> u8 { u8(1) }
+fn token_name() -> u8 { u8(2) }
+fn token_let() -> u8 { u8(3) }
+fn token_print() -> u8 { u8(4) }
+fn token_equal() -> u8 { u8(5) }
+
+fn node_none() -> u8 { u8(0) }
+fn node_number() -> u8 { u8(1) }
+fn node_name() -> u8 { u8(2) }
+fn node_negate() -> u8 { u8(3) }
+fn node_choose() -> u8 { u8(4) }
+fn node_let() -> u8 { u8(5) }
+fn node_print() -> u8 { u8(6) }
+
+fn is_space(b: u8) -> bool {
+    b == u8(32) || b == u8(9) || b == u8(10) || b == u8(13)
+}
+
+fn is_digit(b: u8) -> bool {
+    u8(48) <= b && b <= u8(57)
+}
+
+fn is_letter(b: u8) -> bool {
+    u8(97) <= b && b <= u8(122) || u8(65) <= b && b <= u8(90) || b == u8(95)
+}
+
+fn is_mark(b: u8) -> bool {
+    b == u8(43) || b == u8(45) || b == u8(42) || b == u8(47) || b == u8(37)
+        || b == u8(40) || b == u8(41) || b == u8(59) || b == u8(58) || b == u8(63)
+        || b == u8(60) || b == u8(62)
+}
+
+fn skip_spaces(text: span<read,u8>, start: usize) -> usize {
+    loop (i = start) {
+        if (i < len(text)) {
+            if (is_space(read(element(text, i)))) { continue(i + usize(1)); } else { break i; }
+        } else { break i; }
+    }
+}
+
+fn same_bytes(a: span<read,u8>, b: span<read,u8>) -> bool {
+    if (len(a) != len(b)) {
+        false
+    } else {
+        loop (i = usize(0)) {
+            if (i < len(a)) {
+                if (read(element(a, i)) != read(element(b, i))) { break false; } else { continue(i + usize(1)); }
+            } else { break true; }
+        }
+    }
+}
+
+fn is_let(word: span<read,u8>) -> bool {
+    let expected = Array<u8,3>{u8(108), u8(101), u8(116)};
+    loan_read(expected) { |r| same_bytes(word, array_span(r)) }
+}
+
+fn is_print(word: span<read,u8>) -> bool {
+    let expected = Array<u8,5>{u8(112), u8(114), u8(105), u8(110), u8(116)};
+    loan_read(expected) { |r| same_bytes(word, array_span(r)) }
+}
+
+fn scan_number(text: span<read,u8>, start: usize) -> Scan {
+    loop (i = start, value = i64(0)) {
+        let digit = if (i < len(text)) { read(element(text, i)) } else { u8(0) };
+        if (u8(48) <= digit && digit <= u8(57)) {
+            if (value > i64(900000000000000000)) {
+                break Scan::NumberTooLarge(start);
+            } else {
+                assert(i < len(text));
+                continue(i + usize(1), value * i64(10) + i64(digit - u8(48)));
+            }
+        } else {
+            assert(start <= i);
+            break Scan::Found(Token { kind: token_number(), start: start, size: i - start, value: value });
+        }
+    }
+}
+
+fn word_kind(word: span<read,u8>) -> u8 {
+    if (is_let(word)) {
+        token_let()
+    } else {
+        if (is_print(word)) { token_print() } else { token_name() }
+    }
+}
+
+fn scan_word(text: span<read,u8>, start: usize) -> Scan {
+    let end = loop (i = start) {
+        if (i < len(text)) {
+            let b = read(element(text, i));
+            if (is_letter(b) || is_digit(b)) { continue(i + usize(1)); } else { break i; }
+        } else { break i; }
+    };
+    if (start <= end && end <= len(text)) {
+        let word = subspan(text, start, end - start);
+        Scan::Found(Token { kind: word_kind(word), start: start, size: len(word), value: i64(0) })
+    } else { Scan::BadByte(start) }
+}
+
+fn scan_equal(text: span<read,u8>, start: usize) -> Scan {
+    let doubled = if (start < len(text) && start + usize(1) < len(text)) {
+        read(element(text, start + usize(1))) == u8(61)
+    } else { false };
+    if (doubled) {
+        Scan::Found(Token { kind: u8(61), start: start, size: usize(2), value: i64(0) })
+    } else {
+        Scan::Found(Token { kind: token_equal(), start: start, size: usize(1), value: i64(0) })
+    }
+}
+
+fn scan_token(text: span<read,u8>, from: usize) -> Scan {
+    let start = skip_spaces(text, from);
+    if (start < len(text)) {
+        let b = read(element(text, start));
+        if (is_digit(b)) {
+            scan_number(text, start)
+        } else {
+            if (is_letter(b)) {
+                scan_word(text, start)
+            } else {
+                if (b == u8(61)) {
+                    scan_equal(text, start)
+                } else {
+                    if (is_mark(b)) {
+                        Scan::Found(Token { kind: b, start: start, size: usize(1), value: i64(0) })
+                    } else { Scan::BadByte(start) }
+                }
+            }
+        }
+    } else { Scan::Finished }
+}
+
+fn grow_tokens(parser: ref<write,Parser>) -> bool {
+    let count = read(parser@token_count);
+    if (count > usize(1000000)) {
+        return false;
+    } else { };
+    match try_heap_array<Token>(count * usize(2) + usize(8)) {
+        None => { false },
+        Some(bigger) => {
+            let copied = loan_write(bigger) { |w|
+                let to = array_span(w);
+                let from = array_span(parser@tokens);
+                if (count <= len(from) && count <= len(to)) {
+                    copy_elements(subspan(to, usize(0), count), subspan(from, usize(0), count));
+                    true
+                } else { false }
+            };
+            if (copied) {
+                release_heap(replace(parser@tokens, bigger));
+            } else {
+                release_heap(bigger);
+            };
+            copied
+        },
+    }
+}
+
+fn add_token(parser: ref<write,Parser>, token: Token) -> bool {
+    let count = read(parser@token_count);
+    let room = count < len(array_span(parser@tokens));
+    if (room || grow_tokens(parser)) {
+        let tokens = array_span(parser@tokens);
+        if (count < len(tokens)) {
+            store(element(tokens, count), token);
+            store(parser@token_count, count + usize(1));
+            true
+        } else { false }
+    } else { false }
+}
+
+fn grow_nodes(parser: ref<write,Parser>) -> bool {
+    let count = read(parser@node_count);
+    if (count > usize(1000000)) {
+        return false;
+    } else { };
+    match try_heap_array<Node>(count * usize(2) + usize(8)) {
+        None => { false },
+        Some(bigger) => {
+            let copied = loan_write(bigger) { |w|
+                let to = array_span(w);
+                let from = array_span(parser@nodes);
+                if (count <= len(from) && count <= len(to)) {
+                    copy_elements(subspan(to, usize(0), count), subspan(from, usize(0), count));
+                    true
+                } else { false }
+            };
+            if (copied) {
+                release_heap(replace(parser@nodes, bigger));
+            } else {
+                release_heap(bigger);
+            };
+            copied
+        },
+    }
+}
+
+fn set_fault(parser: ref<write,Parser>, code: u8, at: usize) -> unit {
+    let current = read(parser@fault);
+    if (current@code == fault_none()) {
+        store(parser@fault, Fault { code: code, at: at });
+    } else { }
+}
+
+fn add_node(parser: ref<write,Parser>, node: Node) -> Option<usize> {
+    let count = read(parser@node_count);
+    let room = count < len(array_span(parser@nodes));
+    if (room || grow_nodes(parser)) {
+        let nodes = array_span(parser@nodes);
+        if (count < len(nodes)) {
+            store(element(nodes, count), node);
+            store(parser@node_count, count + usize(1));
+            Option<usize>::Some(count)
+        } else { Option<usize>::None }
+    } else {
+        set_fault(parser, fault_memory(), node@at);
+        Option<usize>::None
+    }
+}
+
+fn scan_all(parser: ref<write,Parser>, text: span<read,u8>) -> bool {
+    loop (at = usize(0)) {
+        match scan_token(text, at) {
+            Found(token) => {
+                if (add_token(parser, token)) {
+                    assert(token@start <= len(text) && token@size <= len(text) - token@start);
+                    continue(token@start + token@size);
+                } else {
+                    set_fault(parser, fault_memory(), at);
+                    return false;
+                }
+            },
+            BadByte(bad_at) => {
+                set_fault(parser, fault_bad_byte(), bad_at);
+                return false;
+            },
+            NumberTooLarge(bad_at) => {
+                set_fault(parser, fault_number(), bad_at);
+                return false;
+            },
+            Finished => {
+                let end = Token { kind: token_end(), start: len(text), size: usize(0), value: i64(0) };
+                if (add_token(parser, end)) {
+                    return true;
+                } else {
+                    set_fault(parser, fault_memory(), at);
+                    return false;
+                }
+            },
+        }
+    }
+}
+
+fn peek(parser: ref<read,Parser>) -> Token {
+    let tokens = array_span(parser@tokens);
+    let next = read(parser@next);
+    if (next < read(parser@token_count) && next < len(tokens)) {
+        read(element(tokens, next))
+    } else {
+        Token { kind: token_end(), start: usize(0), size: usize(0), value: i64(0) }
+    }
+}
+
+fn step(parser: ref<write,Parser>) -> unit {
+    let next = read(parser@next);
+    if (next < read(parser@token_count)) { store(parser@next, next + usize(1)); } else { }
+}
+
+fn accept(parser: ref<write,Parser>, kind: u8) -> bool {
+    let token = peek(parser);
+    if (token@kind == kind) {
+        step(parser);
+        true
+    } else { false }
+}
+
+fn expect(parser: ref<write,Parser>, kind: u8) -> bool {
+    if (accept(parser, kind)) {
+        true
+    } else {
+        let token = peek(parser);
+        set_fault(parser, fault_syntax(), token@start);
+        false
+    }
+}
+
+fn add_pair(parser: ref<write,Parser>, kind: u8, left: usize, right: usize, at: usize) -> Option<usize> {
+    add_node(parser, Node { kind: kind, left: left, right: right, extra: usize(0), value: i64(0), at: at })
+}
+
+fn parse_primary(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    let token = peek(parser);
+    if (token@kind == token_number()) {
+        step(parser);
+        add_node(parser, Node {
+            kind: node_number(),
+            left: usize(0),
+            right: usize(0),
+            extra: usize(0),
+            value: token@value,
+            at: token@start,
+        })
+    } else {
+        if (token@kind == token_name()) {
+            step(parser);
+            add_pair(parser, node_name(), token@start, token@size, token@start)
+        } else {
+            if (accept(parser, u8(40))) {
+                match parse_expression(parser, depth) {
+                    None => { Option<usize>::None },
+                    Some(inner) => {
+                        if (expect(parser, u8(41))) {
+                            Option<usize>::Some(inner)
+                        } else { Option<usize>::None }
+                    },
+                }
+            } else {
+                set_fault(parser, fault_syntax(), token@start);
+                Option<usize>::None
+            }
+        }
+    }
+}
+
+fn parse_unary(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    let token = peek(parser);
+    if (depth >= u32(200)) {
+        set_fault(parser, fault_too_long(), token@start);
+        return Option<usize>::None;
+    } else { };
+    if (accept(parser, u8(45))) {
+        match parse_unary(parser, depth + u32(1)) {
+            None => { Option<usize>::None },
+            Some(inner) => { add_pair(parser, node_negate(), inner, usize(0), token@start) },
+        }
+    } else { parse_primary(parser, depth + u32(1)) }
+}
+
+fn parse_product(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    let first = match parse_unary(parser, depth) {
+        None => { return Option<usize>::None; },
+        Some(n) => { n },
+    };
+    loop (left = first) {
+        let token = peek(parser);
+        if (token@kind == u8(42) || token@kind == u8(47) || token@kind == u8(37)) {
+            step(parser);
+            match parse_unary(parser, depth) {
+                None => { return Option<usize>::None; },
+                Some(right) => {
+                    match add_pair(parser, token@kind, left, right, token@start) {
+                        None => { return Option<usize>::None; },
+                        Some(joined) => { continue(joined); },
+                    }
+                },
+            }
+        } else { return Option<usize>::Some(left); }
+    }
+}
+
+fn parse_sum(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    let first = match parse_product(parser, depth) {
+        None => { return Option<usize>::None; },
+        Some(n) => { n },
+    };
+    loop (left = first) {
+        let token = peek(parser);
+        if (token@kind == u8(43) || token@kind == u8(45)) {
+            step(parser);
+            match parse_product(parser, depth) {
+                None => { return Option<usize>::None; },
+                Some(right) => {
+                    match add_pair(parser, token@kind, left, right, token@start) {
+                        None => { return Option<usize>::None; },
+                        Some(joined) => { continue(joined); },
+                    }
+                },
+            }
+        } else { return Option<usize>::Some(left); }
+    }
+}
+
+fn parse_comparison(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    match parse_sum(parser, depth) {
+        None => { Option<usize>::None },
+        Some(left) => {
+            let token = peek(parser);
+            if (token@kind == u8(60) || token@kind == u8(62) || token@kind == u8(61)) {
+                step(parser);
+                match parse_sum(parser, depth) {
+                    None => { Option<usize>::None },
+                    Some(right) => { add_pair(parser, token@kind, left, right, token@start) },
+                }
+            } else { Option<usize>::Some(left) }
+        },
+    }
+}
+
+fn parse_expression(parser: ref<write,Parser>, depth: u32) -> Option<usize> {
+    let condition = match parse_comparison(parser, depth) {
+        None => { return Option<usize>::None; },
+        Some(n) => { n },
+    };
+    let token = peek(parser);
+    if (!accept(parser, u8(63))) {
+        return Option<usize>::Some(condition);
+    } else { };
+    let chosen = match parse_comparison(parser, depth) {
+        None => { return Option<usize>::None; },
+        Some(n) => { n },
+    };
+    if (!expect(parser, u8(58))) {
+        return Option<usize>::None;
+    } else { };
+    match parse_comparison(parser, depth) {
+        None => { Option<usize>::None },
+        Some(other) => {
+            add_node(parser, Node {
+                kind: node_choose(),
+                left: chosen,
+                right: other,
+                extra: condition,
+                value: i64(0),
+                at: token@start,
+            })
+        },
+    }
+}
+
+fn parse_let(parser: ref<write,Parser>, at: usize) -> Option<usize> {
+    let name = peek(parser);
+    if (!expect(parser, token_name())) {
+        return Option<usize>::None;
+    } else { };
+    if (!expect(parser, token_equal())) {
+        return Option<usize>::None;
+    } else { };
+    match parse_expression(parser, u32(0)) {
+        None => { Option<usize>::None },
+        Some(value) => {
+            add_node(parser, Node {
+                kind: node_let(),
+                left: name@start,
+                right: name@size,
+                extra: value,
+                value: i64(0),
+                at: at,
+            })
+        },
+    }
+}
+
+fn parse_print(parser: ref<write,Parser>, at: usize) -> Option<usize> {
+    match parse_expression(parser, u32(0)) {
+        None => { Option<usize>::None },
+        Some(value) => { add_pair(parser, node_print(), value, usize(0), at) },
+    }
+}
+
+fn parse_statement(parser: ref<write,Parser>) -> Option<usize> {
+    let token = peek(parser);
+    let statement = if (accept(parser, token_let())) {
+        parse_let(parser, token@start)
+    } else {
+        if (accept(parser, token_print())) {
+            parse_print(parser, token@start)
+        } else {
+            set_fault(parser, fault_syntax(), token@start);
+            Option<usize>::None
+        }
+    };
+    match statement {
+        None => { Option<usize>::None },
+        Some(node) => { if (expect(parser, u8(59))) { statement } else { Option<usize>::None } },
+    }
+}
+
+fn add_i64(a: i64, b: i64) -> Option<i64> {
+    if (b >= i64(0)) {
+        if (a <= i64(9223372036854775807) - b) { Option<i64>::Some(a + b) } else { Option<i64>::None }
+    } else {
+        if (a >= i64(-9223372036854775808) - b) { Option<i64>::Some(a + b) } else { Option<i64>::None }
+    }
+}
+
+fn negate_i64(a: i64) -> Option<i64> {
+    if (a == i64(-9223372036854775808)) { Option<i64>::None } else { Option<i64>::Some(i64(0) - a) }
+}
+
+fn subtract_i64(a: i64, b: i64) -> Option<i64> {
+    match negate_i64(b) {
+        None => { Option<i64>::None },
+        Some(opposite) => { add_i64(a, opposite) },
+    }
+}
+
+fn multiply_i64(a: i64, b: i64) -> Option<i64> {
+    let limit = i64(3000000000);
+    if (i64(-3000000000) <= a && a <= limit && i64(-3000000000) <= b && b <= limit) {
+        Option<i64>::Some(a * b)
+    } else {
+        if (a == i64(0) || b == i64(0)) { Option<i64>::Some(i64(0)) } else { Option<i64>::None }
+    }
+}
+
+fn checked(result: Option<i64>, at: usize) -> Eval {
+    match result {
+        Some(value) => { Eval::Value(value) },
+        None => { Eval::Failed(Fault { code: fault_overflow(), at: at }) },
+    }
+}
+
+fn truth(b: bool) -> Eval {
+    if (b) { Eval::Value(i64(1)) } else { Eval::Value(i64(0)) }
+}
+
+fn divide(kind: u8, a: i64, b: i64, at: usize) -> Eval {
+    if (b == i64(0)) {
+        Eval::Failed(Fault { code: fault_zero(), at: at })
+    } else {
+        if (kind == u8(37)) {
+            Eval::Value(a % b)
+        } else {
+            if (a == i64(-9223372036854775808) && b == i64(-1)) {
+                Eval::Failed(Fault { code: fault_overflow(), at: at })
+            } else { Eval::Value(a / b) }
+        }
+    }
+}
+
+fn calculate(kind: u8, a: i64, b: i64, at: usize) -> Eval {
+    if (kind == u8(43)) { return checked(add_i64(a, b), at); } else { };
+    if (kind == u8(45)) { return checked(subtract_i64(a, b), at); } else { };
+    if (kind == u8(42)) { return checked(multiply_i64(a, b), at); } else { };
+    if (kind == u8(47) || kind == u8(37)) { return divide(kind, a, b, at); } else { };
+    if (kind == u8(60)) { return truth(a < b); } else { };
+    if (kind == u8(62)) { return truth(a > b); } else { };
+    truth(a == b)
+}
+
+fn same_name(text: span<read,u8>, a_start: usize, a_size: usize, b_start: usize, b_size: usize) -> bool {
+    if (a_start <= len(text) && b_start <= len(text)) {
+        if (a_size <= len(text) - a_start && b_size <= len(text) - b_start) {
+            same_bytes(subspan(text, a_start, a_size), subspan(text, b_start, b_size))
+        } else { false }
+    } else { false }
+}
+
+fn find_variable(
+    text: span<read,u8>,
+    variables: span<read,Variable>,
+    count: usize,
+    start: usize,
+    size: usize
+) -> Option<usize> {
+    loop (i = usize(0)) {
+        if (i < count && i < len(variables)) {
+            let v = read(element(variables, i));
+            if (same_name(text, v@start, v@size, start, size)) {
+                break Option<usize>::Some(i);
+            } else { continue(i + usize(1)); }
+        } else { break Option<usize>::None; }
+    }
+}
+
+fn load_variable(text: span<read,u8>, machine: ref<read,Machine>, node: Node) -> Eval {
+    let variables = array_span(machine@variables);
+    match find_variable(text, variables, read(machine@variable_count), node@left, node@right) {
+        None => { Eval::Failed(Fault { code: fault_unknown_name(), at: node@at }) },
+        Some(i) => {
+            if (i < len(variables)) {
+                let v = read(element(variables, i));
+                Eval::Value(v@value)
+            } else { Eval::Failed(Fault { code: fault_unknown_name(), at: node@at }) }
+        },
+    }
+}
+
+fn evaluate(text: span<read,u8>, nodes: span<read,Node>, machine: ref<read,Machine>, at: usize) -> Eval {
+    if (at >= len(nodes)) {
+        return Eval::Failed(Fault { code: fault_syntax(), at: usize(0) });
+    } else { };
+    let node = read(element(nodes, at));
+    if (node@kind == node_number()) {
+        return Eval::Value(node@value);
+    } else { };
+    if (node@kind == node_name()) {
+        return load_variable(text, machine, node);
+    } else { };
+    if (node@kind == node_negate()) {
+        match evaluate(text, nodes, machine, node@left) {
+            Failed(fault) => { return Eval::Failed(fault); },
+            Value(v) => { return checked(negate_i64(v), node@at); },
+        }
+    } else { };
+    if (node@kind == node_choose()) {
+        match evaluate(text, nodes, machine, node@extra) {
+            Failed(fault) => { return Eval::Failed(fault); },
+            Value(v) => {
+                if (v != i64(0)) {
+                    return evaluate(text, nodes, machine, node@left);
+                } else {
+                    return evaluate(text, nodes, machine, node@right);
+                }
+            },
+        }
+    } else { };
+    let a = match evaluate(text, nodes, machine, node@left) {
+        Failed(fault) => { return Eval::Failed(fault); },
+        Value(v) => { v },
+    };
+    let b = match evaluate(text, nodes, machine, node@right) {
+        Failed(fault) => { return Eval::Failed(fault); },
+        Value(v) => { v },
+    };
+    calculate(node@kind, a, b, node@at)
+}
+
+fn grow_variables(machine: ref<write,Machine>) -> bool {
+    let size = len(array_span(machine@variables));
+    if (size > usize(100000)) {
+        return false;
+    } else { };
+    match try_heap_array<Variable>(size + usize(4)) {
+        None => { false },
+        Some(bigger) => {
+            loan_write(bigger) { |w|
+                let to = array_span(w);
+                let from = array_span(machine@variables);
+                assert(size == len(from) && size <= len(to));
+                copy_elements(subspan(to, usize(0), size), from)
+            };
+            release_heap(replace(machine@variables, bigger));
+            true
+        },
+    }
+}
+
+fn set_variable(text: span<read,u8>, machine: ref<write,Machine>, node: Node, value: i64) -> bool {
+    let count = read(machine@variable_count);
+    let entry = Variable { start: node@left, size: node@right, value: value };
+    let known = find_variable(text, array_span(machine@variables), count, node@left, node@right);
+    let at = match known {
+        Some(i) => { i },
+        None => {
+            if (count >= len(array_span(machine@variables)) && !grow_variables(machine)) {
+                return false;
+            } else { };
+            if (count < usize(18446744073709551615)) {
+                store(machine@variable_count, count + usize(1));
+            } else { };
+            count
+        },
+    };
+    let variables = array_span(machine@variables);
+    if (at < len(variables)) {
+        store(element(variables, at), entry);
+        true
+    } else { false }
+}
+
+fn print_value(machine: ref<write,Machine>, out: span<write,i64>, value: i64) -> bool {
+    let printed = read(machine@printed);
+    if (printed < len(out)) {
+        store(element(out, printed), value);
+        store(machine@printed, printed + usize(1));
+        true
+    } else { false }
+}
+
+fn run_statement(
+    text: span<read,u8>,
+    nodes: span<read,Node>,
+    machine: ref<write,Machine>,
+    out: span<write,i64>,
+    at: usize
+) -> Run {
+    if (at >= len(nodes)) {
+        return Run::Stopped(Fault { code: fault_syntax(), at: usize(0) });
+    } else { };
+    let node = read(element(nodes, at));
+    let is_print_node = node@kind == node_print();
+    let source = if (is_print_node) { node@left } else { node@extra };
+    match evaluate(text, nodes, machine, source) {
+        Failed(fault) => { Run::Stopped(fault) },
+        Value(value) => {
+            if (is_print_node) {
+                if (print_value(machine, out, value)) {
+                    Run::Completed
+                } else { Run::Stopped(Fault { code: fault_output(), at: node@at }) }
+            } else {
+                if (set_variable(text, machine, node, value)) {
+                    Run::Completed
+                } else { Run::Stopped(Fault { code: fault_memory(), at: node@at }) }
+            }
+        },
+    }
+}
+
+fn run_all(
+    text: span<read,u8>,
+    parser: ref<write,Parser>,
+    machine: ref<write,Machine>,
+    out: span<write,i64>
+) -> Fault {
+    loop () {
+        let token = peek(parser);
+        if (token@kind == token_end()) {
+            break Fault { code: fault_none(), at: usize(0) };
+        } else {
+            match parse_statement(parser) {
+                None => { break read(parser@fault); },
+                Some(statement) => {
+                    match run_statement(text, array_span(parser@nodes), machine, out, statement) {
+                        Completed => { continue(); },
+                        Stopped(fault) => { break fault; },
+                    }
+                },
+            }
+        }
+    }
+}
+
+fn end_parser(parser: Parser) -> unit {
+    let Parser { tokens, token_count, nodes, node_count, next, fault } = parser;
+    release_heap(nodes);
+    release_heap(tokens)
+}
+
+fn end_machine(machine: Machine) -> unit {
+    let Machine { variables, variable_count, printed } = machine;
+    release_heap(variables)
+}
+
+fn new_parser() -> Option<Parser> {
+    let tokens = match try_heap_array<Token>(usize(8)) {
+        None => { return Option<Parser>::None; },
+        Some(b) => { b },
+    };
+    let nodes = match try_heap_array<Node>(usize(8)) {
+        None => {
+            release_heap(tokens);
+            return Option<Parser>::None;
+        },
+        Some(b) => { b },
+    };
+    Option<Parser>::Some(Parser {
+        tokens: tokens,
+        token_count: usize(0),
+        nodes: nodes,
+        node_count: usize(0),
+        next: usize(0),
+        fault: Fault { code: fault_none(), at: usize(0) },
+    })
+}
+
+export(c) fn run_script(
+    nonnull cstr text: span<read,u8>,
+    nonnull out: span<write,i64>,
+    nonnull printed: ref<write,usize>,
+    nonnull error_at: ref<write,usize>
+) -> u8 {
+    store(printed, usize(0));
+    store(error_at, usize(0));
+    let parser = match new_parser() {
+        None => { return fault_memory(); },
+        Some(p) => { p },
+    };
+    let variables = match try_heap_array<Variable>(usize(2)) {
+        None => {
+            end_parser(parser);
+            return fault_memory();
+        },
+        Some(b) => { b },
+    };
+    let machine = Machine { variables: variables, variable_count: usize(0), printed: usize(0) };
+    let fault = loan_write(parser) { |p|
+        if (scan_all(p, text)) {
+            loan_write(machine) { |m| run_all(text, p, m, out) }
+        } else { read(p@fault) }
+    };
+    store(printed, machine@printed);
+    store(error_at, fault@at);
+    end_parser(parser);
+    fault@code
+}
+
+export(c) fn count_tokens(nonnull cstr text: span<read,u8>) -> usize {
+    match new_parser() {
+        None => { usize(0) },
+        Some(parser) => {
+            let count = loan_write(parser) { |p|
+                if (scan_all(p, text)) { read(p@token_count) } else { usize(0) }
+            };
+            end_parser(parser);
+            count
+        },
+    }
+}

@@ -1,0 +1,126 @@
+struct Text { data: HeapArray<u8>, used: usize }
+
+fn grow(text: ref<write,Text>, size: usize) -> bool {
+    match try_heap_array<u8>(size) {
+        None => { false },
+        Some(big) => {
+            let fits = loan_write(big) { |w|
+                let to = array_span(w);
+                let from = array_span(text@data);
+                if (len(from) <= len(to)) {
+                    copy_elements(subspan(to, usize(0), len(from)), from);
+                    true
+                } else { false }
+            };
+            if (fits) {
+                release_heap(replace(text@data, big));
+                true
+            } else {
+                release_heap(big);
+                false
+            }
+        },
+    }
+}
+
+fn make_room(text: ref<write,Text>, extra: usize) -> bool {
+    let used = read(text@used);
+    let size = len(array_span(text@data));
+    if (used > usize(1000000) || extra > usize(1000000)) {
+        false
+    } else {
+        let need = used + extra;
+        if (need <= size) { true } else { grow(text, need * usize(2)) }
+    }
+}
+
+fn append_bytes(text: ref<write,Text>, bytes: span<read,u8>) -> bool {
+    let count = len(bytes);
+    let cells = array_span(text@data);
+    if (make_room(text, count)) {
+        let used = read(text@used);
+        if (used <= len(cells) && count <= len(cells) - used) {
+            copy_elements(subspan(cells, used, count), bytes);
+            store(text@used, used + count);
+            true
+        } else { false }
+    } else { false }
+}
+
+fn append_number(text: ref<write,Text>, n: u32) -> bool {
+    let digits = Array<u8,10>{u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0), u8(0)};
+    loan_write(digits) { |w|
+        let cells = array_span(w);
+        let start = loop (at = usize(9), rest = n) {
+            assert(at < usize(10));
+            store(element(cells, at), u8(rest % u32(10)) + u8(48));
+            if (rest < u32(10) || at == usize(0)) {
+                break at;
+            } else { continue(at - usize(1), rest / u32(10)); }
+        };
+        assert(start < usize(10));
+        append_bytes(text, subspan(cells, start, usize(10) - start))
+    }
+}
+
+fn join_numbers(text: ref<write,Text>, numbers: span<read,u32>, separator: span<read,u8>) -> bool {
+    loop (i = usize(0)) {
+        if (i < len(numbers)) {
+            let separated = i == usize(0) || append_bytes(text, separator);
+            if (separated && append_number(text, read(element(numbers, i)))) {
+                continue(i + usize(1));
+            } else { break false; }
+        } else { break true; }
+    }
+}
+
+fn same_bytes(a: span<read,u8>, b: span<read,u8>) -> bool {
+    if (len(a) != len(b)) {
+        false
+    } else {
+        loop (i = usize(0)) {
+            if (i < len(a)) {
+                if (read(element(a, i)) == read(element(b, i))) {
+                    continue(i + usize(1));
+                } else { break false; }
+            } else { break true; }
+        }
+    }
+}
+
+fn holds(text: ref<read,Text>, expected: span<read,u8>) -> bool {
+    let used = read(text@used);
+    let cells = array_span(text@data);
+    if (used <= len(cells)) {
+        same_bytes(subspan(cells, usize(0), used), expected)
+    } else { false }
+}
+
+fn end_text(text: Text) -> unit {
+    let Text { data, used } = text;
+    release_heap(data)
+}
+
+fn main() -> unit {
+    match try_heap_array<u8>(usize(1)) {
+        None => { assert(false) },
+        Some(data) => {
+            let text = Text { data: data, used: usize(0) };
+            let numbers = Array<u32,3>{u32(7), u32(0), u32(4294967295)};
+            let separator = Array<u8,2>{u8(44), u8(32)};
+            let joined = loan_read(numbers) { |n|
+                loan_read(separator) { |s|
+                    loan_write(text) { |w| join_numbers(w, array_span(n), array_span(s)) }
+                }
+            };
+            assert(joined);
+            let expected = Array<u8,16>{
+                u8(55), u8(44), u8(32), u8(48), u8(44), u8(32), u8(52), u8(50),
+                u8(57), u8(52), u8(57), u8(54), u8(55), u8(50), u8(57), u8(53)
+            };
+            let good = loan_read(expected) { |e| loan_read(text) { |r| holds(r, array_span(e)) } };
+            assert(good);
+            end_text(text)
+        },
+    }
+}

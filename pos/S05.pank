@@ -1,0 +1,89 @@
+struct Field { start: usize, size: usize, next: usize, last: bool }
+
+sum FieldRead { Good(Field), Unclosed, Junk(usize), }
+
+fn plain_field(line: span<read,u8>, start: usize) -> FieldRead {
+    loop (i = start) {
+        if (i < len(line)) {
+            let b = read(element(line, i));
+            if (b == u8(44)) {
+                assert(start <= i);
+                return FieldRead::Good(Field { start: start, size: i - start, next: i + usize(1), last: false });
+            } else {
+                if (b == u8(34)) { return FieldRead::Junk(i); } else { continue(i + usize(1)); }
+            }
+        } else {
+            assert(start <= i);
+            return FieldRead::Good(Field { start: start, size: i - start, next: i, last: true });
+        }
+    }
+}
+
+fn after_quote(line: span<read,u8>, start: usize, close: usize) -> FieldRead {
+    if (start <= close && close < len(line)) {
+        let size = close - start;
+        let next = close + usize(1);
+        if (next < len(line)) {
+            if (read(element(line, next)) == u8(44)) {
+                FieldRead::Good(Field { start: start, size: size, next: next + usize(1), last: false })
+            } else {
+                FieldRead::Junk(next)
+            }
+        } else {
+            FieldRead::Good(Field { start: start, size: size, next: next, last: true })
+        }
+    } else { FieldRead::Unclosed }
+}
+
+fn quoted_field(line: span<read,u8>, start: usize) -> FieldRead {
+    loop (i = start) {
+        if (i < len(line)) {
+            if (read(element(line, i)) == u8(34)) {
+                let next = i + usize(1);
+                if (next < len(line) && read(element(line, next)) == u8(34)) {
+                    continue(next + usize(1));
+                } else {
+                    return after_quote(line, start, i);
+                }
+            } else { continue(i + usize(1)); }
+        } else { return FieldRead::Unclosed; }
+    }
+}
+
+fn next_field(line: span<read,u8>, at: usize) -> FieldRead {
+    if (at < len(line)) {
+        if (read(element(line, at)) == u8(34)) {
+            quoted_field(line, at + usize(1))
+        } else {
+            plain_field(line, at)
+        }
+    } else {
+        FieldRead::Good(Field { start: at, size: usize(0), next: at, last: true })
+    }
+}
+
+export(c) fn csv_split(
+    nonnull cstr line: span<read,u8>,
+    nonnull starts: ref<write,Array<usize,8>>,
+    nonnull sizes: ref<write,Array<usize,8>>
+) -> i32 {
+    let start_cells = array_span(starts);
+    let size_cells = array_span(sizes);
+    loop (at = usize(0), count = usize(0)) {
+        match next_field(line, at) {
+            Unclosed => { return i32(-1); },
+            Junk(where_at) => { return i32(-3); },
+            Good(field) => {
+                if (count < usize(8)) {
+                    store(element(start_cells, count), field@start);
+                    store(element(size_cells, count), field@size);
+                    if (field@last) {
+                        return i32(count) + i32(1);
+                    } else {
+                        continue(field@next, count + usize(1));
+                    }
+                } else { return i32(-2); }
+            },
+        }
+    }
+}

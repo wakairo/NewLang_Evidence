@@ -1,0 +1,92 @@
+struct Parcel { data: HeapArray<u8>, address: u32, tries: u32 }
+
+sum Delivery { Delivered(usize), Refused(Parcel), }
+
+struct Carrier { busy_until: u32, carried: usize }
+
+fn pack(size: usize, address: u32) -> Option<Parcel> {
+    match try_heap_array<u8>(size) {
+        None => { Option<Parcel>::None },
+        Some(data) => {
+            loan_write(data) { |w|
+                let cells = array_span(w);
+                loop (i = usize(0)) {
+                    if (i < len(cells)) {
+                        store(element(cells, i), u8(i % usize(256)));
+                        continue(i + usize(1));
+                    } else { break unit; }
+                }
+            };
+            Option<Parcel>::Some(Parcel { data: data, address: address, tries: u32(0) })
+        },
+    }
+}
+
+fn unpack(p: Parcel) -> usize {
+    let Parcel { data, address, tries } = p;
+    let size = loan_read(data) { |r| len(array_span(r)) };
+    release_heap(data);
+    size
+}
+
+fn deliver(carrier: ref<write,Carrier>, now: u32, p: Parcel) -> Delivery {
+    if (now < read(carrier@busy_until)) {
+        let Parcel { data, address, tries } = p;
+        let next = if (tries < u32(4294967295)) { tries + u32(1) } else { tries };
+        Delivery::Refused(Parcel { data: data, address: address, tries: next })
+    } else {
+        let size = unpack(p);
+        let carried = read(carrier@carried);
+        if (size <= usize(18446744073709551615) - carried) {
+            store(carrier@carried, carried + size);
+        } else { };
+        Delivery::Delivered(size)
+    }
+}
+
+fn deliver_with_retry(carrier: ref<write,Carrier>, now: u32, p: Parcel) -> Option<usize> {
+    if (now > u32(1000000)) {
+        unpack(p);
+        return Option<usize>::None;
+    } else { };
+    match deliver(carrier, now, p) {
+        Delivered(size) => { Option<usize>::Some(size) },
+        Refused(second) => {
+            match deliver(carrier, now + u32(10), second) {
+                Delivered(size) => { Option<usize>::Some(size) },
+                Refused(third) => {
+                    match deliver(carrier, now + u32(20), third) {
+                        Delivered(size) => { Option<usize>::Some(size) },
+                        Refused(last) => {
+                            unpack(last);
+                            Option<usize>::None
+                        },
+                    }
+                },
+            }
+        },
+    }
+}
+
+fn send(carrier: ref<write,Carrier>, now: u32, size: usize) -> usize {
+    match pack(size, u32(7)) {
+        None => { usize(0) },
+        Some(p) => {
+            match deliver_with_retry(carrier, now, p) {
+                None => { usize(0) },
+                Some(sent) => { sent },
+            }
+        },
+    }
+}
+
+fn main() -> unit {
+    let carrier = Carrier { busy_until: u32(100), carried: usize(0) };
+    let at_once = loan_write(carrier) { |w| send(w, u32(100), usize(12)) };
+    let second_try = loan_write(carrier) { |w| send(w, u32(95), usize(30)) };
+    let third_try = loan_write(carrier) { |w| send(w, u32(80), usize(5)) };
+    let gave_up = loan_write(carrier) { |w| send(w, u32(79), usize(64)) };
+    assert(at_once == usize(12) && second_try == usize(30));
+    assert(third_try == usize(5) && gave_up == usize(0));
+    assert(carrier@carried == usize(47))
+}

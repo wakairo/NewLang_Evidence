@@ -1,0 +1,76 @@
+struct Item { weight: usize, price: u32 }
+
+fn larger(a: u32, b: u32) -> u32 {
+    if (a < b) { b } else { a }
+}
+
+fn add_price(a: u32, b: u32) -> u32 {
+    if (a <= u32(4294967295) - b) { a + b } else { u32(4294967295) }
+}
+
+fn consider(best: span<write,u32>, item: Item) -> unit {
+    loop (left = len(best)) {
+        if (left == usize(0)) {
+            break unit;
+        } else {
+            let room = left - usize(1);
+            assert(room < len(best));
+            if (room <= item@weight) {
+                let without = read(element(best, room));
+                let with_item = add_price(read(element(best, room - item@weight)), item@price);
+                store(element(best, room), larger(without, with_item));
+                continue(room);
+            } else { break unit; }
+        }
+    }
+}
+
+fn consider_all(best: span<write,u32>, items: span<read,Item>) -> unit {
+    loop (i = usize(0)) {
+        if (i < len(items)) {
+            consider(best, read(element(items, i)));
+            continue(i + usize(1));
+        } else { break unit; }
+    }
+}
+
+fn best_price(items: span<read,Item>, limit: usize) -> Option<u32> {
+    if (limit >= usize(1000000)) {
+        Option<u32>::None
+    } else {
+        match try_heap_array<u32>(limit + usize(1)) {
+            None => { Option<u32>::None },
+            Some(best) => {
+                loan_write(best) { |w| consider_all(array_span(w), items) };
+                let answer = loan_read(best) { |r|
+                    let cells = array_span(r);
+                    if (limit < len(cells)) { read(element(cells, limit)) } else { u32(0) }
+                };
+                release_heap(best);
+                Option<u32>::Some(answer)
+            },
+        }
+    }
+}
+
+fn price_or(x: Option<u32>, missing: u32) -> u32 {
+    match x {
+        Some(v) => { v },
+        None => { missing },
+    }
+}
+
+fn main() -> unit {
+    let items = Array<Item,4>{
+        Item { weight: usize(5), price: u32(10) },
+        Item { weight: usize(4), price: u32(40) },
+        Item { weight: usize(6), price: u32(30) },
+        Item { weight: usize(3), price: u32(50) }
+    };
+    let ten = loan_read(items) { |r| price_or(best_price(array_span(r), usize(10)), u32(7)) };
+    let thirteen = loan_read(items) { |r| price_or(best_price(array_span(r), usize(13)), u32(7)) };
+    let two = loan_read(items) { |r| price_or(best_price(array_span(r), usize(2)), u32(7)) };
+    let huge = loan_read(items) { |r| price_or(best_price(array_span(r), usize(1000000)), u32(7)) };
+    assert(ten == u32(90) && thirteen == u32(120));
+    assert(two == u32(0) && huge == u32(7))
+}

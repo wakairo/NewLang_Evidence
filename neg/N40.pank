@@ -1,0 +1,100 @@
+struct Summary { low: i16, high: i16, mean: i16, variance: i64 }
+
+sum SummaryError { NoSamples, TooMany(usize), }
+
+fn total(samples: span<read,i16>) -> Option<i64> {
+    loop (i = usize(0), acc = i64(0)) {
+        if (i < len(samples)) {
+            if (acc < i64(-1000000000000) || acc > i64(1000000000000)) {
+                break Option<i64>::None;
+            } else {
+                continue(i + usize(1), acc + i64(read(element(samples, i))));
+            }
+        } else { break Option<i64>::Some(acc); }
+    }
+}
+
+fn spread(samples: span<read,i16>, mean: i16) -> Option<i64> {
+    loop (i = usize(0), acc = i64(0)) {
+        if (i < len(samples)) {
+            let gap = i64(read(element(samples, i))) - i64(mean);
+            let square = gap * gap;
+            if (acc > i64(9000000000000000000)) {
+                break Option<i64>::None;
+            } else { continue(i + usize(1), acc + square); }
+        } else { break Option<i64>::Some(acc); }
+    }
+}
+
+fn lowest(samples: span<read,i16>, start: i16) -> i16 {
+    loop (i = usize(0), best = start) {
+        if (i < len(samples)) {
+            let x = read(element(samples, i));
+            if (x < best) { continue(i + usize(1), x); } else { continue(i + usize(1), best); }
+        } else { break best; }
+    }
+}
+
+fn highest(samples: span<read,i16>, start: i16) -> i16 {
+    loop (i = usize(0), best = start) {
+        if (i < len(samples)) {
+            let x = read(element(samples, i));
+            if (best < x) { continue(i + usize(1), x); } else { continue(i + usize(1), best); }
+        } else { break best; }
+    }
+}
+
+fn summarize(samples: span<read,i16>) -> Result<Summary,SummaryError> {
+    let count = len(samples);
+    if (count == usize(1)) {
+        return Result<Summary,SummaryError>::Err(SummaryError::NoSamples);
+    } else { };
+    if (count > usize(1000000)) {
+        return Result<Summary,SummaryError>::Err(SummaryError::TooMany(count));
+    } else { };
+    let n = i64(count);
+    let sum_all = match total(samples) {
+        None => { return Result<Summary,SummaryError>::Err(SummaryError::TooMany(count)); },
+        Some(t) => { t },
+    };
+    let wide_mean = sum_all / n;
+    if (wide_mean < i64(-32768) || wide_mean > i64(32767)) {
+        return Result<Summary,SummaryError>::Err(SummaryError::TooMany(count));
+    } else { };
+    let mean = i16(wide_mean);
+    let first = read(element(samples, usize(0)));
+    match spread(samples, mean) {
+        None => { Result<Summary,SummaryError>::Err(SummaryError::TooMany(count)) },
+        Some(squares) => {
+            Result<Summary,SummaryError>::Ok(Summary {
+                low: lowest(samples, first),
+                high: highest(samples, first),
+                mean: mean,
+                variance: squares / n,
+            })
+        },
+    }
+}
+
+fn main() -> unit {
+    let samples = Array<i16,5>{i16(-3), i16(7), i16(4), i16(0), i16(12)};
+    let good = loan_read(samples) { |r| summarize(array_span(r)) };
+    match good {
+        Ok(s) => {
+            assert(s@low == i16(-3) && s@high == i16(12));
+            assert(s@mean == i16(4) && s@variance == i64(27))
+        },
+        Err(e) => { assert(false) },
+    };
+    let none = Array<i16,0>{};
+    let bad = loan_read(none) { |r| summarize(array_span(r)) };
+    match bad {
+        Ok(s) => { assert(false) },
+        Err(e) => {
+            match e {
+                NoSamples => { unit },
+                TooMany(n) => { assert(false) },
+            }
+        },
+    }
+}

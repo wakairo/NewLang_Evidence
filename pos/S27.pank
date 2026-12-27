@@ -1,0 +1,71 @@
+struct Node { next: Option<ptr<Node>>, value: u32 }
+
+fn add_limited(a: u32, b: u32) -> u32 {
+    if (a <= u32(4294967295) - b) { a + b } else { u32(4294967295) }
+}
+
+fn main() -> unit {
+    match try_allocate_one<Node>() {
+        None => { assert(false) },
+        Some(first_grant) => {
+            match try_allocate_one<Node>() {
+                None => {
+                    let OneBacking { allocation, raw } = first_grant;
+                    deallocate(allocation, raw);
+                    assert(false)
+                },
+                Some(second_grant) => {
+                    let OneBacking { allocation: head_allocation, raw: head_raw } = first_grant;
+                    let OneBacking { allocation: tail_allocation, raw: tail_raw } = second_grant;
+                    let life = lifetime_domain();
+                    let tail_slot = into_slot<Node>(tail_raw);
+                    let tail = loan_read(life) { |stable|
+                        initialize(tail_slot, Node { next: Option<ptr<Node>>::None, value: u32(20) }, stable)
+                    };
+                    let head_slot = into_slot<Node>(head_raw);
+                    let head = loan_read(life) { |stable|
+                        initialize(head_slot, Node { next: Option<ptr<Node>>::Some(tail), value: u32(10) }, stable)
+                    };
+                    let before = loan_read(life) { |stable|
+                        let node = ref_from_ptr(read, head, stable);
+                        let own = read(node@value);
+                        match read(node@next) {
+                            None => { own },
+                            Some(p) => {
+                                let other = ref_from_ptr(read, p, stable);
+                                add_limited(own, read(other@value))
+                            },
+                        }
+                    };
+                    assert(before == u32(30));
+                    let old = loan_read(life) { |stable|
+                        let node = ref_from_ptr(write, tail, stable);
+                        replace(node@value, u32(25))
+                    };
+                    assert(old == u32(20));
+                    let after = loan_read(life) { |stable|
+                        let node = ref_from_ptr(write, head, stable);
+                        let last = ref_from_ptr(read, tail, stable);
+                        let joined = add_limited(read(node@value), read(last@value));
+                        store(node@next, Option<ptr<Node>>::None);
+                        joined
+                    };
+                    assert(after == u32(35));
+                    let empty_tail = loan_exclusive_read(life) { |ending| destroy(tail, ending) };
+                    deallocate(tail_allocation, erase_slot<Node>(empty_tail));
+                    let alone = loan_read(life) { |stable|
+                        let node = ref_from_ptr(read, head, stable);
+                        match read(node@next) {
+                            None => { true },
+                            Some(p) => { false },
+                        }
+                    };
+                    assert(alone);
+                    let empty_head = loan_exclusive_read(life) { |ending| destroy(head, ending) };
+                    finalize_domain(life);
+                    deallocate(head_allocation, erase_slot<Node>(empty_head));
+                },
+            }
+        },
+    }
+}

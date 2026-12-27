@@ -1,0 +1,114 @@
+struct Node { key: i32, left: usize, right: usize }
+struct Tree { nodes: HeapArray<Node>, used: usize }
+
+fn hang(nodes: span<write,Node>, at: usize, key: i32, added: usize) -> bool {
+    if (at < len(nodes)) {
+        let place = element(nodes, at);
+        let node = read(place);
+        if (key == node@key) {
+            false
+        } else {
+            if (key < node@key) {
+                if (node@left == usize(0)) {
+                    store(place@left, added);
+                    true
+                } else { hang(nodes, node@left, key, added) }
+            } else {
+                if (node@right == usize(0)) {
+                    store(place@right, added);
+                    true
+                } else { hang(nodes, node@right, key, added) }
+            }
+        }
+    } else { false }
+}
+
+fn insert(tree: ref<write,Tree>, key: i32) -> bool {
+    let used = read(tree@used);
+    let nodes = array_span(tree@nodes);
+    if (used >= usize(1) && used < len(nodes)) {
+        store(element(nodes, used), Node { key: key, left: usize(0), right: usize(0) });
+        if (used == usize(1) || hang(nodes, usize(1), key, used)) {
+            store(tree@used, used + usize(1));
+            true
+        } else { false }
+    } else { false }
+}
+
+fn height(nodes: span<read,Node>, at: usize) -> u32 {
+    if (at == usize(0) || at >= len(nodes)) {
+        u32(0)
+    } else {
+        let node = read(element(nodes, at));
+        let left = height(nodes, node@left);
+        let right = height(nodes, node@right);
+        let taller = if (left < right) { right } else { left };
+        if (taller < u32(4294967295)) { taller + u32(1) } else { taller }
+    }
+}
+
+fn write_in_order(nodes: span<read,Node>, at: usize, out: span<write,i32>, used: usize) -> usize {
+    if (at == usize(0) || at >= len(nodes)) {
+        used
+    } else {
+        let node = read(element(nodes, at));
+        let middle = write_in_order(nodes, node@left, out, used);
+        if (middle < len(out)) {
+            store(element(out, middle), node@key);
+            write_in_order(nodes, node@right, out, middle + usize(1))
+        } else { middle }
+    }
+}
+
+fn sum_between(nodes: span<read,Node>, at: usize, low: i32, high: i32) -> i64 {
+    if (at == usize(0) || at >= len(nodes)) {
+        i64(0)
+    } else {
+        let node = read(element(nodes, at));
+        let left = if (low < node@key) { sum_between(nodes, node@left, low, high) } else { i64(0) };
+        let right = if (node@key < high) { sum_between(nodes, node@right, low, high) } else { i64(0) };
+        let own = if (low <= node@key && node@key <= high) { i64(node@key) } else { i64(0) };
+        add_bounded(add_bounded(left, own), right)
+    }
+}
+
+fn add_bounded(a: i64, b: i64) -> i64 {
+    let limit = i64(1000000000000000);
+    if (a > i64(0) - limit && a < limit && b > i64(0) - limit && b < limit) { a + b } else { i64(0) }
+}
+
+fn insert_all(tree: ref<write,Tree>, keys: span<read,i32>) -> usize {
+    loop (i = usize(0), added = usize(0)) {
+        if (i < len(keys)) {
+            assert(added <= i);
+            if (insert(tree, read(element(keys, i)))) {
+                continue(i + usize(1), added + usize(1));
+            } else { continue(i + usize(1), added); }
+        } else { break added; }
+    }
+}
+
+fn main() -> unit {
+    match try_heap_array<Node>(usize(16)) {
+        None => { assert(false) },
+        Some(nodes) => {
+            let tree = Tree { nodes: nodes, used: usize(1) };
+            let keys = Array<i32,9>{i32(50), i32(30), i32(70), i32(20), i32(40), i32(60), i32(80), i32(35), i32(40)};
+            let added = loan_read(keys) { |k| loan_write(tree) { |w| insert_all(w, array_span(k)) } };
+            assert(added == usize(8));
+            let levels = loan_read(tree) { |r| height(array_span(r@nodes), usize(1)) };
+            assert(levels == u32(4));
+            let sorted = Array<i32,8>{i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0), i32(0)};
+            let written = loan_write(sorted) { |out|
+                loan_read(tree) { |r| write_in_order(array_span(r@nodes), usize(1), array_span(out), usize(0)) }
+            };
+            let third = loan_read(sorted) { |r| read(element(array_span(r), usize(2))) };
+            let last = loan_read(sorted) { |r| read(element(array_span(r), usize(7))) };
+            assert(written == usize(8) && third == i32(35) && last == i32(80));
+            let between = loan_read(tree) { |r| sum_between(array_span(r@nodes), usize(1), i32(35), i32(60)) };
+            assert(between == i64(185));
+            let Tree { nodes: last_nodes, used } = tree;
+            release_heap(last_nodes)
+        },
+    }
+}

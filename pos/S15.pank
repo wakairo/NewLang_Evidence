@@ -1,0 +1,126 @@
+struct Boards { now: HeapArray<bool>, next: HeapArray<bool>, width: usize }
+
+fn alive_at(cells: span<read,bool>, width: usize, x: usize, y: usize) -> bool {
+    if (x < width && width <= usize(1024) && y < usize(1024)) {
+        let at = y * width + x;
+        if (at < len(cells)) { read(element(cells, at)) } else { false }
+    } else { false }
+}
+
+fn neighbours(cells: span<read,bool>, width: usize, x: usize, y: usize) -> u32 {
+    if (x >= usize(1024) || y >= usize(1024)) {
+        return u32(0);
+    } else { };
+    loop (k = usize(0), count = u32(0)) {
+        if (k < usize(9)) {
+            let column = x + k % usize(3);
+            let row = y + k / usize(3);
+            if (k == usize(4) || column == usize(0) || row == usize(0)) {
+                continue(k + usize(1), count);
+            } else {
+                assert(count < u32(8));
+                if (alive_at(cells, width, column - usize(1), row - usize(1))) {
+                    continue(k + usize(1), count + u32(1));
+                } else {
+                    continue(k + usize(1), count);
+                }
+            }
+        } else { break count; }
+    }
+}
+
+fn next_state(cells: span<read,bool>, width: usize, x: usize, y: usize) -> bool {
+    let around = neighbours(cells, width, x, y);
+    around == u32(3) || around == u32(2) && alive_at(cells, width, x, y)
+}
+
+fn advance(now: span<write,bool>, next: span<write,bool>, width: usize) -> unit {
+    if (width == usize(0) || len(now) != len(next)) {
+        unit
+    } else {
+        loop (i = usize(0)) {
+            if (i < len(next)) {
+                store(element(next, i), next_state(now, width, i % width, i / width));
+                continue(i + usize(1));
+            } else { break unit; }
+        };
+        copy_elements(now, next)
+    }
+}
+
+fn run(boards: ref<write,Boards>, generations: u32) -> unit {
+    let width = read(boards@width);
+    loop (g = u32(0)) {
+        if (g < generations) {
+            advance(array_span(boards@now), array_span(boards@next), width);
+            continue(g + u32(1));
+        } else { break unit; }
+    }
+}
+
+fn population(cells: span<read,bool>) -> usize {
+    loop (i = usize(0), count = usize(0)) {
+        if (i < len(cells)) {
+            assert(count <= i);
+            if (read(element(cells, i))) {
+                continue(i + usize(1), count + usize(1));
+            } else { continue(i + usize(1), count); }
+        } else { break count; }
+    }
+}
+
+fn set_alive(boards: ref<write,Boards>, x: usize, y: usize) -> bool {
+    let width = read(boards@width);
+    let cells = array_span(boards@now);
+    if (x < width && width <= usize(1024) && y < usize(1024)) {
+        let at = y * width + x;
+        if (at < len(cells)) {
+            store(element(cells, at), true);
+            true
+        } else { false }
+    } else { false }
+}
+
+fn place_glider(boards: ref<write,Boards>) -> bool {
+    set_alive(boards, usize(1), usize(0))
+        && set_alive(boards, usize(2), usize(1))
+        && set_alive(boards, usize(0), usize(2))
+        && set_alive(boards, usize(1), usize(2))
+        && set_alive(boards, usize(2), usize(2))
+}
+
+fn end_boards(boards: Boards) -> unit {
+    let Boards { now, next, width } = boards;
+    release_heap(now);
+    release_heap(next)
+}
+
+fn main() -> unit {
+    match try_heap_array<bool>(usize(64)) {
+        None => { assert(false) },
+        Some(now) => {
+            match try_heap_array<bool>(usize(64)) {
+                None => {
+                    release_heap(now);
+                    assert(false)
+                },
+                Some(next) => {
+                    let boards = Boards { now: now, next: next, width: usize(8) };
+                    let placed = loan_write(boards) { |w| place_glider(w) };
+                    assert(placed);
+                    loan_write(boards) { |w| run(w, u32(4)) };
+                    let count = loan_read(boards) { |r| population(array_span(r@now)) };
+                    assert(count == usize(5));
+                    let moved = loan_read(boards) { |r|
+                        let cells = array_span(r@now);
+                        alive_at(cells, usize(8), usize(2), usize(1))
+                            && alive_at(cells, usize(8), usize(3), usize(2))
+                            && alive_at(cells, usize(8), usize(1), usize(3))
+                    };
+                    assert(moved);
+                    end_boards(boards)
+                },
+            }
+        },
+    }
+}

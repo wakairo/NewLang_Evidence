@@ -1,0 +1,63 @@
+fn put_big(out: span<write,u8>, value: u64) -> unit {
+    if (len(out) > usize(8)) {
+        unit
+    } else {
+        loop (i = usize(0)) {
+            if (i < len(out)) {
+                let shift = { len(out) - usize(1) - i } * usize(8);
+                store(element(out, i), u8({ value >> shift } % u64(256)));
+                continue(i + usize(1));
+            } else { break unit; }
+        }
+    }
+}
+
+fn get_big(data: span<read,u8>) -> u64 {
+    loop (i = usize(0), acc = u64(0)) {
+        if (i < len(data)) {
+            if (acc <= u64(72057594037927935)) {
+                continue(i + usize(1), acc * u64(256) + u64(read(element(data, i))));
+            } else { break acc; }
+        } else { break acc; }
+    }
+}
+
+fn checksum(data: span<read,u8>) -> u16 {
+    loop (i = usize(0), acc = m32(0)) {
+        if (i < len(data)) {
+            continue(i + usize(1), acc + m32(usize(read(element(data, i)))));
+        } else { break u16(usize(acc) % usize(65536)); }
+    }
+}
+
+export(c) fn record_encode(
+    id: u32,
+    at: u64,
+    value: u16,
+    nonnull out: ref<write,Array<u8,16>>
+) -> unit {
+    let bytes = array_span(out);
+    put_big(subspan(bytes, usize(0), usize(4)), u64(id));
+    put_big(subspan(bytes, usize(4), usize(8)), at);
+    put_big(subspan(bytes, usize(12), usize(2)), u64(value));
+    let check = checksum(subspan(bytes, usize(0), usize(14)));
+    put_big(subspan(bytes, usize(14), usize(2)), u64(check));
+}
+
+export(c) fn record_decode(
+    nonnull data: ref<read,Array<u8,16>>,
+    nonnull id: ref<write,u32>,
+    nonnull at: ref<write,u64>,
+    nonnull value: ref<write,u16>
+) -> bool {
+    let bytes = array_span(data);
+    let expected = u64(checksum(subspan(bytes, usize(0), usize(14))));
+    if (get_big(subspan(bytes, usize(14), usize(2))) != expected) {
+        false
+    } else {
+        store(id, u32(get_big(subspan(bytes, usize(0), usize(4))) % u64(4294967296)));
+        store(at, get_big(subspan(bytes, usize(4), usize(8))));
+        store(value, u16(get_big(subspan(bytes, usize(12), usize(2))) % u64(65536)));
+        true
+    }
+}

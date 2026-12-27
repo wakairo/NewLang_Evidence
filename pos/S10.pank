@@ -1,0 +1,77 @@
+fn cell(m: ref<read,Array<i16,9>>, row: usize, column: usize) -> i64 {
+    if (row < usize(3) && column < usize(3)) {
+        i64(read(element(array_span(m), row * usize(3) + column)))
+    } else { i64(0) }
+}
+
+fn dot(a: ref<read,Array<i16,9>>, b: ref<read,Array<i16,9>>, row: usize, column: usize) -> i64 {
+    loop (k = usize(0), acc = i64(0)) {
+        if (k < usize(3)) {
+            let x = cell(a, row, k);
+            let y = cell(b, k, column);
+            assert(i64(-32768) <= x && x <= i64(32767));
+            assert(i64(-32768) <= y && y <= i64(32767));
+            assert(i64(-4294967296) <= acc && acc <= i64(4294967296));
+            continue(k + usize(1), acc + x * y);
+        } else { break acc; }
+    }
+}
+
+fn multiply(a: ref<read,Array<i16,9>>, b: ref<read,Array<i16,9>>, out: ref<write,Array<i64,9>>) -> unit {
+    let cells = array_span(out);
+    loop (i = usize(0)) {
+        if (i < len(cells)) {
+            store(element(cells, i), dot(a, b, i / usize(3), i % usize(3)));
+            continue(i + usize(1));
+        } else { break unit; }
+    }
+}
+
+fn swap_cells(cells: span<write,i16>, row: usize, column: usize) -> unit {
+    if (row < usize(3) && column < usize(3) && len(cells) == usize(9)) {
+        swap(element(cells, row * usize(3) + column), element(cells, column * usize(3) + row))
+    } else { unit }
+}
+
+fn transpose(m: ref<write,Array<i16,9>>) -> unit {
+    let cells = array_span(m);
+    swap_cells(cells, usize(0), usize(1));
+    swap_cells(cells, usize(0), usize(2));
+    swap_cells(cells, usize(1), usize(2));
+}
+
+fn add_checked(a: i64, b: i64) -> Option<i64> {
+    let limit = i64(4000000000000000000);
+    if (a <= limit && b <= limit && i64(-4000000000000000000) <= a && i64(-4000000000000000000) <= b) {
+        Option<i64>::Some(a + b)
+    } else { Option<i64>::None }
+}
+
+fn trace(m: ref<read,Array<i64,9>>) -> Option<i64> {
+    let cells = array_span(m);
+    loop (i = usize(0), acc = i64(0)) {
+        if (i < usize(3)) {
+            match add_checked(acc, read(element(cells, i * usize(4)))) {
+                None => { return Option<i64>::None; },
+                Some(next) => { continue(i + usize(1), next); },
+            }
+        } else { break Option<i64>::Some(acc); }
+    }
+}
+
+fn main() -> unit {
+    let a = Array<i16,9>{i16(1), i16(2), i16(3), i16(4), i16(5), i16(6), i16(7), i16(8), i16(9)};
+    let b = Array<i16,9>{i16(9), i16(8), i16(7), i16(6), i16(5), i16(4), i16(3), i16(2), i16(1)};
+    let product = Array<i64,9>{i64(0), i64(0), i64(0), i64(0), i64(0), i64(0), i64(0), i64(0), i64(0)};
+    loan_read(a) { |ra| loan_read(b) { |rb| loan_write(product) { |out| multiply(ra, rb, out) } } };
+    let corner = loan_read(product) { |r| read(element(array_span(r), usize(6))) };
+    assert(corner == i64(138));
+    let diagonal = loan_read(product) { |r| trace(r) };
+    match diagonal {
+        None => { assert(false) },
+        Some(t) => { assert(t == i64(189)) },
+    };
+    loan_write(a) { |w| transpose(w) };
+    let moved = loan_read(a) { |r| cell(r, usize(0), usize(1)) };
+    assert(moved == i64(4))
+}
