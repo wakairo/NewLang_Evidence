@@ -2,7 +2,7 @@
 import sys,re,pathlib,subprocess,tempfile,random,collections
 from concurrent.futures import ThreadPoolExecutor
 import pank; from check import load; from measure import driver
-C=sys.argv[1]  # weaken.py COMPILER, from the folder of ../cycle18-plain/measure.py; out=collections.Counter(); js=[]
+C=sys.argv[1]; out=collections.Counter(); js=[]  # weaken.py COMPILER, with cycle18-plain in PYTHONPATH
 for f in sorted((pathlib.Path(__file__).parent/'pank').glob('*.nl')):
     t=f.read_text(); m=load(f.with_suffix('.py'))
     for g in re.finditer(r'if \(((?:[^()]|\([^()]*(?:\([^()]*\))?[^()]*\))*)\) \{ (return [^;]*;|break [^;]*;) \} else \{ unit \};',t):
