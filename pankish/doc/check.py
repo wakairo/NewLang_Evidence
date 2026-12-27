@@ -47,7 +47,15 @@ t('4b, no test of the count', sub('4b', ('if (n > len(out)) { return Option<usiz
 t('4, no test', sub('4', ('if (i >= len(out)) { return false; } else { unit };', '')), 'SPAN-ELEMENT-BOUNDS')
 t('4, from C', ex['4'] + 'export(c) fn z(nonnull out: span<write,Header>) -> unit { unit }', 'EXPORT-PARAMETER')
 t('4, by a function of C, no test', ex['4'] + 'extern(c, struct out) type Out;\nunchecked extern(c) fn put_header(out: ref<write,Out>, i: usize, at: usize, size: usize) -> unit;\nfn z(out: ref<write,Out>, i: usize, h: Header) -> unit { put_header(out, i, h@at, h@size) }')
-t('5, no test', sub('5', ('if (size == usize(0)) { return usize(0); } else { unit };', '')), 'USIZE-DIVISION-NONZERO')
-t('5, read again', sub('5', ('n / size', 'n / read(p@size)')), 'USIZE-DIVISION-NONZERO')
-t('5, read again, nothing written', sub('5', ('n / size', 'n / read(p@size)'), ('store(p@used, n);', '')), 'USIZE-DIVISION-NONZERO')
+T5 = ('if (size == usize(0)) { return usize(0); } else { unit };', ''); T5b = ('if (read(p@size) == usize(0)) { return usize(0); } else { unit };', '')
+w, W = 'store(p@used, n);', 'store(p@used, n); store(p@size, n);'
+t('5a, no test', sub('5a', T5), 'USIZE-DIVISION-NONZERO')
+t('5b, no test', sub('5b', T5b), 'USIZE-DIVISION-NONZERO')
+t('5a, the field is written between', sub('5a', (w, W)))
+t('5b, the field is written between', sub('5b', (w, W)), 'USIZE-DIVISION-NONZERO')
+t('5b, a function that is called writes the field', sub('5b', (w, 'put(p, n);')) + 'fn put(p: ref<write,Page>, n: usize) -> unit { store(p@size, n) }', 'USIZE-DIVISION-NONZERO')
+two = 'struct Page { size: usize, used: usize }\nfn f(p: ref<write,Page>, q: ref<write,Page>, n: usize) -> usize { if (read(p@size) == usize(0)) { return usize(0); } else { unit }; store(q@size, n); n / read(p@size) }\n'
+t('5, two refs, not called', two)
+t('5, two refs, one object', two + 'fn z(w: ref<write,Page>, n: usize) -> usize { f(w, w, n) }', 'USIZE-DIVISION-NONZERO')
+t('5, two refs, one object, a number that is not zero', two + 'fn z(w: ref<write,Page>) -> usize { f(w, w, usize(5)) }')
 sys.exit(bool(bad))
