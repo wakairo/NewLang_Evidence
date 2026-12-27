@@ -1,0 +1,505 @@
+From fd630ca35635bf4237516ae1f82644fd33f8b72e Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 12:04:55 +0000
+Subject: [PATCH] Exchange the heap array in a place (#2560)
+
+replace(w, v) puts another owner into a place that holds a heap array and
+returns the one that was there (section 3.2c). Nothing borrowed from the array
+may still be in scope, here or in a caller. After a choice or a loop, the
+length is the one that every edge agrees on. A heap array in a struct inside a
+struct can now be lent as well; that was an internal error.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1NgVHe4W5dZJHG3VZ
+---
+ CMakeLists.txt               |   4 +
+ src/c17_copy_call_internal.h |  18 ++--
+ src/semantic_check.c         | 131 ++++++++++++++++++--------
+ tests/p2557/exchange.py      | 177 +++++++++++++++++++++++++++++++++++
+ 4 files changed, 284 insertions(+), 46 deletions(-)
+ create mode 100644 tests/p2557/exchange.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 6465b0ab..62ce7d25 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2712,6 +2712,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     add_test(NAME p2557_ordinary.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/ordinary.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
++    add_test(NAME p2557_exchange.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2557/exchange.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2567_facts.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2567/facts.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+@@ -3219,6 +3222,7 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     set_tests_properties(p2557_names.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2557_address.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2557_ordinary.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
++    set_tests_properties(p2557_exchange.integration PROPERTIES TIMEOUT 180 PROCESSORS 2)
+     set_tests_properties(p2543_unused_types.integration PROPERTIES TIMEOUT 120)
+     set_tests_properties(p2543_old_value.integration PROPERTIES TIMEOUT 240)
+     set_tests_properties(p2543_operands.integration PROPERTIES TIMEOUT 120)
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 65342c32..4980830a 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2671,13 +2671,19 @@ static bool copy_call_array_loan(const CopyCallFrame *frame,
+     if (nl_heap_array_type(c, root.type)) {
+         if (copy_call_lexical_loan(frame, actual, true))
+             return true;
+-        /* The loan of a product also lends the heap array inside it. */
++        /* The loan of a product also lends the heap arrays inside it. */
++        if (root.incarnation != actual->incarnation)
++            return false;
+         NLReferenceFacts whole = *actual;
+-        whole.place = root.parent_aggregate;
+-        whole.incarnation = root.parent_incarnation;
+-        return root.parent_aggregate &&
+-               root.incarnation == actual->incarnation &&
+-               copy_call_root_loan(frame, &whole);
++        while (root.parent_aggregate) {
++            whole.place = root.parent_aggregate;
++            whole.incarnation = root.parent_incarnation;
++            if (copy_call_root_loan(frame, &whole))
++                return true;
++            if (!nl_semantic_place_view(c, whole.place, &root))
++                return false;
++        }
++        return false;
+     }
+     if (!root.independent_root || !nl_fixed_array_type(c, root.type))
+         return false;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 56987270..a4f085c6 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2129,6 +2129,23 @@ static void keep_marked(NLSemanticContext *c, NLPlaceId id)
+         keep_marked(c, place->fixed_fields[i]);
+ }
+ 
++static void drop_marks(NLSemanticContext *c, NLPlaceId id)
++{
++    c->places[id - 1].kept_from = 0;
++    for (size_t i = 0; i < c->places[id - 1].fixed_field_count; ++i)
++        drop_marks(c, c->places[id - 1].fixed_fields[i]);
++}
++
++/* Another heap array keeps nothing: its element places stand for other
++ * elements. */
++static void mark_change(Check *check, NLPlaceId id, NLValueId incoming)
++{
++    if (nl_heap_array_type(check->context, check->context->places[id - 1].type))
++        drop_marks(check->context, id);
++    else
++        (void)mark_kept(check, id, incoming);
++}
++
+ /* The contents that this function has already read where the ref points, or in
+  * a part of that, if nothing has changed them. */
+ static NLValueId earlier_read(Check *check, NLCheckedNodeId ref,
+@@ -2315,6 +2332,42 @@ static bool retained_array_change(Check *check, NLCheckedNodeId call,
+ 
+ static bool shared_payload(Check *, NLValueId, NLSourceSpan);
+ 
++/* The array that leaves this place can be released at once. So nothing that
++ * was borrowed from it may be in use, here or in a caller (section 3.2c). A
++ * ref to the place itself stays good. */
++static bool heap_array_idle(Check *check, NLPlaceId place, NLSourceSpan span)
++{
++    const NLSemanticContext *const c = check->context;
++    for (size_t i = 0; i < c->value_count; ++i) {
++        NLSemanticValueView v = c->values[i];
++        if (v.carrier == NL_CARRIER_ENDED)
++            continue;
++        if (nl_span_option_type(c, v.type) && nl_span_option_payload(v))
++            v = c->values[nl_span_option_payload(v) - 1];
++        const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++        if (kind != NL_TYPE_REF && kind != NL_TYPE_SPAN)
++            continue;
++        for (size_t k = 0; k < nl_sem_ref_count(v); ++k) {
++            const NLReferenceFacts ref = nl_sem_ref_fact(v, k);
++            if ((ref.scope && !scope_active(c, ref.scope)) ||
++                (ref.place &&
++                 (kind == NL_TYPE_SPAN
++                      ? !nl_fixed_overlap(c, place, ref.place)
++                      : ref.place == place ||
++                            !nl_fixed_contains(c, place, ref.place))))
++                continue;
++            fail(check,
++                 v.reference_count ? NL_CHECK_ANALYSIS_PRECISION_LIMIT
++                                   : NL_CHECK_SEMANTIC_ERROR,
++                 span, "HEAP-ARRAY-IN-USE",
++                 "a span or an element ref of the heap array in this place is "
++                 "still in scope; end its scope before replacing the array");
++            return false;
++        }
++    }
++    return true;
++}
++
+ static bool primitive(Check *check, NLCheckedNodeId call,
+                       const NLCheckedNodeId *args)
+ {
+@@ -2662,7 +2715,12 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+     } else if (kind == NL_CHECKED_REPLACE || kind == NL_CHECKED_STORE ||
+                kind == NL_CHECKED_SWAP) {
+         const NLValueId first = one_result(check, args[0]);
+-        if (first && !shared_payload(check, first, view(check, args[0])->span))
++        const bool heap_exchange =
++            first && kind == NL_CHECKED_REPLACE &&
++            nl_heap_array_type(
++                c, c->types[c->values[first - 1].type - 1].view.target);
++        if (first && !heap_exchange &&
++            !shared_payload(check, first, view(check, args[0])->span))
+             return false;
+         if (first != 0 && kind != NL_CHECKED_SWAP &&
+             c->types[c->values[first - 1].type - 1].view.kind == NL_TYPE_REF &&
+@@ -2710,10 +2768,12 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+         const bool allocated_copy = allocated_copy_root(check, old);
+         const bool ordinary_product = ordinary_product_place(c, old);
+         if (!copy_child && !ordinary_payload && !allocated_copy &&
+-            !ordinary_product &&
++            !ordinary_product && !heap_exchange &&
+             !scalar_root_type(check, old.type, view(check, args[0])->span)) {
+             return false;
+         }
++        if (heap_exchange && !heap_array_idle(check, place, span))
++            return false;
+         if (kind == NL_CHECKED_SWAP) {
+             if (old.parent_aggregate != 0 || allocated_copy ||
+                 ordinary_product) {
+@@ -2857,7 +2917,7 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                           nl_copy_body_before(check->artifact, call, c, root),
+                           span))
+                     return false;
+-                (void)mark_kept(check, place, second);
++                mark_change(check, place, second);
+                 if (!host(check,
+                           nl_fixed_change(c, place, second,
+                                           kind == NL_CHECKED_STORE),
+@@ -2895,7 +2955,7 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             if (!host(check, nl_sem_fresh_fact(c, &fact), span)) {
+                 return false;
+             }
+-            (void)mark_kept(check, place, second);
++            mark_change(check, place, second);
+             if (!ordinary_payload)
+                 nl_sum_detach(c, place);
+             c->places[place - 1].current_value = second;
+@@ -2909,7 +2969,8 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             c->values[old.current_value - 1].sum_owner = 0;
+             if (kind == NL_CHECKED_STORE)
+                 nl_sem_end_value(c, old.current_value);
+-            const bool refresh_product = ordinary_payload || ordinary_product;
++            const bool refresh_product =
++                ordinary_payload || ordinary_product || heap_exchange;
+             if (!host(check,
+                       refresh_product ? nl_fixed_refresh_product(c, place)
+                                       : nl_sum_attach(c, place),
+@@ -4869,30 +4930,38 @@ static bool aggregate_formal_loan(const Check *check, NLTypeId target,
+     return false;
+ }
+ 
+-/* A heap array in a product is lent with the product. */
++/* A heap array in a product is lent with the product, and so is one in a
++ * product inside that. */
+ static bool heap_field_place(const NLSemanticContext *c,
+                              NLSemanticPlaceView place)
+ {
+     if (!nl_heap_array_type(c, place.type) || !place.parent_aggregate)
+         return false;
+-    const NLSemanticPlaceView whole = c->places[place.parent_aggregate - 1];
+-    return whole.independent_root && !whole.parent_aggregate &&
+-           !whole.parent_sum && nl_ordinary_copy_product_type(c, whole.type);
++    while (place.parent_aggregate) {
++        place = c->places[place.parent_aggregate - 1];
++        if (!nl_ordinary_copy_product_type(c, place.type))
++            return false;
++    }
++    return place.independent_root && !place.parent_sum;
+ }
+ 
+ static bool array_formal_loan(const Check *check, NLTypeId backing,
+                               NLAccessSyntax access, NLReferenceFacts ref)
+ {
+     const NLSemanticContext *c = check->context;
+-    const NLSemanticPlaceView place = c->places[ref.place - 1];
+     if (aggregate_formal_loan(check, backing, access, ref))
+         return true;
+-    if (!heap_field_place(c, place))
++    if (!heap_field_place(c, c->places[ref.place - 1]))
+         return false;
+-    ref.place = place.parent_aggregate;
+-    ref.incarnation = place.parent_incarnation;
+-    return aggregate_formal_loan(check, c->places[ref.place - 1].type, access,
+-                                 ref);
++    for (NLSemanticPlaceView place = c->places[ref.place - 1];
++         place.parent_aggregate; place = c->places[ref.place - 1]) {
++        ref.place = place.parent_aggregate;
++        ref.incarnation = place.parent_incarnation;
++        if (aggregate_formal_loan(check, c->places[ref.place - 1].type, access,
++                                  ref))
++            return true;
++    }
++    return false;
+ }
+ 
+ static int ref_order(NLReferenceFacts, NLReferenceFacts);
+@@ -4998,13 +5067,15 @@ static bool symbolic_scalar_writer(const Check *check, NLPlaceId place)
+ static NLValueId join_read_candidates(Check *, const NLSemanticValueView *,
+                                       NLSourceSpan);
+ 
+-/* Nobody can take a heap array out of its place or exchange it there. */
++/* Only a replace through a ref to the heap array itself exchanges it. */
+ static bool heap_array_stays(Check *check, NLTypeId place, NLSourceSpan span)
+ {
+     if (!check->context->types[place - 1].view.owns_heap)
+         return true;
+     fail(check, NL_CHECK_SEMANTIC_ERROR, span, "HEAP-ARRAY-EXCHANGE",
+-         "a heap array cannot be read, replaced, stored or swapped in place");
++         "only replace on a ref to a heap array exchanges it; it cannot be "
++         "read, "
++         "stored or swapped in place, alone or inside another value");
+     return false;
+ }
+ 
+@@ -11336,10 +11407,10 @@ static bool ordinary_copy_arm_post(const Check *check,
+              entry->types[entry->values[i].type - 1].view.is_discardable))
+             continue;
+         /* The entry has ended an original that every edge takes. This edge
+-         * takes it into its result. */
++         * takes it into its result or into a place of the entry. */
+         if (entry->values[i].carrier == NL_CARRIER_ENDED &&
+             edge->types[edge->values[i].type - 1].view.owns_heap &&
+-            edge_keeps(edge, 0, result, i + 1))
++            edge_keeps(edge, entry->place_count, result, i + 1))
+             continue;
+         NLSemanticValueView expected = entry->values[i],
+                             actual = edge->values[i];
+@@ -11425,25 +11496,6 @@ static bool join_copy_sum(Check *check, NLPlaceId place,
+     return true;
+ }
+ 
+-/* No operation exchanges the heap array that a place holds, so the arrays of
+- * the joined package are those from before the choice. */
+-static void keep_heap_lengths(NLSemanticContext *c, NLValueId before,
+-                              NLValueId joined)
+-{
+-    if (!before || !joined ||
+-        !c->types[c->values[joined - 1].type - 1].view.owns_heap)
+-        return;
+-    const NLSemanticValueView *const old = &c->values[before - 1];
+-    NLSemanticValueView *const value = &c->values[joined - 1];
+-    if (nl_heap_array_type(c, value->type)) {
+-        value->length_value = old->length_value;
+-        return;
+-    }
+-    keep_heap_lengths(c, old->sum_payload, value->sum_payload);
+-    for (size_t i = 0; i < value->field_count; ++i)
+-        keep_heap_lengths(c, old->fields[i], value->fields[i]);
+-}
+-
+ /* The last value and value fact from before the edges of a join parted. Newer
+  * ones can have one number on each edge, and what is known of a newer value
+  * can depend on the edge. */
+@@ -11516,11 +11568,10 @@ static bool join_copy_place(Check *check, NLPlaceId place,
+     const NLPlaceId parent = c->places[place - 1].parent_aggregate;
+     if (parent && !host(check, nl_fixed_change_dependencies(c, place, 0), span))
+         return false;
+-    const NLValueId before = c->places[place - 1].current_value;
+     NLValueId member = join_copy_packages(check, incoming, count, span);
+     if (!member)
+         return false;
+-    keep_heap_lengths(c, before, member);
++    keep_common_length(check, member, incoming, count, parted.value);
+     if (!parent)
+         return install_joined_scalar(check, place - 1, member, span);
+     if (!host(check, nl_fixed_change(c, place, member, true), span))
+diff --git a/tests/p2557/exchange.py b/tests/p2557/exchange.py
+new file mode 100644
+index 00000000..1878a8a4
+--- /dev/null
++++ b/tests/p2557/exchange.py
+@@ -0,0 +1,177 @@
++"""replace exchanges the heap array in a place (section 3.2c, #2560).
++
++usage: exchange.py NEWLANGC CC SANITIZER
++
++Each program of RUNS becomes C and checks its own answers. Each one of REFUSED could use a span of an array that is
++gone, or a length that is no longer true, or would lose an array."""
++import resource
++import runpy
++import sys
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++from tempfile import TemporaryDirectory
++
++SUPPORT = runpy.run_path(str(Path(__file__).resolve().parents[1] / "p2331/run.py"))
++TEXT = """struct Text { data: HeapArray<u8>, used: usize }
++fn end_text(t: Text) -> unit { let Text { data, used } = t; release_heap(data) }
++fn grow(t: ref<write,Text>, n: usize) -> bool {
++    match try_heap_array<u8>(n) { None => { false }, Some(big) => { release_heap(replace(t@data, big)); true }, }
++}
++fn size(t: ref<read,Text>) -> usize { len(array_span(t@data)) }
++"""
++WITH = "match try_heap_array<u8>(usize(@)) { None => { unit }, Some(big) => { "
++PUT = "release_heap(replace(t@data, big));"
++TWO = "a: ref<write,Text>, b: ref<write,Text>"
++LONG = "if (len(array_span(@@data)) < usize(8)) { return unit; } else { unit }; "
++LAST = "let s = array_span(@@data); store(element(s, usize(7)), u8(1));"
++CALL = "loan_write(t) { |w| f(w) };"
++
++
++def new(length, body):
++    return WITH.replace("@", str(length)) + body + " } }"
++
++
++def f(body, more=""):
++    return f"fn f(t: ref<write,Text>{more}) -> unit {{ {body} }}\n"
++
++
++def two(body, more=""):
++    return f"fn f({TWO}{more}) -> unit {{ {body} }}\n"
++
++
++def main_(body):
++    """The program has a Text t of eight elements and a Text u of four."""
++    return (TEXT, "fn main() -> unit { " + new(8, "let t = Text { data: big, used: usize(0) }; " + new(
++        4, "let u = Text { data: big, used: usize(0) }; " + body + " end_text(u)") + "; end_text(t)") + " }\n")
++
++
++def program(functions, body):
++    head, rest = main_(body)
++    return head + functions + rest
++
++
++def size(name, length):
++    return f"let n_{name} = loan_read({name}) {{ |r| size(r) }}; assert(n_{name} == usize({length}));"
++
++
++GROWING = """fn enlarge(t: ref<write,Text>, n: usize) -> bool {
++    match try_heap_array<u8>(n) {
++        None => { false },
++        Some(big) => {
++            let fits = loan_write(big) { |w|
++                let to = array_span(w);
++                let from = array_span(t@data);
++                if (len(from) <= len(to)) { copy_elements(subspan(to, usize(0), len(from)), from); true } else { false }
++            };
++            if (fits) { release_heap(replace(t@data, big)); true } else { release_heap(big); false }
++        },
++    }
++}
++fn push(t: ref<write,Text>, x: u8) -> bool {
++    let at = read(t@used);
++    let room = if (at < len(array_span(t@data))) { true }
++               else { if (at > usize(1000)) { false } else { enlarge(t, { at * usize(2) } + usize(1)) } };
++    if (room) {
++        let out = array_span(t@data);
++        if (at < len(out)) { store(element(out, at), x); store(t@used, at + usize(1)); true } else { false }
++    } else { false }
++}
++"""
++RUNS = {
++    "a buffer that grows": program(GROWING, """loan_write(t) { |w| loop (i = usize(0)) {
++        if (i >= usize(100)) { break unit; } else { unit };
++        let ok = push(w, u8(i)); assert(ok); continue(i + usize(1)); } };
++    loan_read(t) { |r| let s = array_span(r@data); let n = len(s); assert(n >= usize(100));
++        let x = read(element(s, usize(3))); let y = read(element(s, usize(77))); assert(x == u8(3)); assert(y == u8(77)); };"""),
++    "a local array": "fn main() -> unit { " + new(3, "let a = big; " + new(
++        5, "let old = loan_write(a) { |w| replace(w, big) }; let n = loan_read(a) { |r| len(array_span(r)) }; "
++           "let k = loan_read(old) { |r| len(array_span(r)) }; assert(n == usize(5)); assert(k == usize(3)); "
++           "release_heap(old)") + "; release_heap(a)") + " }\n",
++    "the loan of a field": program("", new(2, "let old = loan_write(t@data) { |x| replace(x, big) }; release_heap(old);")
++                                   + "; " + size("t", 2)),
++    "the new length": program(f(new(9, PUT + " let s = array_span(t@data); store(element(s, usize(8)), u8(1));")), CALL),
++    "a span that has ended": program(f("{ " + LONG.replace("@@", "t@") + LAST.replace("@@", "t@") + " }; "
++                                       + new(2, PUT)), CALL + size("t", 2)),
++    "on one arm": program(f("if (c) { " + new(2, PUT) + " } else { unit };", ", c: bool"),
++                          "loan_write(t) { |w| f(w, false) }; loan_write(u) { |w| f(w, true) }; "
++                          + size("t", 8) + size("u", 2)),
++    "on each round": program(f("loop (i = usize(1)) { if (i >= usize(6)) { break unit; } else { unit }; "
++                               "let ok = grow(t, i); continue(i + usize(1)); }"), CALL + size("t", 5)),
++    "put back": program(f(new(2, "let old = replace(t@data, big); release_heap(replace(t@data, old));")),
++                        CALL + size("t", 8)),
++    "between two places": program(two(new(1, "let x = replace(a@data, big); let y = replace(b@data, x); "
++                                             "release_heap(replace(a@data, y));")),
++                                  "loan_write(t) { |w| loan_write(u) { |v| f(w, v) } }; " + size("t", 4) + size("u", 8)),
++    "two names of one place": program(two(new(1, "let x = replace(a@data, big); release_heap(replace(b@data, x));")),
++                                      "loan_write(t) { |w| f(w, w) }; " + size("t", 8)),
++    "a span of the other array": program(
++        two(LONG.replace("@@", "b@") + "let s = array_span(b@data); let ok = grow(a, usize(1)); "
++            "store(element(s, usize(7)), u8(1));"), "loan_write(u) { |v| loan_write(t) { |w| f(v, w) } }; " + size("u", 1)),
++    "a struct in a struct": (TEXT + "struct Out { t: Text, k: u32 }\nfn f(o: ref<write,Out>) -> unit { let t = o@t; "
++                             "let ok = grow(t, usize(3)); }\nfn main() -> unit { "
++                             + new(8, "let y = Text { data: big, used: usize(0) }; let o = Out { t: y, k: u32(1) }; "
++                                      "loan_write(o) { |w| f(w) }; let n = loan_read(o) { |r| let q = r@t; size(q) }; "
++                                      "assert(n == usize(3)); let Out { t, k } = o; end_text(t)") + " }\n"),
++}
++IN_USE, BOUNDS, USED = "HEAP-ARRAY-IN-USE", "SPAN-ELEMENT-BOUNDS", "P3-USE-AFTER-CONSUME"
++SHORT = "loan_write(t) { |w| f(w, w) };"
++REFUSED = {
++    # A span or a ref into the array that goes away. The place can have two names, or lie in a caller.
++    "span": (f("let s = array_span(t@data); " + new(2, PUT)), CALL, IN_USE),
++    "part": (f("let s = subspan(array_span(t@data), usize(0), usize(0)); " + new(2, PUT)), CALL, IN_USE),
++    "element": (f(LONG.replace("@@", "t@") + "let e = element(array_span(t@data), usize(1)); " + new(2, PUT)), CALL, IN_USE),
++    "one of two": (two("let s = array_span(b@data); let ok = grow(a, usize(1)); let n = len(s);"), SHORT, IN_USE),
++    "span argument": (f("let ok = grow(t, usize(1)); let n = len(s);", ", s: span<read,u8>"),
++                      "loan_write(t) { |w| f(w, array_span(w@data)) };", IN_USE),
++    "element argument": (f("let ok = grow(t, usize(1)); store(e, u8(1));", ", e: ref<write,u8>"),
++                         "loan_write(t) { |w| f(w, element(array_span(w@data), usize(0))) };", IN_USE),
++    "span of a caller": ("fn g(t: ref<write,Text>) -> bool { grow(t, usize(1)) }\n"
++                         + f("let s = array_span(t@data); let ok = g(t); let n = len(s);"), CALL, IN_USE),
++    "between operands": (f(LONG.replace("@@", "t@") + "let x = read(element(array_span(t@data), "
++                           "{ let ok = grow(t, usize(2)); usize(0) }));"), CALL, IN_USE),
++    "between arguments": ("fn g(s: span<read,u8>, b: bool) -> unit { unit }\n"
++                          + f("g(array_span(t@data), grow(t, usize(2)))"), CALL, IN_USE),
++    # A length from before the exchange.
++    "old length": (f(LONG.replace("@@", "t@") + "let ok = grow(t, usize(2)); " + LAST.replace("@@", "t@")), CALL, BOUNDS),
++    "old length of one arm": (f(LONG.replace("@@", "t@") + "if (c) { let ok = grow(t, usize(2)); } else { unit }; "
++                                + LAST.replace("@@", "t@"), ", c: bool"), "loan_write(t) { |w| f(w, true) };", BOUNDS),
++    "old length in a loop": (f(LONG.replace("@@", "t@") + "loop (i = usize(0)) { if (i >= usize(8)) { break unit; } "
++                               "else { unit }; store(element(array_span(t@data), i), u8(1)); "
++                               "let ok = grow(t, usize(1)); continue(i + usize(1)); }"), CALL, BOUNDS),
++    "old length after a loop": (f(LONG.replace("@@", "t@") + "loop (i = usize(0)) { if (i >= usize(1)) { break unit; } "
++                                  "else { unit }; let ok = grow(t, usize(1)); continue(i + usize(1)); }; "
++                                  + LAST.replace("@@", "t@")), CALL, BOUNDS),
++    "old length of one of two": (two(LONG.replace("@@", "b@") + "let ok = grow(a, usize(1)); " + LAST.replace("@@", "b@")),
++                                 SHORT, BOUNDS),
++    # An array that nobody releases, or that two would.
++    "lost": (f(new(2, "let old = replace(t@data, big);")), CALL, "P5-SCOPE-OBLIGATION"),
++    "dropped": (f(new(2, "replace(t@data, big);")), CALL, "P5-DISCARDABLE-REQUIRED"),
++    "released twice": (f(new(2, PUT + " release_heap(big);")), CALL, USED),
++    "lost on one arm": (f(new(2, "if (c) { " + PUT + " } else { unit }"), ", c: bool"),
++                        "loan_write(t) { |w| f(w, true) };", "P6-AVAILABILITY-JOIN"),
++    "swap": (two("swap(a@data, b@data);"), SHORT, "HEAP-ARRAY-EXCHANGE"),
++    "whole": (f("end_text(replace(t, x))", ", x: Text"), "", "HEAP-ARRAY-EXCHANGE"),
++}
++
++
++def main(compiler, host, sanitizer):
++    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
++    with TemporaryDirectory(prefix="p2557-exchange-") as tmp:
++        def case(name, text):
++            directory = Path(tmp) / name.replace(" ", "-")
++            directory.mkdir()
++            path = Path(tmp) / f"{directory.name}.nl"
++            path.write_text(text)
++            return path, directory
++
++        def refuse(item):
++            name, (functions, body, code) = item
++            SUPPORT["reject"](compiler, *case("no " + name, program(functions, body)), code)
++
++        with ThreadPoolExecutor(2) as pool:
++            list(pool.map(lambda i: SUPPORT["native"](compiler, host, sanitizer, *case(*i)), RUNS.items()))
++            list(pool.map(refuse, REFUSED.items()))
++
++
++if __name__ == "__main__":
++    main(*sys.argv[1:])
+-- 
+2.43.0
+
