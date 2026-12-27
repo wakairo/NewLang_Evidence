@@ -1,0 +1,138 @@
+From 411675477c34bc77ff39974b68d519fcf4b121ce Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 10:18:39 +0000
+Subject: [PATCH 5/8] wip(linear): divide by a difference that is positive
+
+---
+ src/c17_copy_call_internal.h |  3 +--
+ src/integer_guard.c          | 42 +++++++++++++++++++-----------------
+ src/semantic_check.c         |  2 +-
+ 3 files changed, 24 insertions(+), 23 deletions(-)
+
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 5496cabc..81977113 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2256,8 +2256,7 @@ static bool copy_call_integer_binary(CopyCallPlan *plan, CopyCallFrame *frame,
+         if (!nl_integer_unentered(a) && !nl_integer_unentered(b) &&
+             !nl_integer_replay_unentered(f, id, body)) {
+             bool range_proven = false;
+-            if (nl_integer_bounded_arithmetic(op) ||
+-                integer->kind == NL_TYPE_USIZE) {
++            if (nl_integer_bounded_arithmetic(op) || nl_integer_divrem(op)) {
+                 NLIntegerRange lhs = nl_integer_type_range(integer), rhs = lhs;
+                 if (!nl_integer_replay_range(f, id, body, left, &lhs) ||
+                     !nl_integer_replay_range(f, id, body, operands.right,
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 1015c6d5..8c3d986d 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -349,8 +349,11 @@ static NLValueId copy_origin(const NLCheckedFragment **owner,
+ bool nl_integer_arithmetic_range_fits(const NLIntegerType *type, NLIntegerOp op,
+                                       NLIntegerRange left, NLIntegerRange right)
+ {
+-    if (type->kind == NL_TYPE_USIZE && nl_integer_divrem(op))
+-        return !nl_integer_range_empty(right) && right.lower > 0;
++    /* A positive divisor also rules out the quotient of the least value by
++     * minus one. */
++    if (nl_integer_divrem(op))
++        return !nl_integer_range_empty(right) &&
++               right.lower > nl_integer_sign(type);
+     return nl_integer_range_fits(type, op, left, right);
+ }
+ 
+@@ -3315,16 +3318,15 @@ linear_truncated(NLIntegerLinear *l, const NLLinearForm *self, NLIntegerOp op,
+         return facts;
+     const NLLinearForm zero = {0}, most = {.constant = by - 1};
+     NLLinearForm negative = {0}, scaled = {0};
+-    const bool positive =
+-        nl_linear_add(&negative, dividend, -1) &&
+-        linear_proves(l, facts, &negative) == NL_LINEAR_YES;
++    const bool positive = nl_linear_add(&negative, dividend, -1) &&
++                          linear_proves(l, facts, &negative) == NL_LINEAR_YES;
+     if (op == NL_INTEGER_REM) {
+         const NLLinearForm least = {.constant = 1 - by};
+         facts = linear_at_most(l, self, &most, 0, facts);
+-        return positive ? linear_at_most(
+-                              l, &zero, self, 0,
+-                              linear_at_most(l, self, dividend, 0, facts))
+-                        : linear_at_most(l, &least, self, 0, facts);
++        return positive
++                   ? linear_at_most(l, &zero, self, 0,
++                                    linear_at_most(l, self, dividend, 0, facts))
++                   : linear_at_most(l, &least, self, 0, facts);
+     }
+     if (!nl_linear_add(&scaled, self, by))
+         return facts;
+@@ -3442,7 +3444,8 @@ static const NLLinearFact *linear_strict(NLIntegerLinear *l,
+ }
+ 
+ /* Bounds that an evaluated value carries, or its value in this one call. Both
+- * are in the order of the type here, as the atom itself is. An actual can contradict an edge of its callee. It then says nothing here. */
++ * are in the order of the type here, as the atom itself is. An actual can
++ * contradict an edge of its callee. It then says nothing here. */
+ static const NLLinearFact *linear_carried(NLIntegerLinear *l, size_t index,
+                                           const NLLinearFact *facts)
+ {
+@@ -3504,12 +3507,12 @@ static bool relation_goal(NLIntegerLinear *l, const LinearGoal *goal,
+                 : 0;
+         NLLinearForm term;
+         one.terms[0].factor = 1;
+-        if (!(given ? linear_value(l, goal->fragment, goal->world, given, 0,
+-                                   &term) &&
+-                          linear_add(l, &term,
+-                                     &(NLLinearForm){.constant = atom.offset},
+-                                     1)
+-                    : relation_form(l, goal->body, goal->world, &one, &term)) ||
++        if (!(given
++                  ? linear_value(l, goal->fragment, goal->world, given, 0,
++                                 &term) &&
++                        linear_add(l, &term,
++                                   &(NLLinearForm){.constant = atom.offset}, 1)
++                  : relation_form(l, goal->body, goal->world, &one, &term)) ||
+             !linear_add(l, out, &term, relation->terms[i].factor))
+             return false;
+     }
+@@ -3726,8 +3729,7 @@ static bool linear_multiplied(const NLCheckedFragment *f,
+         /* Nothing is known of this factor. */
+         if (other < 2)
+             continue;
+-        if (!linear_between(goal, -(NLWide)other, other, negative, path,
+-                            fits))
++        if (!linear_between(goal, -(NLWide)other, other, negative, path, fits))
+             return false;
+         if (*fits)
+             return true;
+@@ -3750,14 +3752,14 @@ bool nl_integer_linear_arithmetic(const NLCheckedFragment *f,
+                                   NLCheckedNodeId left, NLCheckedNodeId right,
+                                   NLIntegerPath path, bool *fits)
+ {
+-    const bool divides = nl_integer_divrem(op) && type->kind == NL_TYPE_USIZE;
++    const bool divides = nl_integer_divrem(op);
+     *fits = false;
+     if (type->family == NL_INTEGER_MODULAR ||
+         (!divides && !nl_integer_shift(op) &&
+          !nl_integer_bounded_arithmetic(op)))
+         return true;
+     LinearGoal goal = {.fragment = f, .world = world};
+-    if (type->family == NL_INTEGER_SIGNED) {
++    if (type->family == NL_INTEGER_SIGNED && !divides) {
+         goal.added = left;
+         *(op == NL_INTEGER_MUL   ? &goal.times
+           : op == NL_INTEGER_SUB ? &goal.subtracted
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 83c81795..d166d7a2 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -5314,7 +5314,7 @@ integer_precondition_on_path(Check *check, const NLIntegerType *type,
+     const bool usize = type->kind == NL_TYPE_USIZE;
+     if (usize && !ordinary_usize_arithmetic_entry(check))
+         return false;
+-    if (bounded || usize) {
++    if (bounded || nl_integer_divrem(op)) {
+         if (integer_interval_precondition(check, type, op, left, right, a, b))
+             return true;
+         if (bounded || check->status != NL_CHECK_OK)
+-- 
+2.43.0
+

@@ -1,0 +1,95 @@
+From 62022fc30ce6266456423ce4e763c6fd646e493a Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sun, 27 Dec 2026 10:16:16 +0000
+Subject: [PATCH 4/8] wip(linear): signed quotients, and that a loop value
+ stays nonnegative
+
+---
+ src/integer_guard.c | 46 ++++++++++++++++++++++++++++++++++++++++++---
+ 1 file changed, 43 insertions(+), 3 deletions(-)
+
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 14863ecb..1015c6d5 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -3303,6 +3303,36 @@ static const NLLinearFact *linear_product(NLIntegerLinear *l, size_t index,
+     return result;
+ }
+ 
++/* A signed quotient by a positive constant rounds towards zero, and the
++ * remainder has the sign of the dividend. */
++static const NLLinearFact *
++linear_truncated(NLIntegerLinear *l, const NLLinearForm *self, NLIntegerOp op,
++                 const NLLinearForm *dividend, const NLLinearForm *divisor,
++                 const NLLinearFact *facts)
++{
++    const NLWide by = divisor->constant;
++    if (divisor->count || by < 1)
++        return facts;
++    const NLLinearForm zero = {0}, most = {.constant = by - 1};
++    NLLinearForm negative = {0}, scaled = {0};
++    const bool positive =
++        nl_linear_add(&negative, dividend, -1) &&
++        linear_proves(l, facts, &negative) == NL_LINEAR_YES;
++    if (op == NL_INTEGER_REM) {
++        const NLLinearForm least = {.constant = 1 - by};
++        facts = linear_at_most(l, self, &most, 0, facts);
++        return positive ? linear_at_most(
++                              l, &zero, self, 0,
++                              linear_at_most(l, self, dividend, 0, facts))
++                        : linear_at_most(l, &least, self, 0, facts);
++    }
++    if (!nl_linear_add(&scaled, self, by))
++        return facts;
++    facts = linear_at_most(l, dividend, &scaled, 1 - by, facts);
++    facts = linear_at_most(l, &scaled, dividend, positive ? 0 : 1 - by, facts);
++    return positive ? linear_at_most(l, &zero, self, 0, facts) : facts;
++}
++
+ /* What the operation that issued an atom says of its value. This holds only
+  * where that operation was evaluated. */
+ static const NLLinearFact *linear_definition(NLIntegerLinear *l, size_t index,
+@@ -3347,12 +3377,12 @@ static const NLLinearFact *linear_definition(NLIntegerLinear *l, size_t index,
+         return linear_equal(l, &self, &a, facts);
+     if (op == NL_INTEGER_MUL)
+         return linear_product(l, index, facts);
+-    /* A signed quotient rounds towards zero, which has no such bounds. */
+     if (!(shift || nl_integer_divrem(op)) || !left ||
+-        type->family != NL_INTEGER_UNSIGNED ||
+         !linear_value(l, atom.owner, atom.world, n->first_argument, 0, &a) ||
+         !linear_value(l, atom.owner, atom.world, left->next_argument, 0, &b))
+         return facts;
++    if (type->family == NL_INTEGER_SIGNED)
++        return linear_truncated(l, &self, op, &a, &b, facts);
+     facts = linear_at_most(l, &self, &a, 0, facts);
+     if (op == NL_INTEGER_REM)
+         return linear_at_most(l, &self, &b, 1, facts);
+@@ -4358,7 +4388,7 @@ static bool keep_relation(const NLCheckedFragment *body,
+ }
+ 
+ enum {
+-    LOOP_QUESTIONS = 24
++    LOOP_QUESTIONS = 24 /* more than a form has terms */
+ };
+ 
+ /* The question without what this fact answers of it. */
+@@ -4391,6 +4421,16 @@ static size_t loop_questions(const NLIntegerLinear *l,
+     /* Numbers alone do not answer it, so nothing may get here. */
+     if (!l->goal.count)
+         questions[0].constant = 1;
++    /* That a signed value never becomes negative is what most loops keep of
++     * it, and no fact names it. */
++    for (size_t i = 0; i < l->goal.count; ++i) {
++        const size_t atom = l->goal.terms[i].atom;
++        if (l->atoms[atom].offset)
++            questions[count++] =
++                (NLLinearForm){.count = 1,
++                               .terms = {{atom, -1}},
++                               .constant = (NLWide)l->atoms[atom].offset};
++    }
+     for (const NLLinearFact *f = l->known; f; f = f->next)
+         ask_without(questions, &count, 0, f, true);
+     for (const NLLinearFact *f = l->open; f; f = f->next)
+-- 
+2.43.0
+
