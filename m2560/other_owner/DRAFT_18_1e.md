@@ -22,7 +22,7 @@ fn pick(x: Own, y: Own, c: bool) -> Own {
 
 置き換える文：
 
-> 異なる live root を持つ完結した package のうち一つは、lexical IF の正常に終わる腕の tail から全体で返せる。選べる package は、その IF の前から Available で、その腕の中で分解も内容の変更もしていないものに限る。選ばなかった package の責務は、その腕の中で既存の操作により終える。この IF は ordinary function の本体にも置ける。合流と、その後の操作の成立条件は、本節の各正常辺の規則と §§27.3–4、27.9 に従う。これ以外の、異なる live typed root の選択（選んだ package を `return expression;` で返す形、腕の中で構成し直した、新しく作った、又は内容を変えた package を返す形を含む）、別 origin を相関させる汎用 MATCH／loop の ownership result、新しい core grant の発行、consume 後の refund は Deferred。
+> 異なる live root を持つ完結した package のうち一つは、lexical IF の正常に終わる腕の tail から全体で返せる。選べる package は、その IF の前から Available で、その腕の中で分解も内容の変更もしていないものに限る。選ばなかった package の責務は、その腕の中で既存の操作により終える。合流の後は、条件の値や関数の本体から選ばれた方が分かる場合も、どちらもありうるものとして扱う。この IF は ordinary function の本体にも置ける。合流と、その後の操作の成立条件は、本節の各正常辺の規則と §§27.3–4、27.9 に従う。これ以外の、異なる live typed root の選択（選んだ package を `return expression;` で返す形、腕の中で構成し直した、新しく作った、又は内容を変えた package を返す形を含む）、別 origin を相関させる汎用 MATCH／loop の ownership result、新しい core grant の発行、consume 後の refund は Deferred。
 
 その後の「この制限は、…」から先は変えません。同じ live root の IF の段落も、そのままです。
 
