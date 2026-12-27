@@ -11,3 +11,5 @@
 - `swapmodel.py 本数 [種]`：A10「持ち主の入替え」（#2560）の文を、くり返し、腕の合流、値の事実、2段の呼出し、別名、範囲の仮引数、`try_resize` の成否を含む模型で試す。文を「仮引数の重なりを考えない」と読んだ時だけ穴が出る。使った種は 0〜6万、100万・200万・300万・400万から各10万。
 - `ownerif.py main 候補`、`ownerfn.py`、`ownerend.py`、`ownerctx.py`：両腕が同じ持ち主を返す `if`（PR 2575）。腕の中の書き込み、関数と `ref`・`span`、腕の中で節を作る・終わらせる・解放する形、置き場所。`source_if` の `arm_frame_with_field` を外した版は、`ownerif.py` で2,784本、`ownerend.py` で4本見つかる。
 - `nl/break-owner.nl`：mainにある、CHECKを通りCにならない形（くり返しの `break` で持ち主を渡す）。
+- `reuse.py newlangc [--write]`：検査の答えの使い回し（#2567 のイ）で取り違える反例、34組×3つの置き方。答えは `reuse.tsv`（main a5341244 に、参照の候補の一覧の直しを足した版の答え）。素の a5341244 は「約束が1回目だけの時の候補の一覧」の3つで食い違う（約束の漏れ）。
+- `assumejoin.py 元の写し newlangc`：約束つきの `ref` と、要らない `ref` を合流などで混ぜる。`../f2558/unref.py` の土台を使う。
