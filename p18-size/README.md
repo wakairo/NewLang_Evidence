@@ -35,3 +35,10 @@
 - `pubc.py PART PARTS OUT`: 公開の23,641本で、判定、診断、C（変数の番号は付け替える）を、`NEWLANG_ANSWERS=off` と比べる。`td.py` は違ったCの中身。`repo_on.py` と `emit.py` はリポジトリの `.nl`。
 - `mkmut.py`（鍵の項目を環境変数 `XF` で1つ外せる版を作る）、`mutrun.sh`、`mut.txt`（番号、F の2つの集合の食い違い、`check` での食い違い。外さない版は `0 1 0 1`）、`mutnames.txt`、`tgt.py`（足した11組）。
 - 環境変数: `XC=0` は、安い本体（16未満）にも少ない事実の答えを使う。
+
+## 最終の版（NewLang_Compiler の ad06a885）の確かめ: `checks/`
+結果の文は `report.md`（#2567 に書いた物）。比べる相手は、使い回しの無い 5c4acd41。今は組み立ての設定 `NEWLANG_REUSE_ANSWERS=OFF` でも作れる。
+- `pub2.py`（公開23,641本、結果は `public.txt`）、`repo5.py`（リポジトリの .nl）、`excmp.py` と `exfuzz.py`、`exfuzz2.py`（配列の入替えの乱数）、`as.py`（ASan）、`tm.py`（時間とメモリ）。
+- `cd.py` は生成Cの形が変わる例を探し、`sameval.py` は、その両方のCを動かして、呼出しの順、引数、値を比べる。
+- `mkmut5.py` は鍵の項目を `XF=番号` で1つ外せる版を作る。`mutnames5.txt` が番号の中身、`mut5.txt` が `tests/p2567/reuse.py` が気づいたか（36は組み立ての切替え、0は外さない版）。
+- `pairs.py`、`t10.py`〜`t18.py`、`disc*`、`discrun.py`、`keep.py` は、例を探した時の作業用。中のパスは作業環境の物。
