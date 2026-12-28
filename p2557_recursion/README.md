@@ -17,3 +17,8 @@
 - `cycle20/cases.py`: 手で書いた、重なり、寿命、正しい形の例。
 - `cycle20/unroll.py`、`unroll_back.py`、`div.py`、`close.py`: 止まっている原本の写しで、再帰の先を調べる道具。輪をK段の普通の関数に開き（`unroll.py` は全部の呼出しで段を下げ、`unroll_back.py` は輪を閉じる呼出しだけで下げる）、割り算の条件を書き直し、出したCの一番下の写しを上へつなぎ直す。原本は書き換えない。
 - 落とし穴: `unroll_back.py` の写しは、検査の仕事の上限（`P13-BRANCH-WORK-LIMIT`）に当たることがある。その上限だけを100倍にしたコンパイラでCを作る。
+
+書ける `ref` の版：
+
+- `write_fuzz.py`: 書ける `ref` で2つの持ち主を渡し合う再帰の乱数。入替えの前の借りの確かめを外した版と、重なりごとの検査を外した版を見つける。長さを忘れない版は `cycle20/wcases.py`、配列の中との重なりを見ない版は Fの `ownoverlap.py` が見つける。
+- `stack20/run.py`: Pankの再帰が、ガードページを飛び越すか。`guard_probe.c` は Fの `f2598/stack/` にある。結果は `stack20/result.txt`（GCC 14.2、Clang 18.1、Clang 23.1.3）。
