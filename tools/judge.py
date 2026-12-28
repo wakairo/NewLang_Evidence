@@ -6,7 +6,7 @@ r=json.load(open(sys.argv[1])); det='--detail' in sys.argv
 REC={'L2','L3','L5','S12','S13','S15','S16','S25','S26'}
 EX=set(sys.argv[sys.argv.index('--without')+1].split(',')) if '--without' in sys.argv else set()
 FAM={'範囲の外':r'BOUNDS|SHIFT','桁あふれ':r'PRECISION','0割り':r'INTEGER-ARITHMETIC|DIVI|REMAIN','漏れ':r'OBLIGATION|AVAILABILITY','二重の解放':r'CONSUME','終わった後の使用':r'CONSUME|STALE','入替えた後の古い範囲':r'IN-USE|STALE'}
-r=[x for x in r if x['id'] not in EX and x.get('want',{}).get('src') not in EX]
+r=[x for x in r if x['id'] not in EX and not (x['id'][0]=='B' and x['want']['src'] in EX)]
 G=[x for x in r if x['id'][0]!='B']; B=[x for x in r if x['id'][0]=='B']
 def reached(x):
     e=x['check']['err'] or x.get('emit',{}).get('err',''); w=x['want']
