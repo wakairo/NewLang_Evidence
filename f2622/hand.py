@@ -1,7 +1,7 @@
 """`unchecked ref_from_ptr`（PR 2622）の手書きの例。python3 hand.py newlangc worktree [x]
 worktree の tests/p2557/unchecked.py の program（b が a を指す2つのノード）を使う。悪 = 断るのが正しい。約 = 作者の約束に頼るので、通るなら記録に出る。良 = 通ってよい"""
 import sys,re,subprocess,tempfile,itertools
-K,T=sys.argv[1:3]; ns={}; src=open(T+'/tests/p2557/unchecked.py').read().split('# The number of `unchecked`')[0].replace('newlangc, cc, sanitizer = sys.argv[1:4]','newlangc=cc=sanitizer="none"'); exec(src,ns)
+K,T=sys.argv[1:3]; ns={}; src=open(T+'/tests/p2557/unchecked.py').read().split('# The number of `unchecked`')[0].replace('newlangc, cc, sanitizer = sys.argv[1:4]','newlangc=cc=sanitizer="none"').replace('newlangc, cc, sanitizer, *others = sys.argv[1:]','newlangc=cc=sanitizer="none"; others=[]'); exec(src,ns)
 program,lent,each,P,R,STABLE,NONE,free,KEY,MID,TIMES,COUNT,END,BACK=[ns[x] for x in 'program lent each P R STABLE NONE free KEY MID TIMES COUNT END BACK'.split()]
 E={}
 # 2 印を落とす・値を信じる：ptr の来方 × 使い方。どれも w と r が同じ物でありうる
