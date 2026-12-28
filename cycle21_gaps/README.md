@@ -4,3 +4,4 @@
 - `main-8df83439.md`: その結果。
 - `consume-array.patch`: main 8df83439 に当てる文案。**未採用。** オーナーの答えを待つ。
 - 条項の表（`track-t-memo` の `archive/cycle17-clauses/clauses.py`）と、機能の組合せ（同 `cycle17-triples/triples.py`）を 8df83439 で流し直した結果は、`clauses-8df83439.md` と `triples-8df83439.md`。
+- `s30-cut.py`: 第18回の原本 S30 から、関係の無い呼出しを1つずつ外した版。どれか1つを外すと通る。
