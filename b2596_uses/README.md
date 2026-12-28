@@ -35,3 +35,14 @@ python3 swap.py --mutants 3 --forget shape NEWLANGC /tmp/w out.json g4/*.nl
 ```
 python3 swap.py --naive --with rewrites/chosen-first NEWLANGC /tmp/w out.json pos/S*.pank      # mainが通す33本
 ```
+
+## 入口の `assert` を呼ぶ所で照合する（案ア、2026-12-28）
+
+`stops.py` は、関数の入口の `assert` を、呼ぶ所の事実だけで示せるかを1つずつ聞き、「示せた、残った」を出す。合否は変えない。示すのに使った事実（`why`）は、安全の記録（`uses.py` の `record`）とは別に持つ。`--swap` は関数を替え、省けると答えた照合を全部、本体を開いて聞き直す。`gen_stops.py` は、入口の `assert` を持つ乱数のプログラムを作る。結果は `results/stops/`。
+
+```
+python3 stops.py --swap NEWLANGC /tmp/w out.json shelf.nl
+python3 gen_stops.py NEWLANGC s2 1000 2 && python3 stops.py --swap --mutants 3 NEWLANGC /tmp/w out.json s2/*.nl
+```
+
+限界：入口と見るのは、前に作用の無い `let` しか無い `assert` だけ。替えた実装が途中の関数の安全の証明を壊す時は、今の検査が問いの前に断るので、照合は確かめられない（`unsafe`）。`keep` と `shape` をわざと落とす試しは、この道具ではしていない。
