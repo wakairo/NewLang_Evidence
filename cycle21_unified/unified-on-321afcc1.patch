@@ -1,8 +1,30 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f3a74390..4218e381 100644
+index f3a74390..8b4e9ea2 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -2745,6 +2745,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+@@ -23,6 +23,9 @@ option(NEWLANG_REUSE_ANSWERS "OFF checks the body of a function again for every
+ set(NEWLANG_SUMMARY_RETURN "needed" CACHE STRING
+     "never, needed or always: when a definition is checked again with the bodies that it calls (#2596)")
+ set_property(CACHE NEWLANG_SUMMARY_RETURN PROPERTY STRINGS never needed always)
++set(NEWLANG_SUMMARY_ENTRIES "needed" CACHE STRING
++    "never, needed or always: when the entries and the C go by the summaries (#2596)")
++set_property(CACHE NEWLANG_SUMMARY_ENTRIES PROPERTY STRINGS never needed always)
+ set(NEWLANG_SANITIZER "none" CACHE STRING "none, address, or undefined")
+ set_property(CACHE NEWLANG_SANITIZER PROPERTY STRINGS none address undefined)
+ add_library(newlang_options INTERFACE)
+@@ -35,6 +38,11 @@ if(NOT NEWLANG_SUMMARY_RETURN MATCHES "^(never|needed|always)$")
+ endif()
+ target_compile_definitions(newlang_options INTERFACE
+     NL_SUMMARY_RETURN=RETURN_$<UPPER_CASE:${NEWLANG_SUMMARY_RETURN}>)
++if(NOT NEWLANG_SUMMARY_ENTRIES MATCHES "^(never|needed|always)$")
++    message(FATAL_ERROR "Unsupported NEWLANG_SUMMARY_ENTRIES=${NEWLANG_SUMMARY_ENTRIES}")
++endif()
++target_compile_definitions(newlang_options INTERFACE
++    NL_SUMMARY_ENTRIES=ENTRIES_$<UPPER_CASE:${NEWLANG_SUMMARY_ENTRIES}>)
+ if(NOT NEWLANG_SANITIZER STREQUAL "none")
+     if(NOT NEWLANG_SANITIZER MATCHES "^(address|undefined)$")
+         message(FATAL_ERROR "Unsupported NEWLANG_SANITIZER=${NEWLANG_SANITIZER}")
+@@ -2745,6 +2753,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
      add_test(NAME p2596_told.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/told.py"
          "$<TARGET_FILE:newlangc>")
@@ -80,7 +102,7 @@ index f9f90576..30ea8dc7 100644
          !(decl->body->foreign || summary) ||
          node->function != frame->function->id || node->type != decl->result ||
 diff --git a/src/c17_export_internal.h b/src/c17_export_internal.h
-index afb8cc8c..8e5329b5 100644
+index afb8cc8c..a46ffd95 100644
 --- a/src/c17_export_internal.h
 +++ b/src/c17_export_internal.h
 @@ -27,16 +27,20 @@ typedef struct {
@@ -112,7 +134,7 @@ index afb8cc8c..8e5329b5 100644
      free(calls);
  }
  
-@@ -80,16 +84,103 @@ static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
+@@ -80,16 +84,112 @@ static NLCheckStatus export_call_check(ExportCall *call, NLSemanticContext *c,
      return status;
  }
  
@@ -123,8 +145,14 @@ index afb8cc8c..8e5329b5 100644
 - */
 -static CopyCallAdmission export_cycles(CopyCallPlan *plan, NLSemanticContext *c,
 -                                       ExportCall **calls, size_t *count)
-+/* What the ordinary way looks at more than once, in nodes of the source. Below
-+ * this the summaries save nothing. */
++/* When the entries go by the summaries (NEWLANG_SUMMARY_ENTRIES). The first and
++ * the last one are to compare with: the answer is the same. */
++enum {
++    ENTRIES_NEVER,
++    ENTRIES_NEEDED, /* where the ordinary way looks at much more than once */
++    ENTRIES_ALWAYS
++};
++/* That much, in nodes of the source. Below it the summaries save nothing. */
 +enum {
 +    WALKS_AGAIN = 1000
 +};
@@ -168,8 +196,11 @@ index afb8cc8c..8e5329b5 100644
 +        met = below > SIZE_MAX / 2 - met ? SIZE_MAX / 2 : met + below;
 +    }
 +    free(walks);
-+    return met > once && met - once > WALKS_AGAIN ? COPY_CALL_READY
-+                                                  : COPY_CALL_UNSUPPORTED;
++    const bool much = met > once && met - once > WALKS_AGAIN;
++    return NL_SUMMARY_ENTRIES == ENTRIES_ALWAYS ||
++                   (NL_SUMMARY_ENTRIES == ENTRIES_NEEDED && much)
++               ? COPY_CALL_READY
++               : COPY_CALL_UNSUPPORTED;
 +}
 +
 +/* Checks a call of the function in a context of its own, and plans the
@@ -224,7 +255,7 @@ index afb8cc8c..8e5329b5 100644
          for (size_t i = 0; !known && i < plan->count; ++i)
              known = plan->functions[i].id == function + 1;
          if (known) {
-@@ -102,19 +193,8 @@ static CopyCallAdmission export_cycles(CopyCallPlan *plan, NLSemanticContext *c,
+@@ -102,19 +202,8 @@ static CopyCallAdmission export_cycles(CopyCallPlan *plan, NLSemanticContext *c,
          *calls = more;
          ExportCall *const call = &more[(*count)++];
          *call = (ExportCall){.function = function + 1};
@@ -259,7 +290,7 @@ index f061de26..84d6e465 100644
  
  enum {
 diff --git a/src/main.c b/src/main.c
-index 93706d30..bc8194ca 100644
+index 93706d30..ca71ee9f 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -6581,6 +6581,36 @@ static int report_export_failure(const NLSource *source,
@@ -320,7 +351,7 @@ index 93706d30..bc8194ca 100644
      if (bodies == COPY_CALL_RESOURCE) {
          result = report_error("V0-C-RESOURCE",
                                "cannot plan the recursive functions", path, 1);
-@@ -6677,35 +6708,86 @@ static int compile_exports(const char *path, const NLSource *source,
+@@ -6677,35 +6708,89 @@ static int compile_exports(const char *path, const NLSource *source,
                                "a type of the unit has no C17 carrier", path, 4);
          goto done;
      }
@@ -399,6 +430,9 @@ index 93706d30..bc8194ca 100644
 +                                 : !library && starts(context, call.function))
 +            calls[count++] = call;
 +    }
++    /* The ordinary way says what a unit without an entry lacks. */
++    if (admission == COPY_CALL_READY && !count)
++        admission = COPY_CALL_UNSUPPORTED;
 +    if (admission == COPY_CALL_READY)
 +        admission = export_walks_again(context, calls, count);
 +    for (size_t i = 0; i < count && admission == COPY_CALL_READY; ++i)
@@ -430,7 +464,7 @@ index 93706d30..bc8194ca 100644
  /* One reading of the unit. The first one offers each part to the specialized
   * routes, which take programs of selected shapes. The ordinary one offers
   * nothing to them: a bounded recursive declaration is a product whose members
-@@ -6723,6 +6805,7 @@ typedef struct {
+@@ -6723,6 +6808,7 @@ typedef struct {
      NLCheckStatus status;      /* output: why CHECK or C17 refused the unit */
      NLUnenteredArms unentered; /* output: what to tell where it is accepted */
      NLSummaries *summaries;    /* input: to audit, or NULL */
@@ -438,7 +472,7 @@ index 93706d30..bc8194ca 100644
  } UnitReading;
  
  /* An accepted unit that does not become C. A main with another result is one of
-@@ -6830,6 +6913,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6830,6 +6916,7 @@ static int compile_v0_reading(const char *path, bool check_only,
      context->specialized = &reading->specialized;
      context->unentered = &reading->unentered;
      context->summaries = reading->summaries;
@@ -446,7 +480,7 @@ index 93706d30..bc8194ca 100644
  
      const NLSyntaxTree *inputs[] = {unit};
      NLFunctionUnitDiagnostic unit_diagnostic = {0};
-@@ -6874,6 +6958,14 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6874,6 +6961,14 @@ static int compile_v0_reading(const char *path, bool check_only,
                      path, 4);
                  goto cleanup;
              }
@@ -461,7 +495,7 @@ index 93706d30..bc8194ca 100644
      if (library || check_only) {
          bool exports = library != NULL;
          for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next)
-@@ -6999,7 +7091,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6999,7 +7094,7 @@ static int compile_v0_reading(const char *path, bool check_only,
          if (admission == COPY_CALL_READY) {
              nl_h_custody_hold(entry);
              admission =
@@ -470,7 +504,7 @@ index 93706d30..bc8194ca 100644
              nl_h_custody_release(entry);
          }
          if (admission == COPY_CALL_READY)
-@@ -7358,6 +7450,7 @@ static int compile_unit(const char *path, const NLSource *source,
+@@ -7358,6 +7453,7 @@ static int compile_unit(const char *path, const NLSource *source,
                      close_stage(&stages[i], NULL) && open_stage(&stages[i]);
              if (again) {
                  refusals[i] = (NLRefusal){0};
@@ -478,7 +512,7 @@ index 93706d30..bc8194ca 100644
                  readings[i] = (UnitReading){
                      .source = source, .ordinary = i == 1, .with_bodies = true};
              }
-@@ -7393,8 +7486,10 @@ static int compile_unit(const char *path, const NLSource *source,
+@@ -7393,8 +7489,10 @@ static int compile_unit(const char *path, const NLSource *source,
          else if (wrong)
              results[selected] = SUMMARY_DENIED;
      }
