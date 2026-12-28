@@ -10,6 +10,14 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2609 使い回した答えを、本体につなごうとした誤り（第20回、2026-12-28。main `b82b021c` に採用）
+
+[PR 2610](https://github.com/wakairo/NewLang_Compiler/pull/2610)。`usize` 2つの関数の1つ目の引数が、答えを使い回した呼出しの時、無い本体をつなごうとして内部の誤りになっていた。
+
+1. **内部の誤りは、答えを使わない検査し直しに隠れる。** 小さいプログラムは通るので気づけず、大きいプログラムだけが断られる。`call_resolved` などの内部の誤りを出す所に印を足し、公開の全件で数えると見つかる。
+2. **古い専用の経路の試験は、この隠れたやり直しに頼っていることがある。** `p1615` の4件は、同じ数を渡す呼出しを含む題材だったので落ちた。別の数を渡す題材に替えた（Cが認めた）。
+3. **`src` を1行変えただけでも、全部の試験が終わる前にpushすると、必須CIを赤にする。** 今回も `82a1bbff` で起きた。
+
 ## #2590 数の関係を2段の検査で入れる（第20回、2026-12-28）
 
 [PR 2593](https://github.com/wakairo/NewLang_Compiler/pull/2593) は main `e8790170` に、続きの [PR 2608](https://github.com/wakairo/NewLang_Compiler/pull/2608)（長い関数の仕事を減らす）は main `3b7eb0c3` に採用済み。道具は Evidence の branch `claude/project-thread-90ny58` の `p2590/`。
