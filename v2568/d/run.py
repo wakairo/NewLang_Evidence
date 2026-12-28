@@ -17,7 +17,9 @@ b = importlib.util.module_from_spec(_s)
 _s.loader.exec_module(b)
 b.HERE, b.IMAGE, b.GATE_SECONDS = HERE, "pank-d", 60
 wallet, Stop, KEY = b.wallet, b.Stop, b.base.KEY
-MODEL, REPEATS, WIDTH = "gpt-6-luna", 3, 2  # 同時に2本。大きいコードの検査は1つで約2.4GBを使う
+MODEL, REPEATS = "gpt-6-luna", 3
+# 同時に2本。大きいコードの検査は1つで約2.4GBを使うので、メモリが6GBより少なければ1本ずつ（結果の数え方は同じ）
+WIDTH = 2 if os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") >= 6e9 else 1
 MOST, LINE = 5, 10  # 検査5回以内に通る本が、10本以上で合格
 DIAG = re.compile(r"error\(\w+\)\[([\w-]+)\]")
 

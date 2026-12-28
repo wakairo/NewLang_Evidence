@@ -6,6 +6,7 @@ zip=$(realpath "${1:?cards-d.zip の場所を書いてください}")
 cd "$(dirname "$(realpath "$0")")"
 fail() { echo "だめ：$1 流さずに、この画面を見せてください。"; exit 1; }
 echo "717b0cb1da8d00de3f3fbd9c5afc169910cc853fe127ad595ef04546b5013ae4  $zip" | sha256sum -c --quiet || fail "固定した版と違う cards-d.zip です。"
+[ "$(awk '/MemTotal/{print $2}' /proc/meminfo)" -ge 3500000 ] || fail "メモリが足りません（3.5GB以上が要ります）。"
 to=~/pank-cards-d
 rm -rf "$to"; mkdir "$to"; python3 -m zipfile -e "$zip" "$to"
 (cd "$to" && sha256sum -c --quiet SHA256SUMS) || fail "要求のファイルが壊れています。"
