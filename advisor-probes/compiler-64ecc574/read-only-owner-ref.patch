@@ -1,0 +1,72 @@
+diff --git a/src/recursion_check_internal.h b/src/recursion_check_internal.h
+index bb12f91e..5d449e25 100644
+--- a/src/recursion_check_internal.h
++++ b/src/recursion_check_internal.h
+@@ -39,6 +39,44 @@ static bool cycle_data(const NLSemanticContext *c, NLTypeId type)
+     }
+ }
+ 
++/* EXPERIMENT: data in which some owner of a heap array lies. */
++static bool cycle_owner(const NLSemanticContext *c, NLTypeId type)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    if (nl_heap_array_type(c, type))
++        return cycle_data(c, t->view.target);
++    if (t->view.kind != NL_TYPE_NOMINAL || t->foreign || !t->view.field_count)
++        return false;
++    for (size_t i = 0; i < t->view.field_count; ++i)
++        if (!cycle_data(c, t->field_types[i]) &&
++            !cycle_owner(c, t->field_types[i]))
++            return false;
++    return true;
++}
++static bool cycle_reads_owner(const NLSemanticContext *c, NLTypeId type)
++{
++    const NLSemanticTypeView t = c->types[type - 1].view;
++    return t.kind == NL_TYPE_REF && !t.is_exclusive &&
++           t.access != NL_ACCESS_WRITE && !cycle_data(c, t.target) &&
++           cycle_owner(c, t.target);
++}
++/* Whether a value of one type can lie in a value of the other. */
++static bool cycle_inside(const NLSemanticContext *c, NLTypeId in, NLTypeId of)
++{
++    const NLTypeEntry *const t = &c->types[of - 1];
++    if (in == of)
++        return true;
++    if (nl_heap_array_type(c, of) || t->view.kind == NL_TYPE_ARRAY)
++        return cycle_inside(c, in, t->view.target);
++    for (size_t i = 0; i < t->view.variant_count; ++i)
++        if (t->variant_types[i] && cycle_inside(c, in, t->variant_types[i]))
++            return true;
++    for (size_t i = 0; i < t->view.field_count; ++i)
++        if (cycle_inside(c, in, t->field_types[i]))
++            return true;
++    return false;
++}
++
+ /* A ref or a span of such data. */
+ static bool cycle_range(const NLSemanticContext *c, NLTypeId type)
+ {
+@@ -58,9 +96,20 @@ static bool cycle_signature(const NLSemanticContext *c,
+                             const NLFunctionEntry *function)
+ {
+     for (size_t i = 0; i < function->count; ++i)
+-        if (!cycle_data(c, function->parameters[i]) &&
+-            !cycle_range(c, function->parameters[i]))
++    {
++        const NLTypeId p = function->parameters[i];
++        if (cycle_data(c, p) || cycle_range(c, p))
++            continue;
++        if (!cycle_reads_owner(c, p))
+             return false;
++        for (size_t j = 0; j < function->count; ++j)
++            if (cycle_writes(c, function->parameters[j]) &&
++                (cycle_inside(c, c->types[function->parameters[j] - 1].view.target,
++                              c->types[p - 1].view.target) ||
++                 cycle_inside(c, c->types[p - 1].view.target,
++                              c->types[function->parameters[j] - 1].view.target)))
++                return false;
++    }
+     return !function->owner_receiver && cycle_data(c, function->result);
+ }
+ 

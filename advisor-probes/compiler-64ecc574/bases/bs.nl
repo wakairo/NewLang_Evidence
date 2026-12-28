@@ -1,0 +1,1 @@
+export(c) fn go(nonnull s: span<read,u32>, x: u32) -> usize { loop (lo = usize(0), hi = len(s), n = usize(1)) { if (lo < hi) { let mid = lo + { hi - lo } / usize(2); let v = read(element(s, mid)); if (v == x) { return mid; } else { unit }; if (v < x) { continue(mid + usize(1), hi, n + usize(1)); } else { continue(lo, mid, n + usize(1)); } } else { return n; } } }
