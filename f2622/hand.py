@@ -48,9 +48,9 @@ E['悪 2つのDomainを取り違える']=program(f"fn kk(p: ptr<L>, {STABLE}, t:
 E['悪 作り直した']=program(KEY,"""let z1 = loan_exclusive_read(d) { |z| destroy(b, z) }; let b2 = loan_read(d) { |s| initialize(z1, L { next: Option<ptr<L>>::None, k: u8(7) }, s) }; let x = loan_read(d) { |s| key(b, s) };""").replace(free("b","d"),free("b2","d").replace('b2e','be').replace('b2f','bf').replace('let be','let be',1))
 E['悪 使った後に終える(ptrは残す)']=program(KEY,lent('key(b, s)')+' '+free('b','d')+lent('key(b, s)').replace('let x','let x2'),ended=False).replace(free('b','d')+free('a','d'),free('a','d'))
 # 5 作者の約束：通るなら記録に出る
-bad9=open('/mnt/project-files/track-p-2557/bad-b9.nl').read()
+bad9=open(__file__.rsplit('/',1)[0]+'/bad-b9.nl').read()
 E['約 くり返しが終わったptrを返す']=bad9
-E['約 continue で終わったptr']=open('/mnt/project-files/track-p-2557/continue-hands-on-a-dead-ptr.nl').read()
+E['約 continue で終わったptr']=open(__file__.rsplit('/',1)[0]+'/continue-hands-on-a-dead-ptr.nl').read()
 E['約 片方が終わっている']=program(KEY,'let p = if (n < usize(2)) { a } else { b }; '+lent('key(p, s)'),ended=True)
 E['約 途中のノードが終わっている']=program(COUNT,lent('count(Option<ptr<L>>::Some(b), s)'))
 # つなぎを通る：a を終わらせ、b の next をたどる

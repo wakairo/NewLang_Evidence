@@ -4,3 +4,4 @@
 - `ownret.py newlangc 種 本数 [基準]`：LifetimeDomain か、それを持つ struct を返す。`heapret.py`：HeapArray（長さと中身に頼る）。どちらも ASan で動かす（PATH の先頭に gcc-14 を gcc として置く）
 - `handret.py newlangc…`：手書きの悪い例
 - `mut.py`：入れた欠陥6つ（場所は中に書く）
+- `final.sh`：第21回の最後の候補（fb131b48）で流した組の全部（作業場所の道は当時のまま）。結果は #2615。`f2596w/runnew.py` の合計は、大きい引数を返す関数で一周して止まったので、足し算を排他的論理和に替えた

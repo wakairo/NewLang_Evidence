@@ -12,8 +12,8 @@ HD="""#include "x.h"
 int main(){ unsigned long n=0; srand(7); uint64_t big[]={0,1,2,3,UINT64_MAX,UINT64_MAX-1,1ull<<32,1ull<<63};
 char*pg=mmap(0,8192,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0); mprotect(pg+4096,4096,PROT_NONE);
 for(int it=0;it<200000;it++){ """
-SP=HD+"""size_t len=rand()%30; unsigned char*s=(unsigned char*)pg+4096-len; for(size_t i=0;i<len;i++) s[i]=rand()%3?rand()%4:(rand()%2?10:rand()); size_t a=rand()%3?rand()%32:big[rand()%8]; n+=FN(s,len,a);} printf("%lu\\n",n);}"""
-GO=HD+"""size_t a=rand()%2?rand()%130:big[rand()%8], b=rand()%2?rand()%130:big[rand()%8]; n+=go(a,b);} printf("%lu\\n",n);}"""
+SP=HD+"""size_t len=rand()%30; unsigned char*s=(unsigned char*)pg+4096-len; for(size_t i=0;i<len;i++) s[i]=rand()%3?rand()%4:(rand()%2?10:rand()); size_t a=rand()%3?rand()%32:big[rand()%8]; n^=FN(s,len,a);} printf("%lu\\n",n);}"""
+GO=HD+"""size_t a=rand()%2?rand()%130:big[rand()%8], b=rand()%2?rand()%130:big[rand()%8]; n^=go(a,b);} printf("%lu\\n",n);}"""
 L=[(x,heavy.prog(x)) for x in (4187700668,4187701855)]+[(x,chainfuzz.gen(x)) for x in range(7735000,7735800)]
 for s,t in L:
     if s<8000000 and (ck(M,t)[0]==0 or ck(C,t)[0]): continue
