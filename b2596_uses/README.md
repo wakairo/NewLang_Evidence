@@ -54,3 +54,7 @@ python3 gen_stops.py NEWLANGC s2 1000 2 && python3 stops.py --swap --mutants 3 N
 - `final_check.py`：保存した記録だけで、もう一度検査する。比べるために、事実を1つずつ別々に外して通った物を全部一度に外した記録も作る。結果は `results/final_check.txt`。
 - `results/forget_fixed.txt`：直した版で、記録を1種類ずつ落とした9つの版の外れの数。
 - `results/g8.log`：直した版での、新しい種8の乱数1,000本。`results/book_fixed.log`：直した版での `book`（4つに分けた）。
+
+## 引数の範囲の例（Vの第20回、#2568、2026-12-28）
+
+`shelf20/`：Vの `v2568/audit20/sealed/items/1g/shelf.nl`（`branch.nl`、正常な変更1）と、`more <= 256` の分岐を外した `no.nl`（断られる）、`assert` に替えた `assert.nl`、`more` の型を `u16` にした `type.nl`。`product.py`、`stops.py --swap`、`swap.py --mutants 8`、`final_check.py` で見た。`get_size` の「結果は65,535以下」を `read_all` が使うので、結果の範囲に頼る普通のプログラムの例になる。動かしてはいない。
