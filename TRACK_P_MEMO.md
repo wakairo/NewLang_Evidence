@@ -10,7 +10,17 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
-## #2590 くり返しと関数の間の数の関係（第19回、2026-12-28 JST。第19回では不採用、第20回の先頭）
+## #2590 数の関係を2段の検査で入れる（第20回、2026-12-28）
+
+候補は Compiler の [PR 2593](https://github.com/wakairo/NewLang_Compiler/pull/2593) の `69444ed0`（main `e952df73` と合流済み）。Cが採ると[裁定](https://github.com/wakairo/NewLang_Compiler/issues/2590)した。道具は Evidence の branch `claude/project-thread-90ny58` の `p2590/`。
+
+1. **失わないことは、測って守るのでなく、仕組みで守る。** mainの探し方を先に使い、断った時だけ広い探し方で最初から検査する。第19回に3回続いた「直すと別の1本を失う」が、使っていない乱数9,300本でも0になった。
+2. **遅い時は、関数ごとの時間と診断を出してから直す。** 上限の引き継ぎという推測は外れで、小さい関数の読み直しを腕の回数に数えていたのが原因だった。
+3. **main自身が同じ失敗を何度もやり直す。** 2回目の検査がそれを引き継ぐと、断る時間が2倍を超える。2回目は1回だけにして、失う物は0だった。
+4. **「値が分からない」つもりの古い試験を疑う。** 定数から値が分かる題材が4本あった。
+5. 残り：能力を混ぜた乱数の断る時間は、mainの約3倍（未達）。第18回の `S30` は、boolを読むようになって仕事が増え、上限（400万）で断る（3,900万あれば通るが10秒かかる）。
+
+## #2590 くり返しと関数の間の数の関係（第19回、2026-12-28 JST。第19回では不採用。続きは上の節）
 
 候補は Compiler の [PR 2593](https://github.com/wakairo/NewLang_Compiler/pull/2593) の `138c6f5c`（main `64ecc574` と合流済み、draft）。誤受理は全部の集合で0。初めて使う乱数74で正しい物を2本失い、先に決めた線（1本まで）に届かなかった。道具と残る例は Evidence の branch `claude/project-thread-90ny58` の `p2590/`。
 
