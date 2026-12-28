@@ -1,0 +1,66 @@
+From 4ba5c723137ae3ac74cad44a8c44c7d6ff8fa235 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Mon, 28 Dec 2026 03:18:48 +0000
+Subject: [PATCH] Find once which items of a block a use follows (#2567)
+
+Replay asked this for every earlier item, and each answer walked the block
+again. Writing the C of a chain of 500 lines took 26 s. No answer changes.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1Q5pArUogm9dbgNrP
+---
+ src/integer_guard.c | 24 +++++++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 77c8f43c..ac256d56 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -1510,6 +1510,26 @@ static bool later_item(const NLCheckedFragment *f, NLCheckedNodeId block_id,
+     return after && tail && contains(tail->span, use->span);
+ }
+ 
++/* The use follows this many items at the front of the block, as `later_item`
++ * tells for each of them. It can follow the item after them too. */
++static size_t items_before(const NLCheckedFragment *f,
++                           const NLCheckedNodeView *block,
++                           const NLCheckedNodeView *use)
++{
++    size_t before = 0;
++    NLCheckedNodeId item = block->first_item;
++    for (size_t i = 0; item && i < block->item_count; ++i) {
++        const NLCheckedNodeView *n = nl_checked_node_view(f, item);
++        if (!n || (n->next_item && n->next_item <= item))
++            return before;
++        if (contains(n->span, use->span))
++            before = i;
++        item = n->next_item;
++    }
++    const NLCheckedNodeView *tail = nl_checked_node_view(f, block->tail);
++    return tail && contains(tail->span, use->span) ? block->item_count : before;
++}
++
+ /* The other arm leaves the block, so that only this one goes on after it. */
+ static bool other_arm_ends(const NLCheckedFragment *f, NLCheckedNodeId site,
+                            size_t arm)
+@@ -1604,6 +1624,7 @@ static GuardAnswer prior_guard(const NLCheckedFragment *edge,
+             if (block->kind != NL_CHECKED_BLOCK ||
+                 !contains(block->span, use->span))
+                 continue;
++            const size_t before = items_before(edge, block, use);
+             NLCheckedNodeId item = block->first_item;
+             for (size_t i = 0; item && i < block->item_count; ++i) {
+                 const NLCheckedNodeView *n = nl_checked_node_view(edge, item);
+@@ -1613,7 +1634,8 @@ static GuardAnswer prior_guard(const NLCheckedFragment *edge,
+                 const NLCheckedNodeId init = item_input(edge, item);
+                 const NLCheckedNodeView *expression =
+                     nl_checked_node_view(edge, init);
+-                if (expression && later_item(edge, b, init, site)) {
++                if (expression &&
++                    (i < before || later_item(edge, b, init, site))) {
+                     GuardAnswer found;
+                     if (expression->kind == NL_CHECKED_IF ||
+                         expression->kind == NL_CHECKED_MATCH) {
+-- 
+2.43.0
+

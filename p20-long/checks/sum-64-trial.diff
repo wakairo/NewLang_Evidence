@@ -1,0 +1,77 @@
+diff -ru a/src/same_continuation.c s64/src/same_continuation.c
+--- a/src/same_continuation.c	2026-12-28 02:37:14.561318529 +0000
++++ s64/src/same_continuation.c	2026-12-28 03:21:53.023278332 +0000
+@@ -20,7 +20,7 @@
+ /* A member that is added to these views has to be compared below. The reading
+  * of the unit (ordinary_only, specialized, unentered) is the same in all its
+  * worlds. */
+-_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 320 &&
++_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 328 &&
+                                        sizeof(NLSemanticPlaceView) == 144 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+                                        sizeof(NLReferenceFacts) == 40 &&
+diff -ru a/src/semantic_check.c s64/src/semantic_check.c
+--- a/src/semantic_check.c	2026-12-28 03:12:25.041670874 +0000
++++ s64/src/semantic_check.c	2026-12-28 03:21:53.005416424 +0000
+@@ -1971,9 +1971,9 @@
+     NLSemanticValueView *const whole =
+         &c->values[c->places[arm->root - 1].current_value - 1];
+     if (!whole->variant) {
+-        whole->absent_variants = ~(UINT32_C(1) << (arm->variant - 1));
++        whole->absent_variants = ~(UINT64_C(1) << (arm->variant - 1));
+         whole->absent_variants &=
+-            (UINT32_C(1) << c->types[whole->type - 1].view.variant_count) - 1;
++            UINT64_MAX >> (64 - c->types[whole->type - 1].view.variant_count);
+     }
+     return false;
+ }
+@@ -11475,7 +11475,7 @@
+                               v))
+             ++i;
+         if (!value.variant && i == count)
+-            value.absent_variants |= UINT32_C(1) << (v - 1);
++            value.absent_variants |= UINT64_C(1) << (v - 1);
+         const NLTypeId type = link->variant_types[v - 1];
+         if (!type || (value.variant && value.variant != v))
+             continue;
+@@ -11578,7 +11578,7 @@
+                                  &supplied) ||
+                join_bounds(check, value.sum_payload, members, supplied, span);
+     const size_t variants = c->types[value.type - 1].view.variant_count;
+-    uint32_t absent = 0;
++    uint64_t absent = 0;
+     NLValueId bounds[NL_SEMANTIC_MAX_VARIANTS] = {0};
+     for (size_t v = 1; v <= variants; ++v) {
+         size_t edge = 0;
+@@ -11586,7 +11586,7 @@
+                absent_variant(
+                    &incoming[edge].world->values[incoming[edge].value - 1], v))
+             ++edge;
+-        absent |= (uint32_t)(edge == count) << (v - 1);
++        absent |= (uint64_t)(edge == count) << (v - 1);
+         const NLTypeId type = c->types[value.type - 1].variant_types[v - 1];
+         const bool known =
+             type && incoming_payload(incoming, count, v, members, &supplied);
+diff -ru a/include/newlang/semantic.h s64/include/newlang/semantic.h
+--- a/include/newlang/semantic.h	2026-12-28 02:37:14.517418274 +0000
++++ s64/include/newlang/semantic.h	2026-12-28 03:21:25.785684461 +0000
+@@ -141,7 +141,7 @@
+     NLOccurrenceId
+         occurrence_dependency; /* refs only, separate from provenance */
+ } NLReferenceFacts;
+-#define NL_SEMANTIC_MAX_VARIANTS 16 /* host budget, not language limit */
++#define NL_SEMANTIC_MAX_VARIANTS 64 /* host budget, not language limit */
+ /* What was proved of an integer where it was evaluated. The endpoints are in
+  * the order of its type. Zero and the all-ones pattern can lie strictly
+  * between them, so each is excluded on its own. The proof belongs to the
+@@ -188,8 +188,8 @@
+     bool scalar_known;
+     bool span_open;
+     bool span_formal; /* its length is unknown, whatever this call passed */
+-    uint8_t reserved;
+-    uint32_t absent_variants; /* see payload_bounds */
++    uint8_t reserved[5];
++    uint64_t absent_variants; /* see payload_bounds */
+     size_t scalar_value;
+     NLScalarBounds scalar_bounds;
+     /* For a sum of unknown variant: an ended package per variant that holds
