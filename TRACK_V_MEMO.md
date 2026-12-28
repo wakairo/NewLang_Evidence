@@ -2,6 +2,18 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 引き継ぎ（2026-12-28 UTC、第20回）
+
+- **第20回は済み：** 欠陥を仕込んだ変更8組の再監査を、水準1（安全だけ）をそろえて比べた。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8138379844) 、[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8138396894) 、証拠は branch `claude/project-thread-k5upkk` の `v2568/audit20/`。
+  - 6人とも全部見つけたので、検出の力の差は測れなかった。差が出たのは、保証を保つ費用と根拠。**読んで判断した事の数は減っていない。** ここが一番の宿題。
+  - 答えは公開した。同じ32本を、正解を知らない監査役に使い回さない。
+  - 「4/4を断った」は率として書かない。Pankの保証は `contracts=check` での話と必ず書く。
+  - Cの証明が「全部 ok」でも、道具の分担の間に穴がありうる。約束の強さは、何もしない実装に替えても通るかで確かめる。
+- **第21回の候補（案、未着手）：** [安全の判断のために読む量を、機械で数える](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8138415633) 。始めるのは、採用が決まってから。Cの出発点の証明が一番重いので、先に始める。
+- **第19回：** [同じ保証水準の比較](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8128275469) 、証拠は同じ branch の `v2568/same/`。Cの証明は、答え3（メモリ不足）の条件を含まない（注記済み）。
+- **第18回：** [残る壁の表](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8120969651) 、道具は同じ branch の `v2585/`。
+- 第12回から第17回の分は、このメモに書いていない。各回の issue と報告を見る。
+
 ## 引き継ぎ（2026-12-25 UTC、第11回）
 
 - **第11回：候補待ち。** z32（`inflateGetDictionary`）と z39（`bi_flush`）の[契約、数える条件、誤り17個](https://github.com/wakairo/NewLang_Compiler/issues/2496#issuecomment-8057899605) は、候補の前に固定した（Evidence `fc7dfcd1`、`v2496/cycle11/CONTRACT.md`）。
