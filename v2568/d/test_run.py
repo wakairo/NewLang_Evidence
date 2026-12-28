@@ -79,5 +79,15 @@ say(not run.main() and len(seen) == n, "もう1度流しても、終わった物
 L = run.wallet.read(x / "ledger.jsonl")
 say(abs(sum(e["usd"] for e in L.values() if e["state"] == "返事あり") - sum(q["cost"] for q in r)) < 1e-9 and {e["stage"] for e in L.values()} == {"D"}, "帳面の額と、結果の額が合う")
 say(all(b"test-key" not in p.read_bytes() for p in x.rglob("*") if p.is_file()), "鍵がファイルに無い")
+# Cの対照：1回目は正しい版、2回目は動くが答えが違う版、3回目は組み立たない版
+C = variant((HERE / "../b/cards/shelf/good/shelf.c").read_text(), 0)
+u = lambda t: [("write", {"file": "unit.c", "text": t}), ("write", {"file": "port.nl", "text": "x"}), ("check", {})]
+PLAY[:] = [u(C), u('#include "run.h"\n#include <stdint.h>\nint32_t run(const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *used) { (void)in; (void)n; (void)out; (void)cap; *used = 0; return 1; }\n'), u("int x")]
+sys.argv = ["run.py", "c", "--cards", str(x / "cards"), "--out", str(x / "out-c"), "--ledger", str(x / "ledger.jsonl")]
+say(not run.main(), "Cの3本を最後まで流せる")
+q = [json.loads((x / f"out-c/shelf.{k}.json").read_text()) for k in (1, 2, 3)]
+say([(g["grade"]["built"], g["grade"]["pass"]) for g in q] == [(True, True), (True, False), (False, False)], "Cの結果を正しく分ける")
+say(all(set(g["files"]) == {"unit.c"} for g in q), "CではPankのファイルを書けない")
+n = len(seen)
 print(f"\n{'全部よし。' if ok else 'だめな所があります。本番は流さずに、この画面を見せてください。'} 呼出し {n}回は、全部この中の偽のサーバーへ。外へは何も送っていません。")
 sys.exit(not ok)
