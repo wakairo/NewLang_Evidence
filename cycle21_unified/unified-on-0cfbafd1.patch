@@ -1,0 +1,426 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index f9f90576..115d633d 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1640,9 +1640,13 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     const NLCheckedFragment *body = nl_h_custody_observe_body(f, id);
+     /* Such a call saw the signature. Another entry has the body, and no answer
+      * stands for either. */
+-    const bool summary =
++    const NLFunctionBody *const told = nl_summary_body(c, call->function);
++    const bool cycle =
+         body && decl->summary && body->body_owner == decl->summary;
+-    const NLFunctionBody *const owner = summary ? decl->summary : decl->body;
++    const bool summary = cycle || (body && told && body->body_owner == told);
++    const NLFunctionBody *const owner = cycle     ? decl->summary
++                                        : summary ? told
++                                                  : decl->body;
+     NLSemanticTypeView pointer;
+     if ((call->answered
+              ? body || !plan->world_sealed || decl->summary
+@@ -1725,7 +1729,7 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+             return false;
+         const NLBindingEntry *formal = &c->bindings[first + i - 1];
+         if (!formal->hidden || !formal->name ||
+-            strcmp(formal->name, decl->body->parameter_names[i]) != 0 ||
++            strcmp(formal->name, owner->parameter_names[i]) != 0 ||
+             formal->view.type != decl->parameters[i])
+             return false;
+         if (nl_span_option_type(c, actual->type)) {
+@@ -1812,8 +1816,8 @@ static bool copy_call_invocation(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (!copy_call_body(plan, &entered, call, depth + 1))
+         return false;
+     plan->visible_count = entered.first_local;
+-    if (decl->summary)
+-        plan->recurses = plan->recursive[call->function - 1] = true;
++    plan->recurses |= decl->summary != NULL;
++    plan->recursive[call->function - 1] |= decl->summary || summary;
+     if (summary)
+         return true;
+     /* All invocations above are checked even though identical registered
+@@ -3086,8 +3090,12 @@ static bool copy_call_foreign(CopyCallPlan *plan, const CopyCallFrame *frame,
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLFunctionEntry *decl =
+         frame->function ? &c->functions[frame->function->id - 1] : NULL;
+-    const bool summary = decl && decl->summary && frame->function->body &&
+-                         frame->function->body->body_owner == decl->summary;
++    const NLFunctionBody *const owner =
++        decl && frame->function->body ? frame->function->body->body_owner
++                                      : NULL;
++    const bool summary =
++        owner && (owner == decl->summary ||
++                  owner == nl_summary_body(c, frame->function->id));
+     if (!plan->world_sealed || !decl || !decl->body ||
+         !(decl->body->foreign || summary) ||
+         node->function != frame->function->id || node->type != decl->result ||
+@@ -3818,8 +3826,24 @@ static bool copy_call_heap(CopyCallPlan *plan, CopyCallFrame *frame,
+            array.length_value == arg->results[0].value;
+ }
+ 
++static bool copy_call_expression_(CopyCallPlan *plan, CopyCallFrame *frame,
++                                  NLCheckedNodeId id, size_t depth);
+ static bool copy_call_expression(CopyCallPlan *plan, CopyCallFrame *frame,
+                                  NLCheckedNodeId id, size_t depth)
++{
++    const bool ok = copy_call_expression_(plan, frame, id, depth);
++    if (!ok && getenv("NL_TRACE")) {
++        const NLCheckedNodeView *n = nl_checked_node_view(frame->fragment, id);
++        NLSourceView v = {0};
++        if (n)
++            nl_source_view(frame->fragment->source, n->span, &v);
++        fprintf(stderr, "NO kind %d: %.*s\n", n ? (int)n->kind : -1,
++                (int)(v.length > 90 ? 90 : v.length), v.bytes);
++    }
++    return ok;
++}
++static bool copy_call_expression_(CopyCallPlan *plan, CopyCallFrame *frame,
++                                 NLCheckedNodeId id, size_t depth)
+ {
+     const NLCheckedFragment *f = frame->fragment;
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+diff --git a/src/c17_export_internal.h b/src/c17_export_internal.h
+index afb8cc8c..824182d4 100644
+--- a/src/c17_export_internal.h
++++ b/src/c17_export_internal.h
+@@ -122,6 +122,89 @@ static CopyCallAdmission export_cycles(CopyCallPlan *plan, NLSemanticContext *c,
+     return COPY_CALL_READY;
+ }
+ 
++/* EXPERIMENT #2596: adds one function. Its calls go by the summaries, or by the
++ * bodies where the summaries do not prove it. */
++typedef struct {
++    size_t told, opened, lost;
++} ToldCounts;
++
++static CopyCallAdmission told_enter(CopyCallPlan *plan, NLSemanticContext *c,
++                                    NLSummaries *all, ExportCall *call,
++                                    bool external, ToldCounts *counts)
++{
++    CopyCallAdmission admission = COPY_CALL_UNSUPPORTED;
++    for (size_t way = 0; way < 2; ++way) {
++        const size_t function = call->function;
++        const NLSyntaxView *const declaration = call->declaration;
++        NLCheckDiagnostic ignored = {0};
++        nl_summaries_tell(all, way == 0);
++        NLCheckStatus status = nl_sem_clone(c, &call->alone);
++        if (status == NL_CHECK_OK) {
++            call->alone->summaries = all;
++            status = export_call_check(call, call->alone, &ignored);
++        }
++        if (status == NL_CHECK_OK)
++            status = nl_sem_extend_types(c, call->alone);
++        if (status == NL_CHECK_OK) {
++            admission = plan ? copy_call_enter(
++                                   plan, call->entry,
++                                   nl_h_custody_entry_evidence(call->entry),
++                                   true, external)
++                             : COPY_CALL_READY;
++            nl_h_custody_hold(call->entry);
++            if (admission == COPY_CALL_READY) {
++                ++*(way ? &counts->opened : &counts->told);
++                return admission;
++            }
++            if (getenv("NL_STAT"))
++                fprintf(stderr, "LOST-C %s way %zu admission %d\n",
++                        c->functions[function - 1].name, way, admission);
++            return admission; /* the plan holds a part of it */
++        }
++        if (getenv("NL_STAT"))
++            fprintf(stderr, "LOST %s way %zu %s\n",
++                    c->functions[function - 1].name, way,
++                    ignored.diagnostic.code ? ignored.diagnostic.code : "-");
++        nl_checked_destroy(call->entry);
++        nl_syntax_tree_destroy(call->tree);
++        nl_parser_destroy(call->parser);
++        nl_source_destroy(call->source);
++        nl_semantic_destroy(call->alone);
++        *call =
++            (ExportCall){.function = function, .declaration = declaration};
++    }
++    ++counts->lost;
++    return admission;
++}
++
++/* Every function that a call saw only as its summary. */
++static CopyCallAdmission told_rest(CopyCallPlan *plan, NLSemanticContext *c,
++                                   NLSummaries *all, ExportCall **calls,
++                                   size_t *count, ToldCounts *counts)
++{
++    for (size_t function = 0; function < c->function_count;) {
++        bool known = !plan->recursive[function];
++        for (size_t i = 0; !known && i < plan->count; ++i)
++            known = plan->functions[i].id == function + 1;
++        if (known) {
++            ++function;
++            continue;
++        }
++        ExportCall *const more = realloc(*calls, (*count + 1) * sizeof(*more));
++        if (!more)
++            return COPY_CALL_RESOURCE;
++        *calls = more;
++        ExportCall *const call = &more[(*count)++];
++        *call = (ExportCall){.function = function + 1};
++        const CopyCallAdmission admission =
++            told_enter(plan, c, all, call, true, counts);
++        if (admission != COPY_CALL_READY)
++            return admission;
++        function = 0;
++    }
++    return COPY_CALL_READY;
++}
++
+ static bool export_emit_value_type(FILE *stream, const NLSemanticContext *c,
+                                    NLTypeId type)
+ {
+diff --git a/src/main.c b/src/main.c
+index 93706d30..84692be5 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6706,6 +6706,88 @@ done:
+     return result;
+ }
+ 
++/* EXPERIMENT #2596: the entries and the C from one check of each function, whose
++ * calls go by the summaries. Negative where the ordinary way has to decide. */
++static int told_unit(const char *path, const NLSource *source,
++                     const NLSyntaxTree *unit, NLSemanticContext *context,
++                     NLSummaries *all, const ExportLibrary *library,
++                     bool check_only, bool assume_contracts, FILE *output)
++{
++    const NLSyntaxView *const root =
++        nl_syntax_node_view(nl_syntax_tree_root(unit));
++    const size_t most = root->data.function_unit.count + 1;
++    ExportCall *const calls = calloc(most, sizeof(*calls));
++    ExportCall *rest = NULL;
++    CopyCallPlan *const plan = calloc(1, sizeof(*plan));
++    size_t count = 0, rest_count = 0;
++    ToldCounts counts = {0};
++    int result = -1;
++    const char *why = "refused";
++    if (!calls || !plan)
++        goto done;
++    plan->assume_contracts = assume_contracts;
++    plan->library = library ? library->name : NULL;
++    for (const NLSyntaxNode *n = root->data.function_unit.declarations; n;
++         n = nl_syntax_next_argument(n)) {
++        const NLSyntaxView *const d = nl_syntax_node_view(n);
++        if (d->kind != NL_SYNTAX_FUNCTION)
++            continue;
++        size_t function = 0;
++        for (size_t i = 0; i < context->function_count; ++i)
++            if (nl_array4_word(source, d->data.function.name,
++                               context->functions[i].name))
++                function = i + 1;
++        const NLFunctionEntry *const f = &context->functions[function - 1];
++        const bool main = !library && !strcmp(f->name, "main") && !f->count &&
++                          f->result == nl_semantic_unit_type(context);
++        const bool exported =
++            (library || check_only) && d->data.function.exported;
++        if (!function || !(main || exported))
++            continue;
++        ExportCall *const call = &calls[count++];
++        *call = (ExportCall){.function = function, .declaration = d};
++        if (told_enter(check_only ? NULL : plan, context, all, call, !main,
++                       &counts) != COPY_CALL_READY)
++            goto done;
++    }
++    why = "no entry";
++    if (!count && !check_only)
++        goto done;
++    why = "rest";
++    if (!check_only &&
++        (told_rest(plan, context, all, &rest, &rest_count, &counts) !=
++             COPY_CALL_READY ||
++         copy_call_complete(plan, context) != COPY_CALL_READY))
++        goto done;
++    if (check_only)
++        result = 0;
++    else if (library)
++        result = export_emit_library(library, plan, context, calls, count,
++                                     "/* told */\n") &&
++                         fflush(library->source) == 0 &&
++                         fflush(library->header) == 0 &&
++                         (!library->foreign || fflush(library->foreign) == 0)
++                     ? 0
++                     : report_error("V0-C-OUTPUT",
++                                    "failed to emit the C library", path, 1);
++    else
++        result = copy_call_emit(output, plan, plan->entry_function) &&
++                         fflush(output) == 0
++                     ? 0
++                     : report_error("V0-C-OUTPUT", "failed to emit Checked-C",
++                                    path, 1);
++done:
++    if (getenv("NL_STAT"))
++        fprintf(stderr, "TOLD %s told %zu opened %zu lost %zu\n",
++                result < 0 ? why : "done", counts.told, counts.opened,
++                counts.lost);
++    export_calls_destroy(rest, rest_count);
++    export_calls_destroy(calls, count);
++    free(plan);
++    nl_summaries_tell(all, false);
++    return result;
++}
++
+ /* One reading of the unit. The first one offers each part to the specialized
+  * routes, which take programs of selected shapes. The ordinary one offers
+  * nothing to them: a bounded recursive declaration is a product whose members
+@@ -6723,6 +6805,7 @@ typedef struct {
+     NLCheckStatus status;      /* output: why CHECK or C17 refused the unit */
+     NLUnenteredArms unentered; /* output: what to tell where it is accepted */
+     NLSummaries *summaries;    /* input: to audit, or NULL */
++    NLSummaries *told;         /* output: they proved every definition */
+ } UnitReading;
+ 
+ /* An accepted unit that does not become C. A main with another result is one of
+@@ -6815,6 +6898,8 @@ static int compile_v0_reading(const char *path, bool check_only,
+         result = render_parse_failure(source, &parse_diagnostic);
+         goto cleanup;
+     }
++    if (getenv("NL_ORD"))
++        reading->ordinary = true;
+     if (reading->ordinary)
+         nl_syntax_ordinary_links(unit);
+     for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next)
+@@ -6830,6 +6915,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+     context->specialized = &reading->specialized;
+     context->unentered = &reading->unentered;
+     context->summaries = reading->summaries;
++    context->told = getenv("NL_OLD") ? NULL : &reading->told;
+ 
+     const NLSyntaxTree *inputs[] = {unit};
+     NLFunctionUnitDiagnostic unit_diagnostic = {0};
+@@ -6874,6 +6960,13 @@ static int compile_v0_reading(const char *path, bool check_only,
+                     path, 4);
+                 goto cleanup;
+             }
++    if (reading->told && !export_name) {
++        result = told_unit(path, source, unit, context, reading->told, library,
++                           check_only, assume_contracts, output);
++        if (result >= 0)
++            goto cleanup;
++        result = 1;
++    }
+     if (library || check_only) {
+         bool exports = library != NULL;
+         for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next)
+@@ -7358,6 +7451,7 @@ static int compile_unit(const char *path, const NLSource *source,
+                     close_stage(&stages[i], NULL) && open_stage(&stages[i]);
+             if (again) {
+                 refusals[i] = (NLRefusal){0};
++                nl_summaries_destroy(readings[i].told);
+                 readings[i] = (UnitReading){
+                     .source = source, .ordinary = i == 1, .with_bodies = true};
+             }
+@@ -7394,7 +7488,8 @@ static int compile_unit(const char *path, const NLSource *source,
+             results[selected] = SUMMARY_DENIED;
+     }
+     for (size_t i = 0; i < 2; ++i)
+-        nl_summaries_destroy(readings[i].summaries);
++        nl_summaries_destroy(readings[i].summaries),
++            nl_summaries_destroy(readings[i].told);
+     return results[selected];
+ }
+ 
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 64976a9d..77ebf10d 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -18,7 +18,8 @@ typedef struct {
+ } Pairing;
+ 
+ /* A member that is added to these views has to be compared below. The reading
+- * of the unit (ordinary_only, with_bodies, specialized, unentered, summaries)
++ * of the unit (ordinary_only, with_bodies, specialized, unentered, summaries,
++ * told)
+  * is the same in all its worlds. */
+ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 328 &&
+                                        sizeof(NLSemanticPlaceView) == 144 &&
+@@ -30,7 +31,7 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 328 &&
+                                        sizeof(NLSemanticOccurrenceView) == 32 &&
+                                        sizeof(NLRawInterval) == 24 &&
+                                        sizeof(NLRawRegionEntry) == 200 &&
+-                                       sizeof(NLSemanticContext) == 232),
++                                       sizeof(NLSemanticContext) == 240),
+                "compare the new member of a semantic view");
+ 
+ static bool same_id(size_t entry, size_t a, size_t b)
+diff --git a/src/semantic.c b/src/semantic.c
+index f2c415ea..7fbcc496 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -198,7 +198,8 @@ NLCheckStatus nl_sem_clone(const NLSemanticContext *source,
+         .with_bodies = source->with_bodies,
+         .specialized = source->specialized,
+         .unentered = source->unentered,
+-        .summaries = source->summaries};
++        .summaries = source->summaries,
++        .told = source->told};
+     void *storage = NULL;
+     NLCheckStatus status = nl_lists_share(source, copy);
+     if (status == NL_CHECK_OK)
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 1606920e..32f8f6d1 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -3848,7 +3848,7 @@ static NLFunctionEntry called_function(const Check *check, size_t function_id)
+     NLFunctionBody *const told = told_body(check->context, function_id);
+     if (function.summary && check->in_function_body)
+         function.body = function.summary;
+-    else if (told)
++    else if (told && check->in_function_body)
+         function.body = told;
+     return function;
+ }
+@@ -23014,11 +23014,28 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+         }
+     }
+     check->context->summaries = NULL;
+-    nl_summaries_destroy(all);
++    bool every = ok && !*refused && check->context->told;
++    for (size_t i = 0; i < total; ++i)
++        every &= unit->checked[i];
++    if (every)
++        *check->context->told = all;
++    else
++        nl_summaries_destroy(all);
+     free(order);
+     return ok;
+ }
+ 
++void nl_summaries_tell(NLSummaries *all, bool telling)
++{
++    all->telling = telling;
++}
++
++const NLFunctionBody *nl_summary_body(const NLSemanticContext *c,
++                                      size_t function)
++{
++    return told_body(c, function);
++}
++
+ /* Checks the functions that this one calls and that were not looked at yet, the
+  * ones that they call before them. True if one of them needs the wide search.
+  */
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index bcc9b597..b96125cb 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -254,10 +254,17 @@ struct NLSemanticContext {
+     /* Borrowed, or NULL: an audit compares what each definition tells of its
+      * calls with what the check of each call finds. */
+     struct NLSummaries *summaries;
++    /* Borrowed, or NULL: gets the summaries that proved every definition. */
++    struct NLSummaries **told;
+ };
+ typedef struct NLSummaries NLSummaries;
+ NLSummaries *nl_summaries_create(bool audited);
+ void nl_summaries_destroy(NLSummaries *);
++/* Says whether a call goes by the summary of its function, if it has one. */
++void nl_summaries_tell(NLSummaries *, bool telling);
++/* The body that such a call walks, or NULL. */
++const NLFunctionBody *nl_summary_body(const NLSemanticContext *,
++                                             size_t function);
+ /* Writes one JSON object in each line: the summary of each function, each
+  * answer of the check that the summary denies, and the counts. */
+ bool nl_summaries_render(NLSummaries *, bool accepted, FILE *, size_t *wrong);
