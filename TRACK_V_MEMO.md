@@ -2,6 +2,15 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 引き継ぎ（2026-12-28 UTC、第21回）
+
+- **7（保証を利用した再監査の4条件）は済み：** [結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8162411833) 、証拠は branch `claude/project-thread-k5upkk` の `v2568/audit21/`。固定した線では「読む量を小さくしたとは言えない」（Pank 87%、C 99%、線は50%）。見逃しは全条件0で、天井に着いている。
+  - 確かめる事の数は半分ほどに減った。差が大きいのは、保証を保つ費用。
+  - 3の正常なPankの版は、測る側の正解が誤り（時間の要求）。同じ題材を使い回さない。題材はまだ伏せる。
+  - 形式検証の判定は、1本ずつ単独で流す。並べると、同じコードでも時間切れで残る。
+  - 次は、1枚を絞ってから、2,000行以上と難しい欠陥で。Terra／Solの手順と見積もりは同じ場所の `API-PLAN.md`。流すのはオーナー。
+- **弱いモデルのCの対照：** [7本中6本が動いた](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8157052665) 。Pankの側に差がある、という線に届いた。
+
 ## 引き継ぎ（2026-12-28 UTC、第20回）
 
 - **第20回は済み：** 欠陥を仕込んだ変更8組の再監査を、水準1（安全だけ）をそろえて比べた。[結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8138379844) 、[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8138396894) 、証拠は branch `claude/project-thread-k5upkk` の `v2568/audit20/`。
