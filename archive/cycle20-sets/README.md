@@ -8,6 +8,7 @@
 | `recref.py` | 再帰する関数どうしの struct の `ref`。読取り専用7種類、書込み9種類。良い例と、1か所だけ替えた悪い例。`--flat` は、同じ本体を再帰なしの4つの関数にした版 |
 | `lost/` | 第19回の候補（PR 2593）が失った6本。main `64ecc574` は全部通す |
 | `long.py` | 普通の長い関数、150〜500行。良い例48本、悪い例144本（1か所だけ誤り。始め、中ほど、終わり） |
+| `longnative.py` | `long.py` の良い例を、生成Cと解釈器の両方で動かして比べる |
 | `count-after-guards.nl` | 数えるくり返しの前に確かめが7つ並ぶだけで、mainが断る23行 |
 | `count-after-steps.nl` | 同じ形を、`long.py` の500行の例から縮めた物 |
 | `not-both-division.nl`、`not-both-index.nl`、`room.nl` | 正しいのに、mainが断る短い例（枝の結果から条件へ戻る関係） |

@@ -1,6 +1,6 @@
 """long.py: one ordinary function of 150 to 500 lines, with branches, loops and calls mixed (#2567, #2598, cycle 20). A deliberately enlarged test.
   long.py sections COMPILER                 each section alone in a short function: the set itself is right, and COMPILER takes and refuses them
-  long.py run COMPILER OUT.json [--jobs N]  verdict, seconds, memory of the long ones; bad ones have one fault, early, in the middle or late
+  long.py run COMPILER OUT.json [--jobs N] [--seeds 4,5,6]  verdict, seconds, memory of the long ones; bad ones have one fault, early, in the middle or late
   long.py --write DIR
 Topics: steps (fill in a record from a text, step by step, with early returns), vm (a loop that runs byte codes, one `if` for each code),
 kinds (a match over many kinds of event, with work in each arm), mixed (steps, then such a loop, then such a match).
@@ -256,7 +256,7 @@ def build(topic,lines,seed):
         else: ar.append(m.part(EV+[ev_unit]))
     good=join(None,st,lo,ar); places=[(n,i) for n,L in(('steps',st),('loop',lo),('arms',ar)) for i in range(len(L))]; N=len(places); out={'good':good}
     for w,a,b in(('early',0,N//3),('middle',N//3,2*N//3),('late',2*N//3,N)):
-        f=next(f for f in iter(lambda: places[m.r.randrange(a,max(b,a+1))],None) if not(f[0]=='arms' and ar[f[1]][0]=='ev_part' and any(x[0]=='ev_part' for x in ar[f[1]%KINDS:f[1]:KINDS])))      # the same test stands above it in that arm: no fault
+        f=next(f for f in iter(lambda: places[m.r.randrange(a,max(b,a+1))],None) if not(f[0]=='steps' and st[f[1]][0]=='st_field' and any(x[0]=='st_field' for x in st[:f[1]])) and not(f[0]=='arms' and ar[f[1]][0]=='ev_part' and any(x[0]=='ev_part' for x in ar[f[1]%KINDS:f[1]:KINDS])))      # the same test stands above it: no fault
         out[w]=join(None,st,lo,ar,f); out[w+' fault']=dict(steps=st,loop=lo,arms=ar)[f[0]][f[1]][0]
     return out
 def truth(t,tries=1500):
@@ -289,6 +289,8 @@ def main():
                     fine=o[0] is None and o[1]=='ok' and o[2] and o[3]!='ok'; bad+=not fine; 
                     if not fine: print(f.__name__,s,o)
         print('sections that are not as they should be:',bad); return
+    global SEEDS
+    if '--seeds' in A: SEEDS=tuple(map(int,A[A.index('--seeds')+1].split(',')))
     P=[(t,l,s,build(t,l,s)) for t in TOPICS for l in SIZES for s in SEEDS]
     if A[0]=='--write':
         d=pathlib.Path(A[1]); d.mkdir(parents=True,exist_ok=True)
