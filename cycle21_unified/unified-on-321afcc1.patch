@@ -1,5 +1,5 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index f3a74390..8b4e9ea2 100644
+index f3a74390..529348ee 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
 @@ -23,6 +23,9 @@ option(NEWLANG_REUSE_ANSWERS "OFF checks the body of a function again for every
@@ -7,7 +7,7 @@ index f3a74390..8b4e9ea2 100644
      "never, needed or always: when a definition is checked again with the bodies that it calls (#2596)")
  set_property(CACHE NEWLANG_SUMMARY_RETURN PROPERTY STRINGS never needed always)
 +set(NEWLANG_SUMMARY_ENTRIES "needed" CACHE STRING
-+    "never, needed or always: when the entries and the C go by the summaries (#2596)")
++    "never, needed or always: when the entries and the C go by the summaries first (#2596)")
 +set_property(CACHE NEWLANG_SUMMARY_ENTRIES PROPERTY STRINGS never needed always)
  set(NEWLANG_SANITIZER "none" CACHE STRING "none, address, or undefined")
  set_property(CACHE NEWLANG_SANITIZER PROPERTY STRINGS none address undefined)
@@ -24,7 +24,15 @@ index f3a74390..8b4e9ea2 100644
  if(NOT NEWLANG_SANITIZER STREQUAL "none")
      if(NOT NEWLANG_SANITIZER MATCHES "^(address|undefined)$")
          message(FATAL_ERROR "Unsupported NEWLANG_SANITIZER=${NEWLANG_SANITIZER}")
-@@ -2745,6 +2753,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+@@ -2742,9 +2750,17 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     add_test(NAME p2596_audit.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/audit.py"
+         "$<TARGET_FILE:newlangc>")
++    if(NEWLANG_SANITIZER STREQUAL "none")
++        add_test(NAME p2596_audit_inputs.integration
++            COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/audit_inputs.py"
++            "$<TARGET_FILE:newlangc>" 10000)
++    endif()
      add_test(NAME p2596_told.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/told.py"
          "$<TARGET_FILE:newlangc>")
@@ -34,6 +42,43 @@ index f3a74390..8b4e9ea2 100644
      add_test(NAME p2567_branches.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2567/branches.py"
          "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}")
+@@ -3270,6 +3286,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+         PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2524_checked_calls.integration PROPERTIES TIMEOUT 180)
+     set_tests_properties(p2506_field_reads.integration PROPERTIES TIMEOUT 180)
++    if(NEWLANG_SANITIZER STREQUAL "none")
++        set_tests_properties(p2596_audit_inputs.integration PROPERTIES PROCESSORS 2)
++    endif()
+     foreach(part RANGE 5)
+         set_tests_properties(p2506_loop_relations_${part}.integration PROPERTIES TIMEOUT 180)
+     endforeach()
+diff --git a/ci/minimum/candidate.tsv b/ci/minimum/candidate.tsv
+index ba99bf9e..7ba56794 100644
+--- a/ci/minimum/candidate.tsv
++++ b/ci/minimum/candidate.tsv
+@@ -67,6 +67,7 @@ GCC	p2437_loop_places.integration	carry:state=place,outcome=invalid carry:state=
+ GCC	p2476_specialized_programs.integration	handoff:recipient=release,names=original handoff:recipient=release,names=renamed handoff:recipient=retain,names=original handoff:recipient=retain,names=renamed	both recipient decisions remain valid after renaming
+ GCC	p2533_owner_sums_places.integration	custody:phase=adopt,outcome=invalid custody:phase=adopt,outcome=valid custody:phase=discharge,outcome=invalid custody:phase=discharge,outcome=valid custody:phase=extract,outcome=invalid custody:phase=extract,outcome=valid	reject duplicate use, invalid recovery and missing release
+ GCC	p2567_values.integration	displaced:field=first,call=first displaced:field=first,call=second displaced:field=second,call=first displaced:field=second,call=second head:0f3e847abcce898b8adccccba5591fcad358e141 head:98d85428927fbf800b2db94ed5b74a3486598e27 head:ca746cda3b203de573dfd945e6d57eb39068e408	historical failure / observe replaced field and sibling across two calls for either field order
++GCC	p2596_audit_inputs.integration	cli:summaries	all tracked .nl inputs: each summary against the body, at each call
+ GCC	p514_composition_native.integration	head:42aefeed502a5b9e7d80ffea0a8e8abd7f80aa48	historical failure
+ GCC	p534_array_native.integration	head:0d8485459181663e03bb14da46009ec50ff56457	historical failure
+ GCC	p5_parser.unit	head:122f265a850cf883894675358c8f54670b0faa28	historical failure
+diff --git a/ci/minimum/matrix.py b/ci/minimum/matrix.py
+index e5c90233..41c3044b 100644
+--- a/ci/minimum/matrix.py
++++ b/ci/minimum/matrix.py
+@@ -133,6 +133,10 @@ def plan():
+         add("example-suite/corpus", "all tracked .nl inputs: exit and first diagnostic only",
+             {"cli:tracked-inputs"}, config)
+ 
++    # Nothing else would notice a summary that promises too much: a call does not open the body (#2596).
++    add("p2596_audit_inputs.integration", "all tracked .nl inputs: each summary against the body, at each call",
++        {"cli:summaries"})
++
+     for name, reason in CASES.items():
+         add("example-suite/" + name, reason, {"training:" + name})
+ 
 diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
 index f9f90576..30ea8dc7 100644
 --- a/src/c17_copy_call_internal.h
@@ -102,7 +147,7 @@ index f9f90576..30ea8dc7 100644
          !(decl->body->foreign || summary) ||
          node->function != frame->function->id || node->type != decl->result ||
 diff --git a/src/c17_export_internal.h b/src/c17_export_internal.h
-index afb8cc8c..a46ffd95 100644
+index afb8cc8c..8b069c90 100644
 --- a/src/c17_export_internal.h
 +++ b/src/c17_export_internal.h
 @@ -27,16 +27,20 @@ typedef struct {
@@ -145,8 +190,8 @@ index afb8cc8c..a46ffd95 100644
 - */
 -static CopyCallAdmission export_cycles(CopyCallPlan *plan, NLSemanticContext *c,
 -                                       ExportCall **calls, size_t *count)
-+/* When the entries go by the summaries (NEWLANG_SUMMARY_ENTRIES). The first and
-+ * the last one are to compare with: the answer is the same. */
++/* When the entries go by the summaries first (NEWLANG_SUMMARY_ENTRIES). The
++ * first and the last one are to compare with: the answer is the same. */
 +enum {
 +    ENTRIES_NEVER,
 +    ENTRIES_NEEDED, /* where the ordinary way looks at much more than once */
@@ -182,10 +227,11 @@ index afb8cc8c..a46ffd95 100644
 +    return *known = met;
 +}
 +
-+/* Whether the bodies of what the calls enter are worth more than one look. */
++/* Whether the bodies of what the calls enter are worth more than one look. If
++ * not, the summaries can decide later. */
 +static CopyCallAdmission export_walks_again(const NLSemanticContext *c,
 +                                            const ExportCall *calls,
-+                                            size_t count)
++                                            size_t count, bool *later)
 +{
 +    size_t *const walks = calloc(c->function_count + 1, sizeof(*walks));
 +    size_t met = 0, once = 0;
@@ -197,10 +243,9 @@ index afb8cc8c..a46ffd95 100644
 +    }
 +    free(walks);
 +    const bool much = met > once && met - once > WALKS_AGAIN;
-+    return NL_SUMMARY_ENTRIES == ENTRIES_ALWAYS ||
-+                   (NL_SUMMARY_ENTRIES == ENTRIES_NEEDED && much)
-+               ? COPY_CALL_READY
-+               : COPY_CALL_UNSUPPORTED;
++    *later = NL_SUMMARY_ENTRIES == ENTRIES_NEVER ||
++             (NL_SUMMARY_ENTRIES == ENTRIES_NEEDED && !much);
++    return *later ? COPY_CALL_UNSUPPORTED : COPY_CALL_READY;
 +}
 +
 +/* Checks a call of the function in a context of its own, and plans the
@@ -290,7 +335,7 @@ index f061de26..84d6e465 100644
  
  enum {
 diff --git a/src/main.c b/src/main.c
-index 93706d30..ca71ee9f 100644
+index 93706d30..cec6d42e 100644
 --- a/src/main.c
 +++ b/src/main.c
 @@ -6581,6 +6581,36 @@ static int report_export_failure(const NLSource *source,
@@ -351,7 +396,7 @@ index 93706d30..ca71ee9f 100644
      if (bodies == COPY_CALL_RESOURCE) {
          result = report_error("V0-C-RESOURCE",
                                "cannot plan the recursive functions", path, 1);
-@@ -6677,35 +6708,89 @@ static int compile_exports(const char *path, const NLSource *source,
+@@ -6677,35 +6708,94 @@ static int compile_exports(const char *path, const NLSource *source,
                                "a type of the unit has no C17 carrier", path, 4);
          goto done;
      }
@@ -401,11 +446,16 @@ index 93706d30..ca71ee9f 100644
 +/* Checks the entries and plans the C where the summaries proved every
 + * definition: main, and what C calls. Each function is looked at once, and its
 + * calls go by the summaries. Negative where that does not do. Then the ordinary
-+ * way, which opens the body of every call, decides from the start. */
++ * way, which opens the body of every call, decides from the start.
++ *
++ * Where the summaries save nothing, the ordinary way comes first: *later
++ * becomes true, and the call after its refusal has it true. Which of the
++ * two comes first changes no verdict: the size of a unit does not matter. */
 +static int compile_told(const char *path, const NLSource *source,
 +                        const NLSyntaxTree *unit, NLSemanticContext *context,
 +                        NLSummaries *told, const ExportLibrary *library,
-+                        bool check_only, bool assume_contracts, FILE *output)
++                        bool check_only, bool assume_contracts, FILE *output,
++                        bool *later)
 +{
 +    const NLSyntaxView *const root =
 +        nl_syntax_node_view(nl_syntax_tree_root(unit));
@@ -433,8 +483,8 @@ index 93706d30..ca71ee9f 100644
 +    /* The ordinary way says what a unit without an entry lacks. */
 +    if (admission == COPY_CALL_READY && !count)
 +        admission = COPY_CALL_UNSUPPORTED;
-+    if (admission == COPY_CALL_READY)
-+        admission = export_walks_again(context, calls, count);
++    if (admission == COPY_CALL_READY && !*later)
++        admission = export_walks_again(context, calls, count, later);
 +    for (size_t i = 0; i < count && admission == COPY_CALL_READY; ++i)
 +        admission = export_enter(check_only ? NULL : &plan, context, told,
 +                                 &calls[i], called_from_c(&calls[i]));
@@ -464,15 +514,16 @@ index 93706d30..ca71ee9f 100644
  /* One reading of the unit. The first one offers each part to the specialized
   * routes, which take programs of selected shapes. The ordinary one offers
   * nothing to them: a bounded recursive declaration is a product whose members
-@@ -6723,6 +6808,7 @@ typedef struct {
+@@ -6723,6 +6813,8 @@ typedef struct {
      NLCheckStatus status;      /* output: why CHECK or C17 refused the unit */
      NLUnenteredArms unentered; /* output: what to tell where it is accepted */
      NLSummaries *summaries;    /* input: to audit, or NULL */
 +    NLSummaries *told; /* they proved every definition; owned, or NULL */
++    bool later;        /* output: they can decide if the ordinary way refuses */
  } UnitReading;
  
  /* An accepted unit that does not become C. A main with another result is one of
-@@ -6830,6 +6916,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6830,6 +6922,7 @@ static int compile_v0_reading(const char *path, bool check_only,
      context->specialized = &reading->specialized;
      context->unentered = &reading->unentered;
      context->summaries = reading->summaries;
@@ -480,14 +531,15 @@ index 93706d30..ca71ee9f 100644
  
      const NLSyntaxTree *inputs[] = {unit};
      NLFunctionUnitDiagnostic unit_diagnostic = {0};
-@@ -6874,6 +6961,14 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6874,6 +6967,15 @@ static int compile_v0_reading(const char *path, bool check_only,
                      path, 4);
                  goto cleanup;
              }
 +    if (reading->told && !export_name &&
 +        (library || !assume_contracts || !unit_asserts(unit))) {
-+        result = compile_told(path, source, unit, context, reading->told,
-+                              library, check_only, assume_contracts, output);
++        result =
++            compile_told(path, source, unit, context, reading->told, library,
++                         check_only, assume_contracts, output, &reading->later);
 +        if (result >= 0)
 +            goto cleanup;
 +        result = 1;
@@ -495,7 +547,7 @@ index 93706d30..ca71ee9f 100644
      if (library || check_only) {
          bool exports = library != NULL;
          for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next)
-@@ -6999,7 +7094,7 @@ static int compile_v0_reading(const char *path, bool check_only,
+@@ -6999,7 +7101,7 @@ static int compile_v0_reading(const char *path, bool check_only,
          if (admission == COPY_CALL_READY) {
              nl_h_custody_hold(entry);
              admission =
@@ -504,7 +556,22 @@ index 93706d30..ca71ee9f 100644
              nl_h_custody_release(entry);
          }
          if (admission == COPY_CALL_READY)
-@@ -7358,6 +7453,7 @@ static int compile_unit(const char *path, const NLSource *source,
+@@ -7271,6 +7373,14 @@ cleanup:
+     export_calls_destroy(cycles, cycle_count);
+     free(export_call);
+     nl_checked_destroy(entry);
++    if (reading->later && result > 1 &&
++        reading->status != NL_CHECK_OUT_OF_MEMORY) {
++        const int told =
++            compile_told(path, source, unit, context, reading->told, library,
++                         check_only, assume_contracts, output, &reading->later);
++        if (told >= 0)
++            result = told;
++    }
+     nl_syntax_tree_destroy(entry_tree);
+     nl_parser_destroy(entry_parser);
+     nl_source_destroy(entry_source);
+@@ -7358,6 +7468,7 @@ static int compile_unit(const char *path, const NLSource *source,
                      close_stage(&stages[i], NULL) && open_stage(&stages[i]);
              if (again) {
                  refusals[i] = (NLRefusal){0};
@@ -512,7 +579,7 @@ index 93706d30..ca71ee9f 100644
                  readings[i] = (UnitReading){
                      .source = source, .ordinary = i == 1, .with_bodies = true};
              }
-@@ -7393,8 +7489,10 @@ static int compile_unit(const char *path, const NLSource *source,
+@@ -7393,8 +7504,10 @@ static int compile_unit(const char *path, const NLSource *source,
          else if (wrong)
              results[selected] = SUMMARY_DENIED;
      }
@@ -662,19 +729,58 @@ index bcc9b597..70cd7188 100644
  /* Writes one JSON object in each line: the summary of each function, each
   * answer of the check that the summary denies, and the counts. */
  bool nl_summaries_render(NLSummaries *, bool accepted, FILE *, size_t *wrong);
+diff --git a/tests/p2596/audit_inputs.py b/tests/p2596/audit_inputs.py
+new file mode 100644
+index 00000000..0e84499b
+--- /dev/null
++++ b/tests/p2596/audit_inputs.py
+@@ -0,0 +1,33 @@
++"""Each input of the tests, with its summaries next to the check of the bodies (#2596).
++
++usage: audit_inputs.py NEWLANGC CALLS
++
++Where the summaries prove every definition, nothing looks at the body for a call any more, so a wrong summary would
++accept a wrong program. Here both look at each call, and a summary may not promise more than the body gives. At least
++CALLS calls have to be compared, so that the test cannot become empty."""
++import json
++import subprocess
++import sys
++from concurrent.futures import ThreadPoolExecutor
++from pathlib import Path
++
++newlangc, least = sys.argv[1], int(sys.argv[2])
++TESTS = Path(__file__).resolve().parents[1]
++ACCEPTED, REFUSED, NO_C = 0, 3, 4
++
++
++def audit(source):
++    """The number of compared calls, and what is wrong."""
++    ran = subprocess.run([newlangc, "--audit-summaries", source], capture_output=True, text=True, errors="replace")
++    total = json.loads(ran.stdout.splitlines()[-1]) if ran.stdout else {"compared": 0, "wrong": {}, "denied": {}}
++    right = ran.returncode in (ACCEPTED, REFUSED, NO_C) and not total["wrong"] and not total["denied"]
++    return total["compared"], None if right else f"{source}: exit {ran.returncode}\n{ran.stdout}{ran.stderr}"
++
++
++inputs = sorted(TESTS.rglob("*.nl"))
++with ThreadPoolExecutor(2) as workers:
++    results = list(workers.map(audit, inputs))
++compared = sum(calls for calls, _ in results)
++wrong = [told for _, told in results if told]
++print("\n".join(wrong), f"{len(inputs)} inputs, {compared} calls compared")
++sys.exit(bool(wrong) or compared < least)
 diff --git a/tests/p2596/entries.py b/tests/p2596/entries.py
 new file mode 100644
-index 00000000..7ed28a16
+index 00000000..3115a301
 --- /dev/null
 +++ b/tests/p2596/entries.py
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,120 @@
 +"""The entries of a program, and its C, from one look at each function (#2596).
 +
 +usage: entries.py NEWLANGC CC
 +
 +Where the summaries prove every definition, a call does not open the body that it enters. So the number of the calls does
 +not multiply the size of what they call. The C computes what the source says, whether a function needed the bodies of its
-+callees or not."""
++callees or not. A small program first goes the way with the bodies. It is accepted where a large one is."""
 +import os
 +import subprocess
 +import sys
@@ -703,7 +809,7 @@ index 00000000..7ed28a16
 +    return y
 +
 +
-+# `sure` needs that `both` gives 1 or 2 back at each way, and `half` that it is not zero. A summary tells the range.
++# `half` needs that `both` does not give zero back. A summary tells the range.
 +# `twin` needs more: the two results together. So it is checked with the bodies, and the others are not.
 +MIXED = """struct Pair { a: u8, b: u8 }
 +fn both(c: bool) -> u8 { if (c) { u8(1) } else { u8(2) } }
@@ -725,10 +831,25 @@ index 00000000..7ed28a16
 +    return "fn main() -> unit { " + "".join(f"let a{v} = {function}(u8({v})); assert(a{v} == u8({wanted(v)})); " for v in values) + "unit }\n"
 +
 +
++# For any `n` below 8 the count is below 8, and so its half is at most 3. With a known `n` of 6 the check of the body does
++# not find that.
++COUNTED = """fn rest(n: usize, k: bool) -> u8 { if (n < usize(8)) { if (k) {
++    let c = loop (i = usize(0)) { if (i < n) { continue(i + usize(1)); } else { break i; } }; u8(usize(3) - c / usize(2))
++} else { u8(0) } } else { u8(4) } }
++export(c) fn go(n: u8) -> u8 { rest(usize(n), true) }
++"""
++
++
++def counted(n):
++    return 3 - n // 2 if n < 8 else 4
++
++
 +VALUES = range(0, 256, 5)
 +PROGRAMS = {
 +    "many calls": (PICK + "export(c) fn go(r0: u8) -> u8 { " + RUN + f"r{CALLS} }}\n", run),
 +    "bodies and summaries": (MIXED + "export(c) fn go(n: u8) -> u8 { " + USE + " }\n", mixed),
++    "large": (COUNTED, counted),
++    "small": (COUNTED, counted, (6,)),
 +}
 +
 +
@@ -747,11 +868,11 @@ index 00000000..7ed28a16
 +    return built if built[0] else tool(folder / "it")
 +
 +
-+def faults(name, source, wanted):
++def faults(name, source, wanted, values=VALUES):
 +    with tempfile.TemporaryDirectory() as path:
 +        folder = Path(path)
 +        given = folder / "given.nl"
-+        given.write_text(source + asserts("go", wanted, VALUES))
++        given.write_text(source + asserts("go", wanted, values))
 +        table = ", ".join(str(wanted(v)) for v in range(256))
 +        (folder / "use.c").write_text(
 +            '#include "lib.h"\nint main(void)\n{\n'
@@ -770,6 +891,6 @@ index 00000000..7ed28a16
 +                    yield f"{name}, {what}: its C ends with {code}\n{told}"
 +
 +
-+found = [fault for name, (source, wanted) in PROGRAMS.items() for fault in faults(name, source, wanted)]
++found = [fault for name, given in PROGRAMS.items() for fault in faults(name, *given)]
 +print("\n".join(found) or f"{len(PROGRAMS)} programs, each checked, as a program and as a library")
 +sys.exit(bool(found))
