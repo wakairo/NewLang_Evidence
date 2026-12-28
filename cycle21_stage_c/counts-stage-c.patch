@@ -1,0 +1,112 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index c915bb03..888601c0 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1,3 +1,20 @@
++#include <stdio.h>
++/* Only to count (#2615): one line at the end of the program. */
++static struct {
++    size_t told, reused, opened, checks, definitions, plain, summaries,
++        discarded, specialized, limit, premise, proof, other, wide;
++} K;
++__attribute__((destructor)) static void counts_tell(void)
++{
++    fprintf(stderr,
++            "COUNTS calls_told=%zu calls_reused=%zu bodies_opened=%zu "
++            "definition_checks=%zu definitions=%zu without_summaries=%zu "
++            "by_summaries=%zu back_limit=%zu back_premise=%zu back_proof=%zu "
++            "back_other=%zu discarded=%zu specialized=%zu wide=%zu\n",
++            K.told, K.reused, K.opened, K.checks, K.definitions, K.plain,
++            K.summaries, K.limit, K.premise, K.proof, K.other, K.discarded,
++            K.specialized, K.wide);
++}
+ #include "address_data_internal.h"
+ #include "allocated_node_internal.h"
+ #include "array4_source_internal.h"
+@@ -10304,6 +10321,7 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     if (found && !again) {
+         answer_free(key);
+         ++answers->used;
++        ++K.reused;
+         answers->spared += found->work;
+         view(caller, call_id)->answered = true;
+         call_effects_again(caller, function, arguments, &found->effects);
+@@ -10377,7 +10395,8 @@ static bool call_body(Check *check, NLCheckedNodeId call,
+ {
+     const NLSemanticContext *const c = check->context;
+     if (function->body &&
+-        function->body == told_body(c, view(check, call)->function))
++        function->body == told_body(c, view(check, call)->function) &&
++        ++K.told)
+         return walk_body(check, call, function, arguments, expected_parameter,
+                          false);
+     if (!c->summaries || c->summaries->collecting)
+@@ -10395,6 +10414,9 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+                       const NLCheckedNodeId *arguments,
+                       NLTypeId expected_parameter, bool without_numbers)
+ {
++    if (function->body ==
++        caller->context->functions[view(caller, call_id)->function - 1].body)
++        ++K.opened;
+     if (caller->branch_budget == NULL)
+         caller->branch_budget = &caller->branch_steps;
+     if (caller->body_budget == NULL)
+@@ -21920,6 +21942,7 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                                   bool owner_selector, size_t arm,
+                                   const CyclePart *parts)
+ {
++    ++K.checks;
+     NLFunctionEntry *entry = &registration->context->functions[function_id - 1];
+     if (nl_five_tail_writer_signature(registration->context, entry->parameters,
+                                       entry->count, entry->result))
+@@ -22568,6 +22591,7 @@ static bool check_definition(Check *registration, DefinitionUnit *unit,
+     registration->proofs = before.proofs;
+     if (passed) {
+         registration->context->functions[function_id - 1].wide = true;
++        ++K.wide;
+     } else if (registration->status != NL_CHECK_OUT_OF_MEMORY) {
+         *registration = refused;
+         if (known)
+@@ -22907,8 +22931,10 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+                                 const FunctionDeclaration **refused)
+ {
+     *refused = NULL;
+-    if (may_specialize(check->context))
++    if (may_specialize(check->context)) {
++        ++K.specialized;
+         return true;
++    }
+     const FunctionDeclaration *const declarations = unit->declarations;
+     const size_t total = unit->total;
+     NLSummaries *const all = nl_summaries_create(false);
+@@ -22934,6 +22960,22 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+                              calls == CALLS_SUMMARIES;
+         bool passes = try_definition(check, d->function, telling, telling,
+                                      !always, &trial);
++        ++K.definitions;
++        if (!telling) {
++            ++K.plain;
++        } else if (passes) {
++            ++K.summaries;
++        } else {
++            const char *const code = trial.diagnostic.diagnostic.code;
++            if (trial.proofs.used >= trial.proofs.limit)
++                ++K.limit;
++            else if (code && !strncmp(code, "SUMMARY-", 8))
++                ++K.premise;
++            else if (trial.status == NL_CHECK_ANALYSIS_PRECISION_LIMIT)
++                ++K.proof;
++            else
++                ++K.other;
++        }
+         const bool stopped = trial.status == NL_CHECK_OUT_OF_MEMORY;
+         if (!stopped && (always || (NL_SUMMARY_RETURN == RETURN_NEEDED &&
+                                     telling && !passes)))
+@@ -22950,6 +22992,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+         wide |= trial.status == NL_CHECK_ANALYSIS_PRECISION_LIMIT;
+         if (all->specialized ||
+             (wide && !passes && NL_SUMMARY_RETURN != RETURN_NEVER)) {
++            ++K.discarded;
+             memset(unit->checked, 0, total * sizeof(*unit->checked));
+             forget_wide(check->context);
+             if (arms)
