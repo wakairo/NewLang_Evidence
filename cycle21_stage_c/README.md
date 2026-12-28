@@ -38,3 +38,9 @@
 
 - `without-the-fix.patch`：`judged.nl` を「メモリ不足」で断る。
 - `with-the-fix.patch`：通り、注意は出ない。
+- `counts-fb131b48.patch`：第21回の最後の候補 `fb131b48` に当てる。前と同じ名前の数は、同じ意味。足した数：
+  - `by_summaries_wide`：`by_summaries` のうち、要約のまま広い探し方で決まった定義。
+  - `entries_by_summaries`、`entries_by_summaries_after`：入口を要約で済ませた数。最初から要約の道で通った物と、本体の道が断った後に通った物。
+  - `back_*` は、要約の普通の探し方が断った理由。広い探し方で決まった定義は入らない。`definitions` は、`without_summaries`、`by_summaries`、`back_*` の合計と同じ。
+  - 10,981本の検査で、当てる前と後の終了コード、出力、診断が全部同じ。
+- 段Cだけの数は、`counts-stage-c.patch` を、段Cがmainに入った版 `456acfdc` に当てて測る。`fb131b48` を `NEWLANG_SUMMARY_ENTRIES=never` で組んでも、段Cの数にはならない。広い探し方（PR 2623）と、断る判断を先に進める変更（PR 2619）が入っているため。
