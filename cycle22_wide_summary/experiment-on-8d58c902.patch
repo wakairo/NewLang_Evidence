@@ -1,0 +1,79 @@
+diff --git a/src/main.c b/src/main.c
+index 5c217e81..96f97171 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6791,6 +6791,7 @@ static int compile_told(const char *path, const NLSource *source,
+                      ? 0
+                      : report_error("V0-C-OUTPUT", "failed to emit Checked-C",
+                                     path, 1);
++    fprintf(stderr, "ST told result=%d count=%zu admission=%d later=%d\n", result, count, admission, *later);
+     export_calls_destroy(rest, rest_count);
+     export_calls_destroy(calls, count);
+     return result;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index febe23c5..beac0d36 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1,3 +1,5 @@
++#include <stdio.h>
++#include <time.h>
+ #include "address_data_internal.h"
+ #include "allocated_node_internal.h"
+ #include "array4_source_internal.h"
+@@ -22955,7 +22957,10 @@ static bool try_definition(Check *check, size_t function, bool telling,
+     trial->answers = &answers;
+     all->telling = telling;
+     if (bodies_follow(check->context))
+-        trial->proofs.limit = trial->proofs.used + TOLD_WORK;
++        {
++        const char *const w = getenv("TW");
++        trial->proofs.limit = trial->proofs.used + (w ? (size_t)atol(w) : TOLD_WORK);
++    }
+     const bool passes = plain ? check_definition_searching(trial, function)
+                               : check_definition(trial, NULL, function);
+     all->telling = false;
+@@ -23005,8 +23010,10 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+                                 const FunctionDeclaration **refused)
+ {
+     *refused = NULL;
+-    if (may_specialize(check->context))
++    if (may_specialize(check->context)) {
++        fprintf(stderr, "ST specialize\n");
+         return true;
++    }
+     const FunctionDeclaration *const declarations = unit->declarations;
+     const size_t total = unit->total;
+     NLSummaries *const all = nl_summaries_create(false);
+@@ -23030,8 +23037,16 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+         const bool always = NL_SUMMARY_RETURN == RETURN_ALWAYS,
+                    telling = NL_SUMMARY_RETURN != RETURN_NEEDED ||
+                              calls == CALLS_SUMMARIES;
++        clock_t t0 = clock();
+         bool passes = try_definition(check, d->function, telling, telling,
+                                      !always, &trial);
++        fprintf(stderr, "ST-work %zu at %u\n", (size_t)(trial.proofs.used), (unsigned)trial.diagnostic.span.start_byte);
++        fprintf(stderr, "ST %s telling=%d passes=%d wide=%d status=%d code=%s %.2fs\n", d->name, telling, passes, check->context->functions[d->function - 1].wide, trial.status, trial.diagnostic.diagnostic.code ? trial.diagnostic.diagnostic.code : "-", (double)(clock() - t0) / CLOCKS_PER_SEC);
++        t0 = clock();
++        if (getenv("TWIDE") && telling && !passes && trial.status == NL_CHECK_ANALYSIS_PRECISION_LIMIT) {
++            passes = try_definition(check, d->function, true, false, true, &trial);
++            fprintf(stderr, "ST   told, wide passes=%d wide=%d status=%d code=%s work %zu %.2fs\n", passes, check->context->functions[d->function - 1].wide, trial.status, trial.diagnostic.diagnostic.code ? trial.diagnostic.diagnostic.code : "-", (size_t)(trial.proofs.used - check->proofs.used), (double)(clock() - t0) / CLOCKS_PER_SEC);
++        }
+         const bool stopped = trial.status == NL_CHECK_OUT_OF_MEMORY;
+         if (!stopped && (always || (NL_SUMMARY_RETURN == RETURN_NEEDED &&
+                                     telling && !passes))) {
+@@ -23040,6 +23055,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+             FunctionSummary *const s = summary_of(all, d->function);
+             if (s)
+                 s->by_bodies = true;
++            fprintf(stderr, "ST   bodies passes=%d wide=%d status=%d code=%s %.2fs\n", passes, check->context->functions[d->function - 1].wide, trial.status, trial.diagnostic.diagnostic.code ? trial.diagnostic.diagnostic.code : "-", (double)(clock() - t0) / CLOCKS_PER_SEC);
+         }
+         ok = !all->failed && !all->log.failed && !stopped &&
+              trial.status != NL_CHECK_OUT_OF_MEMORY;
+@@ -23071,6 +23087,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+     bool every = ok && !*refused && check->context->told;
+     for (size_t i = 0; every && i < total; ++i)
+         every = unit->checked[i];
++    fprintf(stderr, "ST every=%d ok=%d refused=%s specialized=%d\n", every, ok, *refused ? (*refused)->name : "-", all && all->specialized);
+     if (every)
+         *check->context->told = all;
+     else
