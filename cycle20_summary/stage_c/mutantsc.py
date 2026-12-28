@@ -21,7 +21,7 @@ m={
 '結果の引数を1つ取り違える':sub("            r.same = i + 1;","            r.same = (i + 1) % count + 1;",H),
 '結果の範囲を1つ狭める':sub("        r.ranged = r.range.lower != all.lower","        if (r.range.lower < r.range.upper) ++r.range.lower;\n        r.ranged = r.range.lower != all.lower",H),
 '直和の枝を1つ落とす':sub("        r.absent = v.variant ? 0 : v.absent_variants;","        r.absent = v.variant ? 0 : v.absent_variants | 1;",H),
-'途中の return を出口に数えない':sub("    summary_exit(check, expression_id);\n",""),
+'途中の return を出口に数えない':sub("    summary_exit(check, expression_id, false);\n",""),
 '出口の一つで成り立てば残す（引数以下）':sub("    r.at_most &= o->at_most;","    r.at_most |= o->at_most;",H),
 '来ない直和の枝かを確かめずに残す':sub("            if (!part_absent(to, &r.path))\n","            if (o)\n",H),
 # 段C
@@ -35,11 +35,13 @@ m={
 '以下と以上を取り違える':sub('body_order(&out, "<=", r->at_most, &known);','body_order(&out, ">=", r->at_most, &known);',T)+[(T,'body_order(&out, ">=", r->at_least, &known);','body_order(&out, "<=", r->at_least, &known);')],
 '戻った後に、試しの要約を残す':sub("""        if (s)
             summary_forget(s);""","""        (void)s;"""),
-'戻る時に、呼び先の要約を使い続ける':sub("            passes = try_definition(check, d->function, false, true, &trial);","            passes = try_definition(check, d->function, true, true, &trial) || try_definition(check, d->function, false, true, &trial);"),
-'上限で止まった試しを、通ったとする':sub("    const bool passes = check_definition(trial, function);","    const bool passes = check_definition(trial, function) || trial->status == NL_CHECK_RESOURCE_LIMIT;"),
-'証明の不足を、通ったとする':sub("    const bool passes = check_definition(trial, function);","    const bool passes = check_definition(trial, function) || (telling && trial->status == NL_CHECK_ANALYSIS_PRECISION_LIMIT);"),
+'戻る時に、呼び先の要約を使い続ける':sub("            passes = try_definition(check, d->function, false, !always, true,\n                                    &trial);","            passes = try_definition(check, d->function, true, true, &trial) || try_definition(check, d->function, false, true, &trial);"),
+'上限で止まった試しを、通ったとする':sub("    const bool passes = plain ? check_definition_searching(trial, function)\n                              : check_definition(trial, NULL, function);","    const bool passes = (telling ? check_definition_searching(trial, function) : check_definition(trial, NULL, function)) || trial->status == NL_CHECK_RESOURCE_LIMIT;"),
+'証明の不足を、通ったとする':sub("    const bool passes = plain ? check_definition_searching(trial, function)\n                              : check_definition(trial, NULL, function);","    const bool passes = (telling ? check_definition_searching(trial, function) : check_definition(trial, NULL, function)) || (telling && trial->status == NL_CHECK_ANALYSIS_PRECISION_LIMIT);"),
 'ptr を作ったことに印を付けない':sub('        note_unnamed_effect(check);\n',''),
-'断った定義を、通ったと書く':sub("        } else {\n            *refused = d;","        } else {\n            passed[d - declarations] = true;\n            *refused = d;"),
+'断った定義を、通ったと書く':sub("        } else {\n            *refused = d;","        } else {\n            unit->checked[d - declarations] = true;\n            *refused = d;"),
+'断った結果を、呼び先のある定義でも使い回す':sub("            unit->early_alone = calls == CALLS_NONE;","            unit->early_alone = true;"),
+'断った普通の検査を、最初でない定義でも使い回す':sub("    if (early && first) {","    if (early) {"),
 }
 if len(sys.argv)>1: m=dict(list(m.items())[int(sys.argv[1]):int(sys.argv[1])+1])
 off=int(sys.argv[1]) if len(sys.argv)>1 else 0
@@ -53,6 +55,7 @@ def build(k):
     l=link.replace(' -o newlangc',f' {d}c.o -o {d}newlangc')
     r=subprocess.run(l,shell=True,cwd=B,capture_output=True,text=True)
     return n,r.stderr[:500]
+ONLY=set(map(int,sys.argv[2:]))
 if __name__=='__main__':
     with ThreadPoolExecutor(4) as x:
-        for n,e in x.map(build,((i+off,x) for i,x in enumerate(m.items()))): print(n,e or 'ok')
+        for n,e in x.map(build,((i+off,x) for i,x in enumerate(m.items()) if not ONLY or i in ONLY)): print(n,e or 'ok')

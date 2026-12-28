@@ -1,0 +1,54 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 128c01a5..64851c75 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -10368,12 +10368,16 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+ }
+ 
+ /* A summary or the body decides. An audit compares the two. */
++static size_t ST_told, ST_open;
+ static bool call_body(Check *check, NLCheckedNodeId call,
+                       const NLFunctionEntry *function,
+                       const NLCheckedNodeId *arguments,
+                       NLTypeId expected_parameter)
+ {
+     const NLSemanticContext *const c = check->context;
++    if (c->summaries && c->summaries->collecting && !check->caller) {
++        if (function->body && function->body == told_body(c, view(check, call)->function)) ++ST_told; else ++ST_open;
++    }
+     if (function->body &&
+         function->body == told_body(c, view(check, call)->function))
+         return walk_body(check, call, function, arguments, expected_parameter,
+@@ -22833,6 +22837,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+     NLUnenteredArms *const arms = check->context->unentered;
+     const NLUnenteredArms before = arms ? *arms : (NLUnenteredArms){0};
+     bool wide = false;
++    size_t SD[6] = {0}, SC[3] = {0};
+     *refused = NULL;
+     bool ok = all && order;
+     if (ok) {
+@@ -22850,12 +22855,16 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+         const bool always = NL_SUMMARY_RETURN == RETURN_ALWAYS,
+                    telling = NL_SUMMARY_RETURN != RETURN_NEEDED ||
+                              calls == CALLS_SUMMARIES;
++        ST_told = ST_open = 0;
+         bool passes =
+             try_definition(check, d->function, telling, !always, &trial);
++        if (passes) { ++SD[0]; SD[1] += !ST_open; SD[2] += ST_told + ST_open > 0; SD[3] += ST_open == 0 && ST_told; SC[0] += ST_told; SC[1] += ST_open; }
++        else { ++SD[4]; SC[2] += ST_told + ST_open; }
+         const bool stopped = trial.status == NL_CHECK_OUT_OF_MEMORY;
+         if (!stopped && (always || (NL_SUMMARY_RETURN == RETURN_NEEDED &&
+                                     telling && !passes)))
+             passes = try_definition(check, d->function, false, true, &trial);
++        if (!passes) ++SD[5];
+         ok = !all->failed && !all->log.failed && !stopped &&
+              trial.status != NL_CHECK_OUT_OF_MEMORY;
+         if (!passes && !telling && calls == CALLS_NONE) {
+@@ -22881,6 +22890,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+                 inherit_check_diagnostic(check, &trial);
+         }
+     }
++    fprintf(stderr, "STAT %zu %zu %zu %zu %zu %zu %zu %zu %zu %d\n", SD[0],SD[1],SD[2],SD[3],SD[4],SD[5],SC[0],SC[1],SC[2],(int)all->specialized);
+     check->context->summaries = NULL;
+     nl_summaries_destroy(all);
+     free(order);

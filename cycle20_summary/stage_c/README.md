@@ -9,3 +9,13 @@
 - `sumc.py`、`cmpk.py`：最初の試作の、理由ごとの数え上げと比較。
 - `recursion_pointer.nl`：mainの再帰が通す、配列の要素から `ptr` を作る形。
 - `new_loop_result.nl`：段Cで新しく通る定義の小さい例。
+
+## 後半（main `b82b021c` と合わせた `aa36b054` まで）
+
+結果の本文は #2596 issuecomment-8144555191。
+
+- `mutantsc.py [番号]`：最後の2つは、断った結果の使い回しの欠陥。`mutants_6524ce67.txt` はその版の結果（28は、この時に組み立て直せず、結果が無い）。
+- `times.py LIST OUT`：1本ごとのCPU時間とメモリを、main と段Cで測る。
+- `decided_7b9e9149.patch` と `decided.py LIST`：本体を開かずに決まった定義と、要約で進んだ呼出しを数える。今の作りでは、試した結果を捨てたプログラムを別に数える必要がある（`decided.py` は11番目の数で見る）。
+- `not_found.py`、`not_found_cases.py`：来ない所の原因の条件が見つからない形（#2611）を数える。
+- 落とし穴：重い機械で同時に走らせると、時間の上限の注（`the search for more refusals stopped`）だけが違って出る。
