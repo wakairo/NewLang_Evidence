@@ -15,6 +15,7 @@
 | `not-both-division.nl`、`not-both-index.nl`、`room.nl` | 正しいのに、mainが断る短い例（枝の結果から条件へ戻る関係） |
 | `judge.py` | 1つの版に、種の組を1つ流す。出力は種を含むので公開しない |
 | `recnative.py` | 読取り専用の良い例を、生成Cと解釈器の両方で動かして比べる |
+| `same.py` | 何も変えないはずの変更を、固定の41,357本の合否、診断、Cの全文で比べる（`results/f74ce8c8` が例） |
 | `cdiff.py` | 2つの版が出すCを、版の印を除いて比べる |
 | `BASE-64ecc574.txt` | main `64ecc574` の結果（公開の種1、2） |
 
