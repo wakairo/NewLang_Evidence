@@ -4,3 +4,4 @@
 
 - `readref.py newlangc [-t] [-v]`：再帰で `ref<read,struct>` を渡す変更（#2557）の270本。読取り専用の `a` と、同じ場所を書ける別の引数 `b` を渡す。書く所と読む所の並びを7通りに替える。main `64ecc574` の答えは `readref-main-64ecc574.txt`。
 - `boolcond.py newlangc [-t]`：条件を `bool` に入れてから使う77本。直に書く形と対にした良い形49本と、間に添字、対象、長さ、`bool` の側が変わる悪い形28本。main `64ecc574` は良を全部受理し、悪を全部断る。L05の原本そのものの形は入っていない。
+- `stack/run.sh`：スタックの枯渇（PR 2599）。フレームの大きさ、段数、最適化、`-fstack-clash-protection` の有る無しで、ガードページの向こうを壊すか。信号の処理のスタックにガードが無い例も。結果は `stack/result.txt`（GCC 13.3、14.2、Clang 18.1、x86-64 Linux）。
