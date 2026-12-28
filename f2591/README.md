@@ -36,3 +36,4 @@
 - `slow/26103-1315.nl`：受理まで約100秒（mainは43秒かけて断る）。
 - `boolfuzz.py newlangc 本数 種 [基準]`：boolに入れた条件、関数の答えのbool、くり返しが運ぶboolの乱数。同じ木をPythonでも解釈して誤受理を探す。
 - `boolfar.py newlangc…`：boolが成り立たない側の値が型の端まで行く手書きの組2,520本。余裕の定数を小さくした欠陥は、乱数でなくこれで見つかる。
+- `failalloc.py newlangc f.so 回数 プログラム…`：確保を1回だけ失敗させ、危ない物の受理と異常終了を探す（`failalloc.c` を先に組む）。

@@ -1,7 +1,8 @@
 """要約（#2596）を、今の検査に頼らず確かめる。関数を乱数で作り、--audit-summaries の要約だけを読んで、
 「書いてない所は元のまま」「関係は成り立つ」を実行時の assert にし、生成Cを動かす。止まったら要約の誤り。
 python3 direct.py newlangc 本数 [種]     直接に渡す形と、間に1つ関数を挟む形。引数の値は1本につき4組
-python3 direct.py newlangc 本数 種 --strong   見つける力：本物の要約に、無い約束を1つ足す（全部で止まるべき、とは限らない）"""
+python3 direct.py newlangc 本数 種 --strong   見つける力：本物の要約に、無い約束を1つ足す（全部で止まるべき、とは限らない）
+--wide を足すと、どの関数も、広い探し方（PR 2593）で検査し直して初めて通る形になる"""
 import sys,random,json,subprocess,tempfile,collections
 from concurrent.futures import ProcessPoolExecutor
 D='''struct P { i: usize, j: usize }
@@ -9,6 +10,8 @@ struct Q { p: P, k: usize }
 sum V { A(usize), B, }
 '''
 SIG='a: ref<write,Q>, b: ref<write,P>, d: span<write,usize>, v: ref<write,V>, n: usize, m: usize'
+# 今までの探し方だけでは断る1文（PR 2593）。要約が、検査し直した方の物になる
+WIDE='let wa = n < usize(5); let wb = m < usize(3); let wc = if (wb) { wa } else { wb }; let wz = if (wc) { n + usize(1) } else { usize(0) }; ' if '--wide' in sys.argv else ''
 LV=['a@p@i','a@p@j','a@k','b@i','b@j']
 class G:
     def __init__(s,r,prev): s.r,s.prev,s.c=r,prev,0
@@ -42,7 +45,7 @@ class G:
 def program(seed):
     r=random.Random(seed); fs=[]; names=[]
     for i in range(r.choice((1,1,2,3))):
-        g=G(r,names); b,vs=g.block([],2); fs.append(f'fn f{i}({SIG}) -> usize {{ {b}{g.at(vs)} }}\n'); names.append(f'f{i}')
+        g=G(r,names); b,vs=g.block([],2); fs.append(f'fn f{i}({SIG}) -> usize {{ {WIDE}{b}{g.at(vs)} }}\n'); names.append(f'f{i}')
     return D+''.join(fs),names,r
 LEAF={'a':['p.i','p.j','k'],'b':['i','j']}
 def run(k,t,*a):
