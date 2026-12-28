@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Replace functions, ask the record which callers can be left alone, and check every one of them again.
 
-usage: swap.py [--forget KIND] [--mutants N] [--naive] [--part I/N] <newlangc> <workdir> <out.json> program.nl ...
+usage: swap.py [--forget KIND] [--mutants N] [--naive] [--part I/N] [--with DIR] <newlangc> <workdir> <out.json> program.nl ...
 
 For one function f and a new implementation B:
   1. the record answers for each function that reaches f: left alone, or to be done again;
@@ -9,7 +9,9 @@ For one function f and a new implementation B:
   3. the compiler of today, which opens every body, checks all the rest with B in place.
 A refusal in step 3 is a MISS: the record said that a proof still holds and the checker does not agree.
 --forget leaves one kind of fact (keep, same, hi, lo, le, ge), BODY, `origin` (facts that follow from a
-deeper callee) or `shape` (two parameters that are the same place) out of the record, to see that misses are found."""
+deeper callee) or `shape` (two parameters that are the same place) out of the record, to see that misses are found.
+--with takes the new implementations from DIR/<name of the program>.nl instead of making them; a function
+there that the program does not have is a helper of theirs, and is added to the program first."""
 import sys,json,random,re,time,argparse,os
 from multiprocessing import Pool
 from uses import *
@@ -33,7 +35,10 @@ def mutants(u,n,rng,count):
         if c!=t and u.check(u.join([c if y==n else u.text0[y] for y in u.closure(n,{n:c})]))[0]: out.append(c)
     return out
 def one(job):
-    path,a=job; ck=Checker(a.cc,a.wd); u=Uses(open(path).read(),ck); key="/".join(path.split("/")[-2:])[:-3]
+    path,a=job; ck=Checker(a.cc,a.wd); u=Uses(open(path).read(),ck); key="/".join(path.split("/")[-2:]).rsplit(".",1)[0]; given={}
+    if a.given:
+        v=Uses(u.base+"\n"+open(f"{a.given}/{key.split('/')[-1]}.nl").read(),ck); old=set(u.f)
+        u=Uses(u.src+"\n"+"\n".join(t for n,t in v.text0.items() if n not in old),ck); given={n:t for n,t in v.text0.items() if n in old}
     if not ck(u.src)[0]: return key,None
     rng=random.Random(key); t0=time.time(); R={n:u.record(n) for n in u.nodes()}; trec=time.time()-t0; runs=ck.runs
     if a.forget:
@@ -57,11 +62,13 @@ def one(job):
         up=[n for n in u.f if n!=f and f in u.closure(n)]
         if not up or f=="main" or u.f[f]["pre"].startswith("export"): continue
         Bs=[]
-        if u.able(f):
+        if a.given and f not in given: continue
+        if given: Bs=[("rewritten",given[f])]
+        elif u.able(f):
             N=need.get(f,set()); Bs=[("signature",u.weak(f,())),]
             if N: Bs.append(("all used facts",u.weak(f,N)))
             if len(N)>1: Bs+=[("one fact less",u.weak(f,N-{x})) for x in sorted(N,key=str)]
-        Bs+=[("mutant",m) for m in mutants(u,f,rng,a.mutants)]
+        if not given: Bs+=[("mutant",m) for m in mutants(u,f,rng,a.mutants)]
         for kind,B in Bs:
             over={f:B}
             if not ck(u.join([over.get(x,u.text0[x]) for x in u.closure(f,over)]))[0]: continue
@@ -94,7 +101,7 @@ def one(job):
             rows.append(row)
     return key,dict(record={n[0]+"".join(f" {p}={q}" for p,q in n[1]):{g:(x if x==BODY else sorted(map(list,x),key=str)) for g,x in U.items()} if U is not None else None for n,U in R.items() if U or U is None},functions=len(u.f),record_s=round(trec,2),record_runs=runs,rows=rows)
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--forget"); p.add_argument("--mutants",type=int,default=5); p.add_argument("--part",default="0/1"); p.add_argument("--naive",action="store_true")
+    p=argparse.ArgumentParser(); p.add_argument("--forget"); p.add_argument("--mutants",type=int,default=5); p.add_argument("--part",default="0/1"); p.add_argument("--naive",action="store_true"); p.add_argument("--with",dest="given")
     p.add_argument("cc"); p.add_argument("wd"); p.add_argument("out"); p.add_argument("programs",nargs="+"); a=p.parse_args(); os.makedirs(a.wd,exist_ok=True)
     with Pool(4) as pool: res=dict(pool.imap_unordered(one,[(x,a) for x in a.programs],chunksize=1))
     json.dump(res,open(a.out,"w"),indent=1,ensure_ascii=False)
