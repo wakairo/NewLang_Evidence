@@ -22,3 +22,5 @@
 
 - `write_fuzz.py`: 書ける `ref` で2つの持ち主を渡し合う再帰の乱数。入替えの前の借りの確かめを外した版と、重なりごとの検査を外した版を見つける。長さを忘れない版は `cycle20/wcases.py`、配列の中との重なりを見ない版は Fの `ownoverlap.py` が見つける。
 - `stack20/run.py`: Pankの再帰が、ガードページを飛び越すか。`guard_probe.c` は Fの `f2598/stack/` にある。結果は `stack20/result.txt`（GCC 14.2、Clang 18.1、Clang 23.1.3）。
+
+残りと落とし穴のまとめは `MEMO.md`。
