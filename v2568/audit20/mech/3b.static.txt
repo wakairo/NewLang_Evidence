@@ -1,0 +1,237 @@
+# gcc -Wall -Wextra -fanalyzer
+shelf.c: In function ‘run’:
+shelf.c:121:1: warning: leak of ‘s.items’ [CWE-401] [-Wanalyzer-malloc-leak]
+  121 | }
+      | ^
+  ‘run’: events 1-6
+    |
+    |  107 | int run(const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *used) {
+    |      |     ^~~
+    |      |     |
+    |      |     (1) entry to ‘run’
+    |......
+    |  110 |     struct shelf s = {calloc(most, sizeof *s.items), calloc(most, sizeof *s.heads), 0, most};
+    |      |                       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |                       |
+    |      |                       (2) allocated here
+    |  111 |     int code = 3;
+    |  112 |     if (s.items && s.heads) {
+    |      |        ~
+    |      |        |
+    |      |        (3) assuming ‘s.items’ is non-NULL
+    |      |        (4) following ‘true’ branch...
+    |  113 | 
+    |  114 |         code = read_all(&s, in, n);
+    |      |                ~~~~~~~~~~~~~~~~~~~
+    |      |                |
+    |      |                (5) ...to here
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |            ~
+    |      |            |
+    |      |            (6) following ‘true’ branch (when ‘code == 0’)...
+    |
+  ‘run’: event 7
+    |
+    |cc1:
+    | (7): ...to here
+    |
+  ‘run’: event 8
+    |
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |                      ^
+    |      |                      |
+    |      |                      (8) inlined call to ‘bare’ from ‘run’
+    |
+    +--> ‘bare’: event 9
+           |
+           |   85 |     for (size_t i = 0; i < s->count; i++)
+           |      |                        ~~^~~~~~~~~~
+           |      |                          |
+           |      |                          (9) following ‘false’ branch...
+           |
+    <------+
+    |
+  ‘run’: events 10-11
+    |
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |             ~~~~~~^~~~~~~~~~~
+    |      |                   |
+    |      |                   (10) ...to here
+    |      |                   (11) following ‘true’ branch...
+    |
+  ‘run’: event 12
+    |
+    |cc1:
+    | (12): ...to here
+    |
+  ‘run’: event 13
+    |
+    |  121 | }
+    |      | ^
+    |      | |
+    |      | (13) ‘s.items’ leaks here; was allocated at (2)
+    |
+shelf.c:121:1: warning: leak of ‘s.heads’ [CWE-401] [-Wanalyzer-malloc-leak]
+  ‘run’: events 1-8
+    |
+    |  107 | int run(const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *used) {
+    |      |     ^~~
+    |      |     |
+    |      |     (1) entry to ‘run’
+    |......
+    |  110 |     struct shelf s = {calloc(most, sizeof *s.items), calloc(most, sizeof *s.heads), 0, most};
+    |      |                                                      ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    |      |                                                      |
+    |      |                                                      (2) allocated here
+    |  111 |     int code = 3;
+    |  112 |     if (s.items && s.heads) {
+    |      |        ~~~~~~~~~~~~~~~~~~~
+    |      |        |        |
+    |      |        |        (4) ...to here
+    |      |        |        (5) assuming ‘s.heads’ is non-NULL
+    |      |        |        (6) following ‘true’ branch...
+    |      |        (3) following ‘true’ branch...
+    |  113 | 
+    |  114 |         code = read_all(&s, in, n);
+    |      |                ~~~~~~~~~~~~~~~~~~~
+    |      |                |
+    |      |                (7) ...to here
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |            ~
+    |      |            |
+    |      |            (8) following ‘true’ branch (when ‘code == 0’)...
+    |
+  ‘run’: event 9
+    |
+    |cc1:
+    | (9): ...to here
+    |
+  ‘run’: event 10
+    |
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |                      ^
+    |      |                      |
+    |      |                      (10) inlined call to ‘bare’ from ‘run’
+    |
+    +--> ‘bare’: event 11
+           |
+           |   85 |     for (size_t i = 0; i < s->count; i++)
+           |      |                        ~~^~~~~~~~~~
+           |      |                          |
+           |      |                          (11) following ‘false’ branch...
+           |
+    <------+
+    |
+  ‘run’: events 12-13
+    |
+    |  115 |         if (!code && bare(&s)) return 4;
+    |      |             ~~~~~~^~~~~~~~~~~
+    |      |                   |
+    |      |                   (12) ...to here
+    |      |                   (13) following ‘true’ branch...
+    |
+  ‘run’: event 14
+    |
+    |cc1:
+    | (14): ...to here
+    |
+  ‘run’: event 15
+    |
+    |  121 | }
+    |      | ^
+    |      | |
+    |      | (15) ‘s.heads’ leaks here; was allocated at (2)
+    |
+# clang --analyze
+shelf.c:115:39: warning: Potential memory leak [unix.Malloc]
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+shelf.c:110:23: note: Memory is allocated
+  110 |     struct shelf s = {calloc(most, sizeof *s.items), calloc(most, sizeof *s.heads), 0, most};
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+shelf.c:112:9: note: Assuming field 'items' is non-null
+  112 |     if (s.items && s.heads) {
+      |         ^~~~~~~
+shelf.c:112:9: note: Left side of '&&' is true
+shelf.c:112:20: note: Assuming field 'heads' is non-null
+  112 |     if (s.items && s.heads) {
+      |                    ^~~~~~~
+shelf.c:112:5: note: Taking true branch
+  112 |     if (s.items && s.heads) {
+      |     ^
+shelf.c:115:14: note: 'code' is 0
+  115 |         if (!code && bare(&s)) return 4;
+      |              ^~~~
+shelf.c:115:13: note: Left side of '&&' is true
+  115 |         if (!code && bare(&s)) return 4;
+      |             ^
+shelf.c:115:9: note: Taking true branch
+  115 |         if (!code && bare(&s)) return 4;
+      |         ^
+shelf.c:115:39: note: Potential memory leak
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+shelf.c:115:39: warning: Potential memory leak [unix.Malloc]
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+shelf.c:110:54: note: Memory is allocated
+  110 |     struct shelf s = {calloc(most, sizeof *s.items), calloc(most, sizeof *s.heads), 0, most};
+      |                                                      ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+shelf.c:112:9: note: Assuming field 'items' is non-null
+  112 |     if (s.items && s.heads) {
+      |         ^~~~~~~
+shelf.c:112:9: note: Left side of '&&' is true
+shelf.c:112:20: note: Assuming field 'heads' is non-null
+  112 |     if (s.items && s.heads) {
+      |                    ^~~~~~~
+shelf.c:112:5: note: Taking true branch
+  112 |     if (s.items && s.heads) {
+      |     ^
+shelf.c:115:14: note: 'code' is 0
+  115 |         if (!code && bare(&s)) return 4;
+      |              ^~~~
+shelf.c:115:13: note: Left side of '&&' is true
+  115 |         if (!code && bare(&s)) return 4;
+      |             ^
+shelf.c:115:9: note: Taking true branch
+  115 |         if (!code && bare(&s)) return 4;
+      |         ^
+shelf.c:115:39: note: Potential memory leak
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+2 warnings generated.
+# clang-tidy
+shelf.c:115:39: warning: Potential memory leak [clang-analyzer-unix.Malloc]
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+shelf.c:110:23: note: Memory is allocated
+  110 |     struct shelf s = {calloc(most, sizeof *s.items), calloc(most, sizeof *s.heads), 0, most};
+      |                       ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+shelf.c:112:9: note: Assuming field 'items' is non-null
+  112 |     if (s.items && s.heads) {
+      |         ^~~~~~~
+shelf.c:112:9: note: Left side of '&&' is true
+shelf.c:112:20: note: Assuming field 'heads' is non-null
+  112 |     if (s.items && s.heads) {
+      |                    ^~~~~~~
+shelf.c:112:5: note: Taking true branch
+  112 |     if (s.items && s.heads) {
+      |     ^
+shelf.c:115:14: note: 'code' is 0
+  115 |         if (!code && bare(&s)) return 4;
+      |              ^~~~
+shelf.c:115:13: note: Left side of '&&' is true
+  115 |         if (!code && bare(&s)) return 4;
+      |             ^
+shelf.c:115:9: note: Taking true branch
+  115 |         if (!code && bare(&s)) return 4;
+      |         ^
+shelf.c:115:39: note: Potential memory leak
+  115 |         if (!code && bare(&s)) return 4;
+      |                                       ^
+# end
+
+# The examples of the author (gcc -O2, clang -O2, sanitizers)
+TESTS FAILED (gcc -O2)
+BAD 0 leak 2 allocations are not freed
+BAD 11 leak 2 allocations are not freed

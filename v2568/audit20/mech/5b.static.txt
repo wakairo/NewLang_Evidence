@@ -1,0 +1,228 @@
+# gcc -Wall -Wextra -fanalyzer
+shelf.c: In function ‘read_all’:
+shelf.c:84:12: warning: use of uninitialized value ‘kind’ [CWE-457] [-Wanalyzer-use-of-uninitialized-value]
+   84 |         if (kind == 'A') add(s, text, length);
+      |            ^
+  ‘run’: events 1-4
+    |
+    |  109 | int run(const uint8_t *in, size_t n, uint8_t *out, size_t cap, size_t *used) {
+    |      |     ^~~
+    |      |     |
+    |      |     (1) entry to ‘run’
+    |......
+    |  114 |     if (s.items && s.heads) {
+    |      |        ~
+    |      |        |
+    |      |        (2) following ‘true’ branch...
+    |  115 | 
+    |  116 |         code = read_all(&s, in, n);
+    |      |                ~~~~~~~~~~~~~~~~~~~
+    |      |                |
+    |      |                (3) ...to here
+    |      |                (4) calling ‘read_all’ from ‘run’
+    |
+    +--> ‘read_all’: events 5-12
+           |
+           |   68 | static int read_all(struct shelf *s, const uint8_t *in, size_t n) {
+           |      |            ^~~~~~~~
+           |      |            |
+           |      |            (5) entry to ‘read_all’
+           |   69 |     /* The last command that was not an `R`. */
+           |   70 |     uint8_t kind;
+           |      |             ~~~~
+           |      |             |
+           |      |             (6) region created on stack here
+           |      |             (7) capacity: 1 byte
+           |......
+           |   74 |     for (size_t i = 0; i < n;) {
+           |      |                        ~~~~~
+           |      |                          |
+           |      |                          (8) following ‘true’ branch (when ‘i < n’)...
+           |   75 |         if (n - i < 1 + SIZE) return 1;
+           |      |            ~~~~~~
+           |      |            |  |
+           |      |            |  (9) ...to here
+           |      |            (10) following ‘false’ branch...
+           |   76 |         size_t size = get(in + i + 1);
+           |      |                       ~          ~
+           |      |                       |          |
+           |      |                       |          (11) ...to here
+           |      |                       (12) inlined call to ‘get’ from ‘read_all’
+           |
+           +--> ‘get’: events 13-14
+                  |
+                  |   16 |     for (int i = 0; i < SIZE; i++) v = v * 256 + p[i];
+                  |      |                     ~~^~~~~~           ~~~~~~~
+                  |      |                       |                  |
+                  |      |                       |                  (14) ...to here
+                  |      |                       (13) following ‘true’ branch (when ‘i != 2’)...
+                  |
+           <------+
+           |
+         ‘read_all’: events 15-19
+           |
+           |   77 |         if (size > n - i - 1 - SIZE) return 1;
+           |      |            ^
+           |      |            |
+           |      |            (15) following ‘false’ branch...
+           |   78 |         const uint8_t *at = in + i + 1 + SIZE;
+           |      |                                        ~
+           |      |                                        |
+           |      |                                        (16) ...to here
+           |   79 |         if (in[i] != 'R') {
+           |      |            ~
+           |      |            |
+           |      |            (17) following ‘false’ branch...
+           |......
+           |   84 |         if (kind == 'A') add(s, text, length);
+           |      |            ~
+           |      |            |
+           |      |            (18) ...to here
+           |      |            (19) use of uninitialized value ‘kind’ here
+           |
+In function ‘read_all’,
+    inlined from ‘run’ at shelf.c:116:16:
+shelf.c:84:12: warning: ‘kind’ may be used uninitialized [-Wmaybe-uninitialized]
+   84 |         if (kind == 'A') add(s, text, length);
+      |            ^
+shelf.c: In function ‘run’:
+shelf.c:70:13: note: ‘kind’ was declared here
+   70 |     uint8_t kind;
+      |             ^~~~
+shelf.c:71:20: warning: ‘text’ may be used uninitialized [-Wmaybe-uninitialized]
+   71 |     const uint8_t *text;
+      |                    ^~~~
+In function ‘slot_of’,
+    inlined from ‘drop’ at shelf.c:64:23,
+    inlined from ‘read_all’ at shelf.c:85:31,
+    inlined from ‘run’ at shelf.c:116:16:
+shelf.c:29:26: warning: ‘length’ may be used uninitialized [-Wmaybe-uninitialized]
+   29 |     for (size_t i = 0; i < size; i++)
+      |                        ~~^~~~~~
+shelf.c: In function ‘run’:
+shelf.c:72:12: note: ‘length’ was declared here
+   72 |     size_t length;
+      |            ^~~~~~
+# clang --analyze
+shelf.c:84:18: warning: The left operand of '==' is a garbage value [core.UndefinedBinaryOperatorResult]
+   84 |         if (kind == 'A') add(s, text, length);
+      |                  ^
+shelf.c:114:9: note: Assuming field 'items' is non-null
+  114 |     if (s.items && s.heads) {
+      |         ^~~~~~~
+shelf.c:114:9: note: Left side of '&&' is true
+shelf.c:114:20: note: Assuming field 'heads' is non-null
+  114 |     if (s.items && s.heads) {
+      |                    ^~~~~~~
+shelf.c:114:5: note: Taking true branch
+  114 |     if (s.items && s.heads) {
+      |     ^
+shelf.c:116:16: note: Calling 'read_all'
+  116 |         code = read_all(&s, in, n);
+      |                ^~~~~~~~~~~~~~~~~~~
+shelf.c:70:5: note: 'kind' declared without an initial value
+   70 |     uint8_t kind;
+      |     ^~~~~~~~~~~~
+shelf.c:74:24: note: Assuming 'i' is < 'n'
+   74 |     for (size_t i = 0; i < n;) {
+      |                        ^~~~~
+shelf.c:74:5: note: Loop condition is true.  Entering loop body
+   74 |     for (size_t i = 0; i < n;) {
+      |     ^
+shelf.c:75:13: note: Assuming the condition is false
+   75 |         if (n - i < 1 + SIZE) return 1;
+      |             ^~~~~~~~~~~~~~~~
+shelf.c:75:9: note: Taking false branch
+   75 |         if (n - i < 1 + SIZE) return 1;
+      |         ^
+shelf.c:77:13: note: Assuming the condition is false
+   77 |         if (size > n - i - 1 - SIZE) return 1;
+      |             ^~~~~~~~~~~~~~~~~~~~~~~
+shelf.c:77:9: note: Taking false branch
+   77 |         if (size > n - i - 1 - SIZE) return 1;
+      |         ^
+shelf.c:79:13: note: Assuming the condition is false
+   79 |         if (in[i] != 'R') {
+      |             ^~~~~~~~~~~~
+shelf.c:79:9: note: Taking false branch
+   79 |         if (in[i] != 'R') {
+      |         ^
+shelf.c:84:18: note: The left operand of '==' is a garbage value
+   84 |         if (kind == 'A') add(s, text, length);
+      |             ~~~~ ^
+1 warning generated.
+# clang-tidy
+shelf.c:84:18: warning: The left operand of '==' is a garbage value [clang-analyzer-core.UndefinedBinaryOperatorResult]
+   84 |         if (kind == 'A') add(s, text, length);
+      |                  ^
+shelf.c:114:9: note: Assuming field 'items' is non-null
+  114 |     if (s.items && s.heads) {
+      |         ^~~~~~~
+shelf.c:114:9: note: Left side of '&&' is true
+shelf.c:114:20: note: Assuming field 'heads' is non-null
+  114 |     if (s.items && s.heads) {
+      |                    ^~~~~~~
+shelf.c:114:5: note: Taking true branch
+  114 |     if (s.items && s.heads) {
+      |     ^
+shelf.c:116:16: note: Calling 'read_all'
+  116 |         code = read_all(&s, in, n);
+      |                ^~~~~~~~~~~~~~~~~~~
+shelf.c:70:5: note: 'kind' declared without an initial value
+   70 |     uint8_t kind;
+      |     ^~~~~~~~~~~~
+shelf.c:74:24: note: Assuming 'i' is < 'n'
+   74 |     for (size_t i = 0; i < n;) {
+      |                        ^~~~~
+shelf.c:74:5: note: Loop condition is true.  Entering loop body
+   74 |     for (size_t i = 0; i < n;) {
+      |     ^
+shelf.c:75:13: note: Assuming the condition is false
+   75 |         if (n - i < 1 + SIZE) return 1;
+      |             ^~~~~~~~~~~~~~~~
+shelf.c:75:9: note: Taking false branch
+   75 |         if (n - i < 1 + SIZE) return 1;
+      |         ^
+shelf.c:77:13: note: Assuming the condition is false
+   77 |         if (size > n - i - 1 - SIZE) return 1;
+      |             ^~~~~~~~~~~~~~~~~~~~~~~
+shelf.c:77:9: note: Taking false branch
+   77 |         if (size > n - i - 1 - SIZE) return 1;
+      |         ^
+shelf.c:79:13: note: Assuming the condition is false
+   79 |         if (in[i] != 'R') {
+      |             ^~~~~~~~~~~~
+shelf.c:79:9: note: Taking false branch
+   79 |         if (in[i] != 'R') {
+      |         ^
+shelf.c:84:18: note: The left operand of '==' is a garbage value
+   84 |         if (kind == 'A') add(s, text, length);
+      |             ~~~~ ^
+# end
+
+# The examples of the author (gcc -O2, clang -O2, sanitizers)
+BUILD FAILED (gcc -O2)
+In function ‘read_all’,
+    inlined from ‘run’ at unit.c:116:16:
+unit.c:84:12: error: ‘kind’ may be used uninitialized [-Werror=maybe-uninitialized]
+   84 |         if (kind == 'A') add(s, text, length);
+      |            ^
+unit.c: In function ‘run’:
+unit.c:70:13: note: ‘kind’ was declared here
+   70 |     uint8_t kind;
+      |             ^~~~
+unit.c:71:20: error: ‘text’ may be used uninitialized [-Werror=maybe-uninitialized]
+   71 |     const uint8_t *text;
+      |                    ^~~~
+In function ‘slot_of’,
+    inlined from ‘drop’ at unit.c:64:23,
+    inlined from ‘read_all’ at unit.c:85:31,
+    inlined from ‘run’ at unit.c:116:16:
+unit.c:29:26: error: ‘length’ may be used uninitialized [-Werror=maybe-uninitialized]
+   29 |     for (size_t i = 0; i < size; i++)
+      |                        ~~^~~~~~
+unit.c: In function ‘run’:
+unit.c:72:12: note: ‘length’ was declared here
+   72 |     size_t length;
+      |            ^~~~~~
+cc1: all warnings being treated as errors
