@@ -13,10 +13,12 @@ A fact is a tuple. Its first word is its kind:
   le|ge LEAF TERM   a number of the result is at most | at least a parameter or the length of a span
 A node is a function with a shape: which of its ref parameters are given the same place. A body that is
 safe for two places need not be safe for one, so each shape that a call uses has a record of its own.
+A call whose places may overlap in another way (a struct and its field, two elements, two names of one
+place, a place that cannot be followed) counts as BODY: only the whole body tells whether it is safe there.
 BODY instead of a set of facts: the facts above are not enough, so F depends on the whole body.
 """
 import re,subprocess,os,threading,hashlib
-from havoc import Prog,No,split,INT
+from havoc import Prog,No,split,close,INT
 ORDER=("same","keep","ge","lo","le","hi")
 BODY="BODY"
 STOP="{ let hv_z = hv_u8() - u8(1); unit }"
@@ -70,6 +72,45 @@ class Uses(Prog):
                     if x in first: sh.append((p,first[x]))
                     else: first[x]=p
                 out.setdefault(g,set()).add(tuple(sh))
+        return out
+    def origins(s,b,x,params,pos,seen=()):
+        """The places that x may stand for, each a path from a parameter or a local; None if it cannot be followed."""
+        x=x.strip(); m=re.fullmatch(r'(\w+)((?:@\w+)*)',x)
+        if m:
+            v,fs=m[1],tuple(m[2].split("@")[1:])
+            if v in seen: return None
+            got=[(v,)] if v in params else []
+            for q in re.finditer(r'\blet\s+'+v+r'\s*=(?!=)([^;]*);',b): got.append(q[1])
+            for q in re.finditer(r'\bloan_\w+\(\s*(\w+)\s*\)\s*\{\s*\|\s*'+v+r'\s*\|',b):
+                if q.start()<pos<=close(b,b.index("{",q.start())): got.append(("local "+q[1],))   # a loan is of a value that the function holds
+            if not got: return [("local "+v,)+fs] if re.search(r'\blet\s+\w+\s*\{[^}]*\b'+v+r'\b[^}]*\}\s*=|\blet\s+'+v+r'\s*=\s*match\b',b) else None
+            out=[]
+            for g in got:
+                o=[g] if isinstance(g,tuple) else [("local "+v,)] if re.match(r'\s*(try_heap_array|match|\{|if|\w+\s*\{|\w+<)',g) and not re.search(r'\b(element|subspan|array_span|ref_from_ptr)\(|@',g) else s.origins(b,g,params,pos,seen+(v,))
+                if o is None: return None
+                out+=[y+fs for y in o]
+            return out
+        m=re.match(r'(element|subspan|array_span)\(',x)
+        if m and x.endswith(")"):
+            o=s.origins(b,split(x[m.end():-1])[0],params,pos,seen)
+            return None if o is None else [y+("*",) for y in o] if m[1]=="element" else o
+        return None
+    def overlapping(s,node):
+        """The callees that the node calls with places that may overlap without being one name given twice."""
+        t=s.node_text(node); b=t[t.index("{"):]; own={p for p,_ in s.params(*node)}; out=set()
+        for g in s.callees(t):
+            ps=s.f[g]["params"]; at=[i for i,(_,y) in enumerate(ps) if re.match(r'(Option<\s*)?(ref|span)<',y)]
+            if len(at)<2 or not any("<write" in ps[i][1].replace(" ","") for i in at): continue
+            for m in re.finditer(r'(?<![\w@])'+g+r'\s*\(',b):
+                d=1; j=m.end()
+                while d: d+={"(":1,")":-1}.get(b[j],0); j+=1
+                xs=split(b[m.end():j-1])
+                for k,i in enumerate(at):
+                    for h in at[k+1:]:
+                        if "<write" not in ps[i][1].replace(" ","")+ps[h][1].replace(" ",""): continue
+                        if xs[i]==xs[h] and re.fullmatch(r'\w+',xs[i]) and ps[i][1].startswith("ref<") and ps[h][1].startswith("ref<"): continue   # a shape
+                        x,y=s.origins(b,xs[i],own,m.start()),s.origins(b,xs[h],own,m.start())
+                        if x is None or y is None or any(p[:len(q)]==q or q[:len(p)]==p for p in x for q in y): out.add(g)
         return out
     def node_text(s,node,over={}):
         n,sh=node; t=over.get(n,s.text0[n]); return s.shaped(n,t,sh,n+"__same") if sh else t
@@ -293,14 +334,14 @@ class Uses(Prog):
             if p is not None and not r[0]: r=s.check(s.join(own+[p]))
         return r
     def least_use(s,node,goal=None):
-        n=node[0]; cs=[c for c in s.calls[n] if c!=n]; U={c:BODY for c in cs if not s.able(c)}
+        n=node[0]; cs=[c for c in s.calls[n] if c!=n]; far=s.overlapping(node); U={c:BODY for c in cs if c in far or not s.able(c)}
         if s.alone(node,U,goal)[0]: return U
         full={c:U.get(c) or s.facts(c) for c in cs}
         if not s.alone(node,full,goal)[0]:
             full={c:BODY for c in cs}
             if not s.alone(node,full,goal)[0]: return None    # refused even with every body
         for c in cs:           # a whole callee first, then fact by fact
-            for less in((),s.facts(c)) if full[c]==BODY and s.able(c) else ((),) if s.able(c) else ():
+            for less in((),s.facts(c)) if full[c]==BODY and s.able(c) and c not in far else ((),) if s.able(c) and c not in far else ():
                 t=dict(full,**{c:frozenset(less)})
                 if s.alone(node,t,goal)[0]: full=t; break
         for c in cs:
