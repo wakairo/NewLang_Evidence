@@ -14,7 +14,9 @@ for u in d["unknown"]: out("UNKNOWN: "+u)
 if c and "changed" in c: out("Changed: "+(", ".join(c["changed"]) or "-")+". Added: "+(", ".join(c["added"]) or "-")+". Removed: "+(", ".join(c["removed"]) or "-")+". Same text: "+str(len(c["same"]))+". A star marks changed or added."+(" Types or extern declarations changed." if c["declarations_changed"] else ""))
 if c and c.get("weaker"):
     out("WEAKER than before:")
-    for w in c["weaker"]: out("  "+(short(w["premise"]) if "premise" in w else mark(w["function"])+" "+w["about"])+f": {w['before']} -> {w['now']}"+(", now leans on "+"; ".join(map(short,w["premises_added"])) if w.get("premises_added") else ""))
+    say=collections.defaultdict(list)
+    for w in c["weaker"]: say[short(w["premise"]) if "premise" in w else mark(w["function"]),w["before"],w["now"],tuple(w.get("premises_added",()))].append(w.get("about"))
+    for (n,b,a,ps),k in say.items(): out(f"  {n}"+(" ("+", ".join(k)+")" if k[0] else "")+(f": {b} -> {a}" if a!=b else f": still {a}")+(", now also leans on "+"; ".join(map(short,ps)) if ps else ""))
 g=collections.defaultdict(lambda:collections.defaultdict(set))
 for x in I:
     if x["about"] in SAFE and x["function"]: g[x.get("was",x["status"]),tuple(x["premises"])][x["function"]].add(x["about"])
@@ -44,5 +46,5 @@ if s["accepted"]: out("\nWHAT A CALL CAN WRITE, and its result where the argumen
 for n,f in F.items() if s["accepted"] else (): out(f"  {mark(n)}: "+("unknown, "+f["unknown"] if f.get("unknown") else "writes "+(", ".join(f["may_write"]) or "nothing")+("; "+"; ".join(f["result"]) if f["result"] else "")))
 M=[(n,f["may_stop"]) for n,f in F.items() if isinstance(f.get("may_stop"),dict)]
 if M: out("\n"+("MAY MEET an assert that is not shown, which is undefined if false: " if s["contracts"]=="assume" else "MAY STOP the program at an assert that is not shown: ")+"; ".join(mark(n)+(" itself" if m["own"] else "")+(" and" if m["own"] and m["in_calls"] else "")+(" in a call" if m["in_calls"] else "") for n,m in M if m["own"] or m["in_calls"])+". None of them in: "+(", ".join(mark(n) for n,m in M if not m["own"] and not m["in_calls"]) or "-")+". At the entry checks for C: "+(", ".join(mark(n) for n,m in M if m["entry_check"]) or "-")+".")
-if c and "expired" in c: out(f"\nHAVE TO BE JUDGED AGAIN: {c['expired']['items']} of {c['expired']['of']} items, {c['expired']['next_to_a_change']} of them next to a change.")
+if c and "expired" in c and s["accepted"]: out(f"\nHAVE TO BE JUDGED AGAIN: {c['expired']['items']} of {c['expired']['of']} items, {c['expired']['next_to_a_change']} of them next to a change.")
 out("\nOUTSIDE: "+"; ".join(x["basis"] for x in I if x["status"]=="outside" and not x["function"])+".")
