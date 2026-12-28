@@ -1,9 +1,12 @@
-"""result.json から本数を出す。--detail で1本ごと（最後の版の後まで公開しない）。"""
+"""result.json から本数を出す。--detail で1本ごと（最後の版の後まで公開しない）。
+--without S19,S20 で、その正しい例と、それを元にした悪い例を除く（#2597 の裁定。候補の結果の前に追加）。"""
 import json,sys,re,pathlib,statistics as st
 R=pathlib.Path(__file__).resolve().parent.parent
 r=json.load(open(sys.argv[1])); det='--detail' in sys.argv
 REC={'L2','L3','L5','S12','S13','S15','S16','S25','S26'}
+EX=set(sys.argv[sys.argv.index('--without')+1].split(',')) if '--without' in sys.argv else set()
 FAM={'範囲の外':r'BOUNDS|SHIFT','桁あふれ':r'PRECISION','0割り':r'INTEGER-ARITHMETIC|DIVI|REMAIN','漏れ':r'OBLIGATION|AVAILABILITY','二重の解放':r'CONSUME','終わった後の使用':r'CONSUME|STALE','入替えた後の古い範囲':r'IN-USE|STALE'}
+r=[x for x in r if x['id'] not in EX and x.get('want',{}).get('src') not in EX]
 G=[x for x in r if x['id'][0]!='B']; B=[x for x in r if x['id'][0]=='B']
 def reached(x):
     e=x['check']['err'] or x.get('emit',{}).get('err',''); w=x['want']
@@ -27,7 +30,7 @@ def t(xs,k):
 acc_g=[x for x in G if x['check']['rc']==0]; rej_g=[x for x in G if x['check']['rc']!=0]
 print('受理 検査',t(acc_g,'check'),'| Cまで',t(acc_g,'emit')); print('拒否 検査（正しい例）',t(rej_g,'check'),'| 悪い例',t(ref,'check'))
 val=asm=un=0
-for p in (R/'good').glob('*.nl'):
+for p in sorted(f for f in (R/'good').glob('*.nl') if f.name[:3].rstrip('_') not in EX):
     fn=''
     for l in p.read_text().split('\n'):
         m=re.match(r'(?:export\(c\) )?fn (\w+)',l); fn=m.group(1) if m else fn
@@ -35,7 +38,7 @@ for p in (R/'good').glob('*.nl'):
         if fn in('main','play','damage','fill_archive','run_checks') or fn.startswith('check_'): val+=c
         else: asm+=c
         un+=len(re.findall(r'\bunchecked\b(?! extern)',l))
-print('assert 値の照合',val,'作者の前提',asm,'unchecked',un,'unchecked extern',sum(p.read_text().count('unchecked extern') for p in (R/'good').glob('*.nl')))
+print('assert 値の照合',val,'作者の前提',asm,'unchecked',un,'unchecked extern',sum(p.read_text().count('unchecked extern') for p in (R/'good').glob('*.nl') if p.name[:3].rstrip('_') not in EX))
 if det:
     for x in G:
         if not x.get('pass'): print(x['id'],(x.get('emit',{}).get('err') or x['check']['err'])[:300],{k:v['rc'] for k,v in x.items() if k[:2] in('b_','r_')},x.get('count'),x.get('want'))
