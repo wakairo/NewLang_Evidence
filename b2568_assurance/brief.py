@@ -36,8 +36,10 @@ if A and s["accepted"]:
     for x in I:
         if x["about"]=="stop" and x["function"] and not x["basis"].startswith("the compiler shows"):
             l=x.get("look_at"); out(f"  NOT SHOWN: {mark(x['function'])} line {x['line'][0]}: {x['text']}"+(". May have changed: "+("next to it "+", ".join(l["changed_next_to_it"]) if l["changed_next_to_it"] else "")+("; " if l["changed_next_to_it"] and l["changed_before_it"] else "")+("before it "+", ".join(l["changed_before_it"]) if l["changed_before_it"] else "")+(". It was shown before this change." if x.get("shown_before") else "") if l else ""))
-B=[x for x in I if x["about"]=="boundary"]
-if B: out("\nTAKEN ON TRUST:"); [out(f"  {x.get('was',x['status'])}: {mark(x['function'])}: {x['text']}"+("  JUDGE AGAIN" if x["status"]=="expired" else "")+("  NEW" if c and x["premises"][0] in c.get("premises_added",[]) else "")) for x in B]
+sure=[x for x in I if x["about"]=="boundary" and x["status"]=="static"]
+if sure: out("\nPROMISES THAT THE COMPILER PROVES ITSELF: "+"; ".join(mark(x["function"])+": "+x["text"].split(" [")[0] for x in sure))
+B=[x for x in I if x["about"]=="boundary" and x["status"]!="static"]
+if B: out("\nTAKEN ON TRUST:"); [out(f"  {x.get('was',x['status'])}: {mark(x['function'])}: {x['text']}"+("  JUDGE AGAIN" if x["status"]=="expired" else "")+("  NEW" if x.get("new") or c and x["premises"][0] in c.get("premises_added",[]) else "")) for x in B]
 cut=collections.defaultdict(list)
 for x in I:
     if x["about"]=="answer" and x["function"]: cut[x["function"]].append(x)

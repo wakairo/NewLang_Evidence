@@ -136,6 +136,65 @@ def summaries(cc,path):
                     if k in t: res+=[f"{w} {o} {p}" for p in([t[k]] if k=="entry_value_of" else t[k])]
             out[x["function"]]=dict(holds="always" if x["holds"]=="always" else "where the arguments are apart",may_write=sorted({pl(e["parameter"],e["place"])+(" (exchange)" if e["kind"]=="Exchange" else "") for e in x["effects"]}),result=res)
     return out,r.returncode
+PROBE="""fn key(p: ptr<u8>, s: ref<read,LifetimeDomain>) -> u8 { let r = unchecked ref_from_ptr(read, p, s); read(r) }
+fn work(n: usize) -> unit { let d = lifetime_domain(); match try_allocate_one<u8>() { None => { finalize_domain(d); }, Some(g) => {
+let OneBacking { allocation: a, raw: w } = g; let q = into_slot<u8>(w); let p = loan_read(d) { |s| initialize(q, u8(1), s) };
+let e = lifetime_domain(); match try_allocate_one<u8>() { None => {}, Some(h) => { let OneBacking { allocation: b, raw: v } = h;
+let t = into_slot<u8>(v); let o = loan_read(e) { |s| initialize(t, u8(2), s) }; let c = if (n < usize(2)) { p } else { o };
+let x = loan_read(d) { |s| key(c, s) }; let y = loan_exclusive_read(e) { |z| destroy(o, z) }; deallocate(b, erase_slot<u8>(y)); }, };
+finalize_domain(e); let z = loan_exclusive_read(d) { |z| destroy(p, z) }; finalize_domain(d); deallocate(a, erase_slot<u8>(z)); }, } }
+fn main() -> unit { work(usize(1)); work(usize(3)); unit }
+"""
+RELY=re.compile(r"^/\* unchecked (\d+):(\d+): (?:the author vouches for the target|the call at (\d+):(\d+) relies on it) \*/$",re.M)
+def record(cc,src,wd):
+    """What the C names as not proved: ({number of the `unchecked` in the text: [where a call relies on it]}, or None without C)."""
+    f=os.path.join(wd,f"record-{os.getpid()}.nl"); g=f[:-3]+"-out"; open(f,"w").write(src)
+    try:
+        q=subprocess.run([cc,f],capture_output=True,text=True); c=q.stdout
+        if q.returncode:
+            q=subprocess.run([cc,"--emit-c-library",g,f],capture_output=True,text=True); c=open(g+".c").read() if not q.returncode and os.path.exists(g+".c") else None
+    finally:
+        for x in [f]+[g+e for e in(".c",".h","_extern.c")]:
+            if os.path.exists(x): os.remove(x)
+    if c is None: return None
+    b=src.encode(); L=[0]
+    for l in b.split(b"\n"): L.append(L[-1]+len(l)+1)
+    at=lambda l,k:len(b[:L[int(l)-1]+int(k)-1].decode()); U=[m.start() for m in re.finditer(r'\bunchecked\b',blank(src))]; out={}
+    for l,k,l2,k2 in RELY.findall(c):
+        if at(l,k) not in U: return None
+        x=out.setdefault(U.index(at(l,k)),[])
+        if l2: x.append(at(l2,k2))
+    return out
+def promises(u,cc,wd,P,D):
+    """Marks each `unchecked` of a body: does a call rely on it? Gives {function: {`unchecked`: [line of a call]}}."""
+    U=[m.start() for m in re.finditer(r'\bunchecked\b',u.b)]; F=sorted((f["a"],n) for n,f in u.f.items()); own=lambda a:[n for x,n in F if x<=a][-1:]
+    end=lambda n:u.f[n]["a"]+len(u.src[u.f[n]["a"]:])-len(u.src[u.f[n]["a"]:].lstrip())+len(u.whole[n].lstrip()); K={}; seen={}
+    for i,a in enumerate(U):
+        n=own(a)
+        if n and a<end(n[0]): seen[n[0]]=seen.get(n[0],0)+1; K[i]=f"{n[0]}: unchecked #{seen[n[0]]}"
+    out={n:{} for n in u.f}
+    if not K: return out
+    rec=record(cc,u.src,wd) if D["accepted"] else None
+    if rec is not None and not record(cc,PROBE,wd): rec=None                 # a compiler that names nothing has not proved anything
+    if rec is not None and any(i not in K for i in rec): rec=None
+    if rec is None:
+        D["unknown"].append("which calls rely on an `unchecked` is not told by this compiler: every function that can reach one counts as relying on it")
+        for k in K.values():
+            for n in u.up(P[k]["function"]): out[n][k]=[]
+        return out
+    bare=record(cc,u.join([u.keep(n,()) for n in u.f]),wd) if any(u.A.values()) else rec
+    first={n for n in u.f if n=="main" or u.f[n]["pre"].startswith("export")}; run=set().union(*(u.closure(n) for n in first)) if first else set()
+    for i,k in K.items():
+        p=P[k]; f=p["function"]
+        if i in rec:
+            p["calls_that_rely"]=[]
+            for a in rec[i]:
+                n=own(a)[0]; l=u.src.count("\n",0,a)+1; p["calls_that_rely"].append([n,l])
+                if n!=f or k not in out[n]: out[n].setdefault(k,[]).append(l)
+        elif f not in run: p["note"]="no call reaches it from main or C"
+        elif bare is not None and i not in bare: p["status"]="static"; p["note"]="the compiler proves it at every call, also without any assert"
+        else: p["note"]="the compiler proves it at every call; whether an assert is needed for that is not told"
+    return out
 def fix_ranges(u,S):
     """A range is told in the order of the type; give the numbers themselves."""
     for n,x in S.items():
@@ -149,7 +208,7 @@ def fix_ranges(u,S):
             if t: out.append(f"{r['place']} in {lo+least(t)} .. {hi+least(t)}")
             elif u.f[n]["ret"]=="bool" and not q: out.append("result is "+("true" if lo else "false"))
         x["result"]=out
-def study(path,cc,ck,contracts):
+def study(path,cc,ck,contracts,wd):
     """The items of one program, and what is needed to compare it with another."""
     raw=open(path,"rb").read(); src=raw.decode(); r=subprocess.run([cc,"--errors=some","--check",path],capture_output=True,text=True)
     D=dict(sha256=sha(raw),accepted=r.returncode==0,items=[],premises={},functions={},unknown=[])
@@ -200,13 +259,16 @@ def study(path,cc,ck,contracts):
             if q["kind"]!="assert" or not q["shown"] or q["shown_given"] is None: out.add(k)
             elif k not in seen: out|=lean([x for x in q["shown_given"] if x!=k],seen+(k,))
         return out
+    rely=promises(u,cc,wd,P,D)
     for n,f in u.f.items():
         t=u.whole[n]; b=blank(t); L=[u.lineof[n],u.lineof[n]+t.count("\n")]; g=needs.get(n); own={i for x,i in g or () if x==n}
         D["functions"][n]=dict(line=L,sha256=sha(norm(t)),calls=u.calls[n],called_by=[c for c in u.f if n in u.calls[c]],from_c=f["pre"].startswith("export"),**S.get(n,dict(unknown="no summary")))
-        pre=[name[x] for x in sorted(g or ())]+[k for k,p in P.items() if p["kind"]=="unchecked" and p["function"]==n]+["extern "+x for x in set(re.findall(r'(\w+)\s*\(',b)) if "extern "+x in P]
+        pre=[name[x] for x in sorted(g or ())]+[k for k,p in P.items() if p["kind"]=="unchecked" and p["function"]==n and p["status"]!="static"]+[k for k in rely[n] if P[k]["function"]!=n]+["extern "+x for x in set(re.findall(r'(\w+)\s*\(',b)) if "extern "+x in P]
         says={}
         for i in sorted(own):
             c=u.why(n,own,i); says[name[n,i]]=c; P[name[n,i]].setdefault("without_it",c)
+        for k,ls in rely[n].items():
+            if P[k]["function"]!=n: D["items"].append(dict(function=n,line=sorted({x for x in ls})[:1]*2 or L,about="boundary",status="author" if D["accepted"] else "unknown",text=f"relies on {k}"+(f", by {len(ls)} calls: lines "+", ".join(map(str,sorted(set(ls)))) if ls else ""),relies_on=k,basis="the compiler does not prove the promise at these calls" if ls else "a call can reach the `unchecked`",premises=[k],also_under=[]))
         for about,rx in OPS+[("alias",None)]:
             k=len(re.findall(rx,b[b.index("{"):])) if rx else sum(1 for _,y in f["params"] if re.match(r'(ref|span)<',y))
             if not k or about=="alias" and k<2: continue
@@ -221,7 +283,7 @@ def study(path,cc,ck,contracts):
             n,i=p["function"],p["index"]; w,c,y=p["shown"],p["calls"],p["calls_shown"]; p["needed_by"]=[m for m,g in needs.items() if g and (n,i) in g]; left=sorted(lean([k]))
             D["items"].append(dict(function=n,line=[p["line"]]*2,about="stop",status=("static" if not left else weak) if D["accepted"] else "unknown",text=k.split(": ",1)[1],basis=f"the compiler shows it {w}"+(", leaning on the premises" if left else "") if w else "not shown by the compiler"+(f": {y} of {c} calls" if c else "")+". Whether it is always true is a judgment about the callers",premises=left,also_under=ext[n]))
         elif p["kind"]=="call from C": D["items"].append(dict(function=p["function"],line=[p["line"]]*2,about="boundary",status="external",text=k.split(": ",1)[1],basis=p["text"],premises=[k],also_under=[]))
-        else: D["items"].append(dict(function=p["function"],line=[p["line"]]*2,about="boundary",status="author",text=p["text"],basis="the author took it on (`unchecked`)",premises=[k],also_under=[]))
+        else: D["items"].append(dict(function=p["function"],line=[p["line"]]*2,about="boundary",status=p["status"],text=p["text"]+(f" [{p['note']}]" if "note" in p else ""),basis="the compiler shows it" if p["status"]=="static" else "the author took it on (`unchecked`)",premises=[k],also_under=[]))
     left={n:[k for k,p in P.items() if p["kind"]=="assert" and p["function"]==n and not p["shown"]] for n in u.f}
     for n in u.f:      # a shown assert can only fail after one that is not shown has failed
         D["functions"][n]["may_stop"]=dict(own=left[n],in_calls=[k for c in u.closure(n) if c!=n for k in left[c]],entry_check=u.f[n]["pre"].startswith("export")) if D["accepted"] else "unknown"
@@ -249,6 +311,9 @@ def compare(D,u,O,v,ck,header):
             if x["status"]!="outside": x["was"]=x["status"]; x["status"]="expired"
             if x["about"]=="stop" and any(old.get(p,{}).get("shown") for p in x["premises"]): x["shown_before"]=True     # the compiler showed it in the base, and cannot now
             x["look_at"]=dict(changed_next_to_it=near,changed_before_it=sorted(before-set(near)),callers=u.up(n)); x["basis"]+=". The text is the same, but functions that run before it changed" if n not in C else ". Its function changed"
+    had={(x["function"],x["relies_on"]) for x in O["items"] if "relies_on" in x}
+    for x in D["items"]:
+        if "relies_on" in x: x["new"]=(x["function"],x["relies_on"]) not in had
     st=lambda E:{(x["function"],x["about"]):x for x in E["items"] if x["about"] not in("stop","answer","boundary") and x["function"]}
     a,b=st(O),st(D); val=lambda x:x.get("was",x["status"])
     weaker=[dict(function=k[0],about=k[1],before=val(a[k]),now=val(b[k]),premises_added=[p for p in b[k]["premises"] if p not in a[k]["premises"]]) for k in b if k in a and (RANK.index(val(b[k]))>RANK.index(val(a[k])) or set(b[k]["premises"])-set(a[k]["premises"]))] if D["accepted"] and O["accepted"] else []
@@ -273,13 +338,13 @@ def main():
     ck=Checker(a.cc,a.wd); memo=os.path.join(a.wd,"asked-"+sha(open(a.cc,"rb").read())[:16]+".json")     # answers of this very compiler
     early=os.path.exists(memo)
     if early: ck.memo=json.load(open(memo))
-    D,u=study(a.new,a.cc,ck,a.contracts)
+    D,u=study(a.new,a.cc,ck,a.contracts,a.wd)
     h=lambda f:sha(open(f,"rb").read()) if f else None; cs=sha(open(a.cc,"rb").read()); old_c=a.base_contracts or a.contracts; bad=None
     if a.base and a.base_record:
         try: w=json.load(open(a.base_record))["subject"]; bad=[x for x,y,z in(("source",w["sha256"],h(a.base)),("compiler",w["compiler"]["sha256"],cs),("setting",w["contracts"],old_c)) if y!=z]
         except Exception as e: bad=[f"record ({type(e).__name__})"]
     if a.base and not bad:
-        O,v=study(a.base,a.cc,ck,old_c); compare(D,u,O,v,ck,"same" if h(a.header)==h(a.base_header) and (a.header or not a.base_header) else "changed" if a.header and a.base_header else "unknown"); D["change"]["base_contracts"]=old_c
+        O,v=study(a.base,a.cc,ck,old_c,a.wd); compare(D,u,O,v,ck,"same" if h(a.header)==h(a.base_header) and (a.header or not a.base_header) else "changed" if a.header and a.base_header else "unknown"); D["change"]["base_contracts"]=old_c
         if not a.header: D["change"]["promises_of_c"]="not given"; D["unknown"].append("the file with what C has to keep is not given: whether it changed is not told")
     else:
         for x in D["items"]: x["changed"]="unknown"
