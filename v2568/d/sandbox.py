@@ -244,14 +244,18 @@ def speed(card, stage, arm, d):
 
 def unpack(q):
     """AIが書く入力：[{"hex": …, "times": …}] をつなぐ"""
-    data = b"".join(bytes.fromhex(p["hex"]) * p["times"] for p in q["input"])
-    if len(data) > 1 << 25:
+    parts = [(bytes.fromhex(p["hex"]), p["times"]) for p in q["input"]]
+    if sum(len(x) * max(0, n) for x, n in parts) > 1 << 25:
         raise ValueError("the input is too long")
+    data = b"".join(x * n for x, n in parts)
     return data, max(0, min(q["cap"], 1 << 27)), max(0, q["fail_allocation"])
 
 
 def try_it(card, stage, arm, d):
-    data, cap, fail = unpack(json.loads((d / "try.json").read_text()))
+    try:
+        data, cap, fail = unpack(json.loads((d / "try.json").read_text()))
+    except (ValueError, KeyError, TypeError) as e:  # 頼み方の誤りは、頼んだAIに返す。全体は止めない
+        return f"The input of `try` cannot be read, nothing was run: {e}"
     with tempfile.TemporaryDirectory() as x:
         b = Build(arm, d, pathlib.Path(x))
         if b.refused or b.log:
