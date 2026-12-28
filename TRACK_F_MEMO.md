@@ -2,7 +2,15 @@
 
 第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
 
-## 現在地 · 第16回（#2558、2026-12-26 UTC）
+## 現在地 · 第21回（#2615、2026-12-28 UTC）
+
+- mainに入った物の判定：PR 2606、2617、2618、[2620](https://github.com/wakairo/NewLang_Compiler/pull/2620#issuecomment-8160615527)。main は `8d58c902`。
+- 待っている物（期限 12-29 15:00 JST）：PR 2619 の直した版、[PR 2622 の直した版](https://github.com/wakairo/NewLang_Compiler/pull/2622#issuecomment-8160192773)（統合版と合わせると誤受理）、[広い探し方を要約でも使う変更](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8161277464) のPR。
+- 答えた物：[欠陥の表と注意の分類](https://github.com/wakairo/NewLang_Compiler/issues/2615#issuecomment-8161017790)。
+- 道具：branch `claude/project-thread-rtu8lt` の `f2606/`、`f2618/`、`f2619/`、`f2620/`、`f2622/`、`f2611/`、`f2596w/`（各README）。
+- Rの原本と結果（#2614）は、最後の候補が決まるまで見ない。
+
+## 第16回（#2558、2026-12-26 UTC）
 
 - 合格の線：#2558 の 8095964505。道具は branch `claude/project-thread-rtu8lt` の `f2558/`（README参照）。基点は main `56c8f060`。
 - **上限の点検の表：#2558 の 8097608388。** 倒れるのは証明の探索だけ（回数と、事実の数8）。壊れるプログラムは0。見ていない所6つも表にある。
