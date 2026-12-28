@@ -1,6 +1,6 @@
 """limits.py OUT: right and wrong programs that come near the inner limits of the compiler, or that were found slow or hungry (#2615, cycle 21).
 OUT/<kind>/<name>.nl, OUT/LIST.tsv (kind, name, first and last line where a wrong one is wrong, or 0 0, sha256).
-  words    #2613: a counter `line + 1` without its guard, beside a call that compares 2 to 6 words; -ok has the guard. Variants: the line is not
+  words    #2613: a counter `line + 1` without its guard, beside a call that compares 2 to 6 words; -ok has the guard. The one without it is right too (line <= at + 1), only hard to prove. Variants: the line is not
            given to the call, two counters, the guard is a condition of the loop, the comparison is in a loop of its own
   continue one loop with 5 to 120 `continue`, the sum c without its guard (-ok has it)
   near     15 ladders of ../cycle20-summary/nearlimit.py, seed 2615

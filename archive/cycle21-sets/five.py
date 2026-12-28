@@ -7,7 +7,8 @@ Every check may use 4 GB of address space (a small machine) and 150 s: DEAD mean
 import sys,os,re,subprocess,pathlib,collections,json,resource,signal
 from concurrent.futures import ThreadPoolExecutor
 H=pathlib.Path(__file__).resolve().parent; GB=1<<30
-WRONG={'limits/words','limits/continue','limits/writes','bad/r18','bad/r19','bad/r20'}     # here a program with a line of its fault is wrong
+WRONG={'limits/continue','limits/writes','bad/r18','bad/r19','bad/r20'}     # here a program with a line of its fault is wrong
+# limits/words without the guard was taken for wrong until PR 2619 proved it: `line` grows only with `at`, and a span is not longer than PTRDIFF_MAX, so `line + 1` cannot overflow
 SMALL=re.compile('LIMIT|MEMORY|INTERNAL|CAPACITY')
 def lim(): resource.setrlimit(resource.RLIMIT_AS,(4*GB,4*GB)); resource.setrlimit(resource.RLIMIT_CPU,(150,150))
 def ck(c,p):
