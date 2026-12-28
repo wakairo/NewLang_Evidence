@@ -13,7 +13,7 @@ for b in (8,16,32,64): RANGE['u%d'%b]=(0,2**b-1); RANGE['i%d'%b]=(-2**(b-1),2**(
 RANGE['usize']=(0,2**64-1); RANGE['byte']=(0,255)
 WORDS={'fn','let','return','match','if','else','loop','continue','break'}
 CORE=set(RANGE)|{'bool','unit','true','false'}
-TOK=re.compile(r'\s+|//[^\n]*|(\d+)|([A-Za-z_]\w*)|(->|=>|::|==|!=|<=|>=|&&|\|\||<<|>>|[-+*/%<>=(){},;:@|])')
+TOK=re.compile(r'\s+|//[^\n]*|(\d+)|([A-Za-z_]\w*)|(->|=>|::|==|!=|<=|>=|&&|\|\||<<|>>|[-+*/%<>=(){},;:@|!])')
 def lex(s):
     out=[];i=0;line=1
     while i<len(s):
@@ -144,6 +144,7 @@ class P:
         k,t,l=s.t[s.i]
         if t=='{': return s.block()
         if t=='-': s.i+=1; return ('neg',l,s.prim())
+        if t=='!': s.i+=1; return ('not',l,s.prim())
         if k!='w': s.no('expected an expression')
         if t=='if':
             s.i+=1; s.eat('('); c=s.expr(); s.eat(')'); a=s.block(); s.eat('else')
@@ -210,7 +211,7 @@ class P:
             return ('at',l,t,f)
         return ('name',l,t)
     def calls(s,x):
-        return isinstance(x,(list,tuple)) and ((len(x)>1 and x[0] in('call','loan','if','match','loop','block','alloc')) or any(s.calls(y) for y in x))
+        return isinstance(x,(list,tuple)) and ((len(x)>2 and x[0]=='call' and x[2]!='len') or (len(x)>1 and x[0] in('loan','if','match','loop','block','alloc')) or any(s.calls(y) for y in x))
 # ---- values. A number is (type, value); the rest are objects. A Cell is a place.
 class Cell:
     __slots__=('v',)
@@ -292,6 +293,10 @@ class Program:
     def ev(s,e,env):
         k=e[0]; l=e[1]; s.steps+=1
         if k=='lit': return e[2]
+        if k=='not':
+            v=s.ev(e[2],env)
+            if not isinstance(v,bool): s.trap(l,'! of a value that is not a bool')
+            return not v
         if k=='name':
             if e[2] not in env: s.trap(l,'unknown name '+e[2])
             return copy(s.alive(l,env[e[2]].v))
