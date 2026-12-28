@@ -21,7 +21,7 @@ if __name__=='__main__':
     d=sys.argv[1]; T=[]
     for l in open(d+'/res'):
         s=l.rstrip('\n').split('\t')
-        if s[2]=='0' and s[3]=='0' and s[1].startswith('done'): T.append((d,s[4],s[5]))
+        if s[2]=='0' and s[3]=='0': T.append((d,s[4],s[5]))
     C=collections.Counter(); X=[]
     with Pool(4) as P:
         for K,ex in P.imap(one,T,16): C.update(K); X+=ex

@@ -8,9 +8,9 @@ def one(f):
     k=hashlib.md5(f.encode()).hexdigest()[:12]
     for old in (0,1):
         env=dict(os.environ,NL_STAT='1')
-        if old: env['NL_OLD']='1'
+        B=sys.argv[4] if old else b
         L=f"{out}/{k}.{'o' if old else 't'}"
-        try: p=subprocess.run([b,'--emit-c-library',L,f] if lib else [b,f],capture_output=True,env=env,timeout=100)
+        try: p=subprocess.run([B,'--emit-c-library',L,f] if lib else [B,f],capture_output=True,env=env,timeout=100)
         except subprocess.TimeoutExpired: r.append(('T',b'')); continue
         c=p.stdout
         if lib: 
@@ -23,7 +23,7 @@ def one(f):
         r.append((p.returncode,d))
     return f,k,r,st
 cnt=collections.Counter()
-with cf.ThreadPoolExecutor(4) as ex, open(out+'/res','w') as res:
+with cf.ThreadPoolExecutor(2) as ex, open(out+'/res','w') as res:
     for f,k,r,st in ex.map(one,files):
         t=[l for l in st if l.startswith('TOLD')]
         w=' '.join(t[-1].split()[1:3]).split(' told')[0] if t else 'none'
