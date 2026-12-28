@@ -1,0 +1,136 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index d42f799f..3832eee9 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -163,6 +163,9 @@ void nl_asked_caller(const NLCheckedFragment *f)
+         ((NLCheckedFragment *)f)->asked_caller = true;
+ }
+ 
++#include <stdio.h>
++size_t zz_missed[4096], zz_inexact[4096], zz_from[4096], zz_to[4096], zz_fn[4096], zz_n;
++static void zz_miss(const NLCheckedFragment *f, NLValueId v){ (void)f; for(size_t i=zz_n;i-->0;) if(v>zz_from[i]&&v<=zz_to[i]){++zz_missed[zz_fn[i]];return;} }
+ /* The body of this call when it issued the result of the call. */
+ static const NLCheckedFragment *
+ value_callee(const NLCheckedFragment *f, NLCheckedNodeId call, NLValueId value)
+@@ -174,6 +177,7 @@ value_callee(const NLCheckedFragment *f, NLCheckedNodeId call, NLValueId value)
+                            value > f->bodies[i]->caller_values
+                        ? f->bodies[i]
+                        : NULL;
++    if (call && f->nodes[call-1].answered) ++zz_missed[f->nodes[call-1].function];
+     return NULL;
+ }
+ 
+@@ -384,7 +388,7 @@ static NLValueId copy_origin_from(const NLCheckedFragment *home,
+                 part = copy_source(n);
+         }
+         if (!copy && !callee && !part && !issued)
+-            callee = storing_callee(f, world, value, type);
++            { callee = storing_callee(f, world, value, type); if (!callee) zz_miss(f, value); }
+         if (callee) {
+             f = callee;
+             continue;
+@@ -4665,6 +4669,25 @@ static bool linear_inquiry(NLIntegerLinear *l, const LinearGoal *wanted,
+ static bool find_relation(NLIntegerLinear *, const LinearGoal *, NLIntegerPath,
+                           bool *found);
+ 
++static void zz_question(const NLIntegerLinear *l, const LinearGoal *goal)
++{
++    static bool in[100000]; memset(in,0,sizeof in);
++     
++    for(size_t i=0;i<l->goal.count;++i) in[l->goal.terms[i].atom]=true;
++    for(bool more=true;more;){ more=false;
++        for(const NLLinearFact*f=l->known?l->known:l->facts;f;f=f->next){ bool any=false;
++            for(size_t i=0;i<f->form.count;++i) any|=in[f->form.terms[i].atom];
++            if(any) for(size_t i=0;i<f->form.count;++i) if(!in[f->form.terms[i].atom]) more=in[f->form.terms[i].atom]=true; } }
++    fprintf(stderr,"Q %s atoms=%zu goal=%zu wide=%d:", goal->relation?"R":"F", l->atom_count,l->goal.count,l->wide);
++    for(size_t a=0;a<l->atom_count;++a){
++        const LinearAtom*t=&l->atoms[a]; size_t fn=0;
++        for(size_t i=0;i<zz_n;++i) if(t->value>zz_from[i]&&t->value<=zz_to[i]) fn=zz_fn[i];
++        const NLCheckedNodeView*nd=t->owner?nl_checked_node_view(t->owner,t->producer):NULL;
++        if(!fn&&nd&&nd->answered) fn=nd->function;
++        if(fn) fprintf(stderr," %s%s",in[a]?"+":"-",goal->world->functions[fn-1].name); }
++    fprintf(stderr,"\n");
++}
++
+ /* False signals workspace OOM. */
+ static bool linear_proved(const LinearGoal *goal, NLIntegerPath path,
+                           bool *found)
+@@ -4693,6 +4716,7 @@ static bool linear_proved(const LinearGoal *goal, NLIntegerPath path,
+             !find_relation(&l, goal, path, found))
+             l.failed = true;
+         first->proof_work += l.work;
++        if (!*found && getenv("ZZQ")) zz_question(&l, goal);
+         linear_free(&l);
+         success = !l.failed;
+         limited |= l.undecided;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index d8566a4e..aeccc505 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -10254,6 +10254,10 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+                       const NLFunctionEntry *function,
+                       const NLCheckedNodeId *arguments,
+                       NLTypeId expected_parameter, bool without_numbers);
++#include <stdio.h>
++#include <time.h>
++static size_t zz_walks, zz_answers; extern size_t zz_missed[4096], zz_inexact[4096], zz_from[4096], zz_to[4096], zz_fn[4096], zz_n;
++static double zz_now(void){struct timespec t;(void)timespec_get(&t,TIME_UTC);return (double)t.tv_sec+(double)t.tv_nsec*1e-9;}
+ enum {
+     WALKED_AGAIN = 64
+ };
+@@ -10284,12 +10288,17 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     const bool again = found && caller->wide && found->work <= WALKED_AGAIN &&
+                        c->value_count < NL_SEMANTIC_MAX_ENTRIES / 2;
+     if (found && !again) {
++        ++zz_answers;
++        const size_t zz_f = key->function, zz_v = c->value_count;
++        for (size_t i = 0; i < key->fact_count; ++i) if (!number_covers(&key->facts[i], &found->facts[i])) { ++zz_inexact[zz_f]; break; }
+         answer_free(key);
+         ++answers->used;
+         answers->spared += found->work;
+         view(caller, call_id)->answered = true;
+         call_effects_again(caller, function, arguments, &found->effects);
+-        return answer_apply(caller, found, call_id, function, arguments);
++        const bool zz_ok = answer_apply(caller, found, call_id, function, arguments);
++        if (zz_n < 4096) { zz_from[zz_n]=zz_v; zz_to[zz_n]=caller->context->value_count; zz_fn[zz_n++]=zz_f; }
++        return zz_ok;
+     }
+     if (!caller->branch_budget)
+         caller->branch_budget = &caller->branch_steps;
+@@ -10372,6 +10381,7 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+                       const NLCheckedNodeId *arguments,
+                       NLTypeId expected_parameter, bool without_numbers)
+ {
++    ++zz_walks; if(getenv("ZZW")) fprintf(stderr,"W %zu ans=%d wide=%d paths=%d def=%d\n", (size_t)view(caller, call_id)->function, caller->answers!=NULL, caller->wide, caller->paths!=NULL, caller->definition);
+     if (caller->branch_budget == NULL)
+         caller->branch_budget = &caller->branch_steps;
+     if (caller->body_budget == NULL)
+@@ -21890,7 +21900,7 @@ static bool transport_relay_source(const NLFunctionBody *body)
+ #include "recursion_check_internal.h"
+ 
+ /* `parts` tells which formals lie inside another one, or is NULL. */
+-static bool check_definition_path(Check *registration, size_t function_id,
++static bool check_definition_path_zz(Check *registration, size_t function_id,
+                                   bool owner_selector, size_t arm,
+                                   const CyclePart *parts)
+ {
+@@ -22176,6 +22186,19 @@ failure:
+     nl_semantic_destroy(definition.context);
+     return false;
+ }
++static bool check_definition_path(Check *r, size_t id, bool o, size_t arm, const CyclePart *parts)
++{
++    const size_t w = zz_walks, a = zz_answers;
++    const char *mode = r->wide ? "wide" : "plain", *ans = !r->answers ? "noanswers" : r->answers->without_numbers ? "nonumbers" : "answers";
++    const bool paths = r->paths != NULL;
++    char name[64]; snprintf(name, sizeof name, "%s", r->context->functions[id - 1].name ? r->context->functions[id-1].name : "?");
++    memset(zz_missed,0,sizeof zz_missed); memset(zz_inexact,0,sizeof zz_inexact); zz_n=0;
++    const double t = zz_now();
++    const bool ok = check_definition_path_zz(r, id, o, arm, parts);
++    fprintf(stderr, "D %s %s %s%s ok=%d %s walks=%zu answered=%zu %.3fs\n", name, mode, ans, paths ? " paths" : "", ok, !ok && r->diagnostic.diagnostic.code ? r->diagnostic.diagnostic.code : "", zz_walks - w, zz_answers - a, zz_now() - t);
++    if (a != zz_answers && !ok) { fprintf(stderr, "M %s missed:", name); for (size_t i=1;i<=r->context->function_count;++i) if (zz_missed[i]||zz_inexact[i]) fprintf(stderr," %s(%zu,%zu)",r->context->functions[i-1].name,zz_missed[i],zz_inexact[i]); fprintf(stderr,"\n"); }
++    return ok;
++}
+ 
+ /* One argument that C passes (section 31.1). Nothing is known about it but its
+  * type. The boundary refuses every overlap of a writable argument, except of
