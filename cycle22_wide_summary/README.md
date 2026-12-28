@@ -14,3 +14,10 @@
 - `tools/cw.py`：2つの版の合否、診断、C、時間を1本ずつ比べる（まとめは `cwsum.py`、違うCを動かすのは `runcw.py`）。
 - `tools/lim.py`：上限ごとの比べ。`tools/aud.py`：全部の `.nl` で要約と本体を比べる。`tools/ew.py`：Fの336組を、広い探し方が要る関数に変えて流す。
 - `tools/l01_model.py`、`words_model.py`：正解を別に計算して、作ったCを乱数の入力で動かす。
+
+## PR 2619 が入ったmainとの比べ（`eb09e09a` と `bb369774`）
+
+- `eb09e09a-against-bb369774.tsv.gz`: 46,398本の1本ごとの結果（`cw.py` の出力。左が新しい版、右がmain）。
+- `five5.py BIN`: 代表の5本の検査とCの生成。`ab.py`: B35、B16、N32 を2つの版で交互に3回。
+- `ceall.py BIN LIST`: 検査とCの生成の合否を比べる。`dflt.py`: `main` の無い入力を、オプション無しで比べる。
+- 数と、B35とB16が遅くなった理由は、PR 2623 issuecomment-8163433849。
