@@ -10,6 +10,14 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2613 断る時のメモリ（第21回、2026-12-29 JST。main `32733c6c` に採用）
+
+[PR 2617](https://github.com/wakairo/NewLang_Compiler/pull/2617)。35行のプログラムを断るのに3.9 GBを使っていた。広い探し方の1つの問いが、同じ事実を236万個写していた。中身を1つだけ持ち、1つの問いの事実を400万個までにして、127 MBになった。
+
+1. **採否の線に、断る時の最大メモリも入れる。** 時間だけを見ていたので、PR 2593 で気づけなかった。
+2. **上限は、手元の最大に余裕を掛けて決めない。** 「通る物の最大の47倍」にした最初の上限は、狙って探すと、通る物を1本失った。上限に当たる通る物を探す道具（`p2590/memory/hunt.py`）を、上限を決める前に使う。
+3. 残り：断る時間（モデルの途中の75版で合計401秒、第20回の前は26秒。#2567）。語が4つからは、安全な数え上げも断り、諦めたのかが診断から分からない（`p2590/memory/found/s4.nl`、原因は未調査）。
+
 ## #2609 使い回した答えを、本体につなごうとした誤り（第20回、2026-12-28。main `b82b021c` に採用）
 
 [PR 2610](https://github.com/wakairo/NewLang_Compiler/pull/2610)。`usize` 2つの関数の1つ目の引数が、答えを使い回した呼出しの時、無い本体をつなごうとして内部の誤りになっていた。
