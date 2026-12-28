@@ -11,7 +11,7 @@ M=[('出口は最初だけ',F,"    if (draft->leaves) {\n        relations_meet(
 ('枝を片方で決める',F,"    r.variant = r.variant == o->variant ? r.variant : 0;",""),
 ('来ない枝を足す',F,"    r.absent = variants_absent(r.variant, r.absent) &","    r.absent = variants_absent(r.variant, r.absent) |"),
 ('無い相手を「来ない枝」とみなす',F,"            if (!part_absent(to, &r.path))\n                r = relation_meet(r, o);","            if (o || (part_absent(to, &r.path), false)) r = relation_meet(r, o);"),
-('大小を逆に',F,"        if (same || number_at_most(check, id, other))","        if (same || number_at_most(check, other, id))"),
+('大小を逆に',F,"        if (same || number_at_most(check, id, other, ends))","        if (same || number_at_most(check, other, id, ends))"),
 ('効果の時刻をまたぐ',F,"    for (const Effect *e = log->newest; e && e->last > since; e = e->older) {\n        bool found","    for (const Effect *e = log->newest; e && e->last > since + 1; e = e->older) {\n        bool found"),
 ('使い回しで効果を足さない',C,"        call_effects_again(caller, function, arguments, &found->effects);\n","        if (!call_id) call_effects_again(caller, function, arguments, &found->effects);\n"),
 ('代わりの物の効果を戻さない',C,"        effects_from_stand_in(&body, function->parameters[i], spans[i],\n                              one_result(caller, arguments[i]), since);\n","        if (!call_id) effects_from_stand_in(&body, function->parameters[i], spans[i],\n                              one_result(caller, arguments[i]), since);\n"),
