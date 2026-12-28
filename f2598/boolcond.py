@@ -13,6 +13,7 @@ G=[ # 名前, 直, 入
 good=[]
 for n,pre,k,x in G:
     good+=[(n,'直',pre+IF(k,x)),(n,'入',pre+f'let ok = {k}; '+IF('ok',x)),(n,'2回移す',pre+f'let ok = {k}; let o2 = ok; '+IF('o2',x)),(n,'否定',pre+f'let ok = {k}; '+f'if (!ok) {{ usize(0) }} else {{ {x} }}'),(n,'早く戻る',pre+f'let ok = {k}; if (!ok) {{ return usize(0); }} else {{ unit }}; {x}'),(n,'ほかの条件と',pre+f'let ok = {k}; '+IF('c && ok',x)),(n,'入れ子',pre+f'let ok = {k}; '+IF('c',IF('ok',x)))]
+good+=[('直和',m,'let ok = i < len(s); let w = if (c) { Option<bool>::Some(ok) } else { Option<bool>::Some(%s) }; match w { None => { usize(0) }, Some(o2) => { '%y+IF('o2',R('i'))+' }, }') for m,y in [('入','c'),('定数','false')]]
 RI=R('i'); K='let ok = i < len(s); '
 bad=[
 ('別の添字',K+IF('ok',R('j'))),('別の対象',K+IF('ok',R('i','t'))),('1つ先',K+IF('ok','let q = i + usize(1); '+R('q'))),
@@ -32,7 +33,7 @@ bad=[
 ('関数へ渡した bool','h(s, j, ok)'),('関数から返る bool','let ok = g(s, i); '+IF('ok',R('j'))),('関数の逆の bool','let ok = g2(s, i); '+IF('ok',RI)),
 ('structの欄の取り違え',K+'let w = W { a: c, b: ok }; let o2 = w@a; '+IF('o2',RI)),('structの数を替える',K+'let w = X { ok: ok, k: j }; let o2 = w@ok; let m = w@k; '+IF('o2',R('m'))),
 ('配列に入れた bool',K+'let w = Array<bool,2>{ok, c}; let o2 = loan_read(w) { |z| read(element(array_span(z), n % usize(2))) }; '+IF('o2',RI)),
-('直和の中の bool',K+'let w = if (c) { Option<bool>::Some(ok) } else { Option<bool>::Some(c) }; match w { None => { usize(0) }, Some(o2) => { '+IF('o2',RI)+' }, }'),
+*[('直和の中の bool '+n,K+a+'let w = if (c) { Option<bool>::Some(%s) } else { Option<bool>::Some(%s) }; match w { None => { usize(0) }, Some(o2) => { '%(x,y)+IF('o2',RI)+' }, }') for n,a,x,y in [('否定','','ok','!c'),('いつも真','','ok','true'),('逆の腕','','c','ok'),('別の添字','let k = j < len(s); ','ok','k'),('書ける所','let k = read(b); ','ok','k')]],
 ('長さの違う2つの範囲','let ok = len(s) <= len(t) && i < len(t); '+IF('ok',RI)),('引き算の向き','let ok = i <= j; '+IF('ok','i - j')),
 ]
 bad=[(n,(K if 'ok' in t and 'let ok' not in t else '')+t) for n,t in bad]
