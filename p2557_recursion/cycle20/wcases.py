@@ -26,4 +26,15 @@ C["bare"]=(1,"fn f(t: ref<write,HeapArray<usize>>, n: usize) -> usize { if (n ==
 C["bare_held"]=(0,"fn at(s: span<read,usize>, i: usize) -> usize { if (i < len(s)) { read(element(s, i)) } else { usize(7) } }\n"+C["bare"][1].replace("|w| f(w, usize(3))","|w| let s = array_span(w); let x = f(w, usize(3)); at(s, usize(3)); x"))
 C["bare_stale"]=(0,C["bare"][1].replace("|w| f(w, usize(3))","|w| if (usize(2) < len(array_span(w))) { f(w, usize(3)); read(element(array_span(w), usize(2))) } else { usize(1) }"))
 C["loop_held"]=(0,G+AT+m("loan_write(b) { |w| let s = array_span(w@items); let i = usize(0); while (i < usize(2)) { at(s, usize(1)); grow(w, usize(2)); i = i + usize(1); }; unit };"))
+
+MID="fn mid(t: ref<write,Bag>) -> usize { grow(t, usize(3)) }\nfn outer(t: ref<write,Bag>) -> usize { mid(t) }\n"
+C["held_far_out"]=(0,G+AT+MID+m("loan_write(b) { |w| let s = array_span(w@items); outer(w); at(s, usize(3)); unit };"))
+C["held_by_formal"]=(0,G+AT+MID+"fn hold(t: ref<write,Bag>) -> usize { let s = array_span(t@items); outer(t); at(s, usize(3)) }\n"+m("loan_write(b) { |w| hold(w); unit };"))
+C["held_as_argument"]=(0,G+AT+MID+"fn hold(t: ref<write,Bag>, s: span<read,usize>) -> usize { outer(t); at(s, usize(3)) }\n"+m("loan_write(b) { |w| hold(w, array_span(w@items)); unit };"))
+C["held_out_of_block"]=(0,G+AT+m("loan_write(b) { |w| let s = array_span(w@items); let z = usize(1); loan_read(z) { |y| grow(w, usize(3)); unit }; at(s, usize(3)); unit };"))
+H2="fn hold(t: ref<write,Bag>, o: ref<read,Bag>) -> usize { let s = array_span(o@items); outer(t); at(s, usize(3)) }\n"
+C["held_by_read_ref"]=(0,G+AT+MID+H2+m("loan_write(b) { |w| hold(w, w); unit };"))
+C["held_apart"]=(1,G+AT+MID+H2+"fn two(b: HeapArray<usize>, c: HeapArray<usize>) -> unit { let x = Bag { items: b, count: usize(0) }; let y = Bag { items: c, count: usize(0) }; let r = loan_write(x) { |w| loan_read(y) { |o| hold(w, o) } }; assert(r == usize(0)); let Bag { items: i, count: j } = x; let Bag { items: k, count: l } = y; release_heap(i); release_heap(k); }\nfn main() -> unit { match try_heap_array<usize>(usize(4)) { None => { unit }, Some(b) => { match try_heap_array<usize>(usize(4)) { None => { release_heap(b); }, Some(c) => { two(b, c) }, } }, } }\n")
+C["held_by_read_ref_in_cycle"]=(0,D+AT+"fn f(t: ref<write,Bag>, o: ref<read,Bag>, n: usize) -> usize { if (n == usize(0)) { return usize(0); } else { unit }; let s = array_span(o@items); f(t, o, n - usize(1)); at(s, usize(3)) }\nfn main() -> unit { unit }\n")
+C["held_by_read_ref_exchange"]=(0,D+AT+"fn f(t: ref<write,Bag>, o: ref<read,Bag>, n: usize) -> usize { let s = array_span(o@items); match try_heap_array<usize>(usize(1)) { None => { unit }, Some(h) => { release_heap(replace(t@items, h)); }, }; let r = at(s, usize(3)); if (n == usize(0)) { r } else { r } }\nfn g(t: ref<write,Bag>, o: ref<read,Bag>, n: usize) -> usize { if (n == usize(0)) { f(t, o, n) } else { g(t, o, n - usize(1)) } }\n"+m("loan_write(b) { |w| g(w, w, usize(2)); unit };"))
 if __name__=='__main__': K.main(*sys.argv[1:])
