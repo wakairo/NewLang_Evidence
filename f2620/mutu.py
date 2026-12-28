@@ -7,12 +7,14 @@ try: from extra import X as EX, FIX2; M+=EX; FIX.update(FIX2)
 except ImportError: pass
 FILES=sorted({m[1] for m in M}|{'src/main.c','src/c17_export_internal.h','src/c17_copy_call_internal.h','src/integer_guard.c'})
 def run(k,*a):
-    try: q=subprocess.run(['python3','-B',*a],capture_output=True,text=True,cwd=A6,timeout=250); return q.returncode,q.stdout+q.stderr[-400:]
+    try: q=subprocess.run(['python3','-B',*a],capture_output=True,text=True,cwd=A6,timeout=int(os.environ.get('WAIT','250'))); return q.returncode,q.stdout+q.stderr[-400:]
     except subprocess.TimeoutExpired: return 99,'時間切れ'
 def num(p,s): m=re.findall(p,s); return int(m[-1]) if m else -1
 def test(k):
     if os.environ.get('SHOW'):
         z=run(k,'effects.py',k)[1]+run(k,'toldfuzz.py',k,'2500','500000')[1] ; print(z[:int(os.environ['SHOW'])]); return {},{}
+    if os.environ.get('BIG'):    # 大きい乱数だけ
+        z=run(k,os.path.dirname(os.path.abspath(__file__))+'/bigrun.py',k,os.environ['BIG'],'50000')[1]; return {w:num(r'(\d+) \S* ?\S*'+w,z) for w in ('誤受理','答えが違う')},{}
     if os.environ.get('EDGE'):   # 狙った例だけ
         z=run(k,os.path.dirname(os.path.abspath(__file__))+'/edge.py',k)[1]; return {'狙った例 '+'、'.join(re.findall('誤受理 (.*[^0-9].*)',z)):num(r'誤受理 (\d+)',z)},{}
     bad={'335組':num(r'誤受理 (\d+)',run(k,'effects.py',k)[1]),'手書き':num(r'誤受理 (\d+)',run(k,'toldhand.py',k)[1])}
