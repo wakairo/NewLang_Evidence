@@ -19,3 +19,9 @@
 - `decided_7b9e9149.patch` と `decided.py LIST`：本体を開かずに決まった定義と、要約で進んだ呼出しを数える。今の作りでは、試した結果を捨てたプログラムを別に数える必要がある（`decided.py` は11番目の数で見る）。
 - `not_found.py`、`not_found_cases.py`：来ない所の原因の条件が見つからない形（#2611）を数える。
 - 落とし穴：重い機械で同時に走らせると、時間の上限の注（`the search for more refusals stopped`）だけが違って出る。
+
+## `steps.py`（`85f344d7` で足した物）
+
+`python3 steps.py 500 u > a.nl` は、`if` で分かれる計算を500段並べた関数を作る。長い関数の時間を測る例。
+main `8df83439` 0.51秒、`0e653b59` 1.09秒、`85f344d7` 0.27秒（普通の組み立て、CPU）。
+原因と直しは #2596 issuecomment-8148990750。
