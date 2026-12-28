@@ -6,7 +6,7 @@
 import collections, contextlib, datetime, fcntl, json, os, pathlib, sys, threading, time
 
 TOTAL = 18.0  # ドル。オーナーの決定（2026-12-27）。A、B、C の全部
-CAPS = {"A": 3.0, "B": 5.0, "C": 10.0}
+CAPS = {"A": 3.0, "B": 5.0, "C": 10.0, "D": 2.0}  # D は 2026-12-28 に足した。使っていない C の枠の中で使う。通算は変えない
 LAST = datetime.datetime(2027, 1, 1, tzinfo=datetime.timezone(datetime.timedelta(hours=9)))  # これより前（日本の時刻）
 LONG = 272000  # 入力がこれを超える呼出しは、全部が高い単価になる
 # 100万トークンのドル：入力、キャッシュ読み、キャッシュ書き（30分）、出力。長い入力の時の単価。2026-12-27 に公式の頁で確かめた
