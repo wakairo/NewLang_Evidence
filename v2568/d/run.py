@@ -7,7 +7,7 @@
 
 止めても（Ctrl+C）、同じコマンドで続きから（途中の本は、その本の最初から）。渡すファイルは ~/pank-d.tar.gz に、止まった時も作る。
 額は ~/pank-ledger.jsonl に、試験AとBと通算で足す。鍵は環境変数 PANK_PILOT_OPENAI_KEY から読むだけで、隔離した場所にもファイルにも渡さない。"""
-import argparse, collections, importlib.util, json, pathlib, random, re, sys, tarfile, threading
+import argparse, collections, importlib.util, json, os, pathlib, random, re, sys, tarfile, threading
 
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
