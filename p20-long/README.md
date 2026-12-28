@@ -12,3 +12,9 @@
 - `checks/items-before.patch`: 500行のCの生成（26秒が2.2秒）。`checks/sum-64-trial.diff`: `sum` を64種類にする試作（出していない）。`sum-64.nl` と `sum-64-run.c` で動きを確かめる。
 - `checks/wgo-60.nl`: `continue` が60個で、断るまで36秒かかる例（#2590）。
 - メモリの内わけは、Track B の `b2567/memory/` の `memsite.c` と `sym.py` で見る。`-fno-omit-frame-pointer -O1 -g1` で組む。
+
+## `sum` の上限を64へ（第21回の準備）
+
+`sum64/`。`sum64-on-e952df73.patch` は main e952df73 への差の全部、`pr.md` はPRの説明の文。
+`pairs.py NEWLANGC` は、32ビットの印で重なる種類の組（誤受理が出るか）、`calls.py 種類 呼出し h|p` は費用を測る例を作る、
+`audit-diff.py 前 後` は `--audit-summaries` の出力を、印の幅を除いて比べる（中の作業ツリーの場所は直して使う）。
