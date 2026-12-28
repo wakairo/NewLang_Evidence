@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 現在地（2026-12-28 JST）
 
-- main は [`8df83439`](https://github.com/wakairo/NewLang_Compiler/commit/8df83439a403ee516c3917984af3ea309b626d8e)（PR #2612）。同じ中身の先頭で必須CIは全部成功。main自体のCIは、閉じた時点で実行中。
+- main は [`8df83439`](https://github.com/wakairo/NewLang_Compiler/commit/8df83439a403ee516c3917984af3ea309b626d8e)（PR #2612）。必須CIは16件すべて成功。
 - 20回目のサイクルまで完了。独立の新しい40本は40本とも通った（開始時のmainで38本）。結果と21回目の提案は [#2136 の締めの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8145953849) 。21回目はオーナーの指示で始める。
 - 途中の物：関数の要約の段C PR #2606（直した版 `3d7ab349`、F・Tの確認はまだ）、注意の文 #2611、値が多い入口の代わりの案 PR #2595（draft）。低価格モデルの軽い試験は用意が済み、オーナーが流す（#2568）。
 - **最初にすること：** 新しいissueと、#2136 の未回答の依頼を確かめる（8回目は #2484 に3時間気づかなかった）。
