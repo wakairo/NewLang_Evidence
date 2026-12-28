@@ -18,7 +18,7 @@ def one(j):
         t=t.replace('fn main() -> unit { unit }','fn last(n: usize) -> usize { usize(%d) - n }\nfn mid(n: usize) -> usize { last(n) + usize(1) }\nfn main() -> unit { unit }'%(s%5))
         if s%2: a=t.index('fn last'); b=t.index('fn main'); t=t[a:b]+t[:a]+t[b:]
     with tempfile.NamedTemporaryFile('w',suffix='.nl') as h:
-        h.write(t); h.flush(); q=[old([k,h.name],capture_output=True,text=True) for k insys.argv[3:5]]
+        h.write(t); h.flush(); q=[old([k,h.name],capture_output=True,text=True) for k in sys.argv[3:5]]
     x,y=[(z.returncode,z.stderr,z.stdout) for z in q]
     return s,x==y,x[0],y[0],x[1][-200:],y[1][-200:],t
 if __name__=='__main__':
