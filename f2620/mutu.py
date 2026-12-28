@@ -11,8 +11,13 @@ def run(k,*a):
     except subprocess.TimeoutExpired: return 99,'時間切れ'
 def num(p,s): m=re.findall(p,s); return int(m[-1]) if m else -1
 def test(k):
+    if os.environ.get('SHOW'):
+        z=run(k,'effects.py',k)[1]+run(k,'toldfuzz.py',k,'2500','500000')[1] ; print(z[:int(os.environ['SHOW'])]); return {},{}
+    if os.environ.get('EDGE'):   # 狙った例だけ
+        z=run(k,os.path.dirname(os.path.abspath(__file__))+'/edge.py',k)[1]; return {'狙った例 '+'、'.join(re.findall('誤受理 (.*[^0-9].*)',z)):num(r'誤受理 (\d+)',z)},{}
     bad={'335組':num(r'誤受理 (\d+)',run(k,'effects.py',k)[1]),'手書き':num(r'誤受理 (\d+)',run(k,'toldhand.py',k)[1])}
     z=run(k,'toldfuzz.py',k,'2500','500000')[1]; bad['乱数']=max(0,num(r"!!! 誤受理': (\d+)",z)); bad['重なり']=num(r'漏れ (\d+)',run(k,'meet.py',k)[1]); bad['隠れた効果']=num(r'漏れ (\d+)',run(k,'hidden.py',k)[1])
+    bad['狙った例']=num(r'誤受理 (\d+)',run(k,os.path.dirname(os.path.abspath(__file__))+'/edge.py',k)[1])
     see={}
     for n,a in (('told',(T+'told.py',k)),('audit',(T+'audit.py',k)),('entries',(T+'entries.py',k,'gcc-14')),('audit_inputs',(T+'audit_inputs.py',k,'10000'))):
         if n!='audit_inputs' or not any(see.values()): see[n]=run(k,*a)[0]!=0   # 重いので、ほかが気付いた時は流さない
