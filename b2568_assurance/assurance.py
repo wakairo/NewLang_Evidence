@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """What the compiler has checked in a Pank program, what that leans on, and what a change took away, as one JSON file.
 
-usage: assurance.py --contracts check|assume|unknown [--base OLD.nl] [--commit SHA] [--out FILE] NEWLANGC WORKDIR NEW.nl
+usage: assurance.py --contracts check|assume|unknown [--commit SHA] [--header NEW.h] [--out FILE]
+       [--base OLD.nl [--base-contracts ...] [--base-header OLD.h] [--base-record OLD.json]] NEWLANGC WORKDIR NEW.nl
+The old version is studied again with the same compiler. If --base-record is given and is not of this source, compiler and
+setting, nothing is said about the change. --header is a file with what C has to keep; only its hash is compared.
 
 The compiler is only asked with --check and --audit-summaries; it is not changed, and nothing runs. The form was agreed on in
 #2568: a list of items, each with function, line, about, status, basis, premises, changed.
@@ -15,7 +18,7 @@ status: static    the compiler accepts it, and still does with every assert that
         unknown   this tool cannot tell; `basis` says why. It never counts as checked.
 An item takes the weakest status of its premises. A premise is an assert that the proof needs: the asserts are taken out one
 after another, each time from what is left, and the program with only the needed ones is checked once more at the end."""
-import sys,os,re,json,hashlib,argparse,subprocess
+import sys,os,re,json,hashlib,argparse,subprocess,time
 sys.path.insert(0,os.path.join(os.path.dirname(os.path.abspath(__file__)),"..","b2596_uses"))
 from uses import *
 from havoc import blank
@@ -219,12 +222,14 @@ def study(path,cc,ck,contracts):
             D["items"].append(dict(function=n,line=[p["line"]]*2,about="stop",status=("static" if not left else weak) if D["accepted"] else "unknown",text=k.split(": ",1)[1],basis=f"the compiler shows it {w}"+(", leaning on the premises" if left else "") if w else "not shown by the compiler"+(f": {y} of {c} calls" if c else "")+". Whether it is always true is a judgment about the callers",premises=left,also_under=ext[n]))
         elif p["kind"]=="call from C": D["items"].append(dict(function=p["function"],line=[p["line"]]*2,about="boundary",status="external",text=k.split(": ",1)[1],basis=p["text"],premises=[k],also_under=[]))
         else: D["items"].append(dict(function=p["function"],line=[p["line"]]*2,about="boundary",status="author",text=p["text"],basis="the author took it on (`unchecked`)",premises=[k],also_under=[]))
-    for n in u.f:
+    left={n:[k for k,p in P.items() if p["kind"]=="assert" and p["function"]==n and not p["shown"]] for n in u.f}
+    for n in u.f:      # a shown assert can only fail after one that is not shown has failed
+        D["functions"][n]["may_stop"]=dict(own=left[n],in_calls=[k for c in u.closure(n) if c!=n for k in left[c]],entry_check=u.f[n]["pre"].startswith("export")) if D["accepted"] else "unknown"
         b=blank(u.whole[n])
         for m in re.finditer(r'\b[iu](?:8|16|32)\((?:[^()]|\([^()]*\))*%(?:[^()]|\([^()]*\))*\)',b): D["items"].append(dict(function=n,line=[n2(n,m.start())]*2,about="answer",status="outside",text=norm(m[0]),basis="digits are cut off on purpose; that the number fits is not checked",premises=[],also_under=[]))
     for about,why in ALWAYS: D["items"].append(dict(function=None,line=None,about=about,status="outside",basis=why,premises=[],also_under=[]))
     return D,u
-def compare(D,u,O,v,ck):
+def compare(D,u,O,v,ck,header):
     """Marks what the change touched. Only texts are compared here; the compiler has checked the whole new program."""
     N,B=D["functions"],O["functions"]; new=[n for n in N if n not in B]; gone=[n for n in B if n not in N]; diff=[n for n in N if n in B and N[n]["sha256"]!=B[n]["sha256"]]; C=set(new+diff+gone); same=[n for n in N if n not in C]
     decl=norm(u.base if u else "")!=norm(v.base if v else "")
@@ -233,6 +238,8 @@ def compare(D,u,O,v,ck):
     for x in D["items"]:
         n=x["function"]
         if n is None: x["changed"]="unknown"; continue
+        if x["status"]=="external" and header!="same" and any(p in old for p in x["premises"]):
+            x["was"]=x["status"]; x["status"]="expired" if header=="changed" else "unknown"; x["basis"]+=". The file with what C has to keep "+("changed" if header=="changed" else "is not given for both versions")
         x["changed"]="body" if n in C else "callee" if n in reach and reach[n]&C else "no"
         if n not in u.f: continue
         near=[c for c in N[n]["called_by"] if c in C]+[c for c in N[n]["calls"] if c in C]; before=set().union(*(set(u.closure(c)) for c in [n]+u.up(n)))&C
@@ -245,6 +252,7 @@ def compare(D,u,O,v,ck):
     st=lambda E:{(x["function"],x["about"]):x for x in E["items"] if x["about"] not in("stop","answer","boundary") and x["function"]}
     a,b=st(O),st(D); val=lambda x:x.get("was",x["status"])
     weaker=[dict(function=k[0],about=k[1],before=val(a[k]),now=val(b[k]),premises_added=[p for p in b[k]["premises"] if p not in a[k]["premises"]]) for k in b if k in a and (RANK.index(val(b[k]))>RANK.index(val(a[k])) or set(b[k]["premises"])-set(a[k]["premises"]))] if D["accepted"] and O["accepted"] else []
+    if D["accepted"] and O["accepted"]: weaker+=[dict(premise=k,function=p["function"],before=old[k]["status"],now=p["status"]) for k,p in D["premises"].items() if k in old and RANK.index(p["status"])>RANK.index(old[k]["status"])]
     told=lambda x:{k:x.get(k) for k in("holds","may_write","result","unknown")}
     reuse=None
     if D["accepted"] and O["accepted"] and not decl and not gone and all(v.f[n]["params"]==u.f[n]["params"] and v.f[n]["ret"]==u.f[n]["ret"] for n in diff):
@@ -253,6 +261,7 @@ def compare(D,u,O,v,ck):
         except Exception as e: reuse=None; D["unknown"].append(f"which proofs could be used again is not known ({type(e).__name__})")
     if reuse is None and D["accepted"] and O["accepted"]: D["unknown"].append("which proofs could be used again is not told: a signature or a declaration changed, or a function is gone")
     D["change"]=dict(base_sha256=O["sha256"],changed=diff,added=new,removed=gone,same=same,declarations_changed=decl,
+        promises_of_c=header,expired=dict(items=sum(x["status"]=="expired" for x in D["items"]),of=len(D["items"]),next_to_a_change=sum(x["status"]=="expired" and bool(x.get("look_at",{}).get("changed_next_to_it")) for x in D["items"])),
         premises_added=[p for p in D["premises"] if p not in old],premises_removed=[p for p in old if p not in D["premises"]],weaker=weaker,
         summary_changed=[n for n in same+diff if told(N[n])!=told(B[n])],
         scope=dict(lines=dict(all=sum(f["line"][1]-f["line"][0]+1 for f in N.values()),changed=sum(N[n]["line"][1]-N[n]["line"][0]+1 for n in diff+new)),
@@ -260,17 +269,25 @@ def compare(D,u,O,v,ck):
             same_and_safety_without_open_premises=[n for n in same if D["accepted"] and all(x["status"] in("static","runtime") for x in D["items"] if x["function"]==n and x["about"] not in("stop","answer","boundary"))],
             same_with_an_expired_item=sorted({x["function"] for x in D["items"] if x["status"]=="expired" and x["function"] in same})))
 def main():
-    p=argparse.ArgumentParser(); p.add_argument("--contracts",default="unknown",choices=["check","assume","unknown"]); p.add_argument("--base"); p.add_argument("--commit"); p.add_argument("--out"); p.add_argument("cc"); p.add_argument("wd"); p.add_argument("new"); a=p.parse_args()
+    p=argparse.ArgumentParser(); p.add_argument("--contracts",default="unknown",choices=["check","assume","unknown"]); p.add_argument("--base"); p.add_argument("--base-contracts",choices=["check","assume","unknown"]); p.add_argument("--header"); p.add_argument("--base-header"); p.add_argument("--base-record"); p.add_argument("--commit"); T=time.time(); p.add_argument("--out"); p.add_argument("cc"); p.add_argument("wd"); p.add_argument("new"); a=p.parse_args()
     ck=Checker(a.cc,a.wd); memo=os.path.join(a.wd,"asked-"+sha(open(a.cc,"rb").read())[:16]+".json")     # answers of this very compiler
-    if os.path.exists(memo): ck.memo=json.load(open(memo))
+    early=os.path.exists(memo)
+    if early: ck.memo=json.load(open(memo))
     D,u=study(a.new,a.cc,ck,a.contracts)
-    if a.base: O,v=study(a.base,a.cc,ck,a.contracts); compare(D,u,O,v,ck)
+    h=lambda f:sha(open(f,"rb").read()) if f else None; cs=sha(open(a.cc,"rb").read()); old_c=a.base_contracts or a.contracts; bad=None
+    if a.base and a.base_record:
+        try: w=json.load(open(a.base_record))["subject"]; bad=[x for x,y,z in(("source",w["sha256"],h(a.base)),("compiler",w["compiler"]["sha256"],cs),("setting",w["contracts"],old_c)) if y!=z]
+        except Exception as e: bad=[f"record ({type(e).__name__})"]
+    if a.base and not bad:
+        O,v=study(a.base,a.cc,ck,old_c); compare(D,u,O,v,ck,"same" if h(a.header)==h(a.base_header) and (a.header or not a.base_header) else "changed" if a.header and a.base_header else "unknown"); D["change"]["base_contracts"]=old_c
+        if not a.header: D["change"]["promises_of_c"]="not given"; D["unknown"].append("the file with what C has to keep is not given: whether it changed is not told")
     else:
         for x in D["items"]: x["changed"]="unknown"
+        D["change"]=dict(unknown="no base version" if not a.base else "the old record is of another "+", ".join(bad))
     json.dump({k:v for k,v in ck.memo.items() if not re.match(r"TIMEOUT|exit",v[1])},open(memo+str(os.getpid()),"w")); os.replace(memo+str(os.getpid()),memo)
     for q in D["premises"].values(): q.pop("index",None)
     here=os.path.dirname(os.path.abspath(__file__))
-    head=dict(format="pank-assurance/0",subject=dict(source=os.path.basename(a.new),sha256=D.pop("sha256"),accepted=D.pop("accepted"),contracts=a.contracts,compiler=dict(commit=a.commit or "unknown",sha256=sha(open(a.cc,"rb").read()),version=subprocess.run([a.cc,"--version"],capture_output=True,text=True).stdout.strip()),base_sha256=D.get("change",{}).get("base_sha256"),tool_sha256=sha("".join(open(os.path.join(here,f)).read() for f in("assurance.py","../b2596_uses/uses.py","../b2596_uses/stops.py","../b2596_uses/havoc.py")))))
+    head=dict(format="pank-assurance/0",subject=dict(source=os.path.basename(a.new),sha256=D.pop("sha256"),accepted=D.pop("accepted"),contracts=a.contracts,promises_of_c_sha256=h(a.header),compiler=dict(commit=a.commit or "unknown",sha256=cs,version=subprocess.run([a.cc,"--version"],capture_output=True,text=True).stdout.strip()),base_sha256=D["change"].get("base_sha256"),base_promises_of_c_sha256=h(a.base_header),seconds=round(time.time()-T,1),compiler_runs=ck.runs,answers_of_an_earlier_run_used=early,tool_sha256=sha("".join(open(os.path.join(here,f)).read() for f in("assurance.py","../b2596_uses/uses.py","../b2596_uses/stops.py","../b2596_uses/havoc.py")))))
     j=lambda x:json.dumps(x,ensure_ascii=False); part=lambda x:"[\n"+",\n".join("  "+j(y) for y in x)+"]" if isinstance(x,list) and x and isinstance(x[0],dict) else "{\n"+",\n".join("  "+j(k)+": "+j(y) for k,y in x.items())+"}" if isinstance(x,dict) and x else j(x)
     t="{\n"+",\n".join(" "+j(k)+": "+part(x) for k,x in {**head,**D}.items())+"}"
     open(a.out,"w").write(t+"\n") if a.out else print(t)

@@ -3,12 +3,18 @@
 usage: brief.py ASSURANCE.json"""
 import sys,json,collections
 d=json.load(open(sys.argv[1])); s=d["subject"]; I=d["items"]; F=d["functions"]; c=d.get("change"); out=print
-SAFE=("range","arithmetic","initialized","lifetime","release","alias"); mark=lambda n:n+("*" if c and n in c.get("changed",[])+c.get("added",[]) else "")
+SAFE=("range","arithmetic","initialized","lifetime","release","alias"); short=lambda p:p.replace(": assert(",": (",1); mark=lambda n:n+("*" if c and n in c.get("changed",[])+c.get("added",[]) else "")
 short=lambda p:p.replace(": assert(",": (",1)
 out(f"{s['source']} {s['sha256'][:12]}, compiler {s['compiler']['commit']}, contracts={s['contracts']}"+(f", compared with {s['base_sha256'][:12]}" if s["base_sha256"] else ""))
 if not s["accepted"]: out("REFUSED by the compiler. Nothing below counts as checked."); [out("  "+x) for x in d["diagnostics"]]
+if c and "changed" not in c: out("CHANGE UNKNOWN: "+c["unknown"])
+if c and c.get("base_contracts",s["contracts"])!=s["contracts"]: out(f"THE SETTING CHANGED: contracts was {c['base_contracts']}")
+if c and c.get("promises_of_c")=="changed": out("WHAT C HAS TO KEEP CHANGED: every promise of C below has to be judged again")
 for u in d["unknown"]: out("UNKNOWN: "+u)
 if c and "changed" in c: out("Changed: "+(", ".join(c["changed"]) or "-")+". Added: "+(", ".join(c["added"]) or "-")+". Removed: "+(", ".join(c["removed"]) or "-")+". Same text: "+str(len(c["same"]))+". A star marks changed or added."+(" Types or extern declarations changed." if c["declarations_changed"] else ""))
+if c and c.get("weaker"):
+    out("WEAKER than before:")
+    for w in c["weaker"]: out("  "+(short(w["premise"]) if "premise" in w else mark(w["function"])+" "+w["about"])+f": {w['before']} -> {w['now']}"+(", now leans on "+"; ".join(map(short,w["premises_added"])) if w.get("premises_added") else ""))
 g=collections.defaultdict(lambda:collections.defaultdict(set))
 for x in I:
     if x["about"] in SAFE and x["function"]: g[x.get("was",x["status"]),tuple(x["premises"])][x["function"]].add(x["about"])
@@ -29,11 +35,14 @@ if A and s["accepted"]:
         if x["about"]=="stop" and x["function"] and not x["basis"].startswith("the compiler shows"):
             l=x.get("look_at"); out(f"  NOT SHOWN: {mark(x['function'])} line {x['line'][0]}: {x['text']}"+(". May have changed: "+("next to it "+", ".join(l["changed_next_to_it"]) if l["changed_next_to_it"] else "")+("; " if l["changed_next_to_it"] and l["changed_before_it"] else "")+("before it "+", ".join(l["changed_before_it"]) if l["changed_before_it"] else "")+(". It was shown before this change." if x.get("shown_before") else "") if l else ""))
 B=[x for x in I if x["about"]=="boundary"]
-if B: out("\nTAKEN ON TRUST:"); [out(f"  {x['status']}: {mark(x['function'])}: {x['text']}"+("  NEW" if c and x["premises"][0] in c.get("premises_added",[]) else "")) for x in B]
+if B: out("\nTAKEN ON TRUST:"); [out(f"  {x.get('was',x['status'])}: {mark(x['function'])}: {x['text']}"+("  JUDGE AGAIN" if x["status"]=="expired" else "")+("  NEW" if c and x["premises"][0] in c.get("premises_added",[]) else "")) for x in B]
 cut=collections.defaultdict(list)
 for x in I:
     if x["about"]=="answer" and x["function"]: cut[x["function"]].append(x)
 if cut: out("\nDIGITS CUT OFF ON PURPOSE (that the number fits is not checked): "+"; ".join(mark(n)+f" lines {xs[0]['line'][0]}-{xs[-1]['line'][0]}"+(", next to changed "+", ".join(xs[0]["look_at"]["changed_next_to_it"]) if xs[0].get("look_at",{}).get("changed_next_to_it") else "") for n,xs in cut.items()))
 if s["accepted"]: out("\nWHAT A CALL CAN WRITE, and its result where the arguments do not overlap (told by the compiler):")
 for n,f in F.items() if s["accepted"] else (): out(f"  {mark(n)}: "+("unknown, "+f["unknown"] if f.get("unknown") else "writes "+(", ".join(f["may_write"]) or "nothing")+("; "+"; ".join(f["result"]) if f["result"] else "")))
+M=[(n,f["may_stop"]) for n,f in F.items() if isinstance(f.get("may_stop"),dict)]
+if M: out("\n"+("MAY MEET an assert that is not shown, which is undefined if false: " if s["contracts"]=="assume" else "MAY STOP the program at an assert that is not shown: ")+"; ".join(mark(n)+(" itself" if m["own"] else "")+(" and" if m["own"] and m["in_calls"] else "")+(" in a call" if m["in_calls"] else "") for n,m in M if m["own"] or m["in_calls"])+". None of them in: "+(", ".join(mark(n) for n,m in M if not m["own"] and not m["in_calls"]) or "-")+". At the entry checks for C: "+(", ".join(mark(n) for n,m in M if m["entry_check"]) or "-")+".")
+if c and "expired" in c: out(f"\nHAVE TO BE JUDGED AGAIN: {c['expired']['items']} of {c['expired']['of']} items, {c['expired']['next_to_a_change']} of them next to a change.")
 out("\nOUTSIDE: "+"; ".join(x["basis"] for x in I if x["status"]=="outside" and not x["function"])+".")
