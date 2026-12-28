@@ -8,3 +8,6 @@ s=$(seed); { echo "seed $s"; (cd "$H/../cycle20-summary" && python3 nearlimit.py
 s=$(seed); { echo "seed $s"; python3 "$H/chain.py" "$O,$N" $s 400; } > "$D/chain.txt" 2>&1
 s=$(seed); { echo "seed $s"; python3 "$H/places.py" "$N" $s 1500 --base "$O"; } > "$D/places.txt" 2>&1
 s=$(seed); { echo "seed $s"; for o in "" --stale --big; do echo "== $o"; python3 "$H/entry.py" "$N" "$O" $s 300 $o; done; } > "$D/entry.txt" 2>&1
+s=$(seed); { echo "seed $s"; python3 "$H/checkemit.py" "$N" places:$s:400 chain:$s:400 entry:$s:400; } > "$D/checkemit.txt" 2>&1
+s=$(seed); { echo "seed $s"; python3 "$H/relies.py" "$N" $s 400; } > "$D/relies.txt" 2>&1
+s=$(seed); { echo "seed $s"; python3 "$H/deadowner.py" "$O" "$N" $s 1000; } > "$D/deadowner.txt" 2>&1
