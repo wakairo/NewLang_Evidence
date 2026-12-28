@@ -46,3 +46,10 @@ python3 gen_stops.py NEWLANGC s2 1000 2 && python3 stops.py --swap --mutants 3 N
 ```
 
 限界：入口と見るのは、前に作用の無い `let` しか無い `assert` だけ。替えた実装が途中の関数の安全の証明を壊す時は、今の検査が問いの前に断るので、照合は確かめられない（`unsafe`）。`keep` と `shape` をわざと落とす試しは、この道具ではしていない。
+
+## 製品の要約と突き合わせる（段B、2026-12-28、PR 2602 の `bac820e9`）
+
+- `product.py`：`--audit-summaries` が書き出す要約を、上の事実の形に直し、(1) 今の検査で示せる事実と比べ、(2) 呼ぶ先を全部「要約が言う事だけを守る一番弱い実装」に替えて、呼ぶ側が通るかを見る。要約の無い呼び先と、`apart` なのに重なるかもしれない呼び先は、本体を残す。段Cの切替えの代わりで、製品が要約で決めた結果ではない。`results/product/`：`short` は第18回と第19回の独立Rの原本の短い68本と、Tの普通のプログラム5本。`long` は長い16本（11本はmainが断る）。`random120` は `gen.py` の種8の初めの120本。
+- `overlap_all.py`：Fの `overlap.py` と `ownoverlap.py` の場所の組を全部、再帰でない呼出しに直して流す。`--audit` で、製品の要約が `apart` を求めるかも見る。結果は `results/overlap_all.txt`。
+- `final_check.py`：保存した記録だけで、もう一度検査する。比べるために、事実を1つずつ別々に外して通った物を全部一度に外した記録も作る。結果は `results/final_check.txt`。
+- `results/g8.log`：直した版での、新しい種8の乱数1,000本。`results/book_fixed.log`：直した版での `book`（4つに分けた）。
