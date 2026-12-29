@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第24回統合 #2635 の独立審査
+
+**採用可。** #2632の所有者入り直和の戻り値要約と #2634 の同じ実ownerを運ぶ通常ループの合成を審査した。固定 `5e6eeef34fbda28040c9571351236a1aaef9808e`／tree `fe24e89fbd7030855be7ef0b4b2413e9d7ae24b4`。整形後 `f2fbf9357c870b834f604be21ddc078904ec372f`／tree `06763bf870d26ea61ea467350f5efe72c8d324f2` は3ファイルの改行・字下げ。GCC前処理後のトークンと統合対照の判定／診断／生成C／実行が一致した。[#2136のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8183505960)
+
+- 各反復で中継された旧・新HeapArrayを別々に検査・解放し、別の実rootとCopyを次周へ運んだ。正常Breakのraw合流、確保失敗のReturn、書込み貸出しの前提と `Change` の中継を照合。別Domain、raw片側未初期化、旧添字境界、payload未処理、書込み前のCopy値を使う加算は、各目的診断で両入口とも拒否された。
+- C原本は通常・ASan＋UBSanを合わせ20/20、独立正例2本は通常52/52・ASan＋UBSan 52/52。C原本の旧長さ証明は定義試行で本体を要求し、現在長を使う独立正例は要約試行で完結した。分割コンパイル一般、HeapArrayのループ引数、Breakなしの既存境界はこの合成審査の対象外。
+- 入力・実割付ログ・整形差分を固定し、公開アーカイブから50点を照合、効果対照2本を再実行した。[復元可能な固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/591fd2080cd4c888620094fc2bb327bc12adda01)
+
 ## 第24回ループ #2634 の独立審査
 
 **採用可。** 対象は同じ実ownerを単一通常ループで組み直し、独立Copy引数も運ぶ経路。基線 `a7d6f11abb83f458a0806242932b3217d4a47478`、実装審査 `7a11122e321a6ed8373ad5b79b982cbb5d1f960c`／tree `861bccd6e8197e08a99f7b7752fb24f8f2f7790d`。現行 `74f20dedfe5d509eaeb530d7e25834e04cced3ff`／tree `89b64c8cf0451df408c07c654a4be45fe4445ec4` はコーパス台帳6行の追加のみで、固定バイナリで全3,023本を照合した。[#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8183188073)
