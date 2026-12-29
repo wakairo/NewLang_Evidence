@@ -4,7 +4,17 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
-## 現在地（2026-12-29 09:40 JST）
+## 第22回の独立審査（2026-12-29 JST）
+
+C RELEASE の基線 `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`（tree `f8bd437951551cc14740572808b235bf7a529897`）と、PR #2627 の指定版 `9ffe9e0f87f94a2bcde508070204bd481ef2001e`（tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`）を独立環境で審査した。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) · [Fの報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8175012933) · [候補の不変証跡](https://github.com/wakairo/NewLang_Evidence/tree/17345bdd603eec3f89b8992d38972f4efb91ac77)
+
+- GCC 14.2 Release frontend-only。事前固定16本は CHECK と通常C／Cライブラリ生成で正例8受理・負例8拒否。候補は要約入口の既定・常時・無効の各構成で厳格C17実行22回一致。
+- 局所 `ptr<T>` スロットの置換は旧値と更新後の値を実行で区別でき、参照先に別Domainを使うと `ALLOCATED-DOMAIN-MISMATCH`。スロットの参照持出しも拒否。初回の非排他的な貸出中のCopyの期待を訂正し、最初のソース、期待、結果と訂正後の対照を両方保存。候補の `.len` 診断はフィールドとspanの書式を案内。
+- F公開20,389本、T公開43,269本（編集途中1,420本を含む）は両入口で比較。失う受理・誤受理・先頭診断の差は0。Tの全件基線は公表台帳を使い、再ビルドした基線バイナリのSHA-256を照合した。閾値超と近傍48件は3回ずつ交互に測り、CPUとRSSの判定線を超えた差は0件だった。行別の実行状態・先頭診断・CPU／wall・最大RSSと再測定は証跡の `cycle22-review/metrics` を参照。
+- #2611 は初回の `break` により0と5からともに1を返し、到達する除算の対照は拒否。旧 `b82b021c` にあった `UNENTERED-ARM` は基線と候補では出ない。V07原本は両入口で行435の資源上限、公開assert・実確保／解放18／18には未到達。B19は行496 `FIELD-STALE-BASE` と出力保全。S30は行72の既知の精度境界。
+- 要約監査の候補42比較に誤った・拒まれた保証はなかった。名前のない効果とDomain仮引数の除外理由を保全した。除外された要約の一般保証、Clang全件、非公開の途中版は未確認。この指定版のF審査は報告済み。
+
+## 開発主体移動時の現在地（2026-12-29 09:40 JST）
 
 - 第21回は[締まった](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8168662629)。main は `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。第22回はオーナーの開始の指示待ち。
 - **Fの審査待ちは無い。未pushの物も無い。**
