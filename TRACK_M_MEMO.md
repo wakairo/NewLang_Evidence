@@ -2,7 +2,178 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
-## 引き継ぎ（2026-12-29 JST、第21回の後。ここから読む）
+## 第22回の引き継ぎ
+
+基線 `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。Pank Minus 0.7＋E1〜E7が適合の分母。公開済み原本での採用済み追加と、追加解析の効果は別に記録する。仕様・production の変更、errata の提案はなし。 [適合側の照合](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171222835) · [要約側の照合](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
+
+- **適合。** 同じ元の実責務を持つ積の全体分解・同型再構築・一つの active loop の `continue` は §§16.1–2、16.3.7、27.5–6、34.9 の範囲。新しい wrapper の配置と同じ実権限を分ける。§§13.8、17.4 は字句 local の `ptr` の値自体への `loan_write` を許す。§18.1c＋E4 の保管は実 local sum の whole replace 一回と実 displaced value の非逃避の返却。元の責務と全出口を照合する。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171222835)
+- **伸長バッファ。** A4／A7／A10 は、ループの外に置いた `Text.data` を、反復で借りて新しい配列へ写し、範囲の貸出が閉じてから入れ替えて実旧値を解放する形を選ぶ。新しい確保が失敗した時はその試行で入替えがなく、既存 owner とそれまでの結果を保つ。退出で実 owner を一度処理する。真の `resize`／`realloc` と `HeapArray` を loop parameter にする選択は Deferred。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171222835)
+- **原本。** S30 は Evidence `8465a196cd44264298e57418f4b9f7125ac7482b` の `good/S30.pank`。半角の数式診断だけで原因を決めず、同じ周の呼出しの効果・探索仕事と、A18 保留の数え上げの解析下限を分ける。G07／V07／B19 は Evidence `8d3cd31cfe51a0fb1077cfa61ec255b54d70461d` の `good/G07.nl`、`changed/V07.nl`、`bad/B19.nl`。V07 の原本の `main` 以下で値4,096個の停止があり、取消し履歴の上限だけを4倍にした版はオーナー側で通った。S30 と V07 は手を加えた対照で原本合格にしない。 [S30 の SHA256SUMS](https://github.com/wakairo/NewLang_Evidence/blob/8465a196cd44264298e57418f4b9f7125ac7482b/SHA256SUMS) · [固定の第21回原本](https://github.com/wakairo/NewLang_Evidence/tree/8d3cd31cfe51a0fb1077cfa61ec255b54d70461d) · [Cの訂正](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171064695)
+- **要約。** 検査済みの契約（前提、途中の may 効果、正常復帰の関係）、不足する事実の供給元をたどる追加推論、自動証明を必須にしない一般関係を区別する。実引数・初期／事後・結果 variant・owner と scope・影響する変更を記録し、未確認の証拠を「変えない」に使わない。値の条件は普通の `if` と失敗値か、真を作者が保証できる `assert` で書ける。check は偽で trap、assume は検査を省ける。権限や生存を assertion で作れない。§28.9 の透明性により、本体に代わる情報が足りない時はより豊かな表現や本体が要る。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
+
+### 第22回の理由を固定した小さい対照
+
+固定基線の newlangc SHA-256 は `f1106c27ecebea8aea411636e7c5c007b4891cf70d8d3409d1f2cf5ba8af04b9`。`summary.nl` は CHECK 3 `SPAN-ELEMENT-BOUNDS`。`guard.nl`、`assert.nl` の check／assume、`replaced.nl` は CHECK、strict C17、GCC 14.2 O0／O2 で成功。値の照合は実行時 assertion を出した check 版による。assume も native は正常終了したが、値の確認に使う assertion はそこでも省かれる。guard の `--audit-summaries` は15 call、`answered=0`。要約のみの受理や速度は未計測。変更によって失効する事実を追う案を示した段階。 [実測と判定](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
+
+<details>
+<summary>固定した source と三つの差分</summary>
+
+`summary.nl`
+
+```newlang
+struct Text { data: HeapArray<u8>, used: usize }
+
+fn choose(s: span<read,u8>, index: usize) -> Option<usize> {
+    if (index < len(s)) {
+        Option<usize>::Some(index)
+    } else {
+        Option<usize>::None
+    }
+}
+
+fn note(t: ref<write,Text>, index: usize) -> unit {
+    store(t@used, index);
+}
+
+fn selected(t: ref<write,Text>, requested: usize) -> Option<u8> {
+    let s = array_span(t@data);
+    let index = choose(s, requested);
+    note(t, requested);
+    match index {
+        None => { Option<u8>::None },
+        Some(hit) => {
+            Option<u8>::Some(read(element(s, hit)))
+        },
+    }
+}
+
+fn main() -> unit {
+    match try_heap_array<u8>(usize(2)) {
+        None => { unit },
+        Some(data) => {
+            let text = Text { data: data, used: usize(0) };
+            let valid = loan_write(text) { |w|
+                {
+                    let s = array_span(w@data);
+                    store(element(s, usize(1)), u8(61));
+                };
+                let present = selected(w, usize(1));
+                let missing = selected(w, usize(2));
+                match present {
+                    None => { false },
+                    Some(value) => {
+                        match missing {
+                            None => { value == u8(61) },
+                            Some(other) => { false },
+                        }
+                    },
+                }
+            };
+            let Text { data: final_data, used } = text;
+            release_heap(final_data);
+            assert(valid);
+            assert(used == usize(2));
+        },
+    }
+}
+```
+
+`guard.nl`
+
+```diff
+--- summary.nl
++++ guard.nl
+@@ -19,7 +19,11 @@
+     match index {
+         None => { Option<u8>::None },
+         Some(hit) => {
+-            Option<u8>::Some(read(element(s, hit)))
++            if (hit < len(s)) {
++                Option<u8>::Some(read(element(s, hit)))
++            } else {
++                Option<u8>::None
++            }
+         },
+     }
+ }
+```
+
+`assert.nl`
+
+```diff
+--- summary.nl
++++ assert.nl
+@@ -19,6 +19,7 @@
+     match index {
+         None => { Option<u8>::None },
+         Some(hit) => {
++            assert(hit < len(s));
+             Option<u8>::Some(read(element(s, hit)))
+         },
+     }
+```
+
+`replaced.nl`
+
+```diff
+--- summary.nl
++++ replaced.nl
+@@ -13,13 +13,26 @@
+ }
+ 
+ fn selected(t: ref<write,Text>, requested: usize) -> Option<u8> {
+-    let s = array_span(t@data);
+-    let index = choose(s, requested);
++    let index = {
++        let old_span = array_span(t@data);
++        choose(old_span, requested)
++    };
+     note(t, requested);
+     match index {
+         None => { Option<u8>::None },
+         Some(hit) => {
+-            Option<u8>::Some(read(element(s, hit)))
++            match try_heap_array<u8>(usize(0)) {
++                None => { Option<u8>::None },
++                Some(next) => {
++                    release_heap(replace(t@data, next));
++                    let current = array_span(t@data);
++                    if (hit < len(current)) {
++                        Option<u8>::Some(read(element(current, hit)))
++                    } else {
++                        Option<u8>::None
++                    }
++                },
++            }
+         },
+     }
+ }
+@@ -37,13 +50,13 @@
+                 let present = selected(w, usize(1));
+                 let missing = selected(w, usize(2));
+                 match present {
+-                    None => { false },
+-                    Some(value) => {
++                    None => {
+                         match missing {
+-                            None => { value == u8(61) },
++                            None => { true },
+                             Some(other) => { false },
+                         }
+                     },
++                    Some(value) => { false },
+                 }
+             };
+             let Text { data: final_data, used } = text;
+```
+
+```text
+
+```
+
+</details>
+
+## 第21回の引き継ぎ（2026-12-29 JST）
 
 オーナーの指示で、開発主体を別の場所へ移す。Mの作業は、mainに入れる物も、審査中のPRも残っていない（2026-11-27 の下書きPR 1893 は古い版の記録で、扱わない）。下の記録は古い順で、「待ち」「未採用」と書いてあっても、この節が優先する。
 
