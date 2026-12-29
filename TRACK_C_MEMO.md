@@ -2,7 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 現在地（2026-12-29 JST、開発主体の移動のため停止）
+## 第22回の開始（2026-12-29 JST）
+
+開発主体がこのスレッドへ戻り、オーナーの指示で着手。開始時の実 main は `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。旧環境の停止は引き継ぐ。 [オーナー方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8170914440) · [C の開始記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8171086913)
+
+- #2596 は関数要約、足りない事実だけの再検査、G07/V07/B19 の原本と対照。前回の「上限の数字だけを変えると拒否」は訂正。オーナー追試では上限だけの比較版は通る。V07 原本には処理の追加があり、単一 main 下の呼出しの累積で保持値4,096個に達する。 [#2596 の RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171064695) · [公開原本](https://github.com/wakairo/NewLang_Evidence/tree/8d3cd31cfe51a0fb1077cfa61ec255b54d70461d)
+- #2557 は原本 S30、owner を持つ構造体の組み直しと continue、伸長バッファの失敗時の後始末、§18.1c、局所 ptr の loan_write。仕様の選択と実装上の不足を分ける。 [#2557 の RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171065580)
+- #2568 は配列1例の依存情報の共用、2,000行以上の監査差分、同じ試験D条件でのLuna／Terraの比較。前回の監査で読む量はPank 87%、C＋形式検証99%だった。 [#2568 の RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171063210)
+- #2625 は前回の特殊ループの引き継ぎと統合候補の検証。旧原本の再計測は回帰証拠。独立Fへは統合候補の完全SHAを指定し、CHECKとC生成の合否、実行、資源、診断を確認する。 [#2625](https://github.com/wakairo/NewLang_Compiler/issues/2625)
+
+## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
 
