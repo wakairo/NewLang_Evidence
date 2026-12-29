@@ -391,3 +391,8 @@
 
 - 実main `a7908816`／tree `8021bcf0` は `34a0c9ef` と `ace7637` を親とし、採用した候補との差分は0件。自然push `52552194335`・`52552194508` は必須8/8・実16/16が初回成功し、11 workerの原ログはすべて実main・Full・prefix `[]`。16:01:06 UTC完了、2,090秒・15,735 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/854e6b62fd92fb6a19a8de93c5cf642a0f6dc427/archive/cycle25-t/post-2638-main)
 - 先行版で失敗した `p1968` と `p2524`、手元で時間切れだった `p1654` と `p1738`、`p2362` と `p2584` の2登録は各6構成で実行成功。GCCとASan a1のCLI台帳は各3,030件、Productionは各739件が成功。証拠4点58,073 bytesを新規HTTPS取得して全ハッシュ、checkout、実行行を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/854e6b62fd92fb6a19a8de93c5cf642a0f6dc427/archive/cycle25-t/post-2638-main/job-log-excerpts.json)
+
+## 第25回 #2639 所有権統合PRの再開Full
+
+- 候補 `8ce1245d` は審査版 `5bca166c` と実main `a7908816` を親に持ち、審査版とtree `a59fcd11`・ファイル差分0。観測時の合成ref `eabaf8dd` と11 workerの実checkout `5892717c` は、基点 `a7908816`、候補 `8ce1245d` の親順とtreeが一致。再開 `52558617756`・`52558617739` はFull・prefix `[]`、必須8/8、実16/16が初回成功。16:39:18 UTC完了、2,324秒・15,114 runner秒。 [再開Fullと初回openedの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/bfa7864d3f4e45d036bfff8d1488a7c0602d9b74/archive/cycle25-t/pr-2639)
+- 再開Fullで保持、所有者ループ、所有者結果、診断回帰2登録がそれぞれ6構成で実行成功。CLI台帳はGCC・ASan a1の各3,041件。初回の通常PR `52558504034`・`52558504016` は実checkout `5892717c`・prefix `[p2557,p2596]`、必須8/8・実16/16、1,344秒・3,739 runner秒。再開後の必須外Trialは5成功・ASan取消。証拠5点122,903 bytesを新規HTTPS取得して、両段階の全ハッシュ、check、原ログと集計を照合した。 [実行行の原ログ](https://github.com/wakairo/NewLang_Evidence/blob/bfa7864d3f4e45d036bfff8d1488a7c0602d9b74/archive/cycle25-t/pr-2639/job-log-excerpts.json)
