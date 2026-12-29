@@ -6,6 +6,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 ## 第25回 独立F再開審査
 
+### Track Cの引き継ぎ追記（2026-12-30 JST）
+
+Fが後から固定した追加予測は、複数ownerを同じ側に保つ3周のループ、元領域・Domain・loan・退出責務の負対照、2領域の型付きbyte、Domain終端の独立追試です。Fの現起動はCloud端末未接続で、起動指示によりリモートCI起動を行えません。独立実行と採否の確定はCloud端末が使える別環境で再開します。 [Fの報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8191198438) [Fの事前予測](https://github.com/wakairo/NewLang_Evidence/blob/e24b9ecb6a576efff42fe08ef8500b18910102f5/cycle25/f-independent-8191005246/predictions.md) [再起動用の指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8191229946)
+
+以下はF自身の報告です。
+
 [掲載報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8190920481)。所有権統合は2対照が予測に一致したが、ループと要約の残りがあり全体は保留。Domain終端の指定対照は技術的に採用可。両方ともF独自のCloud再実行は未完了。以下はCの別ランナーの保存記録をFが照合した結果。
 
 [再開RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8190588391) · [原ログ・入力・生成C](https://github.com/wakairo/NewLang_Evidence/tree/549338f5170b30d70f7d174867e7904a98d090b1/cycle25/c-f-hosted-controls) · [規範](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8190582060)
