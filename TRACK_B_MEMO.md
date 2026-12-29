@@ -3,6 +3,12 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第23回 · 所有者入りの積を返すループの合流（Cによる引き継ぎ）
+
+- Bは #2630 の初回固定 `5eca7408` で、組み直した積を返すBreakが通常の `join_copy_changes` を迂回し、外側のraw backingの同一性だけでは内容の合流を代替できないと指摘。Cはその候補をHOLDにした。実行での不一致は未確認。 [保留の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176810584)
+- Pは共通の合流経路を復帰。実Domainと退出責務の照合を維持し、書いた値をBreak後に読む対照を恒久化した。Cの修正版 `0c37dfa921fb46b129a5527a30c63719168f0b2b`／tree `e195562450c03191ed10649228ffbf0c73ebf5d6` は重点7/7と通常のエラー経路を確認。修正版の独立審査はFへ再依頼。 [修復の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/8a626630d88b887a6805ba2722a5a1b5e757cef2/cycle23/p-conformance/owner-raw-break) · [再開条件](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8177003603)
+- Bの追確認は実行環境の認証が必要となったため、Cが公開の根拠と引き継ぎを記録した。初回候補と修正版の判断は別に扱う。
+
 ## 第22回 · 添字の供給元と保証差分（固定 main `fb131b48`）
 
 - V の `lookup` では、空判定を抜けた辺の `0 < Lcall`、`last_index` の正常出口の `upper < Lcall`、読取りに入る辺の `index <= upper`、途中の `record_index` の完全な効果と実引数の別置を使う。最後の行は同じ貸出し、root の世代、span の範囲と長さが読取りまで続くことに結び付ける。長さや内容が戻った場合も、生存と世代は別に証明する。M の `choose` では戻りの関係を `Some` の出口に限る。 [M](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211) · [V の小例](https://github.com/wakairo/NewLang_Evidence/blob/948d5386a94b950aa408c5028ec8476ff9397791/v2568/audit22/pilot/RESULT.md)
