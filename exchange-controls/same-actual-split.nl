@@ -9,7 +9,7 @@ fn via(dst: ref<write,Pocket>, tag_target: ref<write,Pocket>, fresh: HeapArray<u
     store(tag_target@tag, u8(109));
     exchange(dst, fresh)
 }
-fn take(result: Took) -> unit {
+fn consume_displaced_f24(result: Took) -> unit {
     match result {
         Displaced(prior) => {
             let n = loan_read(prior) { |p| len(array_span(p)) };
@@ -21,7 +21,7 @@ fn take(result: Took) -> unit {
 }
 fn work(dst: ref<write,Pocket>, fresh: HeapArray<u8>) -> unit {
     let result = via(dst, dst, fresh);
-    take(result);
+    consume_displaced_f24(result);
     let n = len(array_span(dst@contents));
     assert(n == usize(2));
     let tag = read(dst@tag);

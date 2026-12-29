@@ -9,7 +9,7 @@ fn via(dst: ref<write,Pocket>, tag_target: ref<write,Pocket>, fresh: HeapArray<u
     store(tag_target@tag, u8(109));
     exchange(dst, fresh)
 }
-fn take(result: Took) -> unit {
+fn consume_displaced_f24(result: Took) -> unit {
     match result {
         Displaced(prior) => {
             let n = loan_read(prior) { |p| len(array_span(p)) };
@@ -25,7 +25,7 @@ fn work(pair: ref<write,Pair>, fresh: HeapArray<u8>) -> unit {
     let sibling = array_span(neighbor@contents);
     let earlier = len(array_span(chosen@contents));
     let result = via(chosen, neighbor, fresh);
-    take(result);
+    consume_displaced_f24(result);
     if (usize(5) < earlier) {
         let s = array_span(chosen@contents);
         let v = read(element(s, usize(5)));
