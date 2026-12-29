@@ -367,3 +367,8 @@
 
 - 固定HEAD `4dac6090`／tree `7d7e0994` の自然run `52527867615`・`52527867695` は必須8/8・実16/16が初回成功。範囲を決めた11 workerの原ログは基点 `50d290ad` とHEADを親とする `7987b16a`、通常PR範囲・prefix `[p2557]`。13:26:30 UTC完了、899秒・4,253 runner秒。必須外早期2/2、Track T候補6/6で1,193秒・3,264 runner秒。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/6e5d804eb35c525e31382d3d4ed6c8bb993c5e01/archive/cycle25-t/pr-2637)
 - `p2557_owner_continue.integration` はGCC・UBSan u2・ASan a4で実行成功。追加3入力は所有者を含む直和のループで `P14-LOOP-PRECISION` を求め、GCCとASan a1のCLI台帳は各3,030件成功。証拠4点53,760 bytesを新規HTTPS取得し、全ハッシュと結果を再照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/6e5d804eb35c525e31382d3d4ed6c8bb993c5e01/archive/cycle25-t/pr-2637/job-log-excerpts.json)
+
+## 第25回 #2637 採用後main
+
+- 実main `34a0c9ef`／tree `7d7e0994` の自然push `52530984911`・`52530985007` は必須8/8、実16/16初回成功。11 workerの原ログは実main checkout・Full・prefix `[]`。14:04:25 UTC完了、2,086秒・15,779 runner秒。所有者ループの診断回帰と `p2362` はGCC、GCC Release、Clang、UBSan u2、ASan a2、Production f2の6構成で実行成功。証拠4点40,200 bytesを新規HTTPS取得し、全ハッシュと集計を照合した。 [採用後Full](https://github.com/wakairo/NewLang_Evidence/tree/4c45d59395569949577b7d9168c54582d1599877/archive/cycle25-t/post-2637-main)
+- 公開R原本に基づく診断候補の検索は15コード、380ファイル、163の直下ディレクトリで、前回Fullだけで失敗した `tests/p2362/run.py` を含む。共有診断や受理を変える候補は公開前に固定版の全登録を1構成で流し、重点候補は検索結果からCTest登録と実行行へつなぐ。 [固定診断検索](https://github.com/wakairo/NewLang_Evidence/tree/a146913fcec58d060e12c559d876f4f9c8ce3566/cycle25/c-first-advice) · [前回のFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/4134611ed0f52d955f0363ebbc0e02dd3335d215/archive/cycle24-t/post-2635-main)
