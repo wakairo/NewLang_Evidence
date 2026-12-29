@@ -923,3 +923,11 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 - 普通のowned sumの型とpayloadを既存の結果型範囲で照合し、実variantが持つ責務を移す。差替えの両版で解放と現在長ガードは要約だけで通る。旧長さを使う形は本体が必要で、同一領域版だけ通常で通る。短い新領域版は `SPAN-ELEMENT-BOUNDS`。交換の中継に `Exchange(p.data)`、外部writeの中継に `Change(buf[])` が残る。実refの別名、貸出し、Cの3呼出しと確保失敗を照合した。 [差替えとC対照](https://github.com/wakairo/NewLang_Evidence/tree/21a5384f0f6f77146ab573cf5ac21be743325583/cycle24/track-p)
 - 同じ550原本の通常入口は421受理、129拒否、先頭診断差0。本体なしは331→398/421、うち第21回0→15/20、呼ぶ定義の本体要161→46/1,649、対象外0。強制本体の別比較では419/550受理。S30は加算精度、V07は資源上限で止まり、通常／強制本体の合計user 17.208／310.269秒、最大RSS 78,812／1,441,188 KiB。 [個票と復元手順](https://github.com/wakairo/NewLang_Evidence/tree/21a5384f0f6f77146ab573cf5ac21be743325583/cycle24/track-p/measurement)
 - 追跡3,021件を照合。GCC14.2 Release焦点18登録、Clang23.1.3 Debug ASan焦点4登録が通過。固定G07・V07・S30原本の24 nativeと恒久回帰の通常・サニタイザ336 nativeは一致。B19は `FIELD-STALE-BASE`。compiler確保失敗875箇所と記名出力3故障の保全・回復を確認。新しいHTTPS cloneで101ファイル、3組の生個票、5表、原本の生成C3本を照合した。 [固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/21a5384f0f6f77146ab573cf5ac21be743325583/cycle24/track-p)
+
+## 第24回 §§27.5–6 のループ適合追補（Track P）
+
+独立Copy counterと同じ実rootのptr・Allocation・Domainの組を、共通の後退辺frameに渡す限定候補 `7a11122e321a6ed8373ad5b79b982cbb5d1f960c`、tree `861bccd6e8197e08a99f7b7752fb24f8f2f7790d`。通常の外側束縛・配置・scope・occurrence・raw包含、Breakのraw合流とReturnの退出検査を維持。元rootのキーと解放順、Breakのraw書込み、確保成功とOOMを含むGCC14/Clang23の80 native。正例3・負例3を `p2557_owner_continue.integration` に登録し、選択5登録とClang ASan+UBSanを確認。助言39件の差は選択した2形の受理。異なる元owner、未初期化raw読取り、2周目overflowは拒否・記名出力保全。 [Compiler公開ref](https://github.com/wakairo/NewLang_Compiler/tree/cycle24/p-loop-owner)
+
+七形の表では、owner slot交換と同じ二fieldのowner積の制限が残り、nestedとHeapArrayのloop引数はDeferred。名義owner直和のloopは公開候補で `P3-INTERNAL` が残る。基線だけに適用する別の診断試作は受理域を変えず `P14-LOOP-PRECISION` を返す。§18.1c完全原本の `empty_or_end` と採用審査は引き続き保留。 [固定 Evidence](https://github.com/wakairo/NewLang_Evidence/tree/6d2467b53e80cd70fa8850dc3e79216e427344bb/cycle24/p-loop)
+
+#2634 の公開ref最新 `74f20dedfe5d509eaeb530d7e25834e04cced3ff`、tree `89b64c8cf0451df408c07c654a4be45fe4445ec4` は上の公開ref初版から台帳だけを6追記。固定Releaseの通常C17入口で追跡3,023件が一致した。owner直和の独立診断は既存の受理対照3形の生成Cを基線とバイト照合し、助言39件の判定・先頭診断差0。 [#2634](https://github.com/wakairo/NewLang_Compiler/pull/2634)
