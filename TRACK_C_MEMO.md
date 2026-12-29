@@ -16,7 +16,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - Cの基線ではG07の CHECK、C17、native が成功。上限だけ16→64の対照もCHECK/C17成功。V07原本は両入口 `P3-RESOURCE-LIMIT`、B19原本は両入口 `FIELD-STALE-BASE`、S30原本は両入口 `USIZE-ADDITION-PRECISION`。公開原本を変更せず復元し、Cの記録79ファイルの全SHAを別cloneで照合。 [基線](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171286941) · [証拠](https://github.com/wakairo/NewLang_Evidence/tree/84dae78eaa187ef58f8c709c526f3653723b6ce7/cycle22/c-baseline)
 - 新しい伸長バッファのループ対照は現行mainで成功。通常、初回確保失敗、伸長失敗の各場合で値、残るowner、解放を GCC/Clang O0/O2 と両ASan/UBSan で照合。別の固定形は owner入りの組み直しcontinue＝`P14-LOOP-CARRY`、局所ptr貸出＝`LOCAL-LOAN-PROFILE`、§18.1c＝`SUM-PAYLOAD-PROFILE`。 [固定対照の結果](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171509598)
 - Mの裁定は既存仕様をKEEP。定義側の前提・途中の効果・正常復帰の関係の三つを使い、実引数と継続する同一ownerの根拠を照合。実物では関係を直接使う形が止まり、局所guardと真を保証したassertの対照が通った。 [Mの実物と条文](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
-- Vの配列アクセス対照は C/Pank 各33,282ケースで期待値に一致。後続callの効果が不明な時は保証を監査から外さない。自然な合成の2,195行候補はPankのCHECK/C17/native/計装まで成功。同契約のC＋形式検証と独立4条件比較は未実施。Terra実行は、固定カードとAPI鍵を持つオーナー向けの手順を準備しチャットに記載済み。 [Vの観測](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171456720) · [Terraの起動文](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171240828)
+- Vの配列アクセス対照は C/Pank 各33,282ケースで期待値に一致。後続callの効果が不明な時は保証を監査から外さない。自然な合成の2,195行候補はPankのCHECK/C17/native/計装まで成功。同契約のC＋形式検証と独立4条件比較は未実施。Terra実行は、固定カードとAPI鍵を持つオーナー向けの手順を準備しチャットに記載済み。 [Vの観測](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171456720) · [Terraの起動文](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171240828) · [Git操作を含む実行コマンド](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8172174724)
 - #2611の既報ループは、旧版 `b82b021c` に出た `UNENTERED-ARM` が現行 `fb131b48` で出ないことを再現。両版CHECKとCライブラリ生成が成功。現行の引数0と5で戻り値を照合した。特殊なループ一般の保証は未確認。 [対象版と現行版](https://github.com/wakairo/NewLang_Compiler/issues/2611#issuecomment-8171285951)
 
 ### 第22回の独立審査準備と試作
@@ -25,6 +25,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 単一値の要約を保つ初回候補 `ae11dbd8` はCの重点2/2と固定適合5形の比較に成功。G07原本のCHECK最大RSS1,296.7→933.8 MiB。V07原本は同じ `P3-RESOURCE-LIMIT` で、両版を3回ずつ交互に測ったuser CPU中央値11.094→18.470秒になったため保留。比較に使う値区間だけを扱う試作と再検査の局所化を継続。 [Cの保留と生ログ](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171846729)
 - 自動修正は、明確な1箇所のフィールドアクセスを別ファイルで書換え、実CHECKを通した場合のみに出力する試作を保存。実値まで確認した対照と、曖昧な `x.len`、別の誤りが残る形、代入で編集が発行されなかった対照がある。 [#2557 の試作](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171845639)
 - Tは公開43,269本の実ファイルを公表指紋に照合し、基線の両入口を実行中。公開R40の基線は正例19/20・native19件、両入口の誤受理0、先頭診断の位置18/20。候補の評価は固定版と同じ環境にそろえる。
+
+今後も外部環境の実行依頼では、固定版の取得、事前確認、本番と再開、結果返却の各コマンドをIssueとチャットへ併記する。
 
 ## 第21回後の移管時点（2026-12-29 JST）
 
