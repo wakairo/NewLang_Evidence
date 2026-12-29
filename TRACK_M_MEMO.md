@@ -2,6 +2,15 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第25回の引き継ぎ
+
+C の開始 `50d290adcf5f10e3f7ff2edcc987322e85f63063` と助言原本の `27111f448b86ae82852fa2e31ecaaccdcde38d2b` は正本 blob `f0aef1cd96619c6018316813dfb664e0e3ec7f3d` を共有する。Compass、Development Process、Pank Minus 0.7＋E1〜E7、公開追加、設計台帳を照合。規範・Compiler 実装と Issue 投稿は C/P の担当。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
+
+- **新規事前対照。** 初版は変更前の判断とソースを保存。再照合で、§26.10 の arm は非修飾、§26.3 の式の constructor は修飾、§§19.1・27.7 の break は `break value;` と確認し、7入力の書式を別の固定版で訂正した。長さは実 owner の全体 span に §25.6 の `len` を使う。初版・修正版とも M は結果を実行・閲覧せずに事前判定。修正版の正例は10本（要約6、§18.1c とループ4）、事前拒否と Deferred が各1本。通常拒否も正例分母に残し、要約のみ、本体使用、拒否、除外を分ける。新規分の実測は runner の別記録。 [初版](https://github.com/wakairo/NewLang_Evidence/tree/daf1cd9e174b5354a3a2a215a652bd1b25036232/cycle25_m/oracle) · [再照合版](https://github.com/wakairo/NewLang_Evidence/tree/b4482131a5d53a23d190c33b27c33ee2905297a2/cycle25_m/oracle-v2)
+- **46観測／40定義。** 固定助言と P 公開個票を読み、L3の4定義、G12の2定義の同じ blob・定義名の再記録を除いた。先頭の理由は22要約なし、8前提、6 usize加算、4その他整数。V07/G07の5組は入力版が異なり別に数える。主な対処は19下限、19自動導出、1作者明示、1本体時の追加、0対象外。 `HeapArray` の値渡し16（13入力）を次の有限導出に選べる。C01は不透明なCへの `byte` 中継、S24は `span<…,byte>` で、先頭診断の内部表現で適合を決めない。 [40定義・復元](https://github.com/wakairo/NewLang_Evidence/tree/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification)
+- **残条件。** 型・mode・結果 variant の責務、実 actual／alias／固定 projection、場所と効果種別ごとの完備性、途中の無効化、正常時の定数・同じ値・局所比較を候補にした。所有者の同一領域・元の長さ、純粋性、一般の循環や数値関係は各前提から再照合。一般の公開契約・成果物形式と分割コンパイルは Deferred。§28.9 の同じプログラムの包装と、差替え後に使う証明の依存を分ける。 [将来の要約表](https://github.com/wakairo/NewLang_Evidence/blob/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification/README.md)
+- **§18.1c と loop 合成。** `letter_case` は、実所有者の取得・移転・保管先の更新・実旧値・成功と失敗・終了責務を一続きにした。§18.1a の独立定義には、variant ごとに実値を当てる前の条件と効果を記録し、全 actual の一致を確認する。Deposit の契約は一回の whole write replace と返した旧値。Copy 積を置く位置・owner 数・同じ live root への書込みは、貸出しを閉じて同じ実 field の元を運ぶ単一 loop の下限で判定する。一般の循環相関、入れ子、HeapArray 引数は従来の境界。 [Cの公開用原文案](https://github.com/wakairo/NewLang_Evidence/blob/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification/ISSUE-DRAFTS.md)
+
 ## 第24回の引き継ぎ
 
 基点 `a7d6f11abb83f458a0806242932b3217d4a47478`。Compass、Development Process、正本、E1〜E7、設計台帳と手順を照合。共有 GCC 14.2 Release frontend で通常 `--check` 15件を測定し、原本と照合用スクリプトを固定した。C生成、native、測定用の本体非参照入口は M では未測定。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/86f7bfa8ee97b618144004af9b9f8d24230a648c/cycle24_m)
