@@ -11,6 +11,7 @@
 - **要約候補の全件。** `ae11dbd8` GCC14.2 Debug＋LLVM23.1.3。通常全1,473登録は 02:24:34 UTC 起動、03:26:07 UTC 完了、1,472成功・`p2596_ways.integration` の90.12秒 Timeout 1件（3,692.81秒、CTest exit8）。別の T991 合成2件は同一コンパイラで2/2。#2626 採用後の main の走行とは区別する。
 - **ways の別走行。** 全件終了後に同構成の基点 `fb131b48` と `ae11dbd8` で同じ試験を順に実行し、両 exit0。96小例チェック中72受理、追跡2,926件について各版内の入口一致を確認。基点→候補で wall 105.201→114.797 秒、user CPU 72.133→70.642 秒。両版とも登録の90秒を越えた。原走行の Timeout を保持。
 - **証拠。** 生ログ、登録一覧、別実行、原本と性能の表を固定。別HTTPS cloneで176件、766,910 bytes を復元し、元の全件ログとバイト一致を確認した。P 所有の重複ビルド中間物を整理し、固定バイナリと活動中のSDKは保持。 [固定 Evidence](https://github.com/wakairo/NewLang_Evidence/tree/1ed0c99535aa74d3e32c6e4c6fc481c8ed48c6b6/cycle22/track-p)
+- **候補履歴の保存追補。** 公開基点 `fb131b48` 以降の採用保留版 `ae11dbd8` と `fd94401` の4コミットを 3,544 bytes の Git bundle に収録。新規の HTTPS クローンで元のコミット、ツリー、親を照合した。標準上限4,096の呼び出し位置別再検査試作と計装版は個別の差分を復元し、それぞれのツリーを確認した。 [保存物](https://github.com/wakairo/NewLang_Evidence/tree/fa966b019fa188439c0e12afea49ba30f5025146/cycle22/track-p/preservation) [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/fa966b019fa188439c0e12afea49ba30f5025146/cycle22/track-p/preservation/restore-receipt.txt)
 
 ## 前回の引き継ぎ（2026-12-29 JST、第21回の締めの後。開発主体の移動の引き継ぎ）
 
