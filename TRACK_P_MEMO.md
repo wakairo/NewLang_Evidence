@@ -931,3 +931,9 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 七形の表では、owner slot交換と同じ二fieldのowner積の制限が残り、nestedとHeapArrayのloop引数はDeferred。名義owner直和のloopは公開候補で `P3-INTERNAL` が残る。基線だけに適用する別の診断試作は受理域を変えず `P14-LOOP-PRECISION` を返す。§18.1c完全原本の `empty_or_end` と採用審査は引き続き保留。 [固定 Evidence](https://github.com/wakairo/NewLang_Evidence/tree/6d2467b53e80cd70fa8850dc3e79216e427344bb/cycle24/p-loop)
 
 #2634 の公開ref最新 `74f20dedfe5d509eaeb530d7e25834e04cced3ff`、tree `89b64c8cf0451df408c07c654a4be45fe4445ec4` は上の公開ref初版から台帳だけを6追記。固定Releaseの通常C17入口で追跡3,023件が一致した。owner直和の独立診断は既存の受理対照3形の生成Cを基線とバイト照合し、助言39件の判定・先頭診断差0。 [#2634](https://github.com/wakairo/NewLang_Compiler/pull/2634)
+
+## 第25回 #2557 所有者直和ループの診断
+
+通常ループの `Continue` で所有者を含む直和を運ぶ3形は、基点 `50d290adcf5f10e3f7ff2edcc987322e85f63063` の `P3-INTERNAL` から `P14-LOOP-PRECISION` へ変わった。CHECKとC17の終了値3、記名出力、対照の生成Cを維持し、41形の両入口と追跡台帳3,030件を確認。焦点回帰はGCC14.2通常構成とClang23.1.3 ASan+UBSanで成功した。候補 `4dac60902390753b7f849ae7de9b5469df0d7411` は main `34a0c9efbb37f42fcb3c612f00dcac343d179876` に採用済みで、treeは双方 `7d7e0994218edb8cb1ee31578cef103c4e50c35b`。 [PR #2637](https://github.com/wakairo/NewLang_Compiler/pull/2637)
+
+初回の拒否、通常CLIの比較、回帰出力の369ファイル・261,334 bytesを記録し、GitHubからの新規cloneで全path・size・SHA-256を照合した。所有者ループの受理一般化は別作業で検証中。 [証拠](https://github.com/wakairo/NewLang_Evidence/tree/85d2ab918f4f93eabc41d53d5026bf62143d2f4c/cycle25/p-owner-loops/diagnostic) [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/2054b03c5e6f27e2189162b91c69743bcf339bbc/cycle25/p-owner-loops/receipts/diagnostic.md)
