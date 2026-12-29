@@ -300,3 +300,12 @@
 - **見落としの記録。** PR 2620 を `--check` だけで比べて「可」とした。`--check` が通すのにCにならない物が残っていた（PR 2623 で直った）。以後は `checkemit.py` を必ず流す。
 - 残り: 断る時間（要約の道で本当の誤りが見つかっても、最初から検査し直す）、30秒を超えるモデルの3版、診断が場所を指す割合67%。
 - 数えるpatchが新しい版に当たらない時は、自分で直さずPに頼む（実装を読まない決まり）。
+
+## 第22回の公開回帰基線
+
+- 固定基線は `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`／tree `f8bd437951551cc14740572808b235bf7a529897`。GCC 14.2 Release frontend-only。公開43,269本のLISTと全件SHA-256、公開R40の40本の再展開と正常20本の独立オラクルを照合した。 [固定資料と手順](https://github.com/wakairo/NewLang_Evidence/tree/ea8f23322062613cf0fcdd9a7d8a2ec60e0ebad9/archive/cycle22-t/baseline-preflight)
+- 公開R40は正常・変更後20本中19本が両CLIで受理され、19本ともstrict C17/native実値・確保解放が一致。V07は両CLI `P3-RESOURCE-LIMIT` 行435。本来の拒否20本は両CLIで拒否、先頭エラー行は各18/20。本体の受理比較と編集途中の観測を別々に記録する。 [#2625](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602)
+- 公開43,269本の両入口の計測は2026-12-29 02:22:31→02:57:13 UTCの **34分42秒**。CHECK 19,017受理、C生成18,511受理、真正負例134本は両入口とも拒否。前回公表CHECK合否と差0。2 workerでwall和は1,869.30秒／2,067.90秒、CPU和1,453.41秒／1,641.19秒、最大RSSは各1,220.4 MiB。 [行別実測](https://github.com/wakairo/NewLang_Evidence/tree/52139c1ca6819364c99c9493bc723638cb6585b3/archive/cycle22-t/baseline-public)
+- 集計差506行は基線既存で、実行入口のない実行C17経路373（呼出し解決290、入口確認83）、公開入口のないCライブラリ経路129、規則外の `main` 署名4。候補との比較は入力キーとSHAを合わせ、基線既存の差・新規の差・解消を記録する。先行比較では公開R40と編集途中1,420本を、全件と同じモードで測れる。 [両入口の台帳](https://github.com/wakairo/NewLang_Evidence/blob/52139c1ca6819364c99c9493bc723638cb6585b3/archive/cycle22-t/baseline-public/entry-ledger.json.gz)
+- 準備資料12点・169,900 bytesと全件資料8点・3,331,542 bytesは、それぞれ別の新規GitHubクローンで実ファイル全件照合済み。非公開モデル途中版はこの公開分母に含まれない。 [Tの公開報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602)
+
