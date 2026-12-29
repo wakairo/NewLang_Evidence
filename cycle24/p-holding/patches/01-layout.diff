@@ -1,0 +1,87 @@
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index a233efe4..8cd1e514 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -218,6 +218,31 @@ bool nl_selectable_product_type(const NLSemanticContext *c, NLTypeId type)
+            nl_owner_product_type(c, type);
+ }
+ 
++/* A concrete carrier for section 18.1c. This is a layout test only. The
++ * terminal operations still check the actual pointer and its authorities. */
++bool nl_custody_owner_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!nl_owner_product_type(c, type))
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    if (!entry->name || entry->one_backing_target)
++        return false;
++    size_t pointers = 0, allocations = 0, domains = 0;
++    for (size_t i = 0; i < entry->view.field_count; ++i) {
++        const NLTypeId member = entry->field_types[i];
++        const NLSemanticTypeKind kind = c->types[member - 1].view.kind;
++        if (kind == NL_TYPE_PTR)
++            ++pointers;
++        else if (kind == NL_TYPE_ALLOCATION)
++            ++allocations;
++        else if (member == nl_semantic_domain_type(c))
++            ++domains;
++        else if (!nl_ordinary_copy_member_type(c, member))
++            return false;
++    }
++    return pointers == 1 && allocations == 1 && domains == 1;
++}
++
+ /* A result is loose and an installed aggregate names its actual local place.
+  * Each resolved member belongs to its actual parent in this same world. */
+ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+index 7bd059d4..ac41b4fa 100644
+--- a/src/fixed_field_internal.h
++++ b/src/fixed_field_internal.h
+@@ -11,6 +11,7 @@ bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
+ bool nl_product_owner_member(const NLSemanticContext *, NLTypeId);
+ bool nl_product_member_type(const NLSemanticContext *, NLTypeId, bool owning);
+ bool nl_owner_product_type(const NLSemanticContext *, NLTypeId);
++bool nl_custody_owner_type(const NLSemanticContext *, NLTypeId);
+ /* A completed product whose Copy fields can be selected where it lies. */
+ bool nl_selectable_product_type(const NLSemanticContext *, NLTypeId);
+ /* The package that a place of such a type holds. */
+diff --git a/src/semantic.c b/src/semantic.c
+index f4e622ea..876c331f 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1719,6 +1738,7 @@ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *c, NLTypeId type,
+     }
+     return (nl_ordinary_copy_sum_type(c, type) ||
+             nl_ordinary_copy_member_type(c, type) ||
++            nl_custody_owner_type(c, type) ||
+             nl_link_pointer_type(c, type)) &&
+            nl_nominal_layout(c, &type, 1, layout);
+ }
+@@ -1766,6 +1786,7 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+     NLTypeEntry completed = *entry;
+     NLTypeId payloads[NL_SEMANTIC_MAX_VARIANTS];
+     bool copy = true, discardable = true, heap = false, packages = true;
++    size_t custody = 0, occupied = 0;
+     for (size_t i = 0; i < count; ++i) {
+         const NLTypeId payload = variants[i].payload;
+         if (payload) {
+@@ -1773,6 +1794,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+                 (!entry->name && payload == nl_semantic_domain_type(c)))
+                 return NL_CHECK_SEMANTIC_UNSUPPORTED;
+             const NLSemanticTypeView view = c->types[payload - 1].view;
++            ++occupied;
++            custody += nl_custody_owner_type(c, payload);
+             /* Section 26.26a: a sum carries an owner as its own payload. */
+             if (view.owns_heap &&
+                 (view.kind == NL_TYPE_SUM || entry->ordinary_result))
+@@ -1785,7 +1808,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+         payloads[i] = payload;
+     }
+     /* No arm may hold an authority whose pair a join would have to keep. */
+-    if (heap && !packages)
++    if ((heap && !packages) ||
++        (custody && (!entry->name || occupied != 1 || count < 2)))
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     NLSumLayout layout;
+     if (!nl_ordinary_sum_layout(c, payloads, count, &layout))

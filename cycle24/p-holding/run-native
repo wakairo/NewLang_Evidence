@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+set -euo pipefail
+compiler_source=$1
+clang=$2
+out=$3
+name=$4
+paths=$5
+mkdir -p "$out"
+printf 'source\tcompiler\topt\tconfig\tfail_at\ttrace\n'
+for compiler in gcc-14 "$clang"; do
+  for opt in O0 O2; do
+    for config in ordinary sanitize; do
+      extras=()
+      if [[ $config == sanitize ]]; then
+        extras=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie)
+      fi
+      executable="$out/$name.${compiler##*/}.$opt.$config"
+      "$compiler" -std=c17 -pedantic-errors "-$opt" "${extras[@]}" "$out/$name.c" \
+        "$compiler_source/tests/p2507/trace.c" -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o "$executable"
+      for ((i=0; i <= paths; i++)); do
+        observed=$(P2507_FAIL=$i "$executable")
+        case "$paths,$i" in
+          1,0) oracle='A1:40 F1 ' ;;
+          *,1) oracle='N1:40 ' ;;
+          2,0) oracle='A1:40 A2:40 F1 F2 ' ;;
+          2,2) oracle='A1:40 N2:40 F1 ' ;;
+        esac
+        [[ $observed == "$oracle" ]]
+        printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "${compiler##*/}" "$opt" "$config" "$i" "${observed% }"
+      done
+    done
+  done
+done

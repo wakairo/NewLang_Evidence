@@ -1,0 +1,447 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index b22e611c..86db0e21 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -477,6 +477,7 @@ static bool copy_call_aggregate_reference(const CopyCallFrame *frame,
+     return copy_call_grant_scope(frame, ref, root) ||
+            (root.implicit_local &&
+             (nl_ordinary_copy_sum_type(c, root.type) ||
++             nl_custody_sum_type(c, root.type) ||
+              (type.access == NL_ACCESS_READ &&
+               nl_ordinary_sum_type(c, root.type)) ||
+              nl_fixed_array_type(c, root.type) ||
+@@ -627,7 +628,8 @@ static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
+     if (value->sum_owner) {
+         NLSemanticValueView owner;
+         if (!nl_semantic_value_view(c, value->sum_owner, &owner) ||
+-            !nl_ordinary_copy_sum_type(c, owner.type) ||
++            !(nl_ordinary_copy_sum_type(c, owner.type) ||
++              (owning && nl_custody_sum_type(c, owner.type))) ||
+             owner.sum_payload != id)
+             return false;
+         plain.sum_owner = 0;
+@@ -935,6 +937,23 @@ static bool copy_call_written_pointer_slot(const NLCheckedFragment *f,
+             copy_call_written(f, symbol));
+ }
+ 
++/* A later move can take the value that the whole-sum loan installed in the
++ * same lexical place. The frame still proves where that place was declared. */
++static bool copy_call_written_custody(const NLCheckedFragment *f,
++                                      const NLCheckedFragment *owner,
++                                      NLSymbolId symbol, NLTypeId type,
++                                      NLPlaceId place, NLValueId value)
++{
++    NLSemanticPlaceView current, declared;
++    return nl_custody_sum_type(f->context, type) &&
++           copy_call_sum_local(f->context, place, type, &current) &&
++           copy_call_sum_local(owner->context, place, type, &declared) &&
++           current.incarnation == declared.incarnation &&
++           copy_call_written(owner, symbol) &&
++           (owner == f || value <= f->branch_value_prefix ||
++            copy_call_written(f, symbol));
++}
++
+ static bool copy_call_copy(const CopyCallPlan *plan, const CopyCallFrame *frame,
+                            const NLCheckedNodeView *node)
+ {
+@@ -1563,6 +1582,7 @@ static bool copy_call_reference(const CopyCallPlan *plan,
+          !nl_root_pointer_type(c, type.target) &&
+          !copy_call_value_product(c, type.target) &&
+          !nl_ordinary_copy_sum_type(c, type.target) &&
++         !nl_custody_sum_type(c, type.target) &&
+          !(type.access == NL_ACCESS_READ &&
+            nl_ordinary_sum_type(c, type.target)) &&
+          !copy_call_storage_read_type(c, ref->type) &&
+@@ -1605,6 +1625,7 @@ static bool copy_call_reference(const CopyCallPlan *plan,
+     if ((!copy_call_scalar(plan, c, type.target) && !payload &&
+          !copy_call_value_product(c, type.target) &&
+          !((nl_ordinary_copy_sum_type(c, type.target) ||
++            nl_custody_sum_type(c, type.target) ||
+             (type.access == NL_ACCESS_READ &&
+              nl_ordinary_sum_type(c, type.target)) ||
+             copy_call_storage_read_type(c, ref->type) ||
+@@ -3533,6 +3554,7 @@ static bool copy_call_loan(CopyCallPlan *plan, CopyCallFrame *frame,
+                 copy_call_raw_local(f->context, loan, binding.type, &root);
+             if (binding.place != loan->place ||
+                 (sum && !f->context->types[binding.type - 1].view.is_copy &&
++                 !nl_custody_sum_type(f->context, binding.type) &&
+                  loan->access != NL_ACCESS_READ) ||
+                 (!local_aggregate && !sum && !raw &&
+                  !copy_call_local_value(f->context, loan->source, binding.type,
+@@ -3585,7 +3607,10 @@ static bool copy_grant_identifier(const CopyCallPlan *plan,
+         actual.type != node->type || declared.type != actual.type ||
+         declared.place != actual.place ||
+         (actual.value != declared.value &&
+-         !(owning && copy_call_written(owner, node->symbol))))
++         !(owning && copy_call_written(owner, node->symbol)) &&
++         !(authority_sum && copy_call_written_custody(
++                               frame->fragment, owner, node->symbol,
++                               node->type, actual.place, actual.value))))
+         return false;
+     if (owning) {
+         /* The move ends the binding with the package that it holds then. */
+@@ -5956,7 +5981,7 @@ static bool copy_call_collect_sum(CopyCallPlan *plan,
+         const NLTypeId payload = sum->variant_types[v];
+         if (payload)
+             copy_call_hold(plan, c, payload);
+-        plan->uses_product |= nl_ordinary_copy_product_type(c, payload);
++        plan->uses_product |= copy_call_value_product(c, payload);
+         if (nl_ordinary_copy_sum_type(c, payload) &&
+             !copy_call_collect_sum(plan, c, payload, state, depth + 1))
+             return false;
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index a233efe4..8cd1e514 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -218,6 +218,31 @@ bool nl_selectable_product_type(const NLSemanticContext *c, NLTypeId type)
+            nl_owner_product_type(c, type);
+ }
+ 
++/* A concrete carrier for section 18.1c. This is a layout test only. The
++ * terminal operations still check the actual pointer and its authorities. */
++bool nl_custody_owner_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!nl_owner_product_type(c, type))
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    if (!entry->name || entry->one_backing_target)
++        return false;
++    size_t pointers = 0, allocations = 0, domains = 0;
++    for (size_t i = 0; i < entry->view.field_count; ++i) {
++        const NLTypeId member = entry->field_types[i];
++        const NLSemanticTypeKind kind = c->types[member - 1].view.kind;
++        if (nl_root_pointer_type(c, member))
++            ++pointers;
++        else if (kind == NL_TYPE_ALLOCATION)
++            ++allocations;
++        else if (member == nl_semantic_domain_type(c))
++            ++domains;
++        else if (!nl_ordinary_copy_member_type(c, member))
++            return false;
++    }
++    return pointers == 1 && allocations == 1 && domains == 1;
++}
++
+ /* A result is loose and an installed aggregate names its actual local place.
+  * Each resolved member belongs to its actual parent in this same world. */
+ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+index 7bd059d4..ac41b4fa 100644
+--- a/src/fixed_field_internal.h
++++ b/src/fixed_field_internal.h
+@@ -11,6 +11,7 @@ bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
+ bool nl_product_owner_member(const NLSemanticContext *, NLTypeId);
+ bool nl_product_member_type(const NLSemanticContext *, NLTypeId, bool owning);
+ bool nl_owner_product_type(const NLSemanticContext *, NLTypeId);
++bool nl_custody_owner_type(const NLSemanticContext *, NLTypeId);
+ /* A completed product whose Copy fields can be selected where it lies. */
+ bool nl_selectable_product_type(const NLSemanticContext *, NLTypeId);
+ /* The package that a place of such a type holds. */
+diff --git a/src/semantic.c b/src/semantic.c
+index f4e622ea..876c331f 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1699,6 +1699,25 @@ bool nl_ordinary_copy_sum_type(const NLSemanticContext *c, NLTypeId type)
+            nl_package_type(&c->types[type - 1].view);
+ }
+ 
++bool nl_custody_sum_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!nl_ordinary_sum_type(c, type) || !c->types[type - 1].name ||
++        c->types[type - 1].view.is_copy ||
++        c->types[type - 1].view.variant_count < 2)
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    bool owner = false;
++    for (size_t i = 0; i < entry->view.variant_count; ++i) {
++        const NLTypeId payload = entry->variant_types[i];
++        if (!payload)
++            continue;
++        if (owner || !nl_custody_owner_type(c, payload))
++            return false;
++        owner = true;
++    }
++    return owner;
++}
++
+ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *c, NLTypeId type,
+                                     NLNominalLayout *layout)
+ {
+@@ -1719,6 +1738,7 @@ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *c, NLTypeId type,
+     }
+     return (nl_ordinary_copy_sum_type(c, type) ||
+             nl_ordinary_copy_member_type(c, type) ||
++            nl_custody_owner_type(c, type) ||
+             nl_link_pointer_type(c, type)) &&
+            nl_nominal_layout(c, &type, 1, layout);
+ }
+@@ -1766,6 +1786,7 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+     NLTypeEntry completed = *entry;
+     NLTypeId payloads[NL_SEMANTIC_MAX_VARIANTS];
+     bool copy = true, discardable = true, heap = false, packages = true;
++    size_t custody = 0, occupied = 0;
+     for (size_t i = 0; i < count; ++i) {
+         const NLTypeId payload = variants[i].payload;
+         if (payload) {
+@@ -1773,6 +1794,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+                 (!entry->name && payload == nl_semantic_domain_type(c)))
+                 return NL_CHECK_SEMANTIC_UNSUPPORTED;
+             const NLSemanticTypeView view = c->types[payload - 1].view;
++            ++occupied;
++            custody += nl_custody_owner_type(c, payload);
+             /* Section 26.26a: a sum carries an owner as its own payload. */
+             if (view.owns_heap &&
+                 (view.kind == NL_TYPE_SUM || entry->ordinary_result))
+@@ -1785,7 +1808,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+         payloads[i] = payload;
+     }
+     /* No arm may hold an authority whose pair a join would have to keep. */
+-    if (heap && !packages)
++    if ((heap && !packages) ||
++        (custody && (!entry->name || occupied != 1 || count < 2)))
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     NLSumLayout layout;
+     if (!nl_ordinary_sum_layout(c, payloads, count, &layout))
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index ba0fb242..7bd66977 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2974,6 +2974,19 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                      "new value type differs from destination");
+                 return false;
+             }
++            if (nl_custody_sum_type(c, old.type) &&
++                kind == NL_CHECKED_REPLACE &&
++                (!old.implicit_local || !unplaced_independent_root(old) ||
++                 !c->values[first - 1].reference.scope ||
++                 c->values[first - 1].reference.occurrence_dependency ||
++                 !nl_ordinary_sum_package(c, old.type, old.current_value) ||
++                 !nl_ordinary_sum_package(c, old.type, second))) {
++                fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++                     "CUSTODY-REPLACE-ACTUAL",
++                     "custody replace needs a current whole lexical loan "
++                     "and two concrete sum packages");
++                return false;
++            }
+             if (kind == NL_CHECKED_STORE &&
+                 !c->types[old.type - 1].view.is_discardable) {
+                 fail(check, NL_CHECK_SEMANTIC_ERROR, view(check, args[0])->span,
+@@ -19206,7 +19219,8 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+         !array_match && (nl_ordinary_copy_sum_type(c, type) || borrowed_affine);
+     const bool owned_match = !borrowed && nl_ordinary_sum_type(c, type) &&
+                              !c->types[type - 1].view.is_copy;
+-    if (check->in_match_arm && !check->allocated_slice && !result_match) {
++    if (check->in_match_arm && !check->allocated_slice && !result_match &&
++        !(owned_match && nl_custody_sum_type(c, type))) {
+         fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, syntax->span,
+              "P6-NESTED-MATCH", "nested match needs an ordinary Copy sum");
+         return 0;
+@@ -20436,6 +20450,7 @@ static NLCheckedNodeId source_local_loan(Check *check, const NLSyntaxView *s)
+         fixed_array || nl_selectable_product_type(c, root.type) ||
+         (!s->data.loan.from_ptr &&
+          (nl_ordinary_copy_sum_type(c, root.type) ||
++          nl_custody_sum_type(c, root.type) ||
+           (!write && nl_ordinary_sum_type(c, root.type)))) ||
+         (!write && nl_recursive_local_type(c, root.type)) || array_loan;
+     if (nl_span_option_type(c, root.type) ||
+@@ -22179,6 +22194,24 @@ static bool body_plain_type(const NLSemanticContext *c, NLTypeId type)
+             t.kind == NL_TYPE_UNIT || t.kind == NL_TYPE_BYTE ||
+             nl_integer_kind(t.kind) || t.kind == NL_TYPE_ADDR);
+ }
++
++static bool custody_replace_signature(const NLSemanticContext *c,
++                                      const NLTypeId *parameters, size_t count,
++                                      NLTypeId result)
++{
++    if (count != 2 || !nl_custody_sum_type(c, result) ||
++        !nl_custody_owner_type(c, parameters[1]))
++        return false;
++    const NLSemanticTypeView ref = c->types[parameters[0] - 1].view;
++    if (ref.kind != NL_TYPE_REF || ref.access != NL_ACCESS_WRITE ||
++        ref.is_exclusive || ref.target != result)
++        return false;
++    const NLTypeEntry *sum = &c->types[result - 1];
++    for (size_t i = 0; i < sum->view.variant_count; ++i)
++        if (sum->variant_types[i] == parameters[1])
++            return true;
++    return false;
++}
+ static bool body_signature_type(const NLSemanticContext *c, NLTypeId type,
+                                 bool parameter)
+ {
+@@ -22313,6 +22346,61 @@ static bool five_tail_writer_definition(Check *check,
+     return false;
+ }
+ 
++/* Check the exact relation independently. The actual-body checker performs
++ * the transfer in the instantiated world, through ordinary replace. */
++static bool custody_replace_definition(Check *check,
++                                        const NLFunctionEntry *entry)
++{
++    const NLFunctionBody *plan = entry->body;
++    const NLSyntaxView *block =
++        nl_syntax_node_view(nl_syntax_tree_root(plan->syntax));
++    const NLSyntaxView *call = block->kind == NL_SYNTAX_BLOCK &&
++                                       !block->data.block.item_count
++                                   ? nl_syntax_node_view(block->data.block.tail)
++                                   : NULL;
++    const NLSource *source = check->source;
++    check->source = plan->source;
++    bool valid = false;
++    if (call && call->kind == NL_SYNTAX_EXPR_CALL &&
++        call->data.call.argument_count == 2 &&
++        equal_name(check, call->data.call.callee, "replace") &&
++        strcmp(plan->parameter_names[0], "replace") != 0 &&
++        strcmp(plan->parameter_names[1], "replace") != 0) {
++        const NLSyntaxNode *first = call->data.call.arguments;
++        const NLSyntaxView *ref = nl_syntax_node_view(first);
++        const NLSyntaxView *next =
++            nl_syntax_node_view(nl_syntax_next_argument(first));
++        if (ref->kind == NL_SYNTAX_EXPR_NAME &&
++            equal_name(check, ref->data.name, plan->parameter_names[0]) &&
++            next->kind == NL_SYNTAX_SUM_CONSTRUCTOR &&
++            next->data.constructor.argument_count == 1) {
++            const NLSyntaxView *payload =
++                nl_syntax_node_view(next->data.constructor.arguments);
++            const NLSyntaxView *qualifier =
++                nl_syntax_node_view(next->data.constructor.type);
++            const NLTypeEntry *sum = &check->context->types[entry->result - 1];
++            const bool same_sum =
++                qualifier ? qualifier->kind == NL_SYNTAX_TYPE_NAME &&
++                                equal_name(check, qualifier->data.name, sum->name)
++                          : equal_name(check, next->data.constructor.qualifier,
++                                       sum->name);
++            if (same_sum && payload && payload->kind == NL_SYNTAX_EXPR_NAME &&
++                equal_name(check, payload->data.name, plan->parameter_names[1]))
++                for (size_t i = 0; i < sum->view.variant_count; ++i)
++                    valid |= sum->variant_types[i] == entry->parameters[1] &&
++                             equal_name(check, next->data.constructor.variant,
++                                        sum->variant_names[i]);
++        }
++    }
++    check->source = source;
++    if (!valid && check->status == NL_CHECK_OK)
++        fail(check, NL_CHECK_SEMANTIC_UNSUPPORTED, block->span,
++             "CUSTODY-REPLACE-DEFINITION",
++             "custody helper must return the old sum from one whole replace "
++             "with its other formal as the new payload");
++    return valid;
++}
++
+ static bool transport_relay_source(const NLFunctionBody *body)
+ {
+     const NLSyntaxView *block =
+@@ -22346,6 +22434,9 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                                   const CyclePart *parts)
+ {
+     NLFunctionEntry *entry = &registration->context->functions[function_id - 1];
++    if (custody_replace_signature(registration->context, entry->parameters,
++                                  entry->count, entry->result))
++        return custody_replace_definition(registration, entry);
+     if (nl_five_tail_writer_signature(registration->context, entry->parameters,
+                                       entry->count, entry->result))
+         return five_tail_writer_definition(registration, entry);
+@@ -24810,6 +24901,8 @@ register_function_unit(NLSemanticContext *context,
+             affine_sum_relay_signature(check.context, types, parameter, result);
+         const bool owner_selector =
+             nl_owner_choice_signature(check.context, types, parameter, result);
++        const bool custody =
++            custody_replace_signature(check.context, types, parameter, result);
+         if (owner_selector) {
+             if (!recursive || count != 1 || !strcmp(d->name, "main"))
+                 goto signature_limit;
+@@ -24830,14 +24923,14 @@ register_function_unit(NLSemanticContext *context,
+                 goto failure;
+             }
+             ++owner_receivers;
+-        } else if ((!affine_relay &&
++        } else if ((!affine_relay && !custody &&
+                     !body_signature(check.context, types, parameter, result)) ||
+                    (mixed &&
+                     nl_ordinary_copy_product_type(check.context, result))) {
+             goto signature_limit;
+         }
+         NLCheckStatus registered;
+-        if (relay || affine_relay || owner_selector ||
++        if (relay || affine_relay || owner_selector || custody ||
+             nl_fixed_array_type(check.context, result) ||
+             nl_ordinary_copy_product_type(check.context, result) ||
+             nl_owner_product_type(check.context, result)) {
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 262d2d81..80d1f04c 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -679,6 +679,7 @@ NLCheckStatus nl_sum_payload_changed(NLSemanticContext *, NLPlaceId);
+ bool nl_sum_authority(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_sum_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_copy_sum_type(const NLSemanticContext *, NLTypeId);
++bool nl_custody_sum_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *, NLTypeId,
+                                     NLNominalLayout *);
+ bool nl_link_pointer_type(const NLSemanticContext *, NLTypeId);
+diff --git a/src/sum.c b/src/sum.c
+index e9a531c0..423dc641 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -39,6 +39,42 @@ bool nl_ordinary_sum_unknown(const NLSemanticContext *c, NLSemanticValueView v)
+     return nl_ordinary_copy_sum_type(c, v.type) && unknown_sum(v);
+ }
+ 
++/* A Held occurrence transports the existing member IDs of its actual
++ * product. Semantic world validation still owns the raw and Domain records. */
++static bool custody_payload(const NLSemanticContext *c, NLValueId id,
++                             NLSemanticValueView v)
++{
++    const NLTypeEntry *owner = &c->types[v.type - 1];
++    if (v.field_count != owner->view.field_count ||
++        !nl_list_holds(v.fields, v.field_count))
++        return false;
++    for (size_t i = 0; i < v.field_count; ++i) {
++        NLSemanticValueView member;
++        if (!nl_semantic_value_view(c, v.fields[i], &member) ||
++            member.type != owner->field_types[i] || member.sum_owner ||
++            (v.carrier != NL_CARRIER_ENDED &&
++             (member.aggregate_owner != id ||
++              member.carrier != NL_CARRIER_AGGREGATE)))
++            return false;
++        for (size_t j = 0; j < i; ++j)
++            if (v.fields[i] == v.fields[j])
++                return false;
++        if (nl_root_pointer_type(c, member.type)) {
++            member.aggregate_owner = 0;
++            if (!nl_link_pointer_package(c, member.type, member))
++                return false;
++        } else if (member.type == nl_semantic_domain_type(c)) {
++            if (!member.domain || member.domain > c->domain_count)
++                return false;
++        } else if (c->types[member.type - 1].view.kind == NL_TYPE_ALLOCATION &&
++                   (!member.allocation_region ||
++                    member.allocation_region > c->region_count)) {
++            return false;
++        }
++    }
++    return true;
++}
++
+ /* A transported package keeps exact live member ownership. Ended carriers
+  * can still describe historical member IDs in the checked expression. */
+ static bool ordinary_transport_package(const NLSemanticContext *c,
+@@ -53,7 +89,8 @@ static bool ordinary_transport_package(const NLSemanticContext *c,
+     const bool pointer = nl_link_pointer_type(c, type);
+     const bool domain = type == nl_semantic_domain_type(c);
+     const bool span = c->types[type - 1].view.kind == NL_TYPE_SPAN;
+-    if (!sum && !pointer && !domain && !span &&
++    const bool custody = nl_custody_owner_type(c, type);
++    if (!sum && !pointer && !domain && !span && !custody &&
+         !nl_ordinary_copy_member_type(c, type))
+         return false;
+     const NLTypeEntry *entry = &c->types[type - 1];
+@@ -81,6 +118,8 @@ static bool ordinary_transport_package(const NLSemanticContext *c,
+         return nl_link_pointer_package(c, type, value);
+     if (span)
+         return nl_span_package(c, value);
++    if (custody)
++        return custody_payload(c, id, value);
+     NLSemanticValueView expected = {
+         .type = type,
+         .carrier = value.carrier,

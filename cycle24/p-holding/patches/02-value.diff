@@ -1,0 +1,214 @@
+diff --git a/src/fixed_field.c b/src/fixed_field.c
+index a233efe4..8cd1e514 100644
+--- a/src/fixed_field.c
++++ b/src/fixed_field.c
+@@ -218,6 +218,31 @@ bool nl_selectable_product_type(const NLSemanticContext *c, NLTypeId type)
+            nl_owner_product_type(c, type);
+ }
+ 
++/* A concrete carrier for section 18.1c. This is a layout test only. The
++ * terminal operations still check the actual pointer and its authorities. */
++bool nl_custody_owner_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!nl_owner_product_type(c, type))
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    if (!entry->name || entry->one_backing_target)
++        return false;
++    size_t pointers = 0, allocations = 0, domains = 0;
++    for (size_t i = 0; i < entry->view.field_count; ++i) {
++        const NLTypeId member = entry->field_types[i];
++        const NLSemanticTypeKind kind = c->types[member - 1].view.kind;
++        if (nl_root_pointer_type(c, member))
++            ++pointers;
++        else if (kind == NL_TYPE_ALLOCATION)
++            ++allocations;
++        else if (member == nl_semantic_domain_type(c))
++            ++domains;
++        else if (!nl_ordinary_copy_member_type(c, member))
++            return false;
++    }
++    return pointers == 1 && allocations == 1 && domains == 1;
++}
++
+ /* A result is loose and an installed aggregate names its actual local place.
+  * Each resolved member belongs to its actual parent in this same world. */
+ static bool ordinary_package(const NLSemanticContext *c, NLTypeId type,
+diff --git a/src/fixed_field_internal.h b/src/fixed_field_internal.h
+index 7bd059d4..ac41b4fa 100644
+--- a/src/fixed_field_internal.h
++++ b/src/fixed_field_internal.h
+@@ -11,6 +11,7 @@ bool nl_ordinary_copy_product_type(const NLSemanticContext *, NLTypeId);
+ bool nl_product_owner_member(const NLSemanticContext *, NLTypeId);
+ bool nl_product_member_type(const NLSemanticContext *, NLTypeId, bool owning);
+ bool nl_owner_product_type(const NLSemanticContext *, NLTypeId);
++bool nl_custody_owner_type(const NLSemanticContext *, NLTypeId);
+ /* A completed product whose Copy fields can be selected where it lies. */
+ bool nl_selectable_product_type(const NLSemanticContext *, NLTypeId);
+ /* The package that a place of such a type holds. */
+diff --git a/src/semantic.c b/src/semantic.c
+index f4e622ea..876c331f 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -1699,6 +1699,25 @@ bool nl_ordinary_copy_sum_type(const NLSemanticContext *c, NLTypeId type)
+            nl_package_type(&c->types[type - 1].view);
+ }
+ 
++bool nl_custody_sum_type(const NLSemanticContext *c, NLTypeId type)
++{
++    if (!nl_ordinary_sum_type(c, type) || !c->types[type - 1].name ||
++        c->types[type - 1].view.is_copy ||
++        c->types[type - 1].view.variant_count < 2)
++        return false;
++    const NLTypeEntry *entry = &c->types[type - 1];
++    bool owner = false;
++    for (size_t i = 0; i < entry->view.variant_count; ++i) {
++        const NLTypeId payload = entry->variant_types[i];
++        if (!payload)
++            continue;
++        if (owner || !nl_custody_owner_type(c, payload))
++            return false;
++        owner = true;
++    }
++    return owner;
++}
++
+ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *c, NLTypeId type,
+                                     NLNominalLayout *layout)
+ {
+@@ -1719,6 +1738,7 @@ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *c, NLTypeId type,
+     }
+     return (nl_ordinary_copy_sum_type(c, type) ||
+             nl_ordinary_copy_member_type(c, type) ||
++            nl_custody_owner_type(c, type) ||
+             nl_link_pointer_type(c, type)) &&
+            nl_nominal_layout(c, &type, 1, layout);
+ }
+@@ -1766,6 +1786,7 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+     NLTypeEntry completed = *entry;
+     NLTypeId payloads[NL_SEMANTIC_MAX_VARIANTS];
+     bool copy = true, discardable = true, heap = false, packages = true;
++    size_t custody = 0, occupied = 0;
+     for (size_t i = 0; i < count; ++i) {
+         const NLTypeId payload = variants[i].payload;
+         if (payload) {
+@@ -1773,6 +1794,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+                 (!entry->name && payload == nl_semantic_domain_type(c)))
+                 return NL_CHECK_SEMANTIC_UNSUPPORTED;
+             const NLSemanticTypeView view = c->types[payload - 1].view;
++            ++occupied;
++            custody += nl_custody_owner_type(c, payload);
+             /* Section 26.26a: a sum carries an owner as its own payload. */
+             if (view.owns_heap &&
+                 (view.kind == NL_TYPE_SUM || entry->ordinary_result))
+@@ -1785,7 +1808,8 @@ static NLCheckStatus complete_ordinary_sum(const NLSemanticContext *c,
+         payloads[i] = payload;
+     }
+     /* No arm may hold an authority whose pair a join would have to keep. */
+-    if (heap && !packages)
++    if ((heap && !packages) ||
++        (custody && (!entry->name || occupied != 1 || count < 2)))
+         return NL_CHECK_SEMANTIC_UNSUPPORTED;
+     NLSumLayout layout;
+     if (!nl_ordinary_sum_layout(c, payloads, count, &layout))
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 262d2d81..80d1f04c 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -679,6 +679,7 @@ NLCheckStatus nl_sum_payload_changed(NLSemanticContext *, NLPlaceId);
+ bool nl_sum_authority(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_sum_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_copy_sum_type(const NLSemanticContext *, NLTypeId);
++bool nl_custody_sum_type(const NLSemanticContext *, NLTypeId);
+ bool nl_ordinary_sum_payload_layout(const NLSemanticContext *, NLTypeId,
+                                     NLNominalLayout *);
+ bool nl_link_pointer_type(const NLSemanticContext *, NLTypeId);
+diff --git a/src/sum.c b/src/sum.c
+index e9a531c0..423dc641 100644
+--- a/src/sum.c
++++ b/src/sum.c
+@@ -39,6 +39,42 @@ bool nl_ordinary_sum_unknown(const NLSemanticContext *c, NLSemanticValueView v)
+     return nl_ordinary_copy_sum_type(c, v.type) && unknown_sum(v);
+ }
+ 
++/* A Held occurrence transports the existing member IDs of its actual
++ * product. Semantic world validation still owns the raw and Domain records. */
++static bool custody_payload(const NLSemanticContext *c, NLValueId id,
++                             NLSemanticValueView v)
++{
++    const NLTypeEntry *owner = &c->types[v.type - 1];
++    if (v.field_count != owner->view.field_count ||
++        !nl_list_holds(v.fields, v.field_count))
++        return false;
++    for (size_t i = 0; i < v.field_count; ++i) {
++        NLSemanticValueView member;
++        if (!nl_semantic_value_view(c, v.fields[i], &member) ||
++            member.type != owner->field_types[i] || member.sum_owner ||
++            (v.carrier != NL_CARRIER_ENDED &&
++             (member.aggregate_owner != id ||
++              member.carrier != NL_CARRIER_AGGREGATE)))
++            return false;
++        for (size_t j = 0; j < i; ++j)
++            if (v.fields[i] == v.fields[j])
++                return false;
++        if (nl_root_pointer_type(c, member.type)) {
++            member.aggregate_owner = 0;
++            if (!nl_link_pointer_package(c, member.type, member))
++                return false;
++        } else if (member.type == nl_semantic_domain_type(c)) {
++            if (!member.domain || member.domain > c->domain_count)
++                return false;
++        } else if (c->types[member.type - 1].view.kind == NL_TYPE_ALLOCATION &&
++                   (!member.allocation_region ||
++                    member.allocation_region > c->region_count)) {
++            return false;
++        }
++    }
++    return true;
++}
++
+ /* A transported package keeps exact live member ownership. Ended carriers
+  * can still describe historical member IDs in the checked expression. */
+ static bool ordinary_transport_package(const NLSemanticContext *c,
+@@ -53,7 +89,8 @@ static bool ordinary_transport_package(const NLSemanticContext *c,
+     const bool pointer = nl_link_pointer_type(c, type);
+     const bool domain = type == nl_semantic_domain_type(c);
+     const bool span = c->types[type - 1].view.kind == NL_TYPE_SPAN;
+-    if (!sum && !pointer && !domain && !span &&
++    const bool custody = nl_custody_owner_type(c, type);
++    if (!sum && !pointer && !domain && !span && !custody &&
+         !nl_ordinary_copy_member_type(c, type))
+         return false;
+     const NLTypeEntry *entry = &c->types[type - 1];
+@@ -81,6 +118,8 @@ static bool ordinary_transport_package(const NLSemanticContext *c,
+         return nl_link_pointer_package(c, type, value);
+     if (span)
+         return nl_span_package(c, value);
++    if (custody)
++        return custody_payload(c, id, value);
+     NLSemanticValueView expected = {
+         .type = type,
+         .carrier = value.carrier,
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index b22e611c..3ab52779 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -627,7 +628,8 @@ static bool copy_call_package(const NLSemanticContext *c, NLTypeId type,
+     if (value->sum_owner) {
+         NLSemanticValueView owner;
+         if (!nl_semantic_value_view(c, value->sum_owner, &owner) ||
+-            !nl_ordinary_copy_sum_type(c, owner.type) ||
++            !(nl_ordinary_copy_sum_type(c, owner.type) ||
++              (owning && nl_custody_sum_type(c, owner.type))) ||
+             owner.sum_payload != id)
+             return false;
+         plain.sum_owner = 0;
+@@ -5956,7 +5961,7 @@ static bool copy_call_collect_sum(CopyCallPlan *plan,
+         const NLTypeId payload = sum->variant_types[v];
+         if (payload)
+             copy_call_hold(plan, c, payload);
+-        plan->uses_product |= nl_ordinary_copy_product_type(c, payload);
++        plan->uses_product |= copy_call_value_product(c, payload);
+         if (nl_ordinary_copy_sum_type(c, payload) &&
+             !copy_call_collect_sum(plan, c, payload, state, depth + 1))
+             return false;
