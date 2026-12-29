@@ -1,0 +1,70 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index ba0fb242..ab1b8b1a 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -3899,6 +3899,8 @@ static bool told_effects(Check *, size_t, const NLValueId *, NLSourceSpan);
+ static void told_ranges(const Check *, size_t, NLValueId);
+ 
+ /* The expression that enters the program always opens the body. */
++static bool probe_signature_only;
++static bool probe_telling(const NLSemanticContext *);
+ static NLFunctionEntry called_function(const Check *check, size_t function_id)
+ {
+     NLFunctionEntry function = check->context->functions[function_id - 1];
+@@ -3915,6 +3917,13 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+ {
+     NLSemanticContext *const c = check->context;
+     NLFunctionEntry function = called_function(check, function_id);
++    if (probe_signature_only && probe_telling(c) &&
++        check->in_function_body && !function.summary && function.body &&
++        !function.body->foreign && !told_body(c, function_id)) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
++             "PROBE-NO-SUMMARY", "no body and no summary");
++        return 0;
++    }
+     /* Ordinary calls and core replace share lexical-first resolution.
+      * A local binding can hide either callee. */
+     if ((function.kind == NL_CHECKED_REGISTERED_CALL ||
+@@ -22715,9 +22724,13 @@ enum {
+ 
+ /* Whether a refusal only says that this goes on with the bodies. The other ways
+  * to look at a definition are for that check. */
++static bool probe_telling(const NLSemanticContext *c)
++{
++    return c->summaries && c->summaries->telling;
++}
+ static bool bodies_follow(const NLSemanticContext *c)
+ {
+-    return NL_SUMMARY_RETURN != RETURN_NEVER && c->summaries &&
++    return !probe_signature_only && NL_SUMMARY_RETURN != RETURN_NEVER && c->summaries &&
+            c->summaries->telling;
+ }
+ 
+@@ -23458,6 +23471,18 @@ static bool try_definition(Check *check, size_t function, bool telling,
+ static bool decide_definition(Check *check, size_t function, CallsMade calls,
+                               Check *trial)
+ {
++    if (calls != CALLS_NONE) {
++        probe_signature_only = true;
++        bool told = try_definition(check, function, true, SEARCH_PLAIN, false, trial);
++        const char *code = trial->diagnostic.diagnostic.code;
++        if (!told && trial->status == NL_CHECK_ANALYSIS_PRECISION_LIMIT) {
++            Check second;
++            told = try_definition(check, function, true, SEARCH_WIDE, false, &second);
++        }
++        probe_signature_only = false;
++        const NLFunctionEntry *const pf = &check->context->functions[function - 1];
++        fprintf(stderr, "PROBE %s %s %s\n", pf->name, told ? "told" : "needs-body", told ? "-" : code ? code : "?");
++    } else fprintf(stderr, "PROBE %s leaf -\n", check->context->functions[function - 1].name);
+     if (NL_SUMMARY_RETURN == RETURN_ALWAYS)
+         (void)try_definition(check, function, true, SEARCH_PLAIN, false, trial);
+     else if (NL_SUMMARY_RETURN == RETURN_NEEDED && calls != CALLS_SUMMARIES)
+@@ -23564,7 +23589,7 @@ static bool decide_by_summaries(Check *check, DefinitionUnit *unit,
+ {
+     *refused = NULL;
+     if (may_specialize(check->context))
+-        return true;
++        return fprintf(stderr, "PROBE-SPECIALIZED\n"), true;
+     const FunctionDeclaration *const declarations = unit->declarations;
+     const size_t total = unit->total;
+     NLSummaries *const all = nl_summaries_create(false);
