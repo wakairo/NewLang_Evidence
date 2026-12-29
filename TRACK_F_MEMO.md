@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第24回ループ #2634 の独立審査
+
+**採用可。** 対象は同じ実ownerを単一通常ループで組み直し、独立Copy引数も運ぶ経路。基線 `a7d6f11abb83f458a0806242932b3217d4a47478`、実装審査 `7a11122e321a6ed8373ad5b79b982cbb5d1f960c`／tree `861bccd6e8197e08a99f7b7752fb24f8f2f7790d`。現行 `74f20dedfe5d509eaeb530d7e25834e04cced3ff`／tree `89b64c8cf0451df408c07c654a4be45fe4445ec4` はコーパス台帳6行の追加のみで、固定バイナリで全3,023本を照合した。[#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8183188073)
+
+- ownerを両側のCopy引数で挟んだ対照で、実ptr・Allocation・LifetimeDomain、二つのContinueと次周のCopy、各Break・Return、確保失敗と解放を確認した。normal Breakだけのraw合流で片側未初期化を拒否し、Returnの未処理責務と捕捉したaffine availability変更も拒否した。候補で独立正例16/16、ASan＋UBSan 16/16。#2630・#2628固定47本に受理後退がなく、旧 `m-two-slots` は受理へ改善。S30原本も両版で通常CHECK・C17・nativeが通り、確保／解放は3/3。
+- Breakがなくownerを片付けてReturnする一スロットの対照は、両版で `P14-ZERO-NORMAL-RETURN-PRECISION`。Continueだけの組み直しは候補でCHECK受理・C17非対応、無改変ownerとCopyのみの発散対照でも既存のCHECK/C17差がある。ここは採用範囲外。複数owner、nested、HeapArray引数、§18.1c のHoldingも別件。
+- 初回固定は `f9c5de8efb628ff598ee2cb498b2c35444600e3b`。独立証拠を別cloneから復元し、109点を照合、13入力を再実行した。[証拠・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/fe0f0cecb9c6e13997ac03632796bc420a1395f9)
+
 ## 第24回の独立審査
 
 PR #2632 の固定候補 `c8dc410675ef0ccb3271354aa69a1318f3dde0fb`（tree `46b7fa25b8ef497629eaa824f378740807d9f43e`）は **採用可**。基線 `a7d6f11abb83f458a0806242932b3217d4a47478` と別環境で、Pank Minus 0.7＋errata、通常CHECK、通常C17/Cライブラリ、GCC 14.2のnativeを照合した。[#2596のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182889508)
