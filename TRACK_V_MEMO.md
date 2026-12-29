@@ -2,7 +2,14 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 引き継ぎ（2026-12-29、開発主体の移動。まずここだけ読む）
+## 第22回の引き継ぎ（2026-12-29 JST）
+
+- **試験DのTerra対照は準備済み、本番0/12。** 元の4題×3回、資料・隠し試験、固定Compiler `8df83439`、medium・道具60回・出力64,000のまま、`gpt-6.1-terra` を独立系列にした。架空12件で準備・結果分離・再開・集計を確認。実カードとAPI鍵を持つオーナーが、既存の通算と期限の内側でTerra分の上限を決めて送る。Lunaの実績は隠し試験0/12、5回以内の受理1/12（骨組み）、完了分0.555ドル。 [オーナー用起動文と固定版](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171240828)
+- **保証の差分は配列アクセス1件で測定。** CとPankの原形・別局所変更で各33,282回のnative値が期待値に一致。戻り上限を崩したPankはCHECK/C生成の両方で同じ拒否。後続の書込み範囲の記録を省く表示試験では、添字保証を「不明」に戻し、監査対象へ残した。現行の要約は実引数の長さと戻り上限の関係を出さず、根拠の関係付けは試作で明示した。 [固定結果](https://github.com/wakairo/NewLang_Evidence/blob/948d5386a94b950aa408c5028ec8476ff9397791/v2568/audit22/pilot/RESULT.md)
+- **2,195行の再監査題材候補。** 経費CSVを表計算に実際につなぎ、整形済みレポートと表計算で同じ265,440セントを確認した。`fb131b48` でCHECK・C17・native・ASan/UBSan＋漏れ検出が成功。行数は空行と注だけの行を除き、元の回帰用関数も含む。同じ利用契約の独立したC＋形式検証と4条件の監査は未実施。 [題材・素材のSHA・ログ・次の比較条件](https://github.com/wakairo/NewLang_Evidence/blob/948d5386a94b950aa408c5028ec8476ff9397791/v2568/audit22/candidate/README.md)
+- 証拠ブランチ `cycle22/v-terra` の固定 `948d5386` から別クローンへ26ファイル、52,067 bytesを復元し、全パス・サイズ・SHA-256を照合。Terraの無課金試験を再実行し、候補のPankソースも同じハッシュで再構成した。元の `claude/project-thread-k5upkk` は保全済み。 [第22回のV報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171456720)
+
+## 引き継ぎ（2026-12-29、開発主体の移動前）
 
 **第21回まで閉じた。Vに途中の仕事は無い。** 次の回は、オーナーの開始の指示を待つ。mainは `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79` 。第21回の締めは [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8168662629) 、Vの進行中のissueは [#2568](https://github.com/wakairo/NewLang_Compiler/issues/2568) 。証拠はNewLang_Evidenceの branch `claude/project-thread-k5upkk` （`v2518` から `v2585`、`v2568/`）。**この branch を消さない。** mainには入っていない。
 
