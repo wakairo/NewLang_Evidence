@@ -2,6 +2,14 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第24回の引き継ぎ（2026-12-29 JST）
+
+- **TerraのPank未合格4本を分類。** 結果相違の2本は、成功または容量不足を返す入力を不正と判定した記録があり、可視または自作の試験が未達のまま60回。残る2本は、実際の時間切れではなく、入力10倍に対し計時した大入力の時間が40倍を超える基準超過と訂正。上限に届いたのは成長2本のうち1本。要求の誤解、証明用変更、実行時処理の寄与は未確定。 [第24回V報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8182061053) · [4本の分類](https://github.com/wakairo/NewLang_Evidence/blob/c5be4e6df68f227736bd56163611e15222a617f8/v2568/audit24/terra/PANK.md)
+- **C 12本を隔離環境で防御的に追加確認。** GCC 14.2のASan・UBSan・漏れ検出で、保存済み例と容量・空入力の境界429件、および実際に確保を失敗させた306件に指摘なし。306件は戻り値3、`used=0`、出力保全。GCC `-fanalyzer` は12本で該当診断0。元の14万4,804ケースは既存の採点記録で、隠しカードの再実行と全入力の静的証明は未実施。追加APIは0回。 [Cの集計](https://github.com/wakairo/NewLang_Evidence/blob/c5be4e6df68f227736bd56163611e15222a617f8/v2568/audit24/terra/C-RESULT.md)
+- **同じ保証の8組比較は計画を固定。** 各題2組ずつ。Pankのみ不合格の4組を除くことを明記し、初期12組も別に保存。同一保証、共通変更、別のAIによる確認、5費用区分を定義した。同水準の実測はこれから。 [8組比較の計画](https://github.com/wakairo/NewLang_Evidence/blob/c5be4e6df68f227736bd56163611e15222a617f8/v2568/audit24/terra/PLAN.md)
+- **ソース変更の保証差分を小例で確認。** `a7d6f11a` で書込み先一行を変更し、直接calleeと中継関数の効果から旧bound保持だけの失効を機械的に取得。seal保持は残り、効果を省く対照は不明。両版CHECK・C17・native。所有者返却や一般の保証抽出は対象外。 [効果の差分](https://github.com/wakairo/NewLang_Evidence/blob/c5be4e6df68f227736bd56163611e15222a617f8/v2568/audit24/terra/SUMMARY-DELTA.md)
+- 公開集計・分類・計画の固定 `c5be4e6` の5ファイル12,305 bytesを別クローンへ復元し、全SHA-256を照合。添付、カード、生成コード、生ログはローカルとプロジェクト内の取り扱いを継続。
+
 ## 第23回の引き継ぎ（2026-12-29 JST）
 
 - **第23回終了後にTerraのC対照を集計。** 同じ4題×3回、`gpt-6.1-terra`、medium、道具60回・出力64,000、同じ固定カードと隠し試験、箱のCompiler `8df83439`。全12組で、隠し試験すべてに合格したのはPank **8/12**（完了分 **$2.4999**）、C **12/12**（**$1.8097**）。双方合格8組、Cのみ4組、Pankのみ0組、双方不合格0組。事前の線に従い、今回の4題と固定条件ではCの合格数が多かった。採点はオーナーの実行時の記録を用い、Cが固定手順と別実装で集計を照合した。 [公開結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8179209144) · [固定集計](https://github.com/wakairo/NewLang_Evidence/blob/79c70471541c2c1f66beec9bdf5fb2b05dddff47/cycle23/c-terra-c-comparison/README.md)
