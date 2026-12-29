@@ -2,6 +2,16 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第23回の引き継ぎ
+
+基線 `ec0fd296e54facaf55a935917cab30123d6b3306`。GCC 14.2 Release frontend の `newlangc` SHA-256 `9ec5c0b9dd16fbf58eff741f6753e1a3788e551fee2ae83fec39dfa0fbf7f136`。固定例は source、replay.py、各層の終了値、診断、要約 audit を保存。実行済み対照は通常の strict C17 と GCC 14.2 O0／O2 まで。本体無しの分割コンパイル、重い原本の性能、確保失敗の注入は未測定。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/54b7e550e8c3572c1a9ba1d9ed3e6d135ebd02b4/cycle23_contracts)
+
+- **将来の四分類。** 作者が公開する型・mode・結果variantごとの責務、compiler が導出する実引数の条件・途中効果・正常復帰の関係、適合実装がそれらから必ず使える証明力、追加推論と内部表現の自由を分ける。§28.7 の分割コンパイルは Deferred のまま。§§28.8–9 は本体無しでも同じ意味判定に必要な十分な証拠を要求できる。最初の下限の候補は固定 projection、実引数の同一性・別名、実元を保つ結果・variant、効果による失効、局所比較と直接の定数・同値。普通の契約宣言の構文と採否は C。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
+- **要約だけで判定した観測。** 定数 `origin` を `increment` が使う呼出しは audit 6件中1件 `answered`。実配列を置換する二段の呼出しは通常実行でき、`Exchange(t.data)` と `Change(t.touched)` は出るが `answered=0/6`。値渡し owner と結果 variant の例も native、owner を返す5件は audit で unused。出力される要約の効果、実際に要約で決まる呼出し、source を利用できない条件の三者を混同しない。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
+- **書き足す形と自動証明の外。** `Some` payload と実 span の長さの関係だけに頼る対照は `SPAN-ELEMENT-BOUNDS`。同じ現在の値での `if` と、真を作者が保証する `assert` は通常実行できた。check は偽で trap、assume は検査を省く。一般の反復・任意範囲の非交差・複数 owner の循環相関を自動で解くことは必須候補の外。権限、scope、live、解放の責務は常に機械で照合する。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
+- **S30。** 旧公開原本のCHECKは72:46 `USIZE-ADDITION-PRECISION`。加算の束縛だけでは同様に停止。64ビット幅の最大値で None を返す guard だけの対照は、二つの append を残して native 成功。原本が通った証拠ではなく、局所の上端があれば届く証拠。A18は保留。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
+- **§18.1c・組み直して continue。** Owner入り sum は型だけ・inline・完全な §18.1c 対照のすべてが3:1–36 `SUM-PAYLOAD-PROFILE`。まず適格な具体型、その次に一回の実 old-value 処理、最後に known-direct helper を実証する。積の再構築と、同じ積の Copy 欄だけを変更する carry は両方 `P14-LOOP-CARRY`。無変更 carry と外に置いた積の書込みは native。実責務の同一性と包装の配置・現在値を分ける。今回の対照に errata は不要。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
+
 ## 第22回の引き継ぎ
 
 基線 `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。Pank Minus 0.7＋E1〜E7が適合の分母。公開済み原本での採用済み追加と、追加解析の効果は別に記録する。仕様・production の変更、errata の提案はなし。 [適合側の照合](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171222835) · [要約側の照合](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
@@ -168,7 +178,10 @@ fn main() -> unit {
 ```
 
 ```text
-
+6c41df94c55cb32b4ed774113e9459089bc3cf21ca90f5e26e169e5d9f82f42b  summary.nl
+3b74e8e2fb0dd6b4336ba9c71f7c3d2ef7cd41e544af1f789291b33a342f66c0  guard.nl
+60d4c8924ea2520137d87771807ed3bd167809d0be474575df381295b4d84e87  assert.nl
+d17ea131f304991ec51f0918463888069448fb79ded3cd6d0993b2455057649a  replaced.nl
 ```
 
 </details>
