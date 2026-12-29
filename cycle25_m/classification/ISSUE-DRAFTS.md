@@ -4,7 +4,7 @@
 
 Track: Coordination
 
-第25回の M 照合で、第24回末の公開個票46件を同じ unit blob・定義名で照合しました。L3の4件とG12の2件が再記録で、実数は40定義。V07/G07の5組は版ごとに計10件をこの分母に残しました。先頭の停止は要約未適用22、前提8、usize加算6、その他整数4。 [助言側の個票](https://github.com/wakairo/NewLang_Evidence/blob/a3ea17b331827ed499922cec0347e6392d6b41a2/advisor-probes/compiler-27111f44/results/needs-body-by-definition.txt) · [照合した個票](classified-definitions.tsv)
+第25回の M 照合で、第24回末の公開個票46件を同じ unit blob・定義名で照合しました。L3の4件とG12の2件が再記録で、実数は40定義。V07/G07の5組は版ごとに計10件をこの分母に残しました。先頭の停止は要約未適用22、前提8、usize加算6、その他整数4。 [助言側の個票](https://github.com/wakairo/NewLang_Evidence/blob/a3ea17b331827ed499922cec0347e6392d6b41a2/advisor-probes/compiler-27111f44/results/needs-body-by-definition.txt) · [照合した個票](https://github.com/wakairo/NewLang_Evidence/blob/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification/classified-definitions.tsv)
 
 | 主な対処 | 定義数 | 内容 |
 | --- | ---: | --- |
@@ -14,7 +14,7 @@ Track: Coordination
 | 本体のある場合の追加能力 | 1 | S27 の実 grant 二つを初期化・使用・終了・解放まで一つの本体で合成。 |
 | 仕様上対象外 | 0 | 今の40件の先頭をこの理由で外す具体例はありません。 |
 
-入力の移転と正常 variant の受取責務を型と本体から照合し、実結果が元の領域だと分かる条件は別に記録する方針です。完備性は場所×効果の種類ごとに持ち、実引数の別名へ代入します。C の作用や未網羅の効果は当該情報を使って推定しません。通常拒否・本体使用・要約のみ・除外を別値にした新規測定では、固定の正例10本を使います。旧 oracle は保持し、書式誤りを出力なしで訂正した固定版へ切り替えました。 [判定の根拠と残条件](README.md) · [新規事前 oracle](https://github.com/wakairo/NewLang_Evidence/tree/b4482131a5d53a23d190c33b27c33ee2905297a2/cycle25_m/oracle-v2)
+入力の移転と正常 variant の受取責務を型と本体から照合し、実結果が元の領域だと分かる条件は別に記録する方針です。完備性は場所×効果の種類ごとに持ち、実引数の別名へ代入します。C の作用や未網羅の効果は当該情報を使って推定しません。通常拒否・本体使用・要約のみ・除外を別値にした新規測定では、固定の正例10本を使います。旧 oracle は保持し、書式誤りを出力なしで訂正した固定版へ切り替えました。 [判定の根拠と残条件](https://github.com/wakairo/NewLang_Evidence/blob/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification/README.md) · [新規事前 oracle](https://github.com/wakairo/NewLang_Evidence/tree/b4482131a5d53a23d190c33b27c33ee2905297a2/cycle25_m/oracle-v2)
 
 ## #2557
 
