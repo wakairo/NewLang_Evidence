@@ -1,0 +1,90 @@
+diff --git a/src/linear_facts.c b/src/linear_facts.c
+index 208516f4..dd4cc996 100644
+--- a/src/linear_facts.c
++++ b/src/linear_facts.c
+@@ -9,6 +9,7 @@
+  * of either, it has no answer, and the exact decision looks for one. */
+ enum {
+     MAX_COMBINED_FACTS = 8,
++    FEW_COMBINATIONS = 32,
+     MAX_COMBINATIONS = 256,
+     EXAMPLE_VALUES = 256,
+     EXAMPLE_ROUNDS = 64,
+@@ -486,8 +487,9 @@ static void divide_row(NLWide *cells, size_t count)
+             cells[i] /= common;
+ }
+ 
+-/* The row and the column exchange their quantities. */
+-static bool exchange(Tableau *t, size_t row, size_t column)
++/* The row and the column exchange their quantities. Few other rows have the
++ * column, as most facts are about other atoms. */
++static bool exchange(Tableau *t, size_t row, size_t column, size_t *work)
+ {
+     const size_t width = t->columns + 2, at = column + 2;
+     NLWide *const pivot = &t->cells[row * width];
+@@ -503,6 +505,8 @@ static bool exchange(Tableau *t, size_t row, size_t column)
+         const NLWide other = cells[at];
+         if (r == row || !other)
+             continue;
++        if (work)
++            *work += width / 8;
+         const NLWide common = common_factor(other, factor);
+         const NLWide scale = factor / common, times = other / common;
+         cells[at] = 0;
+@@ -586,8 +590,8 @@ static TableauAnswer tableau_solve(Tableau *t, size_t *proof, size_t *work)
+             return TABLEAU_PROOF;
+         }
+         if (work)
+-            *work += t->rows * width / 8;
+-        if (!exchange(t, row, column))
++            *work += (t->rows + width) / 8;
++        if (!exchange(t, row, column, work))
+             return TABLEAU_UNKNOWN;
+     }
+     return TABLEAU_UNKNOWN;
+@@ -806,27 +810,36 @@ static NLLinearFact *distinct_facts(const NLLinearFact *facts)
+     return all;
+ }
+ 
+-/* The short search has most proofs, and has them quickly. */
++/* The short search has most proofs, and has them quickly. Where it does not
++ * end soon, the exact decision mostly costs less than the rest of it. What that
++ * leaves open can still follow for integers, which only the search knows. */
+ static NLLinearAnswer answer_of(Search *search, const NLLinearForm *goal)
+ {
+     if (kept_example(search, goal))
+         return NL_LINEAR_NO;
+-    const NLLinearAnswer early = search_all(search, goal, MAX_COMBINATIONS);
++    const NLLinearFact *const facts = search->facts;
++    NLLinearAnswer answer = search_all(search, goal, FEW_COMBINATIONS);
+     if (search->how.work)
+         *search->how.work += search->combinations;
+-    if (early != NL_LINEAR_LIMIT)
+-        return early;
++    if (answer != NL_LINEAR_LIMIT)
++        return answer;
+     NLLinearFact *const distinct =
+         search->how.rounds ? distinct_facts(search->facts) : NULL;
+     if (distinct)
+         search->facts = distinct;
+-    /* Both answers were checked against the facts, so the order is only a
++    /* All answers were checked against the facts, so the order is only a
+      * matter of cost. */
+-    NLLinearAnswer exact = decide(search, goal);
+-    if (exact == NL_LINEAR_LIMIT && has_example(search, goal))
+-        exact = NL_LINEAR_NO;
++    answer = decide(search, goal);
++    if (answer == NL_LINEAR_LIMIT) {
++        search->facts = facts;
++        answer = search_all(search, goal, MAX_COMBINATIONS);
++        if (search->how.work)
++            *search->how.work += search->combinations;
++    }
++    if (answer == NL_LINEAR_LIMIT && has_example(search, goal))
++        answer = NL_LINEAR_NO;
+     free(distinct);
+-    return exact;
++    return answer;
+ }
+ 
+ NLLinearAnswer nl_linear_proves(const NLLinearFact *facts,
