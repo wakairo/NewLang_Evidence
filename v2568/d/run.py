@@ -8,7 +8,7 @@
 
 止めても（Ctrl+C）、同じコマンドで続きから（途中の本は、その本の最初から）。渡すファイルは ~/pank-d.tar.gz（Cは ~/pank-d-c.tar.gz）に、止まった時も作る。
 額は ~/pank-ledger.jsonl に、試験AとBと通算で足す。鍵は環境変数 PANK_PILOT_OPENAI_KEY から読むだけで、隔離した場所にもファイルにも渡さない。"""
-import argparse, collections, importlib.util, json, os, pathlib, random, re, sys, tarfile, threading
+import argparse, collections, hashlib, importlib.util, json, os, pathlib, random, re, subprocess, sys, tarfile, threading, zipfile
 
 sys.dont_write_bytecode = True
 HERE = pathlib.Path(__file__).resolve().parent
@@ -19,6 +19,8 @@ _s.loader.exec_module(b)
 b.HERE, b.IMAGE, b.GATE_SECONDS = HERE, "pank-d", 60
 wallet, Stop, KEY = b.wallet, b.Stop, b.base.KEY
 MODEL, REPEATS = "gpt-6-luna", 3
+TERRA_MODEL, TERRA_STAGE = "gpt-6.1-terra", "D-Terra"
+CARDS_D_SHA256 = "717b0cb1da8d00de3f3fbd9c5afc169910cc853fe127ad595ef04546b5013ae4"
 # 同時に2本。大きいコードの検査は1つで約2.4GBを使うので、メモリが6GBより少なければ1本ずつ（結果の数え方は同じ）
 WIDTH = 2 if os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE") >= 6e9 else 1
 MOST, LINE = 5, 10  # 検査5回以内に通る本が、10本以上で合格
@@ -84,21 +86,90 @@ def report(rs, todo):
     print(f"\n検査{MOST}回以内に通った本：{good}／{len(rs)}" + (f"（残り {todo}本）" if todo else f"　→ {'合格' if good >= LINE else '不合格'}（線は{LINE}本以上）"))
 
 
+def comparison(luna, terra, planned):
+    print("\n| モデル | 結果あり／計画 | 隠した全試験が成功 | 検査5回以内に受理 | 拒否後にコードを変えた再検査 | 完了分 USD |")
+    print("| --- | --- | --- | --- | --- | --- |")
+    first_checks = {}
+    for model, rows in ((MODEL, luna), (TERRA_MODEL, terra)):
+        if not rows:
+            print(f"| {model} | 0/{planned} | 未取得 | 未取得 | 未取得 | 未取得 |")
+            continue
+        initial = first_checks[model] = collections.Counter()
+        repaired = 0
+        for row in rows:
+            compiles = row["compiles"]
+            if not compiles:
+                initial["検査なし"] += 1
+            elif compiles[0]["refused"]:
+                initial.update(set(compiles[0]["codes"]) or {"診断番号なし"})
+            else:
+                initial["初回受理"] += 1
+            repaired += sum(a["refused"] and a["code"] != b["code"] for a, b in zip(compiles, compiles[1:]))
+        completed = sum(row["grade"]["pass"] for row in rows)
+        quick = sum((judge(row) or 99) <= MOST for row in rows)
+        cost = sum(row["cost"] for row in rows)
+        print(f"| {model} | {len(rows)}/{planned} | {completed}/{len(rows)} | {quick}/{len(rows)} | {repaired} | {cost:.4f} |")
+    for model, initial in first_checks.items():
+        print(f"\n{model} の初回検査：" + "、".join(f"{k} {n}" for k, n in initial.most_common()))
+
+
+def verify_cards(path, archive):
+    with archive.open("rb") as stream:
+        if hashlib.file_digest(stream, "sha256").hexdigest() != CARDS_D_SHA256:
+            sys.exit("固定した版と違う cards-d.zip です。")
+    with zipfile.ZipFile(archive) as source:
+        for name in ("draw.txt", "SHA256SUMS"):
+            if source.read(name) != (path / name).read_bytes():
+                sys.exit(f"展開した {name} が固定カードと異なります。setup.sh で照合してください。")
+    subprocess.run(["sha256sum", "-c", "--quiet", "SHA256SUMS"], cwd=path, check=True)
+
+
 def main():
     a = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    a.add_argument("stage", nargs="?", choices=["d", "c", "report", "report-c"])
+    a.add_argument("stage", nargs="?", choices=["d", "c", "report", "report-c", "plan-terra", "terra", "report-terra"])
     a.add_argument("--cards", type=pathlib.Path, default=pathlib.Path.home() / "pank-cards-d")
     a.add_argument("--out", type=pathlib.Path, help="結果の場所（d は ~/pank-d、c は ~/pank-d-c）")
     a.add_argument("--ledger", type=pathlib.Path, default=pathlib.Path.home() / "pank-ledger.jsonl")
+    a.add_argument("--terra-cap", type=float, help="オーナーが設定するTerra分の上限（既存の通算と期限の内側）")
+    a.add_argument("--cards-archive", type=pathlib.Path, help="照合用の固定 cards-d.zip（Terra本番で使用）")
+    a.add_argument("--luna-out", type=pathlib.Path, default=pathlib.Path.home() / "pank-d")
     a = a.parse_args()
+    terra = a.stage in ("plan-terra", "terra", "report-terra")
+    model, ledger_stage = (TERRA_MODEL, TERRA_STAGE) if terra else (MODEL, "D")
+    if a.terra_cap is not None:
+        if not terra or not 0 < a.terra_cap <= wallet.TOTAL:
+            sys.exit(f"Terraの上限は0ドルより大きく、通算{wallet.TOTAL:g}ドル以下にしてください。")
+        wallet.CAPS[TERRA_STAGE] = a.terra_cap
+    if a.stage == "terra" and (a.terra_cap is None or a.cards_archive is None):
+        sys.exit("本番には --terra-cap USD と --cards-archive PATH が必要です。")
     names = (a.cards / "draw.txt").read_text().split() if (a.cards / "draw.txt").exists() else []
     arm = "c" if a.stage in ("c", "report-c") else "pank"
-    a.out = a.out or pathlib.Path.home() / ("pank-d-c" if arm == "c" else "pank-d")
+    output = {("pank", True): "pank-d-terra", ("pank", False): "pank-d", ("c", False): "pank-d-c"}
+    a.out = a.out or pathlib.Path.home() / output[arm, terra]
+    if terra and a.out.resolve() == a.luna_out.resolve():
+        sys.exit("Terra と Luna の出力先は別にしてください。")
     show = report_c if arm == "c" else report
     jobs = [(c, k) for k in range(1, REPEATS + 1) for c in random.Random(f"2568 d {k}").sample(names, len(names))]
-    done = lambda: [json.loads(p.read_text()) for p in sorted(a.out.glob("*.json"))]
-    if a.stage not in ("d", "c"):
-        if a.stage:
+    def results(path):
+        return [json.loads(p.read_text()) for p in sorted(path.glob("*.json"))]
+
+    def done():
+        rows = results(a.out)
+        if terra and any(row.get("model") != model for row in rows):
+            sys.exit(f"{a.out} に別のモデルの結果があります。専用の出力先を指定してください。")
+        return rows
+
+    if a.stage not in ("d", "c", "terra"):
+        if a.stage == "report-terra":
+            comparison(results(a.luna_out), done(), 4 * REPEATS)
+        elif a.stage == "plan-terra":
+            cap = a.terra_cap if a.terra_cap is not None else "未設定"
+            print(f"{model}　4題×{REPEATS}本、medium、道具{b.AUTHOR['calls']}回、出力{b.AUTHOR['out']}トークン\n"
+                  f"固定カード：{len(names)}/4題　Terraの上限：{cap}　通算：{wallet.TOTAL:g}ドル\n出力：{a.out}")
+            if a.cards_archive:
+                verify_cards(a.cards, a.cards_archive)
+                print("カードのSHA-256を確認しました。")
+        elif a.stage:
             show(done(), len(jobs) - len(done()))
         else:
             print(f"{MODEL}　{len(jobs)}本。Dの上限 ${wallet.CAPS['D']:.0f}、通算 ${wallet.TOTAL:.0f} で自動で止まる\n要求：{'あり' if names else 'まだ'}\n鍵：{'あり' if KEY else 'まだ'}")
@@ -108,11 +179,17 @@ def main():
         sys.exit("環境変数 PANK_PILOT_OPENAI_KEY に鍵がありません。")
     if not names:
         sys.exit("要求がありません。先に setup.sh を流してください。")
+    if terra:
+        if len(names) != 4 or len(set(names)) != 4:
+            sys.exit("試験Dで固定した4題が必要です。")
+        verify_cards(a.cards, a.cards_archive)
+        if b.guide().read_bytes() != (HERE / "GUIDE.md").read_bytes():
+            sys.exit("手引きが試験Dで固定した版と異なります。")
     a.out.mkdir(parents=True, exist_ok=True)
     if done() and not a.ledger.exists():
         sys.exit(f"前の結果はあるのに、帳面 {a.ledger} がありません。通算が分からないので止めます。")
-    purse, halt, why, lock = wallet.Wallet("D", MODEL, a.ledger), threading.Event(), [], threading.Lock()
-    if purse.used("D") + 1e-9 < sum(r["cost"] for r in done()):
+    purse, halt, why, lock = wallet.Wallet(ledger_stage, model, a.ledger), threading.Event(), [], threading.Lock()
+    if purse.used(ledger_stage) + 1e-9 < sum(r["cost"] for r in done()):
         sys.exit("帳面の額が、前の結果の額より少ないです。通算が分からないので止めます。")
     todo = collections.deque(j for j in jobs if not (a.out / f"{j[0]}.{j[1]}.json").exists())
     print(f"残り {len(todo)}／{len(jobs)}本　今までの通算 ${purse.used():.2f}", flush=True)
@@ -125,6 +202,8 @@ def main():
                 c, k = todo.popleft()
             try:
                 r = one(c, k, a.cards, a.out, purse, halt, *([arm] if arm == "c" else []))
+                if terra:
+                    r["model"] = model
                 p = a.out / f"{c}.{k}.json"
                 p.with_suffix(".tmp").write_text(json.dumps(r, ensure_ascii=False, indent=1))
                 p.with_suffix(".tmp").replace(p)
@@ -152,7 +231,10 @@ def main():
         for p in sorted(a.out.rglob("*")):
             if p.is_file() and not p.is_symlink() and p.name not in ("SPEC.md", "GUIDE.md"):
                 t.add(p, p.relative_to(a.out))
-    show(done(), len(jobs) - len(done()))
+    if terra:
+        comparison(results(a.luna_out), done(), len(jobs))
+    else:
+        show(done(), len(jobs) - len(done()))
     print("\n" + wallet.table(a.ledger) + f"\n渡すファイル：{to}")
     if why:
         print(f"止まりました。{why[0]}")
