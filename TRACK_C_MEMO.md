@@ -2,6 +2,14 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第25回の開始（2026-12-29 JST）
+
+実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e` を基点に開始。予算8時間。主題は§18.1cの六操作を同じプログラムで検証することと、要約の下限の確立。 [オーナーの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [Cの着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
+
+- §18.1cは実 `ptr`・`Allocation`・`LifetimeDomain` の相対条件を独立定義で保持して実呼出しで照合する。旧値のterminalと、whole write loan・一回のreplaceを行うhelperを分ける。Pが原本と事前固定の `letter_case.pank` の両方で進める。 [Mの規範判定](https://github.com/wakairo/NewLang_Evidence/tree/b4482131a5d53a23d190c33b27c33ee2905297a2/cycle25_m/oracle-v2)
+- 要約の46記録は実40定義。主な対処を必須19、自動導出19、作者1、本体1、対象外0に分類。初版oracleの書式誤りを結果を参照しないM裁定で修正し、別Gitで再固定した新規正例10本は通常拒否も分母に残す。固定基線の観測は要約のみ5、本体を要する1、拒否4。 [Cの下限](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8186518818) · [Mの固定分類](https://github.com/wakairo/NewLang_Evidence/tree/f433519809f2aeaf5e3044ab77cc46a537c64c4e/cycle25_m/classification)
+- 所有者ループでは早期の内部エラー診断修復と、実field単位の同一性の一般化を分ける。既定初回診断、検証済み `--fix`、全登録の手元確認はCが並走。Terraの再計測と保証依存はV、独立Fは所有権候補の固定後に依頼。
+
 ## 第24回の完了（2026-12-29 JST）
 
 実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e`、parents `27111f448b86ae82852fa2e31ecaaccdcde38d2b` と `99342e65b241b1c3fcce623108d32b525da5f7b4`。Fullは21:41:59 JSTに初回成功。必須8/8・実16/16、11実行枠でTが実checkoutとFullを独立照合。旧実mainで赤になった6構成すべてで `p2362` の実行成功を確認。 [第24回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185875717) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52516972911) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52516973001) · [Tの最終Full固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/9f660bd36938dfea0cb6b854d1eb7b3d20b260b8/archive/cycle24-t/post-2636-main)
