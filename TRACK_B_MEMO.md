@@ -3,7 +3,14 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
-## はじめに読む：引き継ぎ（2026-12-29、第21回の締めの後、開発主体の移動）
+## 第22回 · 添字の供給元と保証差分（固定 main `fb131b48`）
+
+- V の `lookup` では、空判定を抜けた辺の `0 < Lcall`、`last_index` の正常出口の `upper < Lcall`、読取りに入る辺の `index <= upper`、途中の `record_index` の完全な効果と実引数の別置を使う。最後の行は同じ貸出し、root の世代、span の範囲と長さが読取りまで続くことに結び付ける。長さや内容が戻った場合も、生存と世代は別に証明する。M の `choose` では戻りの関係を `Some` の出口に限る。 [M](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211) · [V の小例](https://github.com/wakairo/NewLang_Evidence/blob/948d5386a94b950aa408c5028ec8476ff9397791/v2568/audit22/pilot/RESULT.md)
+- 欠けた相対上限なら `last_index`、欠けた途中効果なら `record_index` の実呼出しを開く。保証差分にも、アクセス、供給元と定義版、実仮引数・別置、分岐と正常出口、貸出し・root 世代・範囲、成立に使った前提を結び付ける。変更した効果が同じ別局所に限られると確認できれば、無関係な依存を再利用する。上限が `len` へ変わったら読取りの保証は失効し、効果が欠落したら該当 call と読取りを未確定に戻す。外部の生存・初期化契約は残す。既存 `assurance.py::compare` の本文と到達関係の照合から、成立に使った事実の照合へ狭めるための一例。 [Compiler 側](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171618136) · [監査差分](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171629657)
+- `SUMMARY-PREMISE` は合成本体の引数束縛後、要約効果の適用前に出る。局所再検査で元 call の実体を適用するなら、実引数の二重評価を避け、checked node・world・再利用結果が試行と混じらない状態を確保する。供給辺が不明な後段診断や局所で戻せない試行は従来の実体検査に委ねる。終了値は累積値表に残るため、V07 の最大保持値数、実体を開く call と理由、取消し・展開の予算を別に測る。V07 原本の CHECK・通常 C17・native 実値と B19 の本来の拒否で判定する。 [前提照合](https://github.com/wakairo/NewLang_Compiler/blob/fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79/src/told_call_internal.h#L145-L167) · [値の終了](https://github.com/wakairo/NewLang_Compiler/blob/fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79/src/semantic.c#L1047-L1060)
+- B は固定ソースと公表実例を照合した。V の2,195行候補は帳票と 265,440 セントを確認済み。汎用の依存抽出、同契約の独立 C・形式検証、4条件の評価、局所化による費用差はこの調査では未測定。 [題材](https://github.com/wakairo/NewLang_Evidence/blob/948d5386a94b950aa408c5028ec8476ff9397791/v2568/audit22/candidate/README.md)
+
+## 第21回終了時の引き継ぎ（2026-12-29、開発主体の移動）
 
 **状態**：Track Bの作業は全部終わった所で止めた。途中の変更、push していない物、開いているPRは無い。mainは `fb131b48`。第22回はオーナーの指示待ち（Cの提案は #2136 issuecomment-8168662629）。
 
