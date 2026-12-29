@@ -28,6 +28,12 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 今後も外部環境の実行依頼では、固定版の取得、事前確認、本番と再開、結果返却の各コマンドをIssueとチャットへ併記する。
 
+### 第22回で最初にmainへ採用した変更
+
+- `.len` 診断の [PR #2626](https://github.com/wakairo/NewLang_Compiler/pull/2626) を実 main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` へ採用。PR必須8枠を含む16枠成功、実行11枠の対象SHAとPR範囲を確認。実 main のFullを追跡中。 [Cの採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8172983777) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636699) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636689)
+- Tの基線43,269本は両入口を完走。既知の入口差506件を全件分類し、用途ごとに期待される拒否を確認。私有候補 `c222b1a9` では対象の局所ptrスロットと公開編集1,420本の合否・先頭診断に後退なし。別の公開試験で処理時間の増加が交互比較でも再現したため性能の原因を切り分ける。最終統合SHAでの独立F・採用は未実施。 [Tの基線](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602) · [Pの局所ptr対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8172341356)
+- V07原本は通常上限で両入口拒否。診断用の上限だけを変更した別ビルドでは原本CHECK/C17・GCC/Clangネイティブと18確保/18解放を確認した。原因切り分け用途の記録。 [G07/V07/B19等の比較](https://github.com/wakairo/NewLang_Evidence/tree/64b54f83b6ed026c0a5f27f8670459a4c1084e71/cycle22/c-resource-comparisons)
+
 ## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
