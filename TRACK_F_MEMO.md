@@ -4,6 +4,15 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第24回の独立審査
+
+PR #2632 の固定候補 `c8dc410675ef0ccb3271354aa69a1318f3dde0fb`（tree `46b7fa25b8ef497629eaa824f378740807d9f43e`）は **採用可**。基線 `a7d6f11abb83f458a0806242932b3217d4a47478` と別環境で、Pank Minus 0.7＋errata、通常CHECK、通常C17/Cライブラリ、GCC 14.2のnativeを照合した。[#2596のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182889508)
+
+- 旧領域を戻す場合の旧長は本体再検査で確認できた。新領域に旧長を使う対照を拒否し、正常・確保失敗の所有者責務、持ち主の破棄不可、Exchangeの実fieldとapart不成立からの再検査、貸出し中の交換拒否を確認した。外部Cは空の効果欄と無関係に、結果を捨てる呼出しを含め順序どおり実行された。
+- 公開550本は、通常CHECK・C17それぞれで基線と終了コード・先頭診断が全件一致。生成Cが変わった28本は両版GCC O0で終了0、stdout/stderr一致。#2628の固定20本は両版11受理／9拒否、native各40/40。S30原本の通常CHECK・C17・nativeは受理、確保／解放3/3。監査は両版とも72行で終了3、誤要約指摘0。
+- 定義ごとに本体を遮断する公開計測で完結は331→398/421。本体を要した定義は161→46/1,649。通常の可否からは独立した計測結果で、実領域・長さなどには本体再検査が要る場合が残る。
+- 独立入力の初回固定は `1948e674e82d7d2302f25636349d1cae01bfc04c`。固定されたレビュー証拠を別cloneで復元し、58ファイルのハッシュと交換・貸出し対照の再実行を照合した。[証拠と再現手順](https://github.com/wakairo/NewLang_Evidence/tree/99fde024a9691bf6e90c27076a3b1bc24748fb6d)
+
 ## 第23回の独立審査準備（2026-12-29 JST）
 
 基線 `ec0fd296e54facaf55a935917cab30123d6b3306`、tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。Fは独立環境で基線観測と候補前の対照固定を完了。統合候補はCの完全SHA・tree指定待ち。 [#2628 の基線報告](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8176272659) · [実測と復元手順](https://github.com/wakairo/NewLang_Evidence/tree/3973fef0d8d95a5e259cd9a2f4b83037f10d9237/cycle23-f/observations)
