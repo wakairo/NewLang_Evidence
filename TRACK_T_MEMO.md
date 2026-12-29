@@ -2,7 +2,7 @@
 
 必須CIの費用と検出力、compilerの計算量、使うGCCの版についての記録。前半（#2442、#2449、GCC）はこのプロジェクトの担当、#2453 は外部のTワーカーの公開記録とCの審査から、Cがまとめた。**独立Rは、このメモを読まない。**
 
-第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) と [採用後CI](#第23回の採用後ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
+第24回は [固定PR CI](#第24回の固定pr-ci) を参照。第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) と [採用後CI](#第23回の採用後ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
 
 ## まずここを読む：引き継ぎ（2026-12-29 JST、第21回の終わり）
 
@@ -331,4 +331,9 @@
 - #2630の台帳修正HEAD `94e8be91` は、実main `7386181f` を第一親に持つ合成 `e138a930`／tree `a8bbd7ef` をcheckout。必須 `52468159434`・`52468159413` は通常PR範囲、8/8・実16/16成功、938秒・3,696 runner秒。GCCとASan a1の入力一覧は各3,017件成功。早期は2/2。必須外Track T `52468159430` は6/6成功、経過1,314秒・3,033 runner秒で15分条件を414秒超過した。 [最新PRと非必須試行](https://github.com/wakairo/NewLang_Evidence/blob/2b3c204961ec0ad8b4b8aad97cad6e4cde5596f2/archive/cycle23-t/post-2629-ci/README.md#2630の台帳修正headと通常pr-ci)
 - 旧stackedでは台帳未登録の8パスで失敗した。mainへの付け替え直後の再開では、APIが現在のbaseを表示する間に実ログのcheckoutは旧合成 `c8073630` を示し、必須の範囲はFull。参照安定後の再開ではmain親の `42061294` とPR範囲を確認した。先行main、最新PR、旧実行の履歴9点492,190 bytesは新規cloneで全件照合した。 [再開履歴と台帳照合](https://github.com/wakairo/NewLang_Evidence/blob/2b3c204961ec0ad8b4b8aad97cad6e4cde5596f2/archive/cycle23-t/post-2629-ci/HISTORY.md)
 - #2630採用後の実main `a7d6f11a`／tree `a8bbd7ef` は `7386181f`・`94e8be91` を親とし、候補HEADからのファイル差分は0件。最終Full `52471095219`・`52471095211` は必須8/8・実ジョブ16/16が初回成功し、範囲を決めた11 workerのcheckoutはすべて実main、範囲はFull。07:50:10 UTC完了、作成から2,119秒、runner秒の和15,521。GCCとASan a1は台帳3,017件ずつ成功。証拠5点107,111 bytesの全ハッシュを新規cloneで復元照合した。 [最終mainのFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/4ab865a2cf8fc799a33635089b588b953cd2189e/archive/cycle23-t/post-2630-main)
+
+## 第24回の固定PR CI
+
+- #2631修正版 `766d7e1f`／tree `033c0c30` の必須 `52499360611`・`52499360620` は8/8・実16/16が初回成功。11 workerの原ログは全部、基線 `a7d6f11a` と修正版を親に持つ `e97f49b3`、通常PR範囲、prefix `integration`・`p2557`・`p2596`。必須は10:31:06 UTC完了、803秒・4,496 runner秒。必須外早期は同じcheckoutで2/2。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/3394d917958e2268bbb49958aa98325645cc9050/archive/cycle24-t/pr-2631)
+- 初回 `06161e2d` のvalidationで、GCC・ASan a2・UBSan u1が `cli.help` と `cli.no_arguments` の2件で失敗。CLIの新しいhelp出力4行を `tests/integration/cli_test.py` の期待値に足し、修正版の3構成で両登録が成功した。GCC・ASan a1のCLI台帳3,017件、S30回帰、公開規範例回帰も成功。資料5点53,143 bytesの全件を新規cloneで復元照合した。 [初回と修正版](https://github.com/wakairo/NewLang_Evidence/blob/3394d917958e2268bbb49958aa98325645cc9050/archive/cycle24-t/pr-2631/initial-failure.json) · [#2631](https://github.com/wakairo/NewLang_Compiler/pull/2631)
 
