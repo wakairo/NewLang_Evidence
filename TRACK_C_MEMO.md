@@ -34,6 +34,10 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - Tの基線43,269本は両入口を完走。既知の入口差506件を全件分類し、用途ごとに期待される拒否を確認。私有候補 `c222b1a9` では対象の局所ptrスロットと公開編集1,420本の合否・先頭診断に後退なし。別の公開試験で処理時間の増加が交互比較でも再現したため性能の原因を切り分ける。最終統合SHAでの独立F・採用は未実施。 [Tの基線](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602) · [Pの局所ptr対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8172341356)
 - V07原本は通常上限で両入口拒否。診断用の上限だけを変更した別ビルドでは原本CHECK/C17・GCC/Clangネイティブと18確保/18解放を確認した。原因切り分け用途の記録。 [G07/V07/B19等の比較](https://github.com/wakairo/NewLang_Evidence/tree/64b54f83b6ed026c0a5f27f8670459a4c1084e71/cycle22/c-resource-comparisons)
 
+- S30は原本のままでは72行目の `fields + usize(1)` で拒否する。直前に64bit `usize` 上限を除く分岐を足した対照は、元の処理を保ってCHECK、C17、GCC/Clangと計装で実行成功。§18.1cは条文例をそのまま固定して `Holding` の型完成時に拒否することを確認した。Copy対照の旧値0/1・残る値2は両Cコンパイラで成功。両方とも原本合格には未達。 [S30](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173062214) · [§18.1c](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173099619)
+- Pの旧要約候補 `ae11dbd8` の全件は1,472/1,473、残りは `p2596_ways.integration` の90.12秒Timeout。基線と候補の同構成・同入力を個別に流すとどちらも正常終了したが、どちらも90秒を超過した。標準上限のV07を通せず、別測定でも性能の費用が残ったため保留。 [Pの最終報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8173074280)
+- Terraオーナー実行の [Git操作とコマンド](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8172174724) を試験Bの形式に統一。カードの展開、コンパイラ取得、Docker構築、検査、本番、返却を個別コマンドとしてIssueとチャットに記載。固定版のGit取得、仕様一致、架空カードでの無課金テストを確認。本番結果は未取得。
+
 ## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
