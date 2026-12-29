@@ -45,3 +45,11 @@
 私有候補 `d704153c30b86a4a88cff1ead24ac710b224a484`、tree `b5c0db4cae71407b0c6782472b6953b89ac8b356`。基点の直接の子。配列と実フィールド `len` の `.len` を元と同じ点の `SOURCE-DOT-RESERVED` で拒否し、`value@len` が実フィールド、`len(span)` が借りた span の長さと説明する。後続診断はどちらの意味かを選んで修正を出さない。
 
 GCC14.2 Release で基線は新回帰の8箇所が失敗し、固定候補の `p2584` は2/2成功。追加76観測で通常 CHECK、`--errors=some`、C17、C ライブラリの入口を照合し、拒否で記名済み出力を保持。 `.length`、代入、`&`、`const` は診断がバイト一致。正しい配列の貸出しとフィールドの `@len` は前後の生成 C がバイト一致。GCC14.2 と Clang23.1.3 の O0/O2 の native が16/16成功した。 [自動修正の独立試作](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171845639)
+
+隣接する既存テストも合わせて5/5。通常の配列長と実フィールドを C に export する別対照は、両コンパイラ版とも strict GCC14.2 と Clang23.1.3 の O0/O2 の8 native が成功した。生成ライブラリの C とヘッダの差はコンパイラのソース識別コメント1行ずつ。C が #2626 を main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` に採用した。 [#2626](https://github.com/wakairo/NewLang_Compiler/pull/2626)
+
+## 採用保留の関数要約版の全件試験
+
+`ae11dbd8bae921520636bba8f2c1050179b24b38` の GCC14.2 Debug＋LLVM23.1.3 は 02:24:34 UTC に起動し、03:26:07 UTC に同じ走行を完了した。通常1,473登録の全件に結果があり、1,472件成功、`p2596_ways.integration` #1175 の90.12秒 Timeout が1件。全体は3,692.81秒で CTest exit 8。元の CTest 生ログ、失敗記録、実行一覧と構成時一覧を `full/` に保存した。2件の T991 合成登録は別構成で同じ `newlangc` を参照し、2/2成功。
+
+`p2596_ways.integration` の TIMEOUT は90秒。元の試験は3種類の入口の小例と追跡済み入力の各入口を比べる。基線と `ae11dbd8` では試験スクリプトと追跡済み入力の内容が一致する。同じ構成で組んだ各バイナリの識別値、試験登録、対象の入力の一覧を `full/` に収録した。全件完了後に候補と基線を同じ試験で個別に測る。#2626 の main やそのCIとは別の観測。
