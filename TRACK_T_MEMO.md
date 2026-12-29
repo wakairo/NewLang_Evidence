@@ -2,7 +2,7 @@
 
 必須CIの費用と検出力、compilerの計算量、使うGCCの版についての記録。前半（#2442、#2449、GCC）はこのプロジェクトの担当、#2453 は外部のTワーカーの公開記録とCの審査から、Cがまとめた。**独立Rは、このメモを読まない。**
 
-第22回の作業位置は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
+第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
 
 ## まずここを読む：引き継ぎ（2026-12-29 JST、第21回の終わり）
 
@@ -317,4 +317,11 @@
 - 公開R40は両CLIで基線と同じ合否と初診。受理19本のstrict C17/native実値・確保解放は全件一致。本来の拒否20本は両CLIが拒否し、V07は両CLIで `P3-RESOURCE-LIMIT` 行435。 [R40と編集途中](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/README.md)
 - 2 workersの全件測定のCPU総和はCHECK 1,453.411→1,692.048秒、C生成1,641.194→1,891.077秒。ピークRSSは各約1,250,000KiB。重い拒否 `r20-L1-403-12` の2版交互測定ではCPUが+46〜50%。Pの3版対照と、全件完走後にTが行った3版対照では正逆で増減が分かれた。Tの追加対照のCPU中央値は基線20.938秒、`c222b1a9` 20.554秒、試作 `d6df8a71` 22.536秒。全6回で先頭 `SPAN-ELEMENT-BOUNDS` 行404、major faultsとcgroup throttleは0。 [追加対照の個票と方法](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/HEAVY_CHECK.md)
 - 先行回帰の21点、3,199,363 bytesをGitHubからの新規クローンで照合し、解凍後の43,269行とR40の40行もSHA-256が一致した。Cは試作を保留した。統合候補の追加照合はCの固定HEAD指定を待つ。 [manifest](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/SHA256SUMS.tsv) · [#2625](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602)
+
+## 第23回の公開原本と固定CI
+
+- #2629 HEAD `56bbd418724dc7d40636aac87a86bb4fe2e93918`／tree `f717033ed1e2bf746b0bc2a06ac400ab76ff886f`。基線 `ec0fd296`。公開R40の入力SHA-256を照合し、両入口で19→20受理。V07が資源上限から受理になり、候補の受理20件は全件strict C17/native実値・確保解放が一致。拒否20件は両入口で同じ判定と先頭診断。G07は14確保・14解放、V07は18・18、B19は `FIELD-STALE-BASE` 行496。 [局所回帰の個票](https://github.com/wakairo/NewLang_Evidence/tree/8fadd5a3293751293b25eb753046bcda8427d6f7/archive/cycle23-t/pr-2629)
+- 無変更S30原本は基線の両入口の拒否から、候補の通常CHECKとC17受理へ進んだ。strict C17 O0/O2で4欄と期待文字列のassert、3確保・3解放が一致。候補の `--audit-summaries` は終了3で、先頭 `USIZE-ADDITION-PRECISION` 行72と `PROOF-SEARCH-LIMIT` のopenが残った。 [通常とauditの観測](https://github.com/wakairo/NewLang_Evidence/blob/8fadd5a3293751293b25eb753046bcda8427d6f7/archive/cycle23-t/pr-2629/README.md#公開r40とs30原本)
+- 固定HEADの必須8/8、実ジョブ16/16が初回成功。合成checkout `5f9c51c3` は親の基線／候補と候補treeを照合。両CIに通常PR範囲とprefix `p2557`・`p2584`・`p2596` の証拠がある。必須の作成から最終jobまで783秒、実ジョブのrunner秒の和4,066。早期2構成も成功。 [CIの個票と実ログ](https://github.com/wakairo/NewLang_Evidence/tree/8fadd5a3293751293b25eb753046bcda8427d6f7/archive/cycle23-t/pr-2629)
+- 必須外のTrack T run `52462222847` は、同じcheckoutと選択範囲で6/6成功。経過1,274秒、runner秒の和3,371で、15分条件を374秒超えた。最終はTrial ASan。必須・局所照合13点264,668 bytesと試行4点27,386 bytesを、それぞれ新規クローンで復元し全件のサイズとSHA-256を照合した。 [完了した試行](https://github.com/wakairo/NewLang_Evidence/tree/f37e0b7b44eb4b62abbeda1c23b29ad55bc11032/archive/cycle23-t/pr-2629-trial) · [公開報告先 #2596](https://github.com/wakairo/NewLang_Compiler/issues/2596)
 
