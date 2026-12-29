@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_root=$1
+clang=$2
+out=$3
+shift 3
+printf 'source\tcompiler\topt\tconfig\tfailure\ttrace\n'
+for test_case in "$@"; do
+  name=${test_case%:*}
+  allocation_size=${test_case##*:}
+  for compiler in gcc-14 "$clang"; do
+    for opt in O0 O2; do
+      for config in checked sanitize; do
+        flags=()
+        if [[ $config == sanitize ]]; then
+          flags=(-fsanitize=address,undefined -fno-sanitize-recover=all -fno-pie -no-pie)
+        fi
+        executable="$out/$name.${compiler##*/}.$opt.$config"
+        "$compiler" -std=c17 -pedantic-errors "-$opt" "${flags[@]}" "$out/$name.c" \
+          "$source_root/tests/p2507/trace.c" -Wl,--wrap=malloc,--wrap=calloc,--wrap=free -o "$executable"
+        failures=(0)
+        if [[ $allocation_size != 0 ]]; then
+          failures+=(1)
+        fi
+        for failure in "${failures[@]}"; do
+          actual=$(P2507_FAIL=$failure "$executable")
+          expected=''
+          if [[ $failure == 1 ]]; then
+            expected="N1:$allocation_size "
+          elif [[ $allocation_size != 0 ]]; then
+            expected="A1:$allocation_size F1 "
+          fi
+          if [[ $actual != "$expected" ]]; then
+            printf 'unexpected trace for %s: %s\n' "$name" "$actual" >&2
+            exit 1
+          fi
+          printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "${compiler##*/}" "$opt" "$config" "$failure" "${actual% }"
+        done
+      done
+    done
+  done
+done
