@@ -1,14 +1,75 @@
 # Track P メモ
 
-## 引き継ぎ（2026-12-24 UTC）
+## いまの状態（2026-12-29 JST、第21回の締めの後。開発主体の移動の引き継ぎ）
 
-基点は Compiler main `3205cd0e5c180273a7614c861b1bb5b40b6b82e8`。P の採用範囲と次の RELEASE は C の裁定を参照する。**独立 R はこのメモを読まない。** [main の採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8019063600)
+**まずここだけ読めば始められます。** 続きは、担当する区分の節（#2567 重い関数、#2596 要約、#2557 適合）だけで足ります。その下は各回の記録で、新しい順です。独立Rはこのメモを読みません。
 
-- **#2470 を含む #2471** は main `8b52bf68` に採用済み。元の Domain と Allocation の通常関数での転送と明示 Return、確保結果の順序、元の Domain を持つ sum と借用 wildcard、同じ Domain 内の有限な read-only IF／値 MATCH が対象。 [C の採用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8015160670)
-- **#2468 の最終候補 #2472** は `72a004b4eddba18a4d42a38ae726e4489d070d25`、tree `06df061226022df7b36ff8b3bebbe0dc88e089bb`。E1b は異なる型を順に確保する試行ごとの実型・サイズ・整列を、その試行を消費する MATCH に結び付ける。E4b は名前付き read 借用を payload の元の occurrence、親貸出、腕の scope に結び付け、元の Domain で実値と解放を確認した。消費する N4 は `P6-PAYLOAD-DISCARD`。 [実装 PR](https://github.com/wakairo/NewLang_Compiler/pull/2472) · [F の実行対照](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337)
-- **固定候補の検査** は GCC 14.2 Debug＋LLVM 23.1.3 の新しい全件走行で1,710/1,710（1,754.41秒）。追跡2,401/2,401は既存2,399同結果と追加2件、GCC／Clang O0/O2 の native・サニタイザ対照は328/328。独立原本15例も正例10/10、同値対5/5、目的診断5/5、誤受理0/5。実 main Full は必須8件・全16ジョブ成功。 [固定ログ](https://github.com/wakairo/NewLang_Evidence/tree/30117badfdc6a6a64717d03f2f5bf36ad252eceb/cycle7/track-p/2468-remaining) · [独立 R](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018669262) · [実 main Full](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1)
-- **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
-- 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
+- **基点**: Compiler main `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。必須CIと、ASanを含む全件の検証は全部成功。Pの未採用の候補は、下の draft PR 2595 だけです。
+- **次の指示はまだありません。** 第21回は締め、第22回の開始はオーナーの指示待ちです。先に[Cの締めと第22回の提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8168662629)を読んでください。提案の主は、弱いモデルがPankで書けない理由を直すことと、足りない事実に関係する呼出しだけを開くことです。
+
+### 検査は今、どう進むか（`src/semantic_check.c`）
+
+1. 定義を、呼び先の**要約**で検査する。普通の探し方、だめなら広い探し方（#2596、PR 2606、2620、2623）。
+2. 要約で決まらない定義は、**本体を開いて**検査する。普通の探し方（呼出しの答えを使い回す）、広い探し方（数の関係を多く探す）、答えを使わず全部を開く検査、の順（#2590、PR 2593、2619）。広い探し方を使った後にどれかの定義で断ると、全部の定義を最初から見直す。断る重い物が遅い主な理由。
+3. 値の表は4,096個。1つの入口から検査する全部の関数で分け合う（#2567）。
+
+### Pの仕事の区分と、残り
+
+| 区分 | issue | 残り |
+| --- | --- | --- |
+| 関数の要約 | #2596 | 要約で決まらない定義が1つあると、下の本体を全部開き、呼ぶ側も続く。[Rの重い3本の原因](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8168661429)。値を返すだけの関数を `\|\|` の右で呼ぶと範囲が残らない小さい欠陥も、同じ所にある |
+| 重い関数、時間とメモリ | #2567 | 下の「#2567 重い関数」の節 |
+| 数の関係 | #2590 | 下の #2590 と #2613 の節 |
+| 適合 | #2557 | 元のS30、持ち主の入った `struct` の組み直し、§18.1c、局所の `ptr` への `loan_write` |
+| 診断 | #2611、#2621 | 注意が来ることのある条件を指す。上限で終わった検査が「確かな誤り」と言う |
+
+### どの変更にも効く決まり（第18〜21回で、破るたびに失敗した物）
+
+1. **「公開の集合で差0」を、失わない証拠にしない。** 第21回の PR 2619 だけで、差0のまま通る物を失う形が2つ見つかった。変えた仕組みが頼る前提を文にし、その前提を破る小さい例を総当たりする。
+2. **受理は、`--check` とCの生成の両方で比べる。** 片方だけでは、検査は通るのにCにならない物を見落とす。
+3. **別々に正しい2つの変更も、合わせた版で審査する。** PR 2620 と PR 2622 は、合わせると誤受理になった。
+4. **完成品だけでなく、書いている途中の版の時間も測る。** 断る時の時間と最大メモリも、採否の線に入れる。
+5. **上限は、当たる物を狙って探してから決める。** 公開の集合には、上限の近くの物がほとんど無い。
+6. **`src` を変えたら、全targetを組み、全CTestを流してからpushする。** ASanとUBSanで組んだコンパイラでも流す。
+7. 応急の直しを急がない（オーナーの方針）。原因と直し方が分かるまでは、mainの穴が開いたままでもよい。
+
+## #2567 重い関数、検査の時間とメモリ（第18〜21回。最後は main `bb369774` に採用）
+
+第21回は [PR 2619](https://github.com/wakairo/NewLang_Compiler/pull/2619)。道具は Evidence の branch `claude/project-thread-31rtar` の `p21-heavy/`（READMEが入口）。原因の表は [#2567](https://github.com/wakairo/NewLang_Compiler/issues/2567#issuecomment-8151557196)。
+
+**原因**: 数の証明が1度届かないと、答えの使い回しを止めて、呼び先を全部、2回開き直していた。安い広い探し方は最後だった。
+**直し**: 広い探し方を、小さい持ち分で先に試す（`check_definition_soon`）。外れたら、試しの答えを消し（`answers_undo`）、前と同じ順へ戻る。開き直さないのは、来ない腕の中でも断る持ち主の誤り4種類だけ（`bodies_may_tell`）。
+
+| 題材（`--check` の秒） | 前 `8d58c902` | PR 2619 | 最後のmain `fb131b48`（Tの環境） |
+| --- | ---: | ---: | ---: |
+| L1（通る） | 20.5 | 14.2 | 2.3 |
+| L01（通る） | 23.3 | 17.1 | 8.6 |
+| B35（断る） | 19.4 | 7.7 | 9.1 |
+| B16（断る） | 6.1 | 2.9 | 3.6 |
+
+前の2列はPの環境なので、最後の列とは比だけを見る。L1とL01の残りは、PR 2623（要約のまま広く探す）が縮めた。
+
+1. **使い回しの答えは、数の関係を落とす。だから「確かな数の誤り」は確かではない。** 関係を知ると来ない腕の中なら、正しいプログラムである。Fが見つけた。
+2. **仕事の上限（`proof_limit`）は、問いと問いの間でしか見ない。** 1つの問いが、400万の上限を5,300万まで超えた。問いの途中で止めるのは `proof_room`。
+3. **外れた試しは、何も残さない。** 残した答えが後の検査を変え、合否が偶然で決まっていた。
+4. **最後の探し方の持ち分は、前に使った仕事で決まる。** 検査の回数を減らすと持ち分も減り、上限の近くの物を失う。`tests/p2567/order.py` の最後の1本が守る。この1本は、関数の名前（検査の順）を変えると気付けなくなる。
+5. **捨てた案**: 断られた証明が読んだ値を作った呼出しだけを開き直す。呼び先が `bool` や種類を返して道が決まる形を失い、拾うように広げると遅くなった（`dropped-traced.patch`）。第22回の「関係する呼出しだけを開く」は、この失敗から始めるとよい。
+6. **印を外しても試験が気付かない所が3つある**（`may_part` の注）。変える時は、Fの `f2619/partfuzz.py`（branch `claude/project-thread-rtu8lt`）を流す。
+7. 時間は、ほかの仕事を止めて1本ずつ測る。同時に流すと、15秒の物が24秒に見えた。
+
+**残り**
+
+- 断るB35は、検査だけで1,217 MB。目標の1,024 MBに届かない。
+- 値4,096個の上限で、普通の変更（Rの V07）が通らない。上限を上げるのでなく、関数ごとに分けるのが筋と見ている。試作は draft [PR 2595](https://github.com/wakairo/NewLang_Compiler/pull/2595)（未審査、基点が古い。`book` の例で1,046 → 522 MB）。使うか閉じるかは、要約の次の形を決めてからCが判断する。
+- `mixed-250-1-middle` は、試しが外れる分だけ約1.4倍遅い（0.98 → 1.37秒）。
+- モデルの途中の版に、断るまで30秒を超える物が3本ある（最長45秒、Tの測定）。
+- 答えの鍵の項目と条件50のうち29は、外しても試験が気付かない（[第18回](https://github.com/wakairo/NewLang_Compiler/issues/2567#issuecomment-8121376725)）。
+
+**環境を作り直す時**
+
+- 題材: L1、B35 は Evidence の branch `archive/cycle20-r-originals`（`good/L1_inventory.nl`、`bad/B35_L1_inventory.nl`）、L01、N32 は `archive/cycle19-r-originals`（`pos/`、`neg/`）、B16、S30 は `archive/cycle18-r-originals`（`bad/`、`good/`）。
+- 公開の集合: Evidence の branch `track-t-memo` の `archive/cycle*/*public.jsonl`。1行に1本、`source` に原文。`orc.py` と `emit.py` の中のパスは、前の作業環境のままなので直す。
+- 組み立て: `cmake -G Ninja -DNEWLANG_FRONTEND_ONLY=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=gcc-14`。CTestは `gcc` と `cc` を gcc-14 へ向けて流す（4コアで約13分）。作業環境のせいで落ちるのは `p1544_native` と `p694_named_output` の2件。同じフォルダで2回流す時は、残った `p11*-native`、`p1203-native`、`p1208*` のフォルダを先に消す。残っていると、また落ちる。
 
 ## #2596 関数の要約（第20〜21回、2026-12-29 JST。main `fb131b48` に採用済み）
 
@@ -176,6 +237,16 @@ Compiler の PR 2552（`813992ff`、基点 main `3ec29202`）を main `56c8f060`
 2. **古い答えを捨てる処理を書く代わりに、鍵を入力の全部にする。** 捨て忘れが起きる場所が無くなる。
 3. 効き目は、覚える期間で決まる。1つの問いの中だけだと受理の合計は4%減。1回の検査の全体だと、遅い例で2〜3割減（次の回の候補）。
 4. `check-format.sh` は、`git add` していない新しいファイルを見ない。足してから流す。
+
+## 前の引き継ぎ（2026-12-24 UTC、記録）
+
+基点は Compiler main `3205cd0e5c180273a7614c861b1bb5b40b6b82e8`。P の採用範囲と次の RELEASE は C の裁定を参照する。**独立 R はこのメモを読まない。** [main の採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8019063600)
+
+- **#2470 を含む #2471** は main `8b52bf68` に採用済み。元の Domain と Allocation の通常関数での転送と明示 Return、確保結果の順序、元の Domain を持つ sum と借用 wildcard、同じ Domain 内の有限な read-only IF／値 MATCH が対象。 [C の採用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8015160670)
+- **#2468 の最終候補 #2472** は `72a004b4eddba18a4d42a38ae726e4489d070d25`、tree `06df061226022df7b36ff8b3bebbe0dc88e089bb`。E1b は異なる型を順に確保する試行ごとの実型・サイズ・整列を、その試行を消費する MATCH に結び付ける。E4b は名前付き read 借用を payload の元の occurrence、親貸出、腕の scope に結び付け、元の Domain で実値と解放を確認した。消費する N4 は `P6-PAYLOAD-DISCARD`。 [実装 PR](https://github.com/wakairo/NewLang_Compiler/pull/2472) · [F の実行対照](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337)
+- **固定候補の検査** は GCC 14.2 Debug＋LLVM 23.1.3 の新しい全件走行で1,710/1,710（1,754.41秒）。追跡2,401/2,401は既存2,399同結果と追加2件、GCC／Clang O0/O2 の native・サニタイザ対照は328/328。独立原本15例も正例10/10、同値対5/5、目的診断5/5、誤受理0/5。実 main Full は必須8件・全16ジョブ成功。 [固定ログ](https://github.com/wakairo/NewLang_Evidence/tree/30117badfdc6a6a64717d03f2f5bf36ad252eceb/cycle7/track-p/2468-remaining) · [独立 R](https://github.com/wakairo/NewLang_Compiler/issues/2416#issuecomment-8018669262) · [実 main Full](https://github.com/wakairo/NewLang_Compiler/actions/runs/51500397361/attempts/1)
+- **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
+- 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
 ## #2476 第9回の前の調査（2026-12-24、判定待ち）
 
