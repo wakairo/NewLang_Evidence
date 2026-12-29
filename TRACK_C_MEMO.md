@@ -2,6 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第23回の進行（2026-12-29 JST）
+
+オーナーから1サイクルの実行指示を受け、実main `ec0fd296e54facaf55a935917cab30123d6b3306`／tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf` で開始。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175941829) · [配列交換の固定試作](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175765849) · [開始記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8176053184)
+
+- [統合PR #2629](https://github.com/wakairo/NewLang_Compiler/pull/2629) は Draft。固定HEAD `56bbd418724dc7d40636aac87a86bb4fe2e93918`、tree `f717033ed1e2bf746b0bc2a06ac400ab76ff886f`。配列replaceを実固定fieldのExchangeとして伝え、旧貸出しと旧長を検査する。Pの差分単体は標準4,096でV07/G07原本がCHECK/C17/native、B19が目的の拒否。公開原本の7拒否・2成功を恒久回帰とする。同じ候補のローカル、独立F、必須CI、合流後の実main Fullを照合する。
+- 算術の精度診断は単純なunsigned式に必要な比較を示し、公開規範のCounter、Text、grow、直和の例を実行。先行候補の対象21/21が合格。S30原本はなお行72で停止し、最大値でNoneとする対照はnativeまで成功。 [先行候補の固定記録](https://github.com/wakairo/NewLang_Evidence/tree/b2ab2ecb1dc87d8465a228943e032b393e4b1efe/cycle23/c-arithmetic-and-examples)
+- Mは契約の四分類と「要約のみ／記述追加／必須から外す」の例を記録。現行版の本体なし分割コンパイルはDeferred。S30、§18.1cの非Copy型完成、所有者入りの積の再構成continueは基線の別々の未達。 [契約表](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642) · [適合の対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
+- Aは [#2628](https://github.com/wakairo/NewLang_Compiler/issues/2628)。Fが `decide_by_summaries` の `all->specialized` と先行の `may_specialize` の役割を分け、取消しを直接駆動する普通の要約試行は未観測と確認。守りを維持する。Bは [#2611](https://github.com/wakairo/NewLang_Compiler/issues/2611) の `UNENTERED-ARM`。 [Fの基線](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8176272659) · [Fの候補RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8176374194)
+- VのTerra対照はPankと同条件のC 12件。Cの判定線、3ドルの上限案、共有の18ドル上限と12/31 JST期限を実行前に記録。課金はオーナーが実行する。追加の差分保証はVが検証中。 [Git操作を含む手順](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8176148056)
+
 ## 第22回の開始（2026-12-29 JST）
 
 開発主体がこのスレッドへ戻り、オーナーの指示で着手。開始時の実 main は `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。旧環境の停止は引き継ぐ。 [オーナー方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8170914440) · [C の開始記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8171086913)
