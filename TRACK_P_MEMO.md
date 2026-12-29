@@ -67,6 +67,30 @@ Cが調べた結果は [#2596 のコメント](https://github.com/wakairo/NewLan
 - `cycle21_unified/`：統合版の比べと、Fが入れた欠陥の一覧。
 - `cycle22_wide_summary/`：広い探し方の実験、46,398本の1本ごとの結果、検査とCの合否を比べる `ceall.py`。
 
+## #2557 適合の未達、再帰、`unchecked`（第18〜21回、2026-12-29 JST。main `fb131b48`）
+
+mainに入った物は、再帰（A17）の [PR 2592](https://github.com/wakairo/NewLang_Compiler/pull/2592)、[2600](https://github.com/wakairo/NewLang_Compiler/pull/2600)、[2603](https://github.com/wakairo/NewLang_Compiler/pull/2603) と、第21回の [PR 2618](https://github.com/wakairo/NewLang_Compiler/pull/2618)（借りた payload の欄、 `bool` と `byte` の貸出し、くり返しで持ち主を終えて `return` ）、[2622](https://github.com/wakairo/NewLang_Compiler/pull/2622)（関数の中の `unchecked ref_from_ptr` 、DI-065）、[2624](https://github.com/wakairo/NewLang_Compiler/pull/2624)（固定Arrayの丸ごとの読み書き、受け取った持ち主をくり返しから返す形、合流で残す事実）。途中のPR、未pushの変更は無い。[締めの報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8165907347)
+
+**残り（まだ断る、正しい形）**
+
+1. **持ち主の入った `struct` を組み直して `continue` で渡す形と、§18.1c。** どちらも「持ち主がある時とない時で責任が変わる」ことを、世界の比べに入れる仕事。別々に足さず、1つの設計で決めるのを勧める。§18.1cだけで600〜1,000行の見積もり（[理由](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8156102737) ）。前の方は、外に置いて `loan_write` で欄を変える書き方なら今も通る。
+2. **第18回の原本S30。** 通す試作は、失う受理2、時間とメモリの線を超える物32と6で外した。証明の探し方（#2567）と一緒に直す。
+3. **再帰**：持ち主を値で渡す形（A17の下限の外）、 `Option<span>` の引数、 `ptr` を渡す形。 `ptr` を通す前に、再帰の中だけ配列の要素の `ref` から `ptr_from_ref` が通る点を先に直す（[理由](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8139146211) ）。
+4. 局所の `ptr` への `loan_write` 。
+
+**次に触る人への注意**
+
+1. **単独で正しいPRも、先に入る物と合わせて流す。** PR 2620 と 2622 は、合わせた時だけ誤受理が1つ出た（Fが発見）。作者が引き受けた `ref` の先は、どの場所とも重なりうる。要約の「重ならない」の問い（ `lent_meet` ）で別物とみなさない。
+2. **頼った約束の記録は、入口から検査をたどって作らない。** 要約、再帰、前の答えで進む呼出しが抜ける。定義の検査が残した約束を、プログラムの文面でたどる（ `note_promise` 、 `copy_call_complete_promises` ）。記録は生成Cの先頭のコメントに出る。
+3. **試験が守っていない条件が4つある。** `passed_owner` ／ `passes_owner` の3つと、 `join_copy_sum` に渡す `parted` 。外しても試験は落ちないが、守りなので消さない。
+4. 要約に関わる変更は、 `-DNEWLANG_SUMMARY_ENTRIES=never` と `always` の両方で組み立てて比べる。今の境では、小さい試験は新しい道を通らない。書ける場所を増やしたら `tests/p2557/after_calls.py` に悪い例を足す。
+5. 受理は `--check` とCの生成の両方で比べる。食い違いは18,995本中530本で、今回の変更の前と同じ。
+6. 断りの選び方を変えたのは、 `unchecked` を使うプログラムだけ。全部に広げると、悪くなる診断がある。
+7. 手元で `rollback|_oom` とASanの試験を外すと、CIで初めて落ちる。 `ci/minimum/corpus.tsv` は、出す版のコンパイラで作り直して比べる。
+8. 再帰の深さは、段数でなく、使ったスタックの大きさで止める。上限を渡す呼出しは4か所あり、渡し損ねると黙って効かなくなる。止まることを見る試験は `-O0` で組む。
+
+道具と試作は [`p2557_recursion/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-rlupfl/p2557_recursion) （再帰の詳しい残りは `MEMO.md` 、第21回は `cycle21/README.md` 、S30の試作は `cycle21/s30/` ）。branchは `claude/project-thread-rlupfl` 。
+
 ## #2613 断る時のメモリ（第21回、2026-12-29 JST。main `32733c6c` に採用）
 
 [PR 2617](https://github.com/wakairo/NewLang_Compiler/pull/2617)。35行のプログラムを断るのに3.9 GBを使っていた。広い探し方の1つの問いが、同じ事実を236万個写していた。中身を1つだけ持ち、1つの問いの事実を400万個までにして、127 MBになった。
