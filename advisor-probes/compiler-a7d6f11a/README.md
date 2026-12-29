@@ -33,3 +33,20 @@ An experiment, not a candidate for main: a result can be a sum whose payloads ar
 - The registered CTest (GCC 14, frontend only, 1,474 tests): 1,472 passed. `p1544_native` and `p694_named_output` fail here on main as well (no Clang sanitizer runtime in this container for the first).
 
 Not done: the LLVM build and Clang 23, an independent review, OOM paths, functions of C.
+
+## Why S30 passes now (`tools/trace_tries.py` prints each try of a definition and its proof work)
+
+Only `rejoin` differs. The narrow search refuses it in both versions (`USIZE-ADDITION-PRECISION`). The wide search by the summaries decides it:
+
+| compiler | work of that search | verdict |
+| --- | --- | --- |
+| ec0fd296 | stopped at the limit of one try (`TOLD_WORK`, 1,000,000) | refused |
+| ec0fd296, limit raised to 200,000,000 | 3,323,018 | accepted |
+| a7d6f11a | 24,761 | accepted |
+
+So the prover did not learn a new relation: the summary of `append` (it replaces an array through `reserve`) makes the same search about 130 times smaller. It still passes by the wide search only.
+
+## Owners in loops, against the spec
+
+`keep2`, `real_owner_keep`, `nested_keep` (an owner handed on unchanged) are accepted. Refused: `swap2` (two owners change places), and the rebuilt ones above.
+Spec 27.5 allows a transformed carry and 27.6 several arguments; it lets a compiler refuse where the identity is lost. The same section says that nested-loop production is Deferred, so `own_in_outer_loop` is outside the lower bound.
