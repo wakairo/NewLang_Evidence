@@ -10,6 +10,63 @@
 - **続く実装範囲は C の裁定待ち。** F が記録した未消費の確保結果の複数保持、名前付き Domain ref の別関数への受渡し、既知 Empty／Vacant などの対照には停止が残る。旧 C17 経路の撤去判断には35行の移行と既存実行・observer の照合が要る。 [F の適用範囲](https://github.com/wakairo/NewLang_Compiler/issues/2467#issuecomment-8018977337) · [旧経路の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2469#issuecomment-8014912737)
 - 停止時のログと完走時のログをそれぞれ保全。独立 clone でハッシュと1,710件の登録台帳の再生成を照合し、復元できる重複物を整理済み。引き継ぎ先では GitHub の固定証拠から必要なファイルを復元する。 [復元確認](https://github.com/wakairo/NewLang_Evidence/blob/cd3b404e704d15ec1347b552cd15a3e9b00b7003/cycle7/track-p/2468-remaining/archive-final-restored.log)
 
+## #2596 関数の要約（第20〜21回、2026-12-29 JST。main `fb131b48` に採用済み）
+
+「呼ぶ側は、呼ばれる関数の本体を開かず、要約だけで検査する」仕組み。合否を決める本番の仕組みになった。[第21回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8168662629) 。未pushの変更と、開いたPRは無い。
+
+**入った順**
+
+| 段 | PR | 何をするか |
+| --- | --- | --- |
+| 段A | [2602](https://github.com/wakairo/NewLang_Compiler/pull/2602) | `--audit-summaries`。要約と、本体を開く検査を比べるだけ |
+| 段C | [2606](https://github.com/wakairo/NewLang_Compiler/pull/2606) | 定義の検査を、要約で決める |
+| 統合版 | [2620](https://github.com/wakairo/NewLang_Compiler/pull/2620) | 入口も要約で済ませ、定義の証拠からCを書く |
+| 広い探し方 | [2623](https://github.com/wakairo/NewLang_Compiler/pull/2623) | 本体を開く前に、要約のまま広い探し方を1回試す。検査とCの生成の食い違いも直した |
+
+**コードの入口**
+
+- `src/function_summary_internal.h`：要約の中身、効果、監査の比べ。
+- `src/semantic_check.c` の `decide_by_summaries`（呼ばれる側から順に定義を決める）、`decide_definition`（1つの定義で、要約＋普通、要約＋広い、本体＋普通の順に試す）、`try_definition`（1回の試し）。上限は `TOLD_WORK`（100万）。
+- `src/main.c` の `compile_told`（要約の道で入口を検査し、Cを書く）と、`compile_v0_reading`（2つの道の順）。どちらの道を先にするかは、`src/c17_export_internal.h` の `export_walks_again`（`WALKS_AGAIN`、1,000節）。
+- 道を固定する組み立て：`-DNEWLANG_SUMMARY_ENTRIES=never|needed|always`。小さい例は、`always` でないと要約の入口を通らない。
+- 試験：`tests/p2596/`。`audit_inputs.py`（全部の `.nl` で要約と本体を比べる）、`effects.py`、`told.py`、`entries.py`、`ways.py`（3つの入口の合否が同じか）。
+
+**守る決まり**
+
+1. **要約の間違いは、そのまま誤受理になる。** 後で止める網は無い。要約を変えたら、`audit_inputs.py` と、Fの手書きの組を必ず流す。
+2. **どちらかの道で通れば受理する。** 大きさの境は、先に試す道だけを決める。境で合否を決めた試作は、同じプログラムを、大きければ通し、小さければ断った。
+3. **2つの道に、別々の文脈を渡す。** 検査は断る時も文脈を書き換える。同じ文脈を使い回した PR 2620 は、`--check` が通す物を `--emit-c-library` で断った。
+4. **受理は、`--check` とCの生成の両方で比べる。** 上の欠陥は、`--check` だけで比べたので見落とした。
+5. **上限は、試す探し方の全部に掛ける。** 片方だけに掛けた試作は、上限の少し外の関数で、mainの2倍以上遅くなった。
+6. **守りを「試験が気付かない」という理由で外さない。** 理由は PR 2620 の [issuecomment-8159105506](https://github.com/wakairo/NewLang_Compiler/pull/2620#issuecomment-8159105506) 。
+7. **単独で正しい変更も、合わせた版で審査する。** PR 2620 と PR 2622 は、合わせると誤受理が出た。
+8. 新しい `.nl` を足したら、`python3 ci/minimum/corpus.py BIN` を手元で流す（数秒）。`corpus.tsv` はオプション無しの結果で、`--check` の結果ではない。PR 2623 では、これを怠って必須CIを赤にした。
+9. 時間は、2つの版を交互に流して比べる。同じ版のL01が、同じ環境でも8.5秒から10.7秒まで動いた。
+
+**独立Rの重い3本（G07、V07、B19）に得が届かない理由**
+
+Cが調べた結果は [#2596 のコメント](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8168661429) 。Pはまだ再現していない。
+
+- 要約で決まらない定義が1つあると、その下の本体を全部開く。呼ぶ側も続けて決まらなくなり、`main` でまた全部を開く。G07では、検査の時間のほとんどが、最後の `main` の1回だった。
+- 小さい原因：定数を返すだけの関数を `||` の右で呼ぶと、要約だけでは範囲が残らない。先に `let` で受ければ通る。これだけを直しても、G07は 918 MB（元は 1,287 MB）で、V07は変わらない。
+- V07は、`main` が値4,096個の上限で止まる。要約とは別の上限。
+
+**次の仕事（順はCの提案。開始はオーナーの指示待ち）**
+
+1. **足りない事実に関係する呼出しだけ、本体を開く。** 今の `by_bodies` は、定義ごとに全部か無しか。Rの3本、B35、B16に効く見込みだが、確かめていない。
+2. **要約の道で、関数が本当の誤りで断られたら、最初からの検査へ戻らずに答える。** 今は、広い探し方の印が1つでも付くと、全部を捨ててやり直す。B35は、要約の道で誤りに着くまでが約2秒、やり直しが約7秒。B35とB16が、PR 2619 だけの時より1.36倍と1.33倍遅いのも、この無駄のため。最初の診断が変わらないことを、公開の全件で確かめるのが条件になる。
+3. 定数を返す関数の、小さい欠陥（上）。
+4. `ways.py` は、「要約の道が先で、その文脈を本体の道へ渡す」変更に気付かない（[Fの指摘](https://github.com/wakairo/NewLang_Compiler/pull/2623) ）。害の出る例はまだ無い。
+5. 来ない腕の注意の残り（#2611）と、上限で終わった検査が「確かな誤り」と言う件（#2621）。
+6. 上限100万は、L01を見て決めた数。必要な最大は約69万だった。知らない題材で決め直す余地がある。
+
+**道具**（Evidence の branch `claude/project-thread-e26tky`。どれも README が入口）
+
+- `cycle20_summary/`：段Aと段Cの比べ、効果の乱数、壊した版。
+- `cycle21_stage_c/`：要約の数を数える差分。`counts-fb131b48.patch` は今のmainに当たる。段Cの数は、`counts-stage-c.patch` を `456acfdc` に当てて測る。
+- `cycle21_unified/`：統合版の比べと、Fが入れた欠陥の一覧。
+- `cycle22_wide_summary/`：広い探し方の実験、46,398本の1本ごとの結果、検査とCの合否を比べる `ceall.py`。
+
 ## #2613 断る時のメモリ（第21回、2026-12-29 JST。main `32733c6c` に採用）
 
 [PR 2617](https://github.com/wakairo/NewLang_Compiler/pull/2617)。35行のプログラムを断るのに3.9 GBを使っていた。広い探し方の1つの問いが、同じ事実を236万個写していた。中身を1つだけ持ち、1つの問いの事実を400万個までにして、127 MBになった。
