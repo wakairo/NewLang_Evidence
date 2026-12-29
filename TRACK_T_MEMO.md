@@ -362,3 +362,8 @@
 
 - #2636採用後の実main `50d290ad`／tree `32223d1a` は `27111f44` と `99342e65` を親とし、修正候補とのファイル差分は0件。自然push `52516972911`・`52516973001` は必須8/8、実16/16が初回成功。11 workerの原ログは実main・Full・prefix `[]`。12:41:59 UTC完了、2,133秒・15,116 runner秒。 [最終mainのFull](https://github.com/wakairo/NewLang_Evidence/tree/9f660bd36938dfea0cb6b854d1eb7b3d20b260b8/archive/cycle24-t/post-2636-main)
 - 旧Fullで失敗した `p2362_arithmetic_call_diagnostic.integration` は、Production f2、GCC、GCC Release、Clang、UBSan u2、ASan a2の同じ6構成で実行成功。GCCとASan a1のCLI台帳は各3,027件。証拠5点107,236 bytesは新規HTTPS cloneで全ハッシュ、必須チェック、checkout、6構成の成功行と時刻を再照合した。 [6構成の原ログ](https://github.com/wakairo/NewLang_Evidence/blob/9f660bd36938dfea0cb6b854d1eb7b3d20b260b8/archive/cycle24-t/post-2636-main/job-log-excerpts.json)
+
+## 第25回 #2637 診断限定PR
+
+- 固定HEAD `4dac6090`／tree `7d7e0994` の自然run `52527867615`・`52527867695` は必須8/8・実16/16が初回成功。範囲を決めた11 workerの原ログは基点 `50d290ad` とHEADを親とする `7987b16a`、通常PR範囲・prefix `[p2557]`。13:26:30 UTC完了、899秒・4,253 runner秒。必須外早期2/2、Track T候補6/6で1,193秒・3,264 runner秒。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/6e5d804eb35c525e31382d3d4ed6c8bb993c5e01/archive/cycle25-t/pr-2637)
+- `p2557_owner_continue.integration` はGCC・UBSan u2・ASan a4で実行成功。追加3入力は所有者を含む直和のループで `P14-LOOP-PRECISION` を求め、GCCとASan a1のCLI台帳は各3,030件成功。証拠4点53,760 bytesを新規HTTPS取得し、全ハッシュと結果を再照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/6e5d804eb35c525e31382d3d4ed6c8bb993c5e01/archive/cycle25-t/pr-2637/job-log-excerpts.json)
