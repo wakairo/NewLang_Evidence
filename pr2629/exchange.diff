@@ -1,0 +1,87 @@
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index deebff3..55b21a6 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -1009,0 +1010,19 @@ static bool arguments_apart(const NLSemanticContext *c,
++/* Exchange names the owner slot, never its elements. Only an exact path of
++ * fixed fields from the actual write ref can name such a slot here. */
++static NLPlaceId exchange_place(const NLSemanticContext *c,
++                                const LentPlace *lent, const EffectPath *path)
++{
++    if (lent->span || !lent->writable)
++        return 0;
++    NLPlaceId place = lent->place;
++    for (size_t depth = 0; depth < path->depth; ++depth) {
++        const NLSemanticPlaceView *const parent = &c->places[place - 1];
++        const size_t field = path->steps[depth];
++        if (field >= parent->fixed_field_count)
++            return 0;
++        place = parent->fixed_fields[field];
++    }
++    const NLSemanticPlaceView *const owner = &c->places[place - 1];
++    return heap_field_place(c, *owner) && nl_fixed_live(c, place) ? place : 0;
++}
++
+@@ -1043,0 +1063,12 @@ static bool effect_allowed(Check *probe, NLPlaceId place, const LentPlace *lent,
++static bool summary_effect_allowed(Check *probe, const LentPlace *lent,
++                                   const SummaryEffect *effect,
++                                   NLSourceSpan span)
++{
++    if (effect->kind != EFFECT_EXCHANGE)
++        return effect_allowed(probe, lent->place, lent, &effect->path, 0, span);
++    const NLSemanticContext *const c = probe->context;
++    const NLPlaceId place = exchange_place(c, lent, &effect->path);
++    return place && element_change_allowed(probe, place, lent->value, span) &&
++           !heap_array_user(c, place);
++}
++
+@@ -1064,2 +1095,2 @@ static const char *summary_refuses(const Check *check, const NLFunctionEntry *f,
+-                !effect_allowed(&probe, lent->places[j].place, &lent->places[j],
+-                                &s->effects.effects[i].path, 0, span))
++                !summary_effect_allowed(&probe, &lent->places[j],
++                                        &s->effects.effects[i], span))
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index a0d3873..7b46a78 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -56,2 +56,2 @@ static void body_order(BodyText *out, const char *compare, uint32_t parameters,
+-/* Writes the body for the calls. A function that never returns, or that can
+- * exchange a heap array, gets none, and a call of it walks its own body. */
++/* Writes the body for the calls. A function with no return or with an effect
++ * that the summary cannot apply needs its own body. */
+@@ -64 +64,2 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+-        if (s->effects.effects[i].kind != EFFECT_CHANGE)
++        if (s->effects.effects[i].kind != EFFECT_CHANGE &&
++            s->effects.effects[i].kind != EFFECT_EXCHANGE)
+@@ -144,0 +146,26 @@ static bool effect_apply(Check *check, NLPlaceId place, const LentPlace *lent,
++static bool apply_summary_effect(Check *check, const LentPlace *lent,
++                                 const SummaryEffect *effect, NLSourceSpan span)
++{
++    if (effect->kind != EFFECT_EXCHANGE)
++        return effect_apply(check, lent->place, lent, &effect->path, 0, span);
++
++    NLSemanticContext *const c = check->context;
++    const NLPlaceId place = exchange_place(c, lent, &effect->path);
++    if (!place) {
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span, "SUMMARY-PREMISE",
++             "the replaced heap array is not a known field of the argument");
++        return false;
++    }
++    if (!element_change_allowed(check, place, lent->value, span) ||
++        !heap_array_idle(check, place, span))
++        return false;
++    /* The actual callee accounts for the old owner and its replacement.
++     * Leave an unknown current array, with its own length and elements. */
++    drop_marks(c, place);
++    if (!forget_element(check, place, c->places[place - 1].type, span))
++        return false;
++    /* Callers of this function need the same loan check and loss of facts. */
++    note_effect(check, place, EFFECT_EXCHANGE);
++    return true;
++}
++
+@@ -161,2 +188,2 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+-                ok = effect_apply(check, lent.places[j].place, &lent.places[j],
+-                                  &s->effects.effects[i].path, 0, span);
++                ok = apply_summary_effect(check, &lent.places[j],
++                                          &s->effects.effects[i], span);
