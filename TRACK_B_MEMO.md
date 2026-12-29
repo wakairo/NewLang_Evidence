@@ -3,6 +3,12 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第24回 · 到達しない計算の注意（#2611）
+
+- 固定 `a7d6f11a` の `h1` は通常の定義／ループ検査。初回 `break` 後は除算に達せず、CのCHECKと通常C17は注意なし、厳格GCC O0/O2で引数0・5ともに1。#2612は矛盾するガードを特定できないときに直近の条件を指す処理を外した。 [Cの固定結果](https://github.com/wakairo/NewLang_Compiler/issues/2611#issuecomment-8182444541)
+- Cの追観測では本文3試行とも `/` の初期評価は `UNPROVEN`、早期受理と区間は偽、線形検査は `fits=1`。通知は最初の棄却試行だけ（`loop=1, found=NULL`）。最後に使った関係が通常事実か到達不能由来かは未確定。位置つき通知は採用回で到達不能による前提免除が確認できる場合に限る。最初の通知へのspan追加だけでは原本を直せない。 [根拠と通常対照](https://github.com/wakairo/NewLang_Evidence/blob/d32775bfcec4ca422bd79c9778b8fd2f0ff44ff4/cycle24/b-unentered/README.md) · [短報](https://github.com/wakairo/NewLang_Compiler/issues/2611#issuecomment-8182672564)
+- #2628では通常経路の正例12本と先頭拒否4本が一致。全経路の実発行・退出と所有権・失敗時・費用、および事前判定後の取消しの通常対照は未確定。二つの守りを維持する。 [Cの実測](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8182441816)
+
 ## 第23回 · 所有者入りの積を返すループの合流（Cによる引き継ぎ）
 
 - Bは #2630 の初回固定 `5eca7408` で、組み直した積を返すBreakが通常の `join_copy_changes` を迂回し、外側のraw backingの同一性だけでは内容の合流を代替できないと指摘。Cはその候補をHOLDにした。実行での不一致は未確認。 [保留の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176810584)
