@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第23回の独立審査準備（2026-12-29 JST）
+
+基線 `ec0fd296e54facaf55a935917cab30123d6b3306`、tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。Fは独立環境で基線観測と候補前の対照固定を完了。統合候補はCの完全SHA・tree指定待ち。 [#2628 の基線報告](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8176272659) · [実測と復元手順](https://github.com/wakairo/NewLang_Evidence/tree/3973fef0d8d95a5e259cd9a2f4b83037f10d9237/cycle23-f/observations)
+
+- 特殊ループ A は `decide_by_summaries` の `all->specialized` による途中取消しと、`may_specialize` による全定義の事前走査。独立8本をCHECKと通常C17で正例6受理、負例2拒否。GCC strict C17のO0/O2で12実行一致。通常loopの要約利用、特殊形の事前見送り、普通のloopのwide失敗による取消しまで観測した。通常の要約試行で `all->specialized` 自体が真になる対照と、当初の差を直接識別する入力は未確認。判定を維持する。注意の件はB＝[#2611](https://github.com/wakairo/NewLang_Compiler/issues/2611)。
+- 配列交換は12本を先に固定。基線の両入口で正例5受理・負例7拒否、成功と確保失敗を含む実行28回で値と資源列が一致。別置のspanを保ち、同一placeのlive span・要素ref、旧長の再利用、旧owner未処理を拒否。旧owner負例の初回は構文で止まったため、初回を保存してから訂正版を固定した。監査では中継後も `data` の `Exchange`。 [固定入力と期待](https://github.com/wakairo/NewLang_Evidence/tree/fe4abd76d528536c810287b919ab0d8b0b2769ca/cycle23-f)
+- 候補では同じ20本と指定される公開集合、G07/V07原本（標準4,096、V07は実確保・解放18／18まで）、B19の目的拒否・出力保全を確認する。今回の再測定は独立20本で、公開全集合、全CTest、Clang全件は再測定していない。
+
 ## 第22回の独立審査（2026-12-29 JST）
 
 C RELEASE の基線 `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`（tree `f8bd437951551cc14740572808b235bf7a529897`）と、PR #2627 の指定版 `9ffe9e0f87f94a2bcde508070204bd481ef2001e`（tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`）を独立環境で審査した。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) · [Fの報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8175012933) · [候補の不変証跡](https://github.com/wakairo/NewLang_Evidence/tree/17345bdd603eec3f89b8992d38972f4efb91ac77)
