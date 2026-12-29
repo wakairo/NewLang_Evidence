@@ -2,6 +2,14 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第24回の開始（2026-12-29 JST）
+
+オーナーの実行指示を受け、実 `main` の `a7d6f11abb83f458a0806242932b3217d4a47478`、tree `a8bbd7effde4d5082b8dd3b602319426a3ecf2b0` で着手。 [本方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8181105318) · [補足](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8181552601) · [着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8181658593)
+
+- #2557 は §18.1c の実所有者入り `Holding`、ループの組み直し、算術診断、公開規範例と S30 の恒久試験。所有者の合流・退出には通常の経路を使う。 [着手範囲](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8181659945)
+- #2596 は所有者を返す直和の要約、呼び先本体を使わない固定測定、仕様の下限候補。S30 は助言側の本体なし試作でも7/7定義が成立し、第23回の「必須から外す候補」を訂正する。 [着手範囲](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8181663175) · [測定原本](https://github.com/wakairo/NewLang_Evidence/tree/b0829ed92d057be86f8b97fb1a6b39606ec06e99/advisor-probes/compiler-a7d6f11a)
+- #2568 は Terra の失敗4本と C 12本のオフライン検査、双方合格8組の次の比較、ソース変更時の保証差分。公開は集計・分類・再現可能な公開対照。カード、生成物、生ログは公開しない。 [着手範囲](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8181661696)
+
 ## 第23回の完了（2026-12-29 JST）
 
 オーナーから1サイクルの実行指示を受け、実main `ec0fd296e54facaf55a935917cab30123d6b3306`／tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf` で開始。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175941829) · [配列交換の固定試作](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175765849) · [開始記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8176053184)
