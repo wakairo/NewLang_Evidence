@@ -1,5 +1,15 @@
 # Track P メモ
 
+## 第23回の状態（2026-12-29 JST）
+
+基点 `ec0fd296e54facaf55a935917cab30123d6b3306`。P の配列交換の固定候補は `236bb5dc2a1f4a77e8cc1291df684eee81f9f649`、tree `96c4d2d52af50145d55473515f0b9fe1a3fac17a`、作業先 `/workspace/scratch/cycle23-p-exchange`。Compiler の公開・統合は C が扱う。 [オーナーの選択](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175765849)
+
+- **配列交換の関数要約。** 要約の相対pathから実 write ref の固定フィールドに当たる配列placeを解決し、既存loanと依存を確認。交換後には新しい長さと未知の要素を持つ現在値を置き、`Exchange` のまま転送callerへ記録する。入替え、責務、実生成 C の動作は本体を基準とする。specializationの条件は従来のまま。
+- **原本。** 上限4,096でV07/G07は通常CHECKとC17に到達し、GCC14.2/Clang23.1.3のO0/O2とASan+UBSanの16 nativeが成功。V07 18/18、G07 14/14確保・解放。B19は `FIELD-STALE-BASE`。S30原本も私有候補の通常CHECK/C17および8 nativeが成功し、実列は3/3。監査の `USIZE-ADDITION-PRECISION` と動的証明の未達は別に記録。最大値のカウンタ対照は3入口で拒否。 [S30 補足](https://github.com/wakairo/NewLang_Evidence/tree/9c3204821e8194413a0b58e34b76d2ceaed47fd2/cycle23/track-p/s30)
+- **固定回帰。** オーナーの7負2正をそのまま追加。通常・本体先・要約先で7拒否と記名出力保全。二正例の42 nativeに正常と確保失敗を含む。要約先の直和値移転・確保失敗時の旧値・外部のspanを72 nativeで照合。貸出しのowner sumとCへのowner carrierは基線どおり拒否。compilerの1,124箇所の確保失敗とflush/close/commitで既存出力を保全し回復。
+- **ビルド。** GCC14.2 Releaseの通常CLIは `8feda6e772132a096b5f5fda02eecb032c7d3d77bacf2ba3a495a6a9fe723471`。追跡CLIは既存3,000行の差0、指定9行追加。Clang23.1.3 ASan frontendの重点3/3およびV07/G07 CHECK/C17成功。
+- **手元全件。** 同じ固定候補を GCC14.2 Debug＋LLVM23.1.3 で全target構築済み、通常CLIは `a397eced27baa3453d7b438542570276fb25c960733ac129707577e910091813`。1,473登録を06:13:20 UTCより実行中。生ログ `/workspace/scratch/cycle23-p-evidence/full-ctest.log`、構成・時刻・原本receiptは同ディレクトリ。 [82ファイル復元照合済みEvidence](https://github.com/wakairo/NewLang_Evidence/tree/9c3204821e8194413a0b58e34b76d2ceaed47fd2/cycle23/track-p)
+
 ## いまの状態（第22回、2026-12-29 JST）
 
 基点は Compiler main `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。Pank Minus 0.7 と採用済み errata を適用する。共有 checkout は保全し、P の作業は `/workspace/scratch/cycle22-p` と専用 worktree にある。 [#2596 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171064695) [#2557 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171065580)
