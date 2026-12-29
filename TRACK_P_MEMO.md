@@ -8,7 +8,7 @@
 - **原本。** 上限4,096でV07/G07は通常CHECKとC17に到達し、GCC14.2/Clang23.1.3のO0/O2とASan+UBSanの16 nativeが成功。V07 18/18、G07 14/14確保・解放。B19は `FIELD-STALE-BASE`。S30原本も私有候補の通常CHECK/C17および8 nativeが成功し、実列は3/3。監査の `USIZE-ADDITION-PRECISION` と動的証明の未達は別に記録。最大値のカウンタ対照は3入口で拒否。 [S30 補足](https://github.com/wakairo/NewLang_Evidence/tree/9c3204821e8194413a0b58e34b76d2ceaed47fd2/cycle23/track-p/s30)
 - **固定回帰。** オーナーの7負2正をそのまま追加。通常・本体先・要約先で7拒否と記名出力保全。二正例の42 nativeに正常と確保失敗を含む。要約先の直和値移転・確保失敗時の旧値・外部のspanを72 nativeで照合。貸出しのowner sumとCへのowner carrierは基線どおり拒否。compilerの1,124箇所の確保失敗とflush/close/commitで既存出力を保全し回復。
 - **ビルド。** GCC14.2 Releaseの通常CLIは `8feda6e772132a096b5f5fda02eecb032c7d3d77bacf2ba3a495a6a9fe723471`。追跡CLIは既存3,000行の差0、指定9行追加。Clang23.1.3 ASan frontendの重点3/3およびV07/G07 CHECK/C17成功。
-- **手元全件。** 同じ固定候補を GCC14.2 Debug＋LLVM23.1.3 で全target構築済み、通常CLIは `a397eced27baa3453d7b438542570276fb25c960733ac129707577e910091813`。1,473登録を06:13:20 UTCより実行中。生ログ `/workspace/scratch/cycle23-p-evidence/full-ctest.log`、構成・時刻・原本receiptは同ディレクトリ。 [82ファイル復元照合済みEvidence](https://github.com/wakairo/NewLang_Evidence/tree/9c3204821e8194413a0b58e34b76d2ceaed47fd2/cycle23/track-p)
+- **手元全件。** 同じ固定候補を GCC14.2 Debug＋LLVM23.1.3 で検証し、全1,473登録が通過。06:13:20–07:03:01 UTC、終了コード0、2,981.06秒。通常CLI SHA-256は `a397eced27baa3453d7b438542570276fb25c960733ac129707577e910091813`。`p2596_ways` 45.63秒、`p2596_exchange` 3.08秒。Release関連13登録も通過。生ログ `/workspace/scratch/cycle23-p-evidence/full-ctest.log`。新しいHTTPS cloneで89ファイルを照合し、復元した生ログと登録一覧から1,473行の結果を再構成した。 [固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/33ca66b72a847d2ba5f08f1f51b35addac20ef42/cycle23/track-p)
 
 ## いまの状態（第22回、2026-12-29 JST）
 
