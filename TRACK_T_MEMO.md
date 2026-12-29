@@ -342,3 +342,7 @@
 
 - 修正HEAD `6c840898`／tree `4c03c9d2` の必須 `52502054056`・`52502054099` は8/8、実16/16が初回成功。11 workerの原ログは基点 `50a98a85` と修正HEADを親に持つ `b12acdae`、通常PR範囲、prefix `integration`・`p2584`・`unit`。必須は10:50:17 UTC完了、966秒・3,727 runner秒。同じcheckoutの早期2/2は必須外。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/1eb1ecc15f4e352bdb774f604ab5b0e3a3592fdd/archive/cycle24-t/pr-2633)
 - 旧stacked `5de5bcfd` のvalidationではClang、ASan 4分割、UBSan 2分割で `src/main.c` の構造体初期化を同じ `-Wmissing-field-initializers` が拒否。指定初期化子へ直した修正版で7構成すべて成功。旧実checkoutの親は `766d7e1f` と旧HEAD。証拠5点127,916 bytesを新規cloneで復元し、全ハッシュ、チェック、scope、時刻を照合した。 [初回と修正版](https://github.com/wakairo/NewLang_Evidence/blob/1eb1ecc15f4e352bdb774f604ab5b0e3a3592fdd/archive/cycle24-t/pr-2633/initial-failure.json) · [PR #2633](https://github.com/wakairo/NewLang_Compiler/pull/2633)
+
+## 第24回 #2631 採用後main
+
+- 実main `50a98a85`／tree `033c0c30` は `a7d6f11a` と `766d7e1f` を親とし、修正PRのHEADとのファイル差分は0件。自然push `52501953502`・`52501953528` は必須8/8、実16/16が初回成功し、11 workerの原ログはすべて実main・Full・prefix `[]`。11:07:30 UTC完了、作成から2,035秒、15,020 runner秒。GCCとASan a1のCLI台帳3,017件ずつ、S30と公開規範例の回帰も成功。証拠5点101,874 bytesは新規cloneで全ハッシュと集計を照合した。 [実mainのFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/0aeb10e7e03671156e5711c5c3370e009806b168/archive/cycle24-t/post-2631-main)
