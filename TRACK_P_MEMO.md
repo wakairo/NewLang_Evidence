@@ -951,3 +951,11 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 Domain単独payloadの `sealed_carry` は、定義だけに縮めても署名P8。字句matchとDomain直接helperは両入口0、governed live rootを残した直接helperは両入口 `P3-GOVERNED-ROOTS-LIVE`。署名に加えてactual側の `nl_sum_authority` による入口制限がある。§14.5–6、§18.1a、§26.1の範囲で、単一Domain payloadの既知variant・実Domainの終端条件・正常退出を別に検査できる。 [小対照と実装境界](https://github.com/wakairo/NewLang_Evidence/tree/0d52075335aa09a3932968d831a095f21fa9dfc0/cycle25/p-holding/sealed-layers)
 
 続く隔離試作は統合 `742668898a69d4c5585dc1b0699d39205e58dd68` を基点に、私有 `62579767682412fb63c3e4912f48a91f7ca76f9f`（tree `88cf4b584ed2bf7ee9365674dfe9d81e156c21e2`）で固定。無変更 `sealed_carry`、両実variant、外側／腕内の明示Return、EndRoot後の終端、既存のP1対照を含む8正例が両入口0。6拒否と記名出力保全、strict GCC/Clang＋ASan/UBSanの合計120 native、既存holding/owner_continueの2回帰を確認した。最初の腕内ReturnはCHECK後にC17 exit4。選択腕の状態を再検査する際、腕が既に投影したReturnを親の退出集合に再登録しない既存経路を使って修正した。試作の固定履歴と生ログはprivate保全し、公開と採否はTrack Cの裁定。
+
+## 第25回 統合候補 #2639 の手元全登録と追試
+
+Draftは `8ce1245d4bde66eb0f67b6356e0fd9084cb27ef7`、tree `a59fcd11878d13bbe503890a15dd67ce988b3f01`。所有者積のスロットと実権限field、既知の所有直和の無変更移転、通常の外側frameとraw合流、§18.1cの保管・終端、型つき `HeapArray<byte>` の要約を統合した。Mの `two_scopes` と `refresh_gauge` は原本を通過。独立定義の `sealed_carry` は別候補で検証中。公開後の必須確認は `ci-full` を起動済み。 [Draft PR #2639](https://github.com/wakairo/NewLang_Compiler/pull/2639)
+
+GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea56629636b482c17b61c1b7c23cbb` は全1,478件を実行。既定台帳3,041/3,041、CTest 1,476成功。失敗したp1968とp2524は先頭診断と終了値を保ち、追加の助言noteが旧stderr期待との差だった。試験と運用文だけを調整した同一treeの審査版 `5bca166c4cddc64d53c780bc1cdaad7722109ae0` で該当2件が成功し、固定CLI SHA-256 `5a6526516c4bdab285b9271de0ab265b623394dac81584685d1362c295492cab`、source fingerprint、全登録の一致を確認した。 [初回全登録と追試の証拠](https://github.com/wakairo/NewLang_Evidence/tree/86020479b4e4d5010d3ec5e043a8c7c6f68411d5/cycle25/p-owner-loops/integrated-diagnostic-transition)
+
+初回の台帳受付失敗から最新の追試まで35ファイル・1,700,330 bytesを保存し、GitHubから別cloneで全path・実サイズ・SHA-256を照合した。 [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/58b6369092defcfb176884178c69669c3107eb38/cycle25/p-owner-loops/receipts/integrated-diagnostic-transition.md)
