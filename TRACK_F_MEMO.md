@@ -12,6 +12,11 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 - 配列交換は12本を先に固定。基線の両入口で正例5受理・負例7拒否、成功と確保失敗を含む実行28回で値と資源列が一致。別置のspanを保ち、同一placeのlive span・要素ref、旧長の再利用、旧owner未処理を拒否。旧owner負例の初回は構文で止まったため、初回を保存してから訂正版を固定した。監査では中継後も `data` の `Exchange`。 [固定入力と期待](https://github.com/wakairo/NewLang_Evidence/tree/fe4abd76d528536c810287b919ab0d8b0b2769ca/cycle23-f)
 - 候補では同じ20本と指定される公開集合、G07/V07原本（標準4,096、V07は実確保・解放18／18まで）、B19の目的拒否・出力保全を確認する。今回の再測定は独立20本で、公開全集合、全CTest、Clang全件は再測定していない。
 
+## 第23回の固定候補（2026-12-29 JST）
+
+- **#2629 `56bbd418`、tree `f717033ed1e2bf746b0bc2a06ac400ab76ff886f`。** Fの確認範囲では採用可。固定20本の差0、実行40回一致。公開R40でV07だけ両入口の資源拒否から受理に変化し18/18、G07は14/14、B19は目的拒否と出力保全。S30は通常入口と実行で成功し、監査入口の精度・探索上限は残った。 [F報告](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8176949499) · [復元照合済みの証跡](https://github.com/wakairo/NewLang_Evidence/tree/7a19caf02dc05c1e0ba708786729d4a68377ceff/pr2629)
+- **#2630 旧候補 `5eca7408`、tree `f83570124fca32356dac983be313c82430c2b003`。採用保留。** 原本は実値3。独立・比較対照22本は9受理・13拒否、通常実行22回とASan／UBSan実行22回が一致。再構成した積を返すBreakが通常の `join_copy_changes` と `nl_raw_join` を通らない条件をソースで確認。変更したraw内容の退出後観測はこの旧版では未測定。 [F報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8177111476) · [復元照合済みの証跡](https://github.com/wakairo/NewLang_Evidence/tree/b787ea8dee2a95e09780346c81808d64531a92e8/pr2630) · [修正版RE-RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8177003603)
+
 ## 第22回の独立審査（2026-12-29 JST）
 
 C RELEASE の基線 `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`（tree `f8bd437951551cc14740572808b235bf7a529897`）と、PR #2627 の指定版 `9ffe9e0f87f94a2bcde508070204bd481ef2001e`（tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`）を独立環境で審査した。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) · [Fの報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8175012933) · [候補の不変証跡](https://github.com/wakairo/NewLang_Evidence/tree/17345bdd603eec3f89b8992d38972f4efb91ac77)
