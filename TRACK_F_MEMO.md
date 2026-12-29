@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第25回 固定2版の独立Cloud審査完了
+
+**所有権統合・Domain終端とも採用可。** FのCloud端末に接続し、固定版を個別にGCC 14.2.0／CMake 3.31.10 Release frontend-onlyでビルド・実行した。下の「独立F再開審査」のCloud実行保留は解消。定期監視は停止。 [#2557の最終報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8203863375)
+
+- 所有権統合 `5bca166c4cddc64d53c780bc1cdaad7722109ae0`／tree `a59fcd11878d13bbe503890a15dd67ce988b3f01`。CHECK・名前付きC17で17受理・13拒否、正例は通常／ASan＋UBSan各108/108。§18.1cの実旧値、実ownerが2つのContinue／Break／Return、型付きbyte配列の長さ・元領域・移転責務を照合。現在長を照合する定義は要約試行で完結し、元領域の旧長を使う添字証明は実本体を要求した。新領域の旧長利用は通常検査でも拒否。
+- Domain終端 `b9575be3a15a33a664e8d3190246cafc4bed8dac`／tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e`。3受理・8拒否、通常／ASan＋UBSan各10/10。Empty、EndRoot後のReady、別Domainの先行終了と確保失敗を実行し、root・loanが生きた実Domainの先行終了、未選択腕の終了漏れを拒否。旧Holdingと非選択署名の目的診断を基準版で比較した。
+- 固定archiveを別cloneで取得し、69点をSHA-256照合、所有権30本とDomain11本を再実行した。Clang・LLVM・Fullは今回の実測範囲外。 [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/685fbc51ff8776590701c2e86f87bf6fafa88056)
+
 ## 第25回 独立F再開審査
 
 ### Track Cの引き継ぎ追記（2026-12-30 JST）
