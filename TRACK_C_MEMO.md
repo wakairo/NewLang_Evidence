@@ -30,13 +30,16 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ### 第22回で最初にmainへ採用した変更
 
-- `.len` 診断の [PR #2626](https://github.com/wakairo/NewLang_Compiler/pull/2626) を実 main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` へ採用。PR必須8枠を含む16枠成功、実行11枠の対象SHAとPR範囲を確認。実 main のFullを追跡中。 [Cの採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8172983777) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636699) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636689)
+- `.len` 診断の [PR #2626](https://github.com/wakairo/NewLang_Compiler/pull/2626) を実 main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` へ採用。PR必須8枠を含む16枠成功、実行11枠の対象SHAとPR範囲を確認。実 main のFullも必須8を含む16枠が成功し、実行11枠で実SHA・tree・Fullを照合。 [main Fullの照合記録](https://github.com/wakairo/NewLang_Evidence/tree/784754ee9aa08821f13037d07d345bf6481613c0/cycle22/c-main-2626-full)。 [Cの採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8172983777) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636699) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636689)
 - Tの基線43,269本は両入口を完走。既知の入口差506件を全件分類し、用途ごとに期待される拒否を確認。私有候補 `c222b1a9` では対象の局所ptrスロットと公開編集1,420本の合否・先頭診断に後退なし。別の公開試験で処理時間の増加が交互比較でも再現したため性能の原因を切り分ける。最終統合SHAでの独立F・採用は未実施。 [Tの基線](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602) · [Pの局所ptr対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8172341356)
 - V07原本は通常上限で両入口拒否。診断用の上限だけを変更した別ビルドでは原本CHECK/C17・GCC/Clangネイティブと18確保/18解放を確認した。原因切り分け用途の記録。 [G07/V07/B19等の比較](https://github.com/wakairo/NewLang_Evidence/tree/64b54f83b6ed026c0a5f27f8670459a4c1084e71/cycle22/c-resource-comparisons)
 
 - S30は原本のままでは72行目の `fields + usize(1)` で拒否する。直前に64bit `usize` 上限を除く分岐を足した対照は、元の処理を保ってCHECK、C17、GCC/Clangと計装で実行成功。§18.1cは条文例をそのまま固定して `Holding` の型完成時に拒否することを確認した。Copy対照の旧値0/1・残る値2は両Cコンパイラで成功。両方とも原本合格には未達。 [S30](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173062214) · [§18.1c](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173099619)
 - Pの旧要約候補 `ae11dbd8` の全件は1,472/1,473、残りは `p2596_ways.integration` の90.12秒Timeout。基線と候補の同構成・同入力を個別に流すとどちらも正常終了したが、どちらも90秒を超過した。標準上限のV07を通せず、別測定でも性能の費用が残ったため保留。 [Pの最終報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8173074280)
 - Terraオーナー実行の [Git操作とコマンド](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8172174724) を試験Bの形式に統一。カードの展開、コンパイラ取得、Docker構築、検査、本番、返却を個別コマンドとしてIssueとチャットに記載。固定版のGit取得、仕様一致、架空カードでの無課金テストを確認。本番結果は未取得。
+
+- 採用済み診断の上に局所ptrスロット変更を統合し、焦点対照に続く手元の全件を進める。候補の公開・独立F審査・採用はそれぞれの成立時点で記録する。 [Cの記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8173656177)
+- Vは2,210行の実物で月期間の指定を試し、手書きCの集計核との各450件の比較で正常結果182件、出力を保持した拒否268件を照合。全体のC＋形式証明、独立四条件監査、Terra実測は引き続き未取得。 [月期間の追補](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8173211370)
 
 ## 第21回後の移管時点（2026-12-29 JST）
 
