@@ -9,3 +9,5 @@
 初期試作では第2周の初めが `usize` 最大になる例の無防備な `+1` がCHECK/C17で受理された。普通のscalar loopとCopy積loopの同形は既存版から `USIZE-ADDITION-PRECISION`。`initial-rejection-gap/` に当時の生成Cと、第2回の本体検査に `[1, usize最大]` が渡った計装を保存した。Copyメンバーの値IDを新しくした固定版は同じ例をCHECK/C17で `USIZE-ADDITION-PRECISION` として拒否し、正例2形は実行まで成功した。
 
 `exercise.py` は固定入力の先頭診断、生成C、名前付き出力の保全、ネイティブ終了を `fixed-matrix/status.json` と個票へ記録する。引数は基線 `newlangc`、候補 `newlangc`、GCC、Clang、入力ディレクトリ、新規出力ディレクトリの順。恒久試験の `p2557_owner_continue.integration` は同じ正負7入力を通常経路で検査する。
+
+公開基点を新規リポジトリへ取得し、私有bundleから候補のコミット、親、treeを復元した。差分は `--binary --full-index` で両リポジトリのSHA-256が一致した。通常の短いblob IDを含む差分SHAの違いと復元結果は `owner-bundle-restore.txt` に記録した。
