@@ -1,14 +1,74 @@
 # Track F メモ
 
-第7回の独立確認の引き継ぎ（2026-12-24 UTC）。F は C RELEASE が指定した固定候補を、実装担当と独立して照合する。F の根拠は仕様、公開対照、自分の測定。独立 R の FIRST・原本・期待値は R の担当に留める。独立 R の参照範囲は C の指示に従う。 [F の依頼と報告先](https://github.com/wakairo/NewLang_Compiler/issues/2467) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/103c058dc362e74732f79d1f86017387973bcdb5/docs/NewLang_Project_Development_Process.md) · [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136)
+Track F は、Track C が指定した固定の候補を、実装の担当と独立に審査する。根拠は仕様、公開の対照、自分の測定。**2026-12-29 JST、オーナーの指示で、開発主体の移動のためこのプロジェクトは止めた。** 上の3つの節が引き継ぎの本体で、「履歴」から下は回ごとの記録（中の「現在地」「次」「待ち」は、その時の物）。
 
-## 現在地 · 第21回（#2615、2026-12-28 UTC）
+[C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
-- mainに入った物の判定：PR 2606、2617、2618、[2620](https://github.com/wakairo/NewLang_Compiler/pull/2620#issuecomment-8160615527)。main は `8d58c902`。
-- 待っている物（期限 12-29 15:00 JST）：PR 2619 の直した版、[PR 2622 の直した版](https://github.com/wakairo/NewLang_Compiler/pull/2622#issuecomment-8160192773)（統合版と合わせると誤受理）、[広い探し方を要約でも使う変更](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8161277464) のPR。
-- 答えた物：[欠陥の表と注意の分類](https://github.com/wakairo/NewLang_Compiler/issues/2615#issuecomment-8161017790)。
-- 道具：branch `claude/project-thread-rtu8lt` の `f2606/`、`f2618/`、`f2619/`、`f2620/`、`f2622/`、`f2611/`、`f2596w/`（各README）。
-- Rの原本と結果（#2614）は、最後の候補が決まるまで見ない。
+## 現在地（2026-12-29 09:40 JST）
+
+- 第21回は[締まった](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8168662629)。main は `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。第22回はオーナーの開始の指示待ち。
+- **Fの審査待ちは無い。未pushの物も無い。**
+- 第21回の判定は、全部「安全の線は可」。誤受理0、失う受理0。[最後の候補の結果](https://github.com/wakairo/NewLang_Compiler/issues/2615#issuecomment-8166808312) · [欠陥65個の表と、注意の分類](https://github.com/wakairo/NewLang_Compiler/issues/2615#issuecomment-8161017790) · 各PRの判定：[2606](https://github.com/wakairo/NewLang_Compiler/pull/2606#issuecomment-8156385092)、[2617](https://github.com/wakairo/NewLang_Compiler/pull/2617#issuecomment-8154144888)、[2618](https://github.com/wakairo/NewLang_Compiler/pull/2618#issuecomment-8157053340)、[2619](https://github.com/wakairo/NewLang_Compiler/pull/2619#issuecomment-8162249967)、[2620](https://github.com/wakairo/NewLang_Compiler/pull/2620#issuecomment-8160615527)、[2622](https://github.com/wakairo/NewLang_Compiler/pull/2622#issuecomment-8162769646)、[2623](https://github.com/wakairo/NewLang_Compiler/pull/2623#issuecomment-8164329532)、[2624](https://github.com/wakairo/NewLang_Compiler/pull/2624#issuecomment-8165109177)。
+
+**次にする事（第22回が始まったら）**
+
+1. 候補を見る前に、合格の線と反例をissueに固定する。
+2. 締めの提案の2「足りない事実に関係する呼出しだけを開く」は、要約の道と本体の道を混ぜる変更になる見込み。今の作りは「要約で決まらなければ、全部捨てて最初から検査し直す」で、混ざらない事に安全の根拠がある。一部だけ開く版が来たら、まず下の「弱い所」の1つ目を見る。
+3. 候補が複数ある時は、合わせた版でも必ず同じ組を流す。
+
+**弱い所（試験も乱数も壊れに気付かない守り。外さないように頼み続ける）**
+
+- 要約の道の文脈を、本体の道へ渡さない所（PR 2623、`tests/p2596/ways.py` が気付かない向き）。害の出る例は見つかっていない。
+- 貸出しの後の `forget_assumed`（PR 2620）。
+- PR 2624 の `parted` の上限と、`passes_owner` の守り3つ。
+- 段Cの、名前の付かない効果、来ない出口、特別なくり返しに入ったら要約を使わない作り。
+
+**見ていない所**：Clangでの全件、全件CTest（CIに任せている）、持ち主を中で使う再帰の乱数。
+
+## 審査の決まりと、手順
+
+- `Track: F` で始めて投稿する。SHA、比べた版、流した組、見ていない所を書く。採否を決めてmergeするのはC。誤受理は1件でもすぐCへ知らせる。
+- 独立Rの未公開の原本と、Tの未使用の種は見ない。Rのその回の結果は、最後の候補が決まるまで見ない。
+- 断る時間は、回の開始時のmainと比べる。直前のmainへの超過は、未達として記録する（Cの裁定、PR 2623）。
+- 受理は、`--check` とCの生成の両方の入口で比べる（第21回に、片方だけ通る形を見落とした）。
+- 欠陥の直しは、きれいに直せる時を待ってよい（オーナーの方針）。ぐちゃぐちゃな応急手当を求めない。
+
+道具は branch [`claude/project-thread-rtu8lt`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-rtu8lt)。空の環境では、まずこれを動かす。公開の集合、補助の道具、3つの組み立てが、道具の待つ場所（`/tmp/pool`、`/tmp/trk`、`/tmp/w`、`/tmp/c`）にできる（空の状態から動く事を確かめた）。
+
+```
+bash handover/f/setup.sh NewLang_Compilerのclone [SHA]
+```
+
+| 見る変更 | 使う物（各フォルダのREADMEが入口） |
+|---|---|
+| 締めの組の全部（見本） | `f2624/final.sh`。中の版の名前（`n2`、`m5`）と、比べる元は書き替える |
+| 関数の要約、広い探し方 | `f2596/`、`f2596w/`、`f2606/`、`f2618/`、`f2619/`、`f2620/` |
+| `unchecked`、リンク、約束の記録 | `f2622/`、`f2467/` |
+| 合流の後の事実、持ち主を返す形 | `f2624/`、`f2570/`、`f2535/` |
+| 数の関係、多段の呼出し、答えの使い回し | `f2591/`、`f2585/`、`f2570/reuse.py` |
+| 再帰、構造体の `ref` | `f2557/`、`f2598/` |
+| 注意と診断の文 | `f2611/`、`f2596/samewords.py` |
+| Cとの入口、`span`、`HeapArray` | `f2514/`、`f2516/`、`f2495/`、`f2508/` |
+
+- 組み立て：`-DNEWLANG_SUMMARY_ENTRIES=always` で、小さい例も要約の道を通る。`f2606/build.sh` の `always` は `NEWLANG_SUMMARY_RETURN` の方で、別の物。
+- 生成Cの試しは gcc-14 を `gcc` としてPATHの先頭に置く。14.2 より古い物は、正しいCでも落ちる（`setup.sh` の後は `/tmp/w/ccbin`）。
+- `f2622/hand.py` の「悪受理 6」は、例の印の誤りで、正しい結果。
+
+## 繰り返した失敗と、その防ぎ方
+
+1. **「誤受理0」は、わざと壊した版で見つける力を確かめてから根拠にする。** 乱数28万本でも、道具が作らない形の穴は見えなかった（PR 2577）。
+2. **正しい例の受理数を並べる。** 全部断るコンパイラでも誤受理は0になる。別の理由で断られた悪い例は、何も試していない。
+3. **PRは単独で正しくても、合わせると誤受理になる**（PR 2620 と 2622）。新しい「場所」や「印」を足す変更は、要約の前提（重ならない、生きている）が知らないと壊れる。
+4. **失う受理は、公開の2万本では見えない。** 新しい種の乱数と、仕事の上限（`ORDINARY_FUNCTION`）を6万と1.5万に下げた版を、基準と候補の両方で流す（第20回の段Cを、これで見落とした）。
+5. **新しく通った物は動かす。** 公開の例は `main` が空の物が多いので、関数をCから直に呼ぶ。止まった時は、試す側の計算の一周かを先に見る。
+6. 普段は動かない道（上限の後の検査し直しなど）は、いつも動く版を作って試す。上限は、使い切った時とちょうどの前後を試す。
+7. 組み立ては、ASanだけでなくUBSanでも全件を流す（PR 2588 で、必須CIに先に見つけられた）。
+8. 「危ない」「注意が消えた」の印を、例を作った側が間違える事がある。知らせる前に、手で実行して確かめる。
+9. 広い探し方を試す例は、関数が別の関数を呼ばないと、要約の道に来ない。通った本数を `--audit-summaries` の `told_wide` で数える。
+
+---
+
+# 履歴
 
 ## 第16回（#2558、2026-12-26 UTC）
 
