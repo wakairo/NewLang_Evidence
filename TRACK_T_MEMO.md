@@ -386,3 +386,8 @@
 
 - 修正HEAD `ace7637`／tree `8021bcf0` の自然run `52545324043`・`52545324042` は必須8/8・実16/16が初回成功。11 workerの原ログは `34a0c9ef` と修正HEADを親とする `b7df4e60`、Full・prefix `[]`。15:25:11 UTC完了、2,133秒・16,804 runner秒。早期2/2は必須外。 [修正版の固定Full](https://github.com/wakairo/NewLang_Evidence/tree/9548dbb2aea33dbbe770d5c35fb01dbd3ec749c2/archive/cycle25-t/pr-2638-ace763)
 - 旧REDの `p1968` と `p2524`、手元で時間切れだった `p1654` と `p1738`、`p2362` と `p2584` の2登録は各6構成で実行成功。GCC Releaseの `p1654` と `p1738` は12.62秒と54.16秒。証拠4点63,049 bytesは新規HTTPS取得し、全ハッシュ・実行行・集計を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/9548dbb2aea33dbbe770d5c35fb01dbd3ec749c2/archive/cycle25-t/pr-2638-ace763/job-log-excerpts.json)
+
+## 第25回 #2638 採用後main
+
+- 実main `a7908816`／tree `8021bcf0` は `34a0c9ef` と `ace7637` を親とし、採用した候補との差分は0件。自然push `52552194335`・`52552194508` は必須8/8・実16/16が初回成功し、11 workerの原ログはすべて実main・Full・prefix `[]`。16:01:06 UTC完了、2,090秒・15,735 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/854e6b62fd92fb6a19a8de93c5cf642a0f6dc427/archive/cycle25-t/post-2638-main)
+- 先行版で失敗した `p1968` と `p2524`、手元で時間切れだった `p1654` と `p1738`、`p2362` と `p2584` の2登録は各6構成で実行成功。GCCとASan a1のCLI台帳は各3,030件、Productionは各739件が成功。証拠4点58,073 bytesを新規HTTPS取得して全ハッシュ、checkout、実行行を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/854e6b62fd92fb6a19a8de93c5cf642a0f6dc427/archive/cycle25-t/post-2638-main/job-log-excerpts.json)
