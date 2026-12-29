@@ -1,0 +1,2 @@
+struct P { a: usize, b: usize }
+fn f(x: usize, k: bool, d: usize, o: Option<usize>, t: span<read,u8>) -> u8 { if (x < usize(8)) {  match try_heap_array<usize>(usize(2)) { None => { u8(3) }, Some(h0) => { loan_write(h0) { |q| store(element(array_span(q), usize(1)), x) }; let v0 = loan_read(h0) { |q| read(element(array_span(q), usize(1))) }; release_heap(h0);  let r0 = u8(usize(7) - v0);  r0 }, } } else { u8(4) } }

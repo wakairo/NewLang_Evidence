@@ -1,0 +1,2 @@
+struct P { a: usize, b: usize }
+fn f(x: usize, k: bool, d: usize, o: Option<usize>, t: span<read,u8>) -> u8 { if (x < usize(8)) { let v0 = if (d < x) { x - d } else { x }; assert(d > usize(0)); let v1 = v0 / d;  u8(usize(6) - v1) } else { u8(4) } }
