@@ -25,3 +25,5 @@
 ## 最終候補の手元Fullと代替
 
 `f315261a9081cb2e635f585e0483ab13034d4916`、tree `d3d91f23c9627a7f4dada7d78b6376625c790899`。GCC14.2 Release＋LLVM23.1.3で全targetのbuildを完了。手元の全1,477登録は、他の固定版のbuildと同じ4 CPU環境で並走した。 `p1654_native_scope.unit` は90.20秒、 `p1738_guarded_scoped_helper_native.integration` は240.37秒の制限で停止した。初回は182件の結果が出た時点で中断（成功180、時間切れ2）。どちらも名前付きのC17とnativeを繰り返す既存試験。元ログを上書きせず、最終HEADの採用前の全件は既存 `ci-full` の自然CIに回す。
+
+初回の並走を止めた後、同じHEAD、同じLLVM付きGCC Releaseビルドと標準の試験制限のまま、2件だけ1 workerで再実行した。 `p1654_native_scope.unit` 40.16秒、 `p1738_guarded_scoped_helper_native.integration` 154.12秒で両方成功。中断前の全件ログと、再実行のJUnitを区別して保存した。
