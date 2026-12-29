@@ -937,3 +937,11 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 通常ループの `Continue` で所有者を含む直和を運ぶ3形は、基点 `50d290adcf5f10e3f7ff2edcc987322e85f63063` の `P3-INTERNAL` から `P14-LOOP-PRECISION` へ変わった。CHECKとC17の終了値3、記名出力、対照の生成Cを維持し、41形の両入口と追跡台帳3,030件を確認。焦点回帰はGCC14.2通常構成とClang23.1.3 ASan+UBSanで成功した。候補 `4dac60902390753b7f849ae7de9b5469df0d7411` は main `34a0c9efbb37f42fcb3c612f00dcac343d179876` に採用済みで、treeは双方 `7d7e0994218edb8cb1ee31578cef103c4e50c35b`。 [PR #2637](https://github.com/wakairo/NewLang_Compiler/pull/2637)
 
 初回の拒否、通常CLIの比較、回帰出力の369ファイル・261,334 bytesを記録し、GitHubからの新規cloneで全path・size・SHA-256を照合した。所有者ループの受理一般化は別作業で検証中。 [証拠](https://github.com/wakairo/NewLang_Evidence/tree/85d2ab918f4f93eabc41d53d5026bf62143d2f4c/cycle25/p-owner-loops/diagnostic) [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/2054b03c5e6f27e2189162b91c69743bcf339bbc/cycle25/p-owner-loops/receipts/diagnostic.md)
+
+## 第25回 §18.1c の六操作
+
+実main `34a0c9efbb37f42fcb3c612f00dcac343d179876` 上の私有候補 `be91af3887145abbb8812c8962ead4fdf05cb8e3`、tree `257452e65fa1874c8b3232084af5c0d949f557cd`。GCC14.2 Release＋LLVM23.1.3 構成の通常CLI SHA-256 は `a696e337b110c938c6ae7d9c695ab4be8c1b88ba3b7c0412f3ac54911a3f6765`。変更していないNodeとLetterの六操作原本を含む11形がCHECKとnamed C17を通過した。GCC／Clang、strict C17、O0／O2、通常とASan＋UBSanで144実行を確認した。両原本は成功時に2確保・2解放、初回失敗時に解放0、二回目失敗時に初回の実領域だけ解放。元のAllocation／Domain取り違え、消費漏れ、借用中の移転、二重移転など8拒否と別範囲1拒否が両入口で一致し、named出力を保全した。GitHubの新規cloneで34個のmanifest対象と展開後444生ファイルを照合済み。 [固定候補の証拠](https://github.com/wakairo/NewLang_Evidence/tree/75b4d0f1567b0f80cda49c8cf6cac0bc25c5b2c0/cycle25/p-holding/candidate)
+
+独立定義はformalのvariantを別々に検査する。payloadのptr、Allocation、LifetimeDomainの相対位置を実callで元のroot/incarnation・全BackingRegion・governing Domainへ対応させ、到達する正常辺とReturnのEndRoot、backing解放、Domain終了を個別に確認する。保管helperは一回のwhole `replace` の実旧値を返す。通常の実本体検査は継続する。最初の `fa82552e` はCHECKとC17を通過した後、共有C本体にHeldの腕が無く、二確保後・解放前にSIGABRT。修正は生成Cをそれぞれの実callのchecked bodyに結び、転送callerにも対応を保持した。 [停止ログと修復前後](https://github.com/wakairo/NewLang_Evidence/tree/e5aaa8466d3f5aec55a9feb1428949e487ff5f51/cycle25/p-holding)
+
+対応範囲は、一つの所有payload variantを持つ直和、既知variantの単一by-value formalからのwhole consuming match、及び既存の字句loanの一回のwhole置換。MのDomain単独 `sealed_carry` は独立定義 `finish_permit` で `P8-SIGNATURE-PRECISION`、ループ到達前。公開前のLLVMつき全1,478登録と追跡3,034の照合を進行中。Compiler公開・独立F・採否はTrack Cの裁定待ち。
