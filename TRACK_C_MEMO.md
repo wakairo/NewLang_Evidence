@@ -41,6 +41,11 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 採用済み診断の上に局所ptrスロット変更を統合し、焦点対照に続く手元の全件を進める。候補の公開・独立F審査・採用はそれぞれの成立時点で記録する。 [Cの記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8173656177)
 - Vは2,210行の実物で月期間の指定を試し、手書きCの集計核との各450件の比較で正常結果182件、出力を保持した拒否268件を照合。全体のC＋形式証明、独立四条件監査、Terra実測は引き続き未取得。 [月期間の追補](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8173211370)
 
+### 第22回の局所ptr統合候補
+
+- [PR #2627](https://github.com/wakairo/NewLang_Compiler/pull/2627) をDraft公開。head `9ffe9e0f87f94a2bcde508070204bd481ef2001e`、tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実main `7fcdefc3` の子。Pの固定17形と54 native、LLVM Debug標準1,472/1,472・別登録T991 2/2、Cの追加13形、Tの公開R40とS30原本を確認した。 [Pの全件実録](https://github.com/wakairo/NewLang_Evidence/tree/8cf79637f09397f968314171911605b38f5f9637/cycle22/p-conformance-pointer-slot/integrated-validation/debug-llvm-full) · [Cの焦点試験](https://github.com/wakairo/NewLang_Evidence/tree/ed834e460401aafd2a233d26a3056f1b7b0fe4b9/cycle22/c-pointer-integration-review)
+- この候補の独立Fを [#2625のRELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) で起動依頼。コピー用の短い起動文はチャットにも記載。自然PR CIと実際の独立F報告を待つ。採用済みmainのFullは別の成果。 [Cの進捗記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8174431952)
+
 ## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
