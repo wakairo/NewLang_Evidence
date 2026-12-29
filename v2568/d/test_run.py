@@ -42,6 +42,7 @@ threading.Thread(target=v.serve_forever, daemon=True).start()
 os.environ |= {"CHANGE_TEST_SERVER": f"http://127.0.0.1:{v.server_port}", "PANK_PILOT_OPENAI_KEY": "test-key"}
 spec = importlib.util.spec_from_file_location("run_d", HERE / "run.py")
 run = importlib.util.module_from_spec(spec); spec.loader.exec_module(run)
+run.b.IMAGE = os.environ.get("PANK_D_TEST_IMAGE", run.b.IMAGE)
 run.b.GATE_SECONDS, run.WIDTH = 5, 1
 x, ok = pathlib.Path(tempfile.mkdtemp()), True
 (x / "cards").mkdir()
