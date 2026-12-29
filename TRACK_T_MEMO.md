@@ -372,3 +372,7 @@
 
 - 実main `34a0c9ef`／tree `7d7e0994` の自然push `52530984911`・`52530985007` は必須8/8、実16/16初回成功。11 workerの原ログは実main checkout・Full・prefix `[]`。14:04:25 UTC完了、2,086秒・15,779 runner秒。所有者ループの診断回帰と `p2362` はGCC、GCC Release、Clang、UBSan u2、ASan a2、Production f2の6構成で実行成功。証拠4点40,200 bytesを新規HTTPS取得し、全ハッシュと集計を照合した。 [採用後Full](https://github.com/wakairo/NewLang_Evidence/tree/4c45d59395569949577b7d9168c54582d1599877/archive/cycle25-t/post-2637-main)
 - 公開R原本に基づく診断候補の検索は15コード、380ファイル、163の直下ディレクトリで、前回Fullだけで失敗した `tests/p2362/run.py` を含む。共有診断や受理を変える候補は公開前に固定版の全登録を1構成で流し、重点候補は検索結果からCTest登録と実行行へつなぐ。 [固定診断検索](https://github.com/wakairo/NewLang_Evidence/tree/a146913fcec58d060e12c559d876f4f9c8ce3566/cycle25/c-first-advice) · [前回のFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/4134611ed0f52d955f0363ebbc0e02dd3335d215/archive/cycle24-t/post-2635-main)
+
+## 第25回 #2638 初回opened CI
+
+- 初回の診断候補 `f315261a`／tree `d3d91f23` の必須 `52541629973`・`52541629902` は、11 workerの実checkout `58df5cda`・通常PR範囲・prefix `integration`、`p2362`、`p2584`。必須は3成功・5失敗、実16件は9成功・7失敗。GCCの `p1968` と、GCC・UBSan u1・ASan a1の `p2524` が、終了3とstdout空を保ちながら新しい助言2行でstderr期待値に掛かった。証拠3点46,268 bytesを新規HTTPS取得し、全ハッシュと原ログを照合した。 [初回openedのRED](https://github.com/wakairo/NewLang_Evidence/tree/4604232abed9d7f340432c214366a22bfcee3766/archive/cycle25-t/pr-2638-opened)
