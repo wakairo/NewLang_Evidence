@@ -4,6 +4,26 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第25回 独立F再開審査
+
+[掲載報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8190920481)。所有権統合は2対照が予測に一致したが、ループと要約の残りがあり全体は保留。Domain終端の指定対照は技術的に採用可。両方ともF独自のCloud再実行は未完了。以下はCの別ランナーの保存記録をFが照合した結果。
+
+[再開RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8190588391) · [原ログ・入力・生成C](https://github.com/wakairo/NewLang_Evidence/tree/549338f5170b30d70f7d174867e7904a98d090b1/cycle25/c-f-hosted-controls) · [規範](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8190582060)
+
+**実行経路**　Fが先に固定した予測に対し、Cがドライバーを作成して別のGitHubホストで実行。試験版 `a0c28e1bd7adaf71c1eedcdecd4f7090eda23aa8` と `7eaf970e7469063446e8adf71c19570fc9577713` は各審査版からworkflowとドライバーだけの差分。両ジョブのstep 9成功、F_RUNNERの親、workflowのtree検査を確認。保存テキスト27点のSHA-256が台帳と一致し、正例5入力と生成C5点はrawログのハッシュにも一致。負例はドライバーと診断で照合し、実行時入力ハッシュは記録なし。事前予測とホストの独立性は認めます。Cが実行経路を管理し、この起動に独立Cloud環境がないため、F自身の再ビルド・再実行は未完了。圧縮ジョブログの再展開も未確認です。
+
+#### [所有権統合](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8189427055)　全範囲は保留、下記2対照は採用可
+
+head `5bca166c4cddc64d53c780bc1cdaad7722109ae0` / tree `a59fcd11878d13bbe503890a15dd67ce988b3f01`、実基点 `34a0c9efbb37f42fcb3c612f00dcac343d179876`、所有権比較元 `ace7637467a38f48fc140425307bb3d35ca711cb`。
+
+[事前予測](https://github.com/wakairo/NewLang_Evidence/blob/2878a97fe2e507484bf1ef1b9a596a86215117a3/cycle25/f-ownership/static.md)どおり固定入力の終了順逆転とrelay二段化を再構成。通常CHECK・名前付きC17を通り、GCC14 strict C17 -O0/-O2、P2507_FAIL=0,1,2で12件一致。§18.1a–cの旧値は置換後も終了責務を持つ。生成Cには呼出し別の nl_fn_11_* があり、通常 F2 F1、初回失敗 N1:40、次回失敗 A1:40 N2:40 F1。§13.5cの中継でも成功した配列だけ各1回解放。旧値またはRetryの解放を省くと両入口でP5-SCOPE-OBLIGATION、4件とも出力保存。§27.5–9の複数owner・貸出し失効・各退出、型付きbyte配列の長さ・元領域の要約と実体の対照はこのログに含まれず、全体の採用根拠には不足します。
+
+#### [Domain終端](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8189718247)　指定対照の技術判定は採用可、F独立実行の完了判定は保留
+
+head `b9575be3a15a33a664e8d3190246cafc4bed8dac` / tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e`、base `5bca166c4cddc64d53c780bc1cdaad7722109ae0`。
+
+[事前予測](https://github.com/wakairo/NewLang_Evidence/blob/16e95731627633a4400767c246d67d65f2e76403/cycle25/f-domain-terminal/static.md)と§14.6の実Domain単位の終了条件に一致。通常CHECK・名前付きC17後、GCC14/Clang strict C17 -O2で10件。sealed-carryは無確保、permit-returnsと別Domain先行終了は A1:1 F1、失敗時は N1:1 のみ。生成Cの両腕にreturnあり。spareとlifeの終了順を交換すると生存rootでP3-GOVERNED-ROOTS-LIVE、依存loanはP3-REF-CONFLICT、未選択腕の終了漏れはP5-SCOPE-OBLIGATION。旧HoldingのDomain・Allocation不一致はP193-CALL-DOMAIN/BACKING、複数引数・非unitはP8-SIGNATURE-PRECISIONで比較元と同じ。両入口で候補16件＋比較元8件の拒否と出力保存を確認。
+
 ## 第24回統合 #2635 の独立審査
 
 **採用可。** #2632の所有者入り直和の戻り値要約と #2634 の同じ実ownerを運ぶ通常ループの合成を審査した。固定 `5e6eeef34fbda28040c9571351236a1aaef9808e`／tree `fe24e89fbd7030855be7ef0b4b2413e9d7ae24b4`。整形後 `f2fbf9357c870b834f604be21ddc078904ec372f`／tree `06763bf870d26ea61ea467350f5efe72c8d324f2` は3ファイルの改行・字下げ。GCC前処理後のトークンと統合対照の判定／診断／生成C／実行が一致した。[#2136のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8183505960)
