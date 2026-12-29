@@ -887,3 +887,9 @@ FIRST の13対照では直接／不変 Copy、複数の到達 Continue、到達�
 2. **「同じ」は、まず本文で見る。** 変数の番号を範囲ごとに付け直すと、45,447個のうち残る違いは証明ずみの計算の書き方だけになった。動かすのは、その残りだけで足りた。
 3. **比べる道具が違いを見落とさないことを、わざとの変更で先に確かめる。**
 4. 題材を変えると割合が変わる。要約だけの受理は、前の7,649本では失う物が0、機能を3つ組み合わせた集合を足すと5%を失った。
+
+## 第22回の追補 — #2557 の局所 `ptr`
+
+- 統合候補は `9ffe9e0f87f94a2bcde508070204bd481ef2001e`（tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`）。#2626 採用後の main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` に固定候補 `c222b1a9` を適用した。PR #2627 は公開済みの draft で、通常 CI 中、main 未採用。F への RELEASE は発行済み。 [PR #2627](https://github.com/wakairo/NewLang_Compiler/pull/2627) [F RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628)
+- GCC 14.2 Debug＋LLVM 23.1.3 は標準の初回 1,472/1,472、T991 は 2/2 成功。`p2596_ways` は既定90秒のまま45.92秒で通過した。初回ログを保全し、別の HTTPS clone で9ファイルの SHA-256、全1,472個票、コンソールとCTest詳細の原本とのバイト一致を確認した。 [全件と初回ログ](https://github.com/wakairo/NewLang_Evidence/tree/8cf79637f09397f968314171911605b38f5f9637/cycle22/p-conformance-pointer-slot/integrated-validation/debug-llvm-full) [T991](https://github.com/wakairo/NewLang_Evidence/tree/6dbb3a176aed61a56397887c81bf4acf39cb4c31/cycle22/p-conformance-pointer-slot/integrated-validation/debug-llvm-start)
+- 性能試作 `d6df8a71` は C 生成の短縮が再現せず、統合保留。`c222` と `d6df` の履歴は Evidence の専用保存ブランチに保全し、公開基点から両コミットとツリーを復元確認済み。 [性能比較](https://github.com/wakairo/NewLang_Evidence/tree/85f34aa9adce0e4339f4fe9ebfe896e2a094e0e3/cycle22/p-conformance-pointer-slot/performance) [履歴復元](https://github.com/wakairo/NewLang_Evidence/tree/1dcf08f26a747d4bb77c49d4fb1a3b22a94ab6bd/cycle22/p-conformance-pointer-slot/candidate-recovery)
