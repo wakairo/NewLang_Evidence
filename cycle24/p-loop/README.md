@@ -23,3 +23,5 @@ Compiler のPR公開と採用はCの判断。ここは比較と復元用の試�
 `results/compiler-restore.tsv` は、別のHTTPS取得で公開refの完全SHAとtreeを確認し、bundleから両コード履歴を読み戻した記録。`inspect.py` は `python inspect.py <出力先> <newlangcの絶対パス>`。実行対照は `bash run-loop-native <公開基線のCompilerツリー> <Clangの絶対パス> <生成Cのディレクトリ> counter-break-raw-write:4 real-owner-copy-counter:1 copy-owner-copy:0`。基線の `tests/p2507/trace.c` で実際の確保・解放を追跡する。保存したCに同じ手順を適用できる。
 
 診断の既存受理対照は、Copy直和を運ぶ非反復loop、loop外に置いたowner直和を通常loopの後で処理する形、loopを使わないMのowner直和。いずれも両入口0で生成Cが基線とバイト一致。有限でunitを返すMの `sum_param_unit_break` は基線から拒否され、この差分は診断だけを変えた。特殊なsource経路は `source_loop` がこの一般のslot予約より前に選ぶ。固定した助言39件でも判定・先頭診断の差は0。これらの観測の範囲で既存受理を確認した。
+
+#2634 の公開refの台帳追記は `74f20dedfe5d509eaeb530d7e25834e04cced3ff`、tree `89b64c8cf0451df408c07c654a4be45fe4445ec4`。旧HEADからの差分は `ci/minimum/corpus.tsv` の6追加のみ。固定Releaseの通常C17入口で追跡3023件すべての終了と先頭診断が一致した。 [#2634](https://github.com/wakairo/NewLang_Compiler/pull/2634)
