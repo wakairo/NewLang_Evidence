@@ -959,3 +959,9 @@ Draftは `8ce1245d4bde66eb0f67b6356e0fd9084cb27ef7`、tree `a59fcd11878d13bbe503
 GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea56629636b482c17b61c1b7c23cbb` は全1,478件を実行。既定台帳3,041/3,041、CTest 1,476成功。失敗したp1968とp2524は先頭診断と終了値を保ち、追加の助言noteが旧stderr期待との差だった。試験と運用文だけを調整した同一treeの審査版 `5bca166c4cddc64d53c780bc1cdaad7722109ae0` で該当2件が成功し、固定CLI SHA-256 `5a6526516c4bdab285b9271de0ab265b623394dac81584685d1362c295492cab`、source fingerprint、全登録の一致を確認した。 [初回全登録と追試の証拠](https://github.com/wakairo/NewLang_Evidence/tree/86020479b4e4d5010d3ec5e043a8c7c6f68411d5/cycle25/p-owner-loops/integrated-diagnostic-transition)
 
 初回の台帳受付失敗から最新の追試まで35ファイル・1,700,330 bytesを保存し、GitHubから別cloneで全path・実サイズ・SHA-256を照合した。 [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/58b6369092defcfb176884178c69669c3107eb38/cycle25/p-owner-loops/receipts/integrated-diagnostic-transition.md)
+
+## 第25回 Domain終端統合候補の手元全登録
+
+`b9575be3a15a33a664e8d3190246cafc4bed8dac`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e`。GCC14.2 Debug＋LLVM23.1.3の全ターゲットと既定台帳3,041/3,041が成功。標準CTestの初回は1,478件を完走し、1,467成功、旧出力ディレクトリ衝突10件、`p2011`の既定90秒での時間切れ1件。実衝突した旧ディレクトリの退避後、同じ固定CLIと登録で10/10が成功した。時間切れの1件は既定90秒のまま1 workerで47.21秒で成功した。初回と各再試験の登録IDを照合し、全1,478件に成功を確認した。 [固定CLI・初回・再試験](https://github.com/wakairo/NewLang_Evidence/tree/1cb72b66d233082b979235f40338f768f4442156/cycle25/p-owner-loops/domain-terminal-full)
+
+別HTTPS取得から57ファイル・4,123,648 bytes、旧出力10ディレクトリの1,221ファイル、固定CLIの展開後SHA-256と実行を照合済み。公開CIと採否の管理はTrack C。 [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/7eeec96c81940c1e63c19750eb0ed23cd74e4669/cycle25/p-owner-loops/receipts/domain-terminal-full.md)
