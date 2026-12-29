@@ -46,6 +46,11 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - [PR #2627](https://github.com/wakairo/NewLang_Compiler/pull/2627) をDraft公開。head `9ffe9e0f87f94a2bcde508070204bd481ef2001e`、tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実main `7fcdefc3` の子。Pの固定17形と54 native、LLVM Debug標準1,472/1,472・別登録T991 2/2、Cの追加13形、Tの公開R40とS30原本を確認した。 [Pの全件実録](https://github.com/wakairo/NewLang_Evidence/tree/8cf79637f09397f968314171911605b38f5f9637/cycle22/p-conformance-pointer-slot/integrated-validation/debug-llvm-full) · [Cの焦点試験](https://github.com/wakairo/NewLang_Evidence/tree/ed834e460401aafd2a233d26a3056f1b7b0fe4b9/cycle22/c-pointer-integration-review)
 - この候補の独立Fを [#2625のRELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) で起動依頼。コピー用の短い起動文はチャットにも記載。自然PR CIは固定treeで必須8を含む通常16枠と非必須2枠が成功。独立Fの報告を待つ。採用済みmainのFullは別の成果。 [PR CIの照合](https://github.com/wakairo/NewLang_Evidence/tree/2f6db1282466d3fcf69dcff64c517db9c4118287/cycle22/c-pr-2627-ci)。 [Cの進捗記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8174431952)
 
+### 第22回のマージ記録
+
+- Fは [固定HEADの独立報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8175012933) を完了。両入口で誤受理・失う受理・先頭診断の差0、CPUとRSSの判定線を超えた再測定は0件。V07原本の実行到達、S30原本の受理、#2611の注意と除外された要約の一般保証は未解決。
+- Cは [採用判定](https://github.com/wakairo/NewLang_Compiler/pull/2627#issuecomment-8175094900) 後に #2627 を `main` の `ec0fd296e54facaf55a935917cab30123d6b3306` へmerge。採用HEADとのファイル差分0で、対象treeは `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実 `main` のFullを確認中。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406546) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406543)
+
 ## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
