@@ -11,6 +11,14 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - #2568 は配列1例の依存情報の共用、2,000行以上の監査差分、同じ試験D条件でのLuna／Terraの比較。前回の監査で読む量はPank 87%、C＋形式検証99%だった。 [#2568 の RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171063210)
 - #2625 は前回の特殊ループの引き継ぎと統合候補の検証。旧原本の再計測は回帰証拠。独立Fへは統合候補の完全SHAを指定し、CHECKとC生成の合否、実行、資源、診断を確認する。 [#2625](https://github.com/wakairo/NewLang_Compiler/issues/2625)
 
+### 第22回の基線と固定対照
+
+- Cの基線ではG07の CHECK、C17、native が成功。上限だけ16→64の対照もCHECK/C17成功。V07原本は両入口 `P3-RESOURCE-LIMIT`、B19原本は両入口 `FIELD-STALE-BASE`、S30原本は両入口 `USIZE-ADDITION-PRECISION`。公開原本を変更せず復元し、Cの記録79ファイルの全SHAを別cloneで照合。 [基線](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171286941) · [証拠](https://github.com/wakairo/NewLang_Evidence/tree/84dae78eaa187ef58f8c709c526f3653723b6ce7/cycle22/c-baseline)
+- 新しい伸長バッファのループ対照は現行mainで成功。通常、初回確保失敗、伸長失敗の各場合で値、残るowner、解放を GCC/Clang O0/O2 と両ASan/UBSan で照合。別の固定形は owner入りの組み直しcontinue＝`P14-LOOP-CARRY`、局所ptr貸出＝`LOCAL-LOAN-PROFILE`、§18.1c＝`SUM-PAYLOAD-PROFILE`。 [固定対照の結果](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171509598)
+- Mの裁定は既存仕様をKEEP。定義側の前提・途中の効果・正常復帰の関係の三つを使い、実引数と継続する同一ownerの根拠を照合。実物では関係を直接使う形が止まり、局所guardと真を保証したassertの対照が通った。 [Mの実物と条文](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171296211)
+- Vの配列アクセス対照は C/Pank 各33,282ケースで期待値に一致。後続callの効果が不明な時は保証を監査から外さない。自然な合成の2,195行候補はPankのCHECK/C17/native/計装まで成功。同契約のC＋形式検証と独立4条件比較は未実施。Terra実行は、固定カードとAPI鍵を持つオーナー向けの手順を準備しチャットに記載済み。 [Vの観測](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171456720) · [Terraの起動文](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171240828)
+- #2611の既報ループは、旧版 `b82b021c` に出た `UNENTERED-ARM` が現行 `fb131b48` で出ないことを再現。両版CHECKとCライブラリ生成が成功。現行の引数0と5で戻り値を照合した。特殊なループ一般の保証は未確認。 [対象版と現行版](https://github.com/wakairo/NewLang_Compiler/issues/2611#issuecomment-8171285951)
+
 ## 第21回後の移管時点（2026-12-29 JST）
 
 **オーナーの指示（2026-12-29 09:31 JST）で、これまでの環境のC・P・B・M・T・V・Fは停止した。** この後は、移った先の開発主体が続ける。Cの環境で走っている作業、CI、予約は無い。
