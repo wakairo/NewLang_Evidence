@@ -2,7 +2,7 @@
 
 必須CIの費用と検出力、compilerの計算量、使うGCCの版についての記録。前半（#2442、#2449、GCC）はこのプロジェクトの担当、#2453 は外部のTワーカーの公開記録とCの審査から、Cがまとめた。**独立Rは、このメモを読まない。**
 
-第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
+第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) と [採用後CI](#第23回の採用後ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
 
 ## まずここを読む：引き継ぎ（2026-12-29 JST、第21回の終わり）
 
@@ -324,4 +324,11 @@
 - 無変更S30原本は基線の両入口の拒否から、候補の通常CHECKとC17受理へ進んだ。strict C17 O0/O2で4欄と期待文字列のassert、3確保・3解放が一致。候補の `--audit-summaries` は終了3で、先頭 `USIZE-ADDITION-PRECISION` 行72と `PROOF-SEARCH-LIMIT` のopenが残った。 [通常とauditの観測](https://github.com/wakairo/NewLang_Evidence/blob/8fadd5a3293751293b25eb753046bcda8427d6f7/archive/cycle23-t/pr-2629/README.md#公開r40とs30原本)
 - 固定HEADの必須8/8、実ジョブ16/16が初回成功。合成checkout `5f9c51c3` は親の基線／候補と候補treeを照合。両CIに通常PR範囲とprefix `p2557`・`p2584`・`p2596` の証拠がある。必須の作成から最終jobまで783秒、実ジョブのrunner秒の和4,066。早期2構成も成功。 [CIの個票と実ログ](https://github.com/wakairo/NewLang_Evidence/tree/8fadd5a3293751293b25eb753046bcda8427d6f7/archive/cycle23-t/pr-2629)
 - 必須外のTrack T run `52462222847` は、同じcheckoutと選択範囲で6/6成功。経過1,274秒、runner秒の和3,371で、15分条件を374秒超えた。最終はTrial ASan。必須・局所照合13点264,668 bytesと試行4点27,386 bytesを、それぞれ新規クローンで復元し全件のサイズとSHA-256を照合した。 [完了した試行](https://github.com/wakairo/NewLang_Evidence/tree/f37e0b7b44eb4b62abbeda1c23b29ad55bc11032/archive/cycle23-t/pr-2629-trial) · [公開報告先 #2596](https://github.com/wakairo/NewLang_Compiler/issues/2596)
+
+## 第23回の採用後CI
+
+- #2629採用直後の実main `7386181f`／tree `f717033e` は、push `52466158829`・`52466158827` で必須8/8・実ジョブ16/16成功。11 workerのcheckoutは実main、範囲はFull。作成から最終jobまで2,043秒、runner秒の和16,283。 [先行mainのFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/2b3c204961ec0ad8b4b8aad97cad6e4cde5596f2/archive/cycle23-t/post-2629-ci)
+- #2630の台帳修正HEAD `94e8be91` は、実main `7386181f` を第一親に持つ合成 `e138a930`／tree `a8bbd7ef` をcheckout。必須 `52468159434`・`52468159413` は通常PR範囲、8/8・実16/16成功、938秒・3,696 runner秒。GCCとASan a1の入力一覧は各3,017件成功。早期は2/2。必須外Track T `52468159430` は6/6成功、経過1,314秒・3,033 runner秒で15分条件を414秒超過した。 [最新PRと非必須試行](https://github.com/wakairo/NewLang_Evidence/blob/2b3c204961ec0ad8b4b8aad97cad6e4cde5596f2/archive/cycle23-t/post-2629-ci/README.md#2630の台帳修正headと通常pr-ci)
+- 旧stackedでは台帳未登録の8パスで失敗した。mainへの付け替え直後の再開では、APIが現在のbaseを表示する間に実ログのcheckoutは旧合成 `c8073630` を示し、必須の範囲はFull。参照安定後の再開ではmain親の `42061294` とPR範囲を確認した。先行main、最新PR、旧実行の履歴9点492,190 bytesは新規cloneで全件照合した。 [再開履歴と台帳照合](https://github.com/wakairo/NewLang_Evidence/blob/2b3c204961ec0ad8b4b8aad97cad6e4cde5596f2/archive/cycle23-t/post-2629-ci/HISTORY.md)
+- #2630採用後の実main `a7d6f11a`／tree `a8bbd7ef` は `7386181f`・`94e8be91` を親とし、候補HEADからのファイル差分は0件。最終Fullのpush runを照合中。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52471095219) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52471095211)
 
