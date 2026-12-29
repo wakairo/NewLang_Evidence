@@ -2,6 +2,16 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第24回の引き継ぎ
+
+基点 `a7d6f11abb83f458a0806242932b3217d4a47478`。Compass、Development Process、正本、E1〜E7、設計台帳と手順を照合。共有 GCC 14.2 Release frontend で通常 `--check` 15件を測定し、原本と照合用スクリプトを固定した。C生成、native、測定用の本体非参照入口は M では未測定。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/86f7bfa8ee97b618144004af9b9f8d24230a648c/cycle24_m)
+
+- **本体なしで使う三欄。** 型・mode・正常 variant の責務、実引数を代入した対象と種類ごとの完備性、途中の may 効果と実領域の無効化、正常時の定数／同じ値を候補にした。空の変更要約は読取り、外部状態、確保、停止、呼出しを省く自由を保証しない。固定 field、貸出終了、現在の span の再取得、局所 guard と真の `assert` を利用者が明示できる。権限、生存、解放の責務は compiler が照合する。公開契約と真の分割コンパイルは Deferred。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182375572)
+- **差し替えと計測。** 同じ `Option<HeapArray<u8>>` の正常な成功 variant から解放義務は分かる。現在の領域が同じだと証明できるときは元の長さを使える。短い新領域でも解放は通り、旧長さに頼る caller だけ再照合を要する。§28.9 の同じプログラムの包装形と、実装変更時に再利用できる事実は区別する。助言試作の全定義完結は 331/421→398/421。大きい20例は0→15、callee 本体が要る呼出しを含む定義は161/1,649→46/1,649。自動で変更の影響を特定することと費用は別測定。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182375572)
+- **S30 の訂正。** 第23回の「必須から外す」個例から S30 自体を取り下げる。助言側の本体参照を閉じる試作は原本の定義7/7（基点・試作とも）。同じ `rejoin` の広い探索は旧版では上限拡大後3,323,018、基点で24,761。狭い探索は引き続き拒否。M の公開原本の通常 CHECK は0。古い基点で guard を入れた対照は当時の測定。A18、一般の不変条件、通常入口と監査入口の未解決事項は別。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182375572)
+- **ループ7形。** 同じ元の積を組み直す＋Copy counter、同じ実 ptr/Allocation/Domain の組み直し、同じ field を保つ複数 owner 積、確定 variant の非HeapArray owner 直和の whole carry は一つの active loop の下限内。固定点は積の3形に `P14-LOOP-CARRY`、直和引数に `P3-INTERNAL`。2 owner の slot 交換は source 形が合法で、公開対照はどちらも一度閉じるだけ。任意の循環相関は下限外で、現診断は `P14-LOOP-PRECISION`。nested と HeapArray の引数位置は Deferred。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8182374043)
+- **§18.1c。** 完成した非HeapArray の実 Holding 型 → local の whole write loan → known direct の一回の実 replace → 返された old sum の exhaustive 処理。型宣言だけと完全対照に `SUM-PAYLOAD-PROFILE`。実 origin、責務、variant の旧 occurrence、callee から caller の貸出と効果を段ごとに照合する。規範・production の編集や errata は今回の対象外。既選択の下限を狭めるか、保留を選ぶか、将来の契約の表現と費用目標は C の採否。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8182374043)
+
 ## 第23回の引き継ぎ
 
 基線 `ec0fd296e54facaf55a935917cab30123d6b3306`。GCC 14.2 Release frontend の `newlangc` SHA-256 `9ec5c0b9dd16fbf58eff741f6753e1a3788e551fee2ae83fec39dfa0fbf7f136`。固定例は source、replay.py、各層の終了値、診断、要約 audit を保存。実行済み対照は通常の strict C17 と GCC 14.2 O0／O2 まで。本体無しの分割コンパイル、重い原本の性能、確保失敗の注入は未測定。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/54b7e550e8c3572c1a9ba1d9ed3e6d135ebd02b4/cycle23_contracts)
@@ -9,7 +19,7 @@
 - **将来の四分類。** 作者が公開する型・mode・結果variantごとの責務、compiler が導出する実引数の条件・途中効果・正常復帰の関係、適合実装がそれらから必ず使える証明力、追加推論と内部表現の自由を分ける。§28.7 の分割コンパイルは Deferred のまま。§§28.8–9 は本体無しでも同じ意味判定に必要な十分な証拠を要求できる。最初の下限の候補は固定 projection、実引数の同一性・別名、実元を保つ結果・variant、効果による失効、局所比較と直接の定数・同値。普通の契約宣言の構文と採否は C。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
 - **要約だけで判定した観測。** 定数 `origin` を `increment` が使う呼出しは audit 6件中1件 `answered`。実配列を置換する二段の呼出しは通常実行でき、`Exchange(t.data)` と `Change(t.touched)` は出るが `answered=0/6`。値渡し owner と結果 variant の例も native、owner を返す5件は audit で unused。出力される要約の効果、実際に要約で決まる呼出し、source を利用できない条件の三者を混同しない。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
 - **書き足す形と自動証明の外。** `Some` payload と実 span の長さの関係だけに頼る対照は `SPAN-ELEMENT-BOUNDS`。同じ現在の値での `if` と、真を作者が保証する `assert` は通常実行できた。check は偽で trap、assume は検査を省く。一般の反復・任意範囲の非交差・複数 owner の循環相関を自動で解くことは必須候補の外。権限、scope、live、解放の責務は常に機械で照合する。 [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8176236642)
-- **S30。** 旧公開原本のCHECKは72:46 `USIZE-ADDITION-PRECISION`。加算の束縛だけでは同様に停止。64ビット幅の最大値で None を返す guard だけの対照は、二つの append を残して native 成功。原本が通った証拠ではなく、局所の上端があれば届く証拠。A18は保留。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
+- **S30。** 旧公開原本のCHECKは72:46 `USIZE-ADDITION-PRECISION`。加算の束縛だけでは同様に停止。64ビット幅の最大値で None を返す guard だけの対照は、二つの append を残して native 成功。この時点で通ったのは局所の上端を明示した対照。第24回の固定基点では原本自体を再確認した。A18は保留。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
 - **§18.1c・組み直して continue。** Owner入り sum は型だけ・inline・完全な §18.1c 対照のすべてが3:1–36 `SUM-PAYLOAD-PROFILE`。まず適格な具体型、その次に一回の実 old-value 処理、最後に known-direct helper を実証する。積の再構築と、同じ積の Copy 欄だけを変更する carry は両方 `P14-LOOP-CARRY`。無変更 carry と外に置いた積の書込みは native。実責務の同一性と包装の配置・現在値を分ける。今回の対照に errata は不要。 [#2557](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8176208534)
 
 ## 第22回の引き継ぎ
