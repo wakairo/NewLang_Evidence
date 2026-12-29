@@ -1,0 +1,61 @@
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index deebff3..e4151a5 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -69,6 +69,7 @@ typedef struct {
+     size_t start, end;
+     NLValueId value; /* the ref or span */
+     bool writable;
++    bool exchange; /* the effect at hand replaces a heap array */
+ } LentPlace;
+ typedef struct {
+     LentPlace *places;
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index a0d3873..4006e34 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -61,7 +61,8 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+     if (s->unused || !s->returns)
+         return true;
+     for (size_t i = 0; i < s->effects.count; ++i)
+-        if (s->effects.effects[i].kind != EFFECT_CHANGE)
++        if (s->effects.effects[i].kind != EFFECT_CHANGE &&
++            s->effects.effects[i].kind != EFFECT_EXCHANGE)
+             return true;
+     char names[NL_SEMANTIC_MAX_PARAMETERS][24];
+     NLFunctionParameter parameters[NL_SEMANTIC_MAX_PARAMETERS];
+@@ -106,6 +107,13 @@ static bool effect_forget(Check *check, NLPlaceId place, const LentPlace *lent,
+                           NLSourceSpan span)
+ {
+     const NLSemanticContext *const c = check->context;
++    if (lent->exchange && nl_heap_array_type(c, c->places[place - 1].type)) {
++        if (!element_change_allowed(check, place, lent->value, span) ||
++            !heap_array_idle(check, place, span))
++            return false;
++        note_effect(check, place, EFFECT_EXCHANGE);
++        return forget_element(check, place, c->places[place - 1].type, span);
++    }
+     if (c->types[c->places[place - 1].type - 1].view.owns_heap) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span, "SUMMARY-OWNER",
+              "an effect of the call covers a whole owner");
+@@ -124,7 +132,10 @@ static bool effect_apply(Check *check, NLPlaceId place, const LentPlace *lent,
+     const size_t count = check->context->places[place - 1].fixed_field_count;
+     const bool inside = depth < path->depth;
+     const size_t step = inside ? path->steps[depth] : EFFECT_ELEMENT;
+-    if (step == EFFECT_PAYLOAD || !count)
++    if (step == EFFECT_PAYLOAD || !count ||
++        (lent->exchange && !inside &&
++         nl_heap_array_type(check->context,
++                            check->context->places[place - 1].type)))
+         /* Elements that the Array does not have are no place at all. */
+         return (inside && step == EFFECT_ELEMENT) ||
+                effect_forget(check, place, lent, span);
+@@ -158,6 +169,8 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+     for (size_t i = 0; ok && i < s->effects.count; ++i)
+         for (size_t j = 0; ok && j < lent.count; ++j)
+             if (lent.places[j].parameter == s->effects.effects[i].parameter) {
++                lent.places[j].exchange =
++                    s->effects.effects[i].kind == EFFECT_EXCHANGE;
+                 ok = effect_apply(check, lent.places[j].place, &lent.places[j],
+                                   &s->effects.effects[i].path, 0, span);
+                 if (ok)
