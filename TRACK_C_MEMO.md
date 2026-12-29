@@ -36,10 +36,10 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - S30は原本のままでは72行目の `fields + usize(1)` で拒否する。直前に64bit `usize` 上限を除く分岐を足した対照は、元の処理を保ってCHECK、C17、GCC/Clangと計装で実行成功。§18.1cは条文例をそのまま固定して `Holding` の型完成時に拒否することを確認した。Copy対照の旧値0/1・残る値2は両Cコンパイラで成功。両方とも原本合格には未達。 [S30](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173062214) · [§18.1c](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173099619)
 - Pの旧要約候補 `ae11dbd8` の全件は1,472/1,473、残りは `p2596_ways.integration` の90.12秒Timeout。基線と候補の同構成・同入力を個別に流すとどちらも正常終了したが、どちらも90秒を超過した。標準上限のV07を通せず、別測定でも性能の費用が残ったため保留。 [Pの最終報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8173074280)
-- Terraオーナー実行の [Git操作とコマンド](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8172174724) を試験Bの形式に統一。カードの展開、コンパイラ取得、Docker構築、検査、本番、返却を個別コマンドとしてIssueとチャットに記載。固定版のGit取得、仕様一致、架空カードでの無課金テストを確認。本番結果は未取得。
+- Terraオーナー実行の [Git操作とコマンド](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8172174724) を試験Bの形式に統一。カードの展開、コンパイラ取得、Docker構築、検査、本番、返却を個別コマンドとしてIssueとチャットに記載。固定版のGit取得、仕様一致、架空カードでの無課金テストを確認。LunaとTerraの本番各12試行を照合し、測定条件・集計・費用を公開した。隠し全試験はLuna 0/12、Terra 8/12、5回以内の受理は1/12と9/12。 [試験Dの比較](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8175010942)
 
 - 採用済み診断の上に局所ptrスロット変更を統合し、焦点対照に続く手元の全件を進める。候補の公開・独立F審査・採用はそれぞれの成立時点で記録する。 [Cの記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8173656177)
-- Vは2,210行の実物で月期間の指定を試し、手書きCの集計核との各450件の比較で正常結果182件、出力を保持した拒否268件を照合。全体のC＋形式証明、独立四条件監査、Terra実測は引き続き未取得。 [月期間の追補](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8173211370)
+- Vは2,210行の実物で月期間の指定を試し、手書きCの集計核との各450件の比較で正常結果182件、出力を保持した拒否268件を照合。全体のC＋形式証明と独立四条件監査は引き続き未実施。 [月期間の追補](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8173211370)
 
 ### 第22回の局所ptr統合候補
 
@@ -117,6 +117,8 @@ mainに入っていない文案と控えは、同じbranchの [`handoff-20261229
 6. 締めの裁定に、達成と未達を分けて書く。線は後で動かさない。
 
 ## オーナーの決定（変えるときはオーナーに戻す）
+
+- PankはOSSプロジェクト。法と公序良俗に沿って、実装、試験条件、測定結果、失敗、判断の根拠を積極的に公開する。
 
 - Process の条件を満たす通常の実装PRは、Cが都度の確認なしにmergeしてよい。意味論、方針、大きな投資の判断は戻す。
 - PRの必須CIは「必要十分の最小」、mainはFull。最小は目標で、証明は要らない。「十分は完璧ではない」。成熟は実際のサイクルで行う。
