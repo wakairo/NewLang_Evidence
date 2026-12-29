@@ -1,0 +1,8 @@
+# 復元と再実行
+
+1. 証跡branchの固定commitを新しいcloneへ復元し、`sha256sum -c MANIFEST.sha256`。独立固定群はさらに `INPUTS.sha256`、`BOUNDARIES.sha256`、`ZERO_INPUTS.sha256` を照合する。
+2. Compilerの基線 `a7d6f11abb83f458a0806242932b3217d4a47478` と固定候補 `7a11122e321a6ed8373ad5b79b982cbb5d1f960c` を別々にdetachedで取得。`cmake -S SOURCE -B BUILD -DCMAKE_C_COMPILER=gcc-14 -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON`、`cmake --build BUILD --target newlangc`。ビルドは GCC 14.2.0、CMake 3.31.10。
+3. `python3 -B tools/run-controls.py COMPILER INPUTDIR OUTDIR tools/trace.c` で両バイナリに対して実施。独立入力は `cases`、`boundaries`、`zero-controls`。公開M／助言と候補固有試験は `sources/advisory`、`sources/candidate`。追加のnative確認は `sources/observed-positives`。発散を意図する対照はoracleで `compile-only` を選ぶ。先頭診断、通常のC17条件、各実確保の成功・失敗と解放は `results/matrices` と `results/observations.tar.gz` にある。ASan＋UBSanは `tools/native-sanitizers.py OUTDIR ORACLE tools/trace.c REPORT`。
+4. #2630と#2628は公開 Evidence の固定 `5f835843ecc3facac49dd29abd7318ba8b242fbb` の `pr2630/inputs`・`pr2630/additional`・`pr2630-revised/inputs`、`3973fef0d8d95a5e259cd9a2f4b83037f10d9237` の `cycle23-f` をそのまま復元する。入力ごとのSHA-256照合結果を保存済み。Mの原本は `86f7bfa8ee97b618144004af9b9f8d24230a648c:cycle24_m`、助言は `b0829ed92d057be86f8b97fb1a6b39606ec06e99:advisor-probes/compiler-a7d6f11a/shapes`。
+5. S30は `sources/S30_original.pank`。 `--check`、`--emit-c17-to out.c`、`--audit-summaries` を別に実行し、O0/O2で `gcc-14 -std=c17 -pedantic-errors out.c tools/trace.c -Wl,--wrap=malloc,--wrap=calloc,--wrap=aligned_alloc,--wrap=free -o program`。確保・解放IDを数える。
+6. 現行の台帳照合は `74f20dedfe5d509eaeb530d7e25834e04cced3ff` のworktreeで `python3 -B ci/minimum/corpus.py FIXED_COMPILER`。実装と回帰ファイルの差はゼロで、台帳差の原文は `results/ledger.diff.gz`。S30・独立正例の生成Cは `results/generated`。
