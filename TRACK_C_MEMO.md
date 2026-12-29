@@ -44,7 +44,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ### 第22回の局所ptr統合候補
 
 - [PR #2627](https://github.com/wakairo/NewLang_Compiler/pull/2627) をDraft公開。head `9ffe9e0f87f94a2bcde508070204bd481ef2001e`、tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実main `7fcdefc3` の子。Pの固定17形と54 native、LLVM Debug標準1,472/1,472・別登録T991 2/2、Cの追加13形、Tの公開R40とS30原本を確認した。 [Pの全件実録](https://github.com/wakairo/NewLang_Evidence/tree/8cf79637f09397f968314171911605b38f5f9637/cycle22/p-conformance-pointer-slot/integrated-validation/debug-llvm-full) · [Cの焦点試験](https://github.com/wakairo/NewLang_Evidence/tree/ed834e460401aafd2a233d26a3056f1b7b0fe4b9/cycle22/c-pointer-integration-review)
-- この候補の独立Fを [#2625のRELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) で起動依頼。コピー用の短い起動文はチャットにも記載。自然PR CIと実際の独立F報告を待つ。採用済みmainのFullは別の成果。 [Cの進捗記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8174431952)
+- この候補の独立Fを [#2625のRELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8174408628) で起動依頼。コピー用の短い起動文はチャットにも記載。自然PR CIは固定treeで必須8を含む通常16枠と非必須2枠が成功。独立Fの報告を待つ。採用済みmainのFullは別の成果。 [PR CIの照合](https://github.com/wakairo/NewLang_Evidence/tree/2f6db1282466d3fcf69dcff64c517db9c4118287/cycle22/c-pr-2627-ci)。 [Cの進捗記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8174431952)
 
 ## 第21回後の移管時点（2026-12-29 JST）
 
