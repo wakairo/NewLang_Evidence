@@ -337,3 +337,8 @@
 - #2631修正版 `766d7e1f`／tree `033c0c30` の必須 `52499360611`・`52499360620` は8/8・実16/16が初回成功。11 workerの原ログは全部、基線 `a7d6f11a` と修正版を親に持つ `e97f49b3`、通常PR範囲、prefix `integration`・`p2557`・`p2596`。必須は10:31:06 UTC完了、803秒・4,496 runner秒。必須外早期は同じcheckoutで2/2。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/3394d917958e2268bbb49958aa98325645cc9050/archive/cycle24-t/pr-2631)
 - 初回 `06161e2d` のvalidationで、GCC・ASan a2・UBSan u1が `cli.help` と `cli.no_arguments` の2件で失敗。CLIの新しいhelp出力4行を `tests/integration/cli_test.py` の期待値に足し、修正版の3構成で両登録が成功した。GCC・ASan a1のCLI台帳3,017件、S30回帰、公開規範例回帰も成功。資料5点53,143 bytesの全件を新規cloneで復元照合した。 [初回と修正版](https://github.com/wakairo/NewLang_Evidence/blob/3394d917958e2268bbb49958aa98325645cc9050/archive/cycle24-t/pr-2631/initial-failure.json) · [#2631](https://github.com/wakairo/NewLang_Compiler/pull/2631)
 
+
+## 第24回 #2633 の固定PR CI
+
+- 修正HEAD `6c840898`／tree `4c03c9d2` の必須 `52502054056`・`52502054099` は8/8、実16/16が初回成功。11 workerの原ログは基点 `50a98a85` と修正HEADを親に持つ `b12acdae`、通常PR範囲、prefix `integration`・`p2584`・`unit`。必須は10:50:17 UTC完了、966秒・3,727 runner秒。同じcheckoutの早期2/2は必須外。 [固定PRのCI証拠](https://github.com/wakairo/NewLang_Evidence/tree/1eb1ecc15f4e352bdb774f604ab5b0e3a3592fdd/archive/cycle24-t/pr-2633)
+- 旧stacked `5de5bcfd` のvalidationではClang、ASan 4分割、UBSan 2分割で `src/main.c` の構造体初期化を同じ `-Wmissing-field-initializers` が拒否。指定初期化子へ直した修正版で7構成すべて成功。旧実checkoutの親は `766d7e1f` と旧HEAD。証拠5点127,916 bytesを新規cloneで復元し、全ハッシュ、チェック、scope、時刻を照合した。 [初回と修正版](https://github.com/wakairo/NewLang_Evidence/blob/1eb1ecc15f4e352bdb774f604ab5b0e3a3592fdd/archive/cycle24-t/pr-2633/initial-failure.json) · [PR #2633](https://github.com/wakairo/NewLang_Compiler/pull/2633)
