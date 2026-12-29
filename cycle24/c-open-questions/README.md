@@ -14,3 +14,7 @@
 ## B #2611
 
 公開された `h1(a: usize)` 原本を通常CHECKに通し、`export(c)` だけを足す版をC17に出力した。両入口の注意は空。C17を厳格なO0/O2で実行し、引数 `0` と `5` がともに `1` を返すことを確認した。先頭の `break` より後の除算が実行されない形で、注意が消える既知の差が残る。 [Fが固定した原本](https://github.com/wakairo/NewLang_Compiler/issues/2611#issuecomment-8161018146)
+
+我々の診断候補 `6c840898d59357fe05db00e01d89d4c7e33e0808` に観測だけを足して、どの試行で注意の元となる処理を呼んだかを追った。`h1.pank` は3回のループ試行とも `/` に達し、初期値検査の判定は `UNPROVEN`。いずれの試行も区間や早い到達不能判定で済まず、線形証明が成功した。注意のcallbackは最初の試行だけで、矛盾を帰属できる条件を得られず、続いて試行をやり直した。採用された試行の線形証明がどの事実を使ったかはこの計測では不明。捨てた試行の通知に位置を付ける案は原本の修正として採用しない。
+
+再現時は `6c840898` に `git apply --unidiff-zero unentered-probe.patch` を適用した別ビルドをGCC 14.2 Release・frontend-onlyで作り、`newlangc --check h1.pank` を実行する。観測ログは `unentered-probe.log`。
