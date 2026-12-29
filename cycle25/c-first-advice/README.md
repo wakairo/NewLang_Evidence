@@ -21,3 +21,7 @@
 出力に差が出た先頭診断15コードを `tests/` で固定文字列検索し、380ファイル・163直下ディレクトリを照合候補として列挙した。前回の `tests/p2362/run.py` も含まれた。候補の重点実行では診断の位置・拒否コード・既存注記・新しい助言の完全一致と、4入口での出力保全を確認した。
 
 再現には各行のcommit・pathからblobを照合し、`<blob>.nl` として一つの入力ディレクトリに置く。`measure-first-advice.py BASE CANDIDATE INPUTS OUTPUT` で全件比較し、`classify-some-notes.py BASE INPUTS OUTPUT CLASSIFICATION` で差の理由を追加確認する。
+
+## 最終候補の手元Fullと代替
+
+`f315261a9081cb2e635f585e0483ab13034d4916`、tree `d3d91f23c9627a7f4dada7d78b6376625c790899`。GCC14.2 Release＋LLVM23.1.3で全targetのbuildを完了。手元の全1,477登録は、他の固定版のbuildと同じ4 CPU環境で並走した。 `p1654_native_scope.unit` は90.20秒、 `p1738_guarded_scoped_helper_native.integration` は240.37秒の制限で停止した。初回は182件の結果が出た時点で中断（成功180、時間切れ2）。どちらも名前付きのC17とnativeを繰り返す既存試験。元ログを上書きせず、最終HEADの採用前の全件は既存 `ci-full` の自然CIに回す。
