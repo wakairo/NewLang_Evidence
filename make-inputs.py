@@ -63,13 +63,9 @@ for name,size in [('exact-native.nl',40),('letter_case.pank',1),('corresponding.
     add('ownership',name,src/'holding'/name,[f'A1:{size} A2:{size} F1 F2',f'N1:{size}',f'A1:{size} N2:{size} F1'])
 for name in ['holding-reordered','holding-omitted','double-relay','double-relay-omitted']:
     is_negative=name.endswith('omitted')
-    pairs=['A1:3x1 F1','N1:3x1','A1:3x1 F1'] if name=='double-relay' else hold_trace
-    if name=='double-relay':
-        pairs=['A1:3x1 F1 A2:3x1 F2','N1:3x1 A2:3x1 F2','A1:3x1 F1 N2:3x1']
-    if not is_negative and name=='double-relay':
-        pairs=None
+    pairs=['A1:3x1 F1 A2:3x1 F2','N1:3x1 A2:3x1 F2','A1:3x1 F1 N2:3x1'] if name=='double-relay' else hold_trace
     add('ownership',name+'.nl', hosted/'holding/inputs'/(name+'.nl'),
-        None if is_negative else pairs if pairs is not None else 'copy-hosted-trace',
+        None if is_negative else pairs,
         'P5-SCOPE-OBLIGATION' if is_negative else None)
 
 pair_src=(follow/'byte-pair/relay-pair.nl').read_text()
@@ -166,11 +162,16 @@ from re import search
 found={}
 for line in observations:
     if 'double-relay' in line and 'F_NATIVE' in line:
-        match=search(r'F_NATIVE\s+double-relay\s+-O[02]\s+(\d)\s+(.*)$',line)
+        match=search(r'F_NATIVE\s+double-relay\s+-O[02]\s+allocation-failure=(\d)\s+(.*)$',line)
         if match:
             found[int(match[1])]=match[2].strip()
 if len(found)==3:
     records['inputs/ownership/double-relay.nl']['trace']=[found[n] for n in range(3)]
 else:
-    records['inputs/ownership/double-relay.nl']['trace']=['A1:3x1 F1 A2:5x1 F2','N1:3x1 A2:5x1 F2','A1:3x1 F1 N2:5x1']
+    raise RuntimeError('expected three originally published Track F allocation traces')
+typed = (src/'owner-continue/owner-typed-root-write.nl').read_text()
+assert typed.count('assert(code == u8(13))') == 1
+stale_write = typed.replace('assert(code == u8(13))',
+    'let impossible = code + u8(243);\n            assert(impossible == u8(250))')
+add('ownership','loop-use-old-copy-after-write.nl',stale_write,code='INTEGER-ARITHMETIC-OVERFLOW')
 Path('oracle.json').write_text(json.dumps(records,indent=2)+'\n')
