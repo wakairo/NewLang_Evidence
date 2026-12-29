@@ -10,6 +10,14 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - #2596 は所有者を返す直和の要約、呼び先本体を使わない固定測定、仕様の下限候補。S30 は助言側の本体なし試作でも7/7定義が成立し、第23回の「必須から外す候補」を訂正する。 [着手範囲](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8181663175) · [測定原本](https://github.com/wakairo/NewLang_Evidence/tree/b0829ed92d057be86f8b97fb1a6b39606ec06e99/advisor-probes/compiler-a7d6f11a)
 - #2568 は Terra の失敗4本と C 12本のオフライン検査、双方合格8組の次の比較、ソース変更時の保証差分。公開は集計・分類・再現可能な公開対照。カード、生成物、生ログは公開しない。 [着手範囲](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8181661696)
 
+### 第24回の審査前の現在地
+
+- [#2631](https://github.com/wakairo/NewLang_Compiler/pull/2631) は追加規範例7件（計11件）とS30原本の恒久回帰。通常入口は `rejoin` の狭い試行267,937で拒否、要約による広い探索24,761で受理。監査入口には精度2・上限3。初回の `cli.help`／`cli.no_arguments` の期待値を修正したHEAD `766d7e1fa10af1ad7696799b21e4b7d1eb258518`／tree `033c0c30d60080b50f009dcec0c4e5c2cfafc237` を採用候補として照合中。 [S30の固定照合](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182184498)
+- [#2632](https://github.com/wakairo/NewLang_Compiler/pull/2632) は所有者を返す直和の要約。HEAD `c8dc410675ef0ccb3271354aa69a1318f3dde0fb`／tree `46b7fa25b8ef497629eaa824f378740807d9f43e`。全定義の本体なし完結331→398/421、大例0→15/20、呼出し付き定義の本体要161→46/1,649。 [独立Fの起動文と手順](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182234120) · [Cの将来の下限の選択](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8182443289)
+- [#2633](https://github.com/wakairo/NewLang_Compiler/pull/2633) は比較に使った両辺の範囲、`=`／`&`／`const` の案内、`--fix SOURCE`。要約の関係等も含めた公開550本と追跡3,017本で終了判定・先頭診断コード差0。#2631上の予備CIでClangがparse診断の入れ子初期化を指摘し、フィールド指定で修正する。重ねる先は先行PRが採用された実mainを照合して決める。
+- VはPank失敗の分類を結果相違2と大入力の伸び率基準超過2へ訂正。C 12本を隔離して429通常・境界件と実故障306件を追加実行。双方合格8組の比較計画と、source一行の変更から固定fieldの保証差分をコンパイラ情報で自動抽出した小対照を公開。 [V報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8182061053)
+- §18.1cの実所有者の同一variant交換は限定試作で成立。条文原本の `empty_or_end` の独立検査とC17の全腕が未達。公開規範の分類は[M報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8182374043)、試作は[固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/71d745b55da9f15de6751582d91b513c6cdfbfcd/cycle24/p-holding)。AとBの[第24回時点の再確認](https://github.com/wakairo/NewLang_Evidence/tree/3fae2475534dcecca09f530d23a491c05040edf6/cycle24/c-open-questions)を保全。
+
 ## 第23回の完了（2026-12-29 JST）
 
 オーナーから1サイクルの実行指示を受け、実main `ec0fd296e54facaf55a935917cab30123d6b3306`／tree `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf` で開始。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175941829) · [配列交換の固定試作](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175765849) · [開始記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8176053184)
