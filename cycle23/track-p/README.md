@@ -12,4 +12,4 @@
 
 小型の転送Exchangeの compiler では、既存の記名出力テスト支援で全1,124箇所の allocator failure と flush/close/commit を注入した。前のファイルを保持し、一時出力を除去して再試行を完了した。
 
-固定候補の GCC14.2 Debug＋curated LLVM23.1.3 の通常1,473登録は 06:13:20 UTC に開始し、現在進行中。独立T/Fの入力や期待、Cの統合候補の結果はこの記録に含めていない。
+固定候補の GCC14.2 Debug＋curated LLVM23.1.3 は 06:13:20–07:03:01 UTC に通常の全1,473登録を実行し、すべて通過した。終了コード0、2,981.06秒。実行一覧と登録一覧を行単位で照合した。`p2596_ways` は45.63秒、`p2596_exchange` は3.08秒、`p2476_specialized_programs` は35.64秒。Releaseの関連13登録もすべて通過。Debugの通常 `newlangc` のSHA-256は `a397eced27baa3453d7b438542570276fb25c960733ac129707577e910091813`。この記録はP固定候補での観測。
