@@ -396,3 +396,8 @@
 
 - 候補 `8ce1245d` は審査版 `5bca166c` と実main `a7908816` を親に持ち、審査版とtree `a59fcd11`・ファイル差分0。観測時の合成ref `eabaf8dd` と11 workerの実checkout `5892717c` は、基点 `a7908816`、候補 `8ce1245d` の親順とtreeが一致。再開 `52558617756`・`52558617739` はFull・prefix `[]`、必須8/8、実16/16が初回成功。16:39:18 UTC完了、2,324秒・15,114 runner秒。 [再開Fullと初回openedの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/bfa7864d3f4e45d036bfff8d1488a7c0602d9b74/archive/cycle25-t/pr-2639)
 - 再開Fullで保持、所有者ループ、所有者結果、診断回帰2登録がそれぞれ6構成で実行成功。CLI台帳はGCC・ASan a1の各3,041件。初回の通常PR `52558504034`・`52558504016` は実checkout `5892717c`・prefix `[p2557,p2596]`、必須8/8・実16/16、1,344秒・3,739 runner秒。再開後の必須外Trialは5成功・ASan取消。証拠5点122,903 bytesを新規HTTPS取得して、両段階の全ハッシュ、check、原ログと集計を照合した。 [実行行の原ログ](https://github.com/wakairo/NewLang_Evidence/blob/bfa7864d3f4e45d036bfff8d1488a7c0602d9b74/archive/cycle25-t/pr-2639/job-log-excerpts.json)
+
+## 第25回 Domain終端の先行手動Full
+
+- 公開審査版 `b9575be3`／tree `2f29711e` の先行手動run `52560547595`・`52560548142` は初回の実16/16が成功。11実行枠の原ログはすべて実 `b9575be3`、Full、prefix `[]`。16:47:40 UTC完了、2,222秒・14,965 runner秒。 [手動Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e2562e3cc72a09aefaf286425c62d056c93d3db7/archive/cycle25-t/manual-b9575b)
+- 保持、所有者ループ、所有者結果は各6構成で実行成功。Production f1で保持と所有者ループ、f2で所有者結果を実行し、GCCとASan a1のCLI台帳はそれぞれ3,041件成功。証拠4点47,756 bytesを新規HTTPS取得し、全ハッシュ、checkout、実行行、集計を再照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/e2562e3cc72a09aefaf286425c62d056c93d3db7/archive/cycle25-t/manual-b9575b/job-log-excerpts.json)
