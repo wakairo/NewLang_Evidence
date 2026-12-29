@@ -62,8 +62,12 @@ def t_compare():
             same=[k for k in keys if before(k)["outcome"]==after(k)["outcome"]]
             timed=[k for k in same if after(k)["cpu_s"]>=0.5 and
                    after(k)["cpu_s"]>1.2*before(k)["cpu_s"]]
-            memory=[k for k in same if after(k)["peak_rss_kib"] >
-                    max(1.2*before(k)["peak_rss_kib"],256*1024)]
+            rss_limit=lambda k:max(1.2*before(k)["peak_rss_kib"],256*1024)
+            memory=[k for k in same if after(k)["peak_rss_kib"] > rss_limit(k)]
+            timed_keys=set(timed)
+            near_time=[k for k in same if k not in timed_keys and
+                       after(k)["cpu_s"]>0.3 and after(k)["cpu_s"]>1.15*before(k)["cpu_s"]]
+            near_memory=[k for k in same if 0.97*rss_limit(k)<=after(k)["peak_rss_kib"]<=rss_limit(k)]
             metrics={}
             for name,d in (("base",base),("candidate",new)):
                 metrics[name]={
@@ -81,8 +85,13 @@ def t_compare():
                 first_diagnostics=[k for k in keys if before(k)["first_diagnostic"]!=after(k)["first_diagnostic"]],
                 first_errors=[k for k in keys if before(k)["first_error"]!=after(k)["first_error"]],
                 outcome_changes=[k for k in keys if before(k)["outcome"]!=after(k)["outcome"]],
+                exit_changes=[k for k in keys if before(k)["rc"]!=after(k)["rc"]],
+                c_presence_changes=[k for k in keys if
+                    before(k).get("c_present") != after(k).get("c_present")],
                 timing_flags=[(k,before(k)["cpu_s"],after(k)["cpu_s"]) for k in timed],
-                memory_flags=[(k,before(k)["peak_rss_kib"],after(k)["peak_rss_kib"]) for k in memory])
+                memory_flags=[(k,before(k)["peak_rss_kib"],after(k)["peak_rss_kib"]) for k in memory],
+                near_timing_flags=[(k,before(k)["cpu_s"],after(k)["cpu_s"]) for k in near_time],
+                near_memory_flags=[(k,before(k)["peak_rss_kib"],after(k)["peak_rss_kib"]) for k in near_memory])
     return out
 
 f = f_compare()

@@ -1,0 +1,13 @@
+# 第22回固定候補の計測と復元
+
+基線と候補を個別の detached worktree に置き、GCC 14.2.0、CMake 3.31.10、Release frontend-only、Unix Makefiles、既定の要約入口でビルドした。ローカルコンパイラの SHA-256 は、このディレクトリの一つ上に記録した。
+
+- 事前固定16本のソース、期待、`run.py`、`trace.c` は [固定コミット](https://github.com/wakairo/NewLang_Evidence/tree/9c31bcafee3fcc2f929568bf05f8e302532aed1c/cycle22-f) にある。`run.py COMPILER OUTDIR TRACE_C` をそれぞれのバイナリに適用する。構成別の候補と、固定16本の既定構成の基線は `../fixed` にある。基線の3構成の観測と #2611 の旧版・基線のログは [事前の追加観測](https://github.com/wakairo/NewLang_Evidence/tree/2d47d17942d0ea7bcf2a160f90952cfb84faf821/cycle22-f/preparation) にある。
+- Fの公開20,389本は [引継ぎ](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-rtu8lt/handover/f) の `public-corpus.tar.xz`。Git blob `3434348d2209c16c2e79aea5c37eaa417f550f7d`、ファイルSHA-256 `909e0b4f5b681265a70183d801f0312ab449a5ee3e4c7594fe8bda2b8d86fef2` を照合した。事前の `public-replay.py` と固定基線TSVの全入力ハッシュを照合し、生成CのSHA-256も比較した。`paired-public-f.jsonl.gz` は別の負荷での壁時計差を切り分けるため、候補と基線を同じ時間帯に両入口で交互に再度走らせた実測。
+- Tの公開43,269本を [公開回帰手順](https://github.com/wakairo/NewLang_Evidence/tree/ea8f23322062613cf0fcdd9a7d8a2ec60e0ebad9/archive/cycle22-t/baseline-preflight) で再展開し、`t-inputs.json` のLISTハッシュ5つと計測器が検証する各入力のSHA-256を照合した。`tdata/measure.py` に添付の `measure-with-editing.py` を置き、候補で `public t-public-candidate.jsonl --jobs 2` を実行した。比較の基線は [公開全件観測](https://github.com/wakairo/NewLang_Evidence/tree/52139c1ca6819364c99c9493bc723638cb6585b3/archive/cycle22-t/baseline-public) の `public.jsonl.gz`（SHA-256 `6a57285c06b12cdc83dbdc2882c0dcea9a72433648fd912a256817652dca80fc`）。基線のローカル再ビルドと公開計測の実行ファイルはSHA-256が一致した。時間和は別負荷の走行の値も含む。
+- 公開R40は [原本・期待値・確保計数コード](https://github.com/wakairo/NewLang_Evidence/tree/8d3cd31cfe51a0fb1077cfa61ec255b54d70461d)。準備で保全したTのR40観測と候補の全40行のSHA-256を照合した。G07・V07・B19と [S30の公開原本](https://github.com/wakairo/NewLang_Evidence/blob/8465a196cd44264298e57418f4b9f7125ac7482b/good/S30.pank) は、通常出力を使う各3回の交互測定も行った。`focus-paired.jsonl` に生の時間と先頭診断、`timing-summary.json` に中央値と最大RSSを含む。
+- 公開測定はプロセスごとに4 GiB仮想アドレス空間、CPU 150秒、wall 180秒。CPUはuser＋system、最大RSSはLinux `wait4` のKiB。時間和は個別プロセスの総和。Tの通常の生成入口は `--emit-c17-to`、Cへの明示接続形は `--emit-c-library`。Fは標準出力への通常C17生成。
+
+比較を再集計する場合、隔離した一時ディレクトリを作成し、`compare.py` と `summarize-times.py` を直下に置く。このディレクトリの計測ファイルを元の名前（`.gz` を展開）で並べる。上記のFの基線TSVは `inputs/cycle22-f/preparation/public-baseline.tsv.gz`、Tの基線JSONLは `tdata/baseline-public.jsonl.gz` に圧縮のまま置く。両スクリプトを引数なしで実行すると、完全一致の公開入力キーに対して集計を作る。個別の再測定は同じ公開入力を展開してから `recheck-thresholds.py comparison.json OUTDIR` で行う。入力の再展開、基線と候補のビルド用パスは同梱スクリプトの先頭を参照。
+
+T再測定の抽出条件は、前回の公開比較器と同じ、候補CPU 0.3秒超かつ基線の1.15倍超。事前固定の時間判定は候補CPU 0.5秒以上かつ1.2倍超、RSS判定は `max(基線の1.2倍, 256 MiB)` を超えた場合。時間は3回交互測定の中央値、RSSは生の反復の最大値を見る。資源の比較で、Fの20,389本は全件の交互測定を使う。Tの集計時間は公開基線の歩留まり確認と候補走行の記録で、個別の資源判定に交互測定を使う。比較対象の各CLIの生成方式は同じ。

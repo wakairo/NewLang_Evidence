@@ -1,0 +1,68 @@
+fn f(s: span<read,u8>) -> usize {
+    loop (i = usize(0), c = usize(0)) {
+        if (i >= len(s)) { break c; } else { unit };
+        if (c > usize(1000000)) { break c; } else { unit };
+        if (read(element(s, i)) == u8(0)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(1)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(2)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(3)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(4)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(5)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(6)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(7)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(8)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(9)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(10)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(11)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(12)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(13)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(14)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(15)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(16)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(17)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(18)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(19)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(20)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(21)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(22)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(23)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(24)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(25)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(26)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(27)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(28)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(29)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(30)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(31)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(32)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(33)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(34)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(35)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(36)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(37)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(38)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(39)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(40)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(41)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(42)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(43)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(44)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(45)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(46)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(47)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(48)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(49)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(50)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(51)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(52)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(53)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(54)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        if (read(element(s, i)) == u8(55)) { continue(i + usize(1), c + usize(1)); } else { unit };
+        if (read(element(s, i)) == u8(56)) { continue(i + usize(1), c + usize(2)); } else { unit };
+        if (read(element(s, i)) == u8(57)) { continue(i + usize(1), c + usize(3)); } else { unit };
+        if (read(element(s, i)) == u8(58)) { continue(i + usize(1), c + usize(4)); } else { unit };
+        if (read(element(s, i)) == u8(59)) { continue(i + usize(1), c + usize(5)); } else { unit };
+        continue(i + usize(1), c);
+    }
+}
+fn main() -> unit { unit }
