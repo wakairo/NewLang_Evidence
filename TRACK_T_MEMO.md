@@ -346,3 +346,8 @@
 ## 第24回 #2631 採用後main
 
 - 実main `50a98a85`／tree `033c0c30` は `a7d6f11a` と `766d7e1f` を親とし、修正PRのHEADとのファイル差分は0件。自然push `52501953502`・`52501953528` は必須8/8、実16/16が初回成功し、11 workerの原ログはすべて実main・Full・prefix `[]`。11:07:30 UTC完了、作成から2,035秒、15,020 runner秒。GCCとASan a1のCLI台帳3,017件ずつ、S30と公開規範例の回帰も成功。証拠5点101,874 bytesは新規cloneで全ハッシュと集計を照合した。 [実mainのFull証拠](https://github.com/wakairo/NewLang_Evidence/tree/0aeb10e7e03671156e5711c5c3370e009806b168/archive/cycle24-t/post-2631-main)
+
+## 第24回 #2635 の統合PR CI
+
+- 固定HEAD `811c6535`／tree `fcfb10e7` は実main基点 `50a98a85` を第一親とする合成 `f39a3083` をcheckout。自然run `52508785111`・`52508785112` は必須8/8、実16/16が初回成功。11 workerの原ログは通常PR範囲、prefix `integration`・`p2557`・`p2584`・`p2596`・`unit`。11:31:24 UTC完了、957秒、4,273 runner秒。GCCとASan a1のCLI台帳は各3,027件成功。必須外の早期は2/2。 [固定CIと原ログ](https://github.com/wakairo/NewLang_Evidence/tree/56c945988a304c7ad1e7ae3097b51e7fe2624b08/archive/cycle24-t/pr-2635)
+- 初回 `5e6eeef3` のClangは3ファイルで固定clang-format 23.1.3の整形違反。整形修正版 `f2fbf935` でClangは成功し、GCC・ASan a1・UBSan u1は旧期待値 `P14-LOOP-CARRY` を持つ `carry_rebuilt_owner` の受理で各1登録が失敗した。元入力731 bytesを変えずに正常例台帳へ移した `811c6535` で3構成の同じ登録が成功。証拠5点320,109 bytesを新規cloneで復元し、全ハッシュと必須実測を照合した。 [旧2版の履歴](https://github.com/wakairo/NewLang_Evidence/blob/56c945988a304c7ad1e7ae3097b51e7fe2624b08/archive/cycle24-t/pr-2635/prior-heads.json) · [PR #2635](https://github.com/wakairo/NewLang_Compiler/pull/2635)
