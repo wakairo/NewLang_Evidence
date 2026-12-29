@@ -32,7 +32,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - #2638の先行通常CIと再開後Production Fullで、追加助言による旧期待値差 `p1968_guarded_narrowing_span.integration` と `p2524_checked_calls.integration` を確認。修正版 `ace7637467a38f48fc140425307bb3d35ca711cb`／tree `8021bcf0316e9b8bdb43508a29f555e24e5536a5` は両テストと運用文だけを変更。標準エラー出力の全体・行数を固定する箇所の検索を加え、固定GCC CLIで2件と近傍5件を再確認した。 `ci-full` 付き同期の必須runは validation `52545324043` と Production `52545324042`。旧Fullの全失敗集合はTが保全中。 [期待値修正の固定記録](https://github.com/wakairo/NewLang_Evidence/tree/2d7dabff9dc73ae35115db09574a395b9d7dd2ed/cycle25/c-first-advice/expectations)
 - 所有権の審査用固定 `5bca166c4cddc64d53c780bc1cdaad7722109ae0`／tree `a59fcd11878d13bbe503890a15dd67ce988b3f01` を公開し、独立Fの10分確認先に実RELEASE。比較元 `ace76374`、報告先 #2557。 `5b3cf743` からの差はこの2試験と運用文、Compiler実装・台帳・CLIはバイト同一。手元Fullおよび採用前のCIは別に確認する。 [FのRELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8189427055) · [審査範囲](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8189419364)
-- `sealed_carry` の別候補は `cca743ce` の実装・回帰を検証し、修正後の診断試験を含む統合基点に `b9575be3a15a33a664e8d3190246cafc4bed8dac`／tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` を用意。局所nativeでは独立正例10/10、体域の下限の観測は要約のみ7・本体参照3、負対照2拒否。実Domainの終了、payloadlessの責務、腕のReturnと生きたroot／loanの拒否を追加確認する段階。 [初回REDと局所検証](https://github.com/wakairo/NewLang_Evidence/tree/7ed9794/cycle25/c-domain-terminal)
+- `sealed_carry` の別候補は `cca743ce` の実装・回帰を検証し、修正後の診断試験を含む統合基点に `b9575be3a15a33a664e8d3190246cafc4bed8dac`／tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` を用意。局所nativeでは独立正例10/10、要約の観測は本体なし7・本体参照3、負対照2拒否。実Domainの終了、payloadlessの責務、腕のReturnと生きたroot／loanの拒否を追加確認する段階。 [初回REDと局所検証](https://github.com/wakairo/NewLang_Evidence/tree/7ed9794/cycle25/c-domain-terminal)
 
 ## 第24回の完了（2026-12-29 JST）
 
