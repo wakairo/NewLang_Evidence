@@ -31,7 +31,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ### 第22回で最初にmainへ採用した変更
 
 - `.len` 診断の [PR #2626](https://github.com/wakairo/NewLang_Compiler/pull/2626) を実 main `7fcdefc393f3ddc76bc125aaade49e68fec38e52` へ採用。PR必須8枠を含む16枠成功、実行11枠の対象SHAとPR範囲を確認。実 main のFullも必須8を含む16枠が成功し、実行11枠で実SHA・tree・Fullを照合。 [main Fullの照合記録](https://github.com/wakairo/NewLang_Evidence/tree/784754ee9aa08821f13037d07d345bf6481613c0/cycle22/c-main-2626-full)。 [Cの採用記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8172983777) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636699) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52440636689)
-- Tの基線43,269本は両入口を完走。既知の入口差506件を全件分類し、用途ごとに期待される拒否を確認。私有候補 `c222b1a9` では対象の局所ptrスロットと公開編集1,420本の合否・先頭診断に後退なし。別の公開試験で処理時間の増加が交互比較でも再現したため性能の原因を切り分ける。最終統合SHAでの独立F・採用は未実施。 [Tの基線](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602) · [Pの局所ptr対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8172341356)
+- Tの基線43,269本は両入口を完走。既知の入口差506件を全件分類し、用途ごとに期待される拒否を確認。私有候補 `c222b1a9` では対象の局所ptrスロットと公開編集1,420本の合否・先頭診断に後退なし。別の公開試験で処理時間の増加が交互比較でも再現したため性能の原因を切り分ける。この段階では最終統合SHAでのF審査前。 [Tの基線](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602) · [Pの局所ptr対照](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8172341356)
 - V07原本は通常上限で両入口拒否。診断用の上限だけを変更した別ビルドでは原本CHECK/C17・GCC/Clangネイティブと18確保/18解放を確認した。原因切り分け用途の記録。 [G07/V07/B19等の比較](https://github.com/wakairo/NewLang_Evidence/tree/64b54f83b6ed026c0a5f27f8670459a4c1084e71/cycle22/c-resource-comparisons)
 
 - S30は原本のままでは72行目の `fields + usize(1)` で拒否する。直前に64bit `usize` 上限を除く分岐を足した対照は、元の処理を保ってCHECK、C17、GCC/Clangと計装で実行成功。§18.1cは条文例をそのまま固定して `Holding` の型完成時に拒否することを確認した。Copy対照の旧値0/1・残る値2は両Cコンパイラで成功。両方とも原本合格には未達。 [S30](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173062214) · [§18.1c](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8173099619)
@@ -49,7 +49,12 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ### 第22回のマージ記録
 
 - Fは [固定HEADの独立報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8175012933) を完了。両入口で誤受理・失う受理・先頭診断の差0、CPUとRSSの判定線を超えた再測定は0件。V07原本の実行到達、S30原本の受理、#2611の注意と除外された要約の一般保証は未解決。
-- Cは [採用判定](https://github.com/wakairo/NewLang_Compiler/pull/2627#issuecomment-8175094900) 後に #2627 を `main` の `ec0fd296e54facaf55a935917cab30123d6b3306` へmerge。採用HEADとのファイル差分0で、対象treeは `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実 `main` のFullを確認中。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406546) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406543)
+- Cは [採用判定](https://github.com/wakairo/NewLang_Compiler/pull/2627#issuecomment-8175094900) 後に #2627 を `main` の `ec0fd296e54facaf55a935917cab30123d6b3306` へmerge。採用HEADとのファイル差分0で、対象treeは `74ed0e308031ed0bd89fd5878dd88596ce5eb7bf`。実 `main` のFullは必須8枠を含む16枠すべて成功。実行11枠のSHA・tree・Fullを照合した。 [照合記録](https://github.com/wakairo/NewLang_Evidence/blob/9642542a66bd23e51a07f523a918c3fcdb487f2c/cycle22/c-main-2627-full/README.md)。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406546) · [Production CHECK + C17/native](https://github.com/wakairo/NewLang_Compiler/actions/runs/52454406543)
+
+### 第22回の締め
+
+- 実 `main` は `ec0fd296e54facaf55a935917cab30123d6b3306`。採用は `.len` 診断の #2626 と局所 `ptr<T>` スロットの書込み貸出の #2627。独立Fの固定版審査と実 `main` のFullを通過し、第22回を終了。 [Cの締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175818002)
+- V07・S30原本、owner入り積の組み直し `continue`、§18.1c は #2596／#2557 に引き継ぐ。#2595 は標準上限の再試作がV07原本を通せずDraftを比較用に保留。特殊ループは #2611、独立4条件の再監査は #2568。 [#2595の扱い](https://github.com/wakairo/NewLang_Compiler/pull/2595#issuecomment-8175207766)
 
 ## 第21回後の移管時点（2026-12-29 JST）
 
