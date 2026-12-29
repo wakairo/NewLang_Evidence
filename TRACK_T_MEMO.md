@@ -2,6 +2,8 @@
 
 必須CIの費用と検出力、compilerの計算量、使うGCCの版についての記録。前半（#2442、#2449、GCC）はこのプロジェクトの担当、#2453 は外部のTワーカーの公開記録とCの審査から、Cがまとめた。**独立Rは、このメモを読まない。**
 
+第22回の作業位置は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
+
 ## まずここを読む：引き継ぎ（2026-12-29 JST、第21回の終わり）
 
 オーナーの指示（2026-12-29）で、開発主体が移る。前のプロジェクトでのTの作業は、ここで止めた。動かしている測定も、判定を待っている候補も無い。
@@ -308,4 +310,11 @@
 - 公開43,269本の両入口の計測は2026-12-29 02:22:31→02:57:13 UTCの **34分42秒**。CHECK 19,017受理、C生成18,511受理、真正負例134本は両入口とも拒否。前回公表CHECK合否と差0。2 workerでwall和は1,869.30秒／2,067.90秒、CPU和1,453.41秒／1,641.19秒、最大RSSは各1,220.4 MiB。 [行別実測](https://github.com/wakairo/NewLang_Evidence/tree/52139c1ca6819364c99c9493bc723638cb6585b3/archive/cycle22-t/baseline-public)
 - 集計差506行は基線既存で、実行入口のない実行C17経路373（呼出し解決290、入口確認83）、公開入口のないCライブラリ経路129、規則外の `main` 署名4。候補との比較は入力キーとSHAを合わせ、基線既存の差・新規の差・解消を記録する。先行比較では公開R40と編集途中1,420本を、全件と同じモードで測れる。 [両入口の台帳](https://github.com/wakairo/NewLang_Evidence/blob/52139c1ca6819364c99c9493bc723638cb6585b3/archive/cycle22-t/baseline-public/entry-ledger.json.gz)
 - 準備資料12点・169,900 bytesと全件資料8点・3,331,542 bytesは、それぞれ別の新規GitHubクローンで実ファイル全件照合済み。非公開モデル途中版はこの公開分母に含まれない。 [Tの公開報告](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602)
+
+## 第22回の先行候補を固定した回帰と追加対照
+
+- 基線 `fb131b48` と先行候補 `c222b1a9` を公開43,269本の同じ入力SHAで照合。両CLIの合否、終了コード、先頭診断、C出力有無の変化は0件。正しく拒否すべき134本は両CLIで全件拒否。CHECK受理19,017とC生成受理18,511の差506件は全件基線の台帳と一致。編集1,420本を先に実測し、残り41,849本は31分48.106秒で完走した。 [全件と版の固定](https://github.com/wakairo/NewLang_Evidence/tree/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight)
+- 公開R40は両CLIで基線と同じ合否と初診。受理19本のstrict C17/native実値・確保解放は全件一致。本来の拒否20本は両CLIが拒否し、V07は両CLIで `P3-RESOURCE-LIMIT` 行435。 [R40と編集途中](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/README.md)
+- 2 workersの全件測定のCPU総和はCHECK 1,453.411→1,692.048秒、C生成1,641.194→1,891.077秒。ピークRSSは各約1,250,000KiB。重い拒否 `r20-L1-403-12` の2版交互測定ではCPUが+46〜50%。Pの3版対照と、全件完走後にTが行った3版対照では正逆で増減が分かれた。Tの追加対照のCPU中央値は基線20.938秒、`c222b1a9` 20.554秒、試作 `d6df8a71` 22.536秒。全6回で先頭 `SPAN-ELEMENT-BOUNDS` 行404、major faultsとcgroup throttleは0。 [追加対照の個票と方法](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/HEAVY_CHECK.md)
+- 先行回帰の21点、3,199,363 bytesをGitHubからの新規クローンで照合し、解凍後の43,269行とR40の40行もSHA-256が一致した。Cは試作を保留した。統合候補の追加照合はCの固定HEAD指定を待つ。 [manifest](https://github.com/wakairo/NewLang_Evidence/blob/d92980f2217a834c9a9fdda696ec08b81beff04c/archive/cycle22-t/candidate-preflight/SHA256SUMS.tsv) · [#2625](https://github.com/wakairo/NewLang_Compiler/issues/2625#issuecomment-8172258602)
 
