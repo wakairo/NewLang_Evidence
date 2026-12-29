@@ -376,3 +376,8 @@
 ## 第25回 #2638 初回opened CI
 
 - 初回の診断候補 `f315261a`／tree `d3d91f23` の必須 `52541629973`・`52541629902` は、11 workerの実checkout `58df5cda`・通常PR範囲・prefix `integration`、`p2362`、`p2584`。必須は3成功・5失敗、実16件は9成功・7失敗。GCCの `p1968` と、GCC・UBSan u1・ASan a1の `p2524` が、終了3とstdout空を保ちながら新しい助言2行でstderr期待値に掛かった。証拠3点46,268 bytesを新規HTTPS取得し、全ハッシュと原ログを照合した。 [初回openedのRED](https://github.com/wakairo/NewLang_Evidence/tree/4604232abed9d7f340432c214366a22bfcee3766/archive/cycle25-t/pr-2638-opened)
+
+## 第25回 #2638 先行候補の再開Full
+
+- `ci-full` 付与後の同HEAD `f315261a` の自然run `52541718751`・`52541718761` は、11 workerが実checkout `58df5cda`・Full・prefix `[]`。観測時の合成ref `e261adf3` と実checkoutは同じ親・tree `d3d91f23`。必須8件が失敗、実16件は5成功・11失敗。GCC、GCC Release、Clang、UBSan u2、ASan a2、Production f2の6構成で同じ `p1968` と `p2524` のみが失敗し、5件は集約。15:04:20 UTC完了、2,062秒・16,433 runner秒。 [再開Fullの原証拠](https://github.com/wakairo/NewLang_Evidence/tree/2286e962e3bdf37791c50735a5b6dad3051ab89d/archive/cycle25-t/pr-2638)
+- 手元Fullで時間切れの `p1654` と `p1738` は、自然Fullで各6構成が実行成功し、GCC Releaseでは13.14秒と57.01秒。 `p2362` と `p2584` のspelling／more findingsも各6構成で実行成功。証拠5点86,534 bytesをGitHubから新規取得して全ハッシュと失敗集合を照合した。 [実行結果と原ログ](https://github.com/wakairo/NewLang_Evidence/blob/2286e962e3bdf37791c50735a5b6dad3051ab89d/archive/cycle25-t/pr-2638/ci-observation.json)
