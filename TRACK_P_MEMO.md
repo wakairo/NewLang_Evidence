@@ -1,6 +1,16 @@
 # Track P メモ
 
-## いまの状態（2026-12-29 JST、第21回の締めの後。開発主体の移動の引き継ぎ）
+## いまの状態（第22回、2026-12-29 JST）
+
+基点は Compiler main `fb131b48afbc9c6a2be9b7e0b4d6024c307fbc79`。Pank Minus 0.7 と採用済み errata を適用する。共有の旧 checkout は保全し、この回の P 作業は `/workspace/scratch/cycle22-p` と専用の補助作業ツリーにある。 [#2596 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171064695) [#2557 RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171065580)
+
+- **局所定数修復**。固定候補 `ae11dbd8bae921520636bba8f2c1050179b24b38`、tree `466dc534b4581a552cddde5d46780bd53fa0d5e0`、作業先 `/workspace/scratch/cycle22-p-constant`。全正常出口で値が一つに定まる整数を要約から実値のビットで渡す。小さい右辺 `||` 対照は基線の本体1回から候補の0回へ。符号、端値、bool、Copy積、同値返却、左で決まる場合を比較。基線で要約へ残れず失敗する unit と、通常プログラムと C ライブラリの実行対照を登録した。固定の GCC Debug＋LLVM23.1.3 は重点5/5とT991合成2/2。通常全1,473件は02:24:34 UTC開始、結果待ち。compiler branch と公開審査はCの裁定。
+- **原本**。G07の基線はCHECK・通常C17・native成功。本体1,116→525、保持値3,790→3,597。G07の履歴上限だけ16→64の対照はCHECK受理。V07原本は局所修復後も `P3-RESOURCE-LIMIT`。main の先頭1/3/4操作の対照のピークは1,880/2,990/3,765、原本は4,096。Cの独立測定でV07の失敗までのCPU時間と最大RSSの増加を把握し、試行別に切り分け中。B19は基線と候補で本来の `FIELD-STALE-BASE`。 [Pの計測](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8171706315)
+- **選択的な本体検査の試作**。要約前提が失敗した呼出しのsource・span・calleeを記録する。定義の試行を既存の境界で戻し、該当箇所だけ実体で再検査する。後続の数の不足を理由に無関係な呼出しを開く規則は追加しない。単純な要約結果再利用と #2595 の別世界の初期再接続は V07 原本の限界を解消していない。初回の結果はそれぞれ別に保存。
+- **#2557**。S30原本は `USIZE-ADDITION-PRECISION`。外の持ち主を反復ごとに借りて伸ばす小例のCHECK・C17と、正常・初回確保失敗・伸長失敗の既存の値と解放を、基線と局所単位で48対照照合。 [Pの適合記録](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8171705130)
+- **証拠**。公表済み原本の参照、測定表、計装ログ、通常実行対照を保存した。別HTTPSクローンで42点を照合済み。完走ログとV07の追加試験はこの記録に追記する。 [固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/e65bd861147f7c72123a20413baa89715a72f6a4/cycle22/track-p)
+
+## 前回の引き継ぎ（2026-12-29 JST、第21回の締めの後。開発主体の移動の引き継ぎ）
 
 **まずここだけ読めば始められます。** 続きは、担当する区分の節（#2567 重い関数、#2596 要約、#2557 適合）だけで足ります。その下は各回の記録で、新しい順です。独立Rはこのメモを読みません。
 
