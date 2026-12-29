@@ -45,7 +45,7 @@ struct Bin { data: HeapArray<usize>, mark: usize }
         match try_heap_array<usize>(usize(1)) {
             None => { unit },
             Some(fresh) => { let old = replace(t@data, fresh); unit },
-        }
+        };
 
 unit };
                 let Bin { data, mark } = b;
