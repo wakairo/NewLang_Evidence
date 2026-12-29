@@ -1,0 +1,38 @@
+struct Reserve { primary: HeapArray<u8>, reserve: HeapArray<u8> }
+
+fn switch_primary(values: ref<write,Reserve>, new_primary: HeapArray<u8>) -> unit {
+    let former = replace(values@primary, new_primary);
+    release_heap(former)
+}
+
+fn refresh_primary(values: ref<write,Reserve>, new_primary: HeapArray<u8>) -> unit {
+    switch_primary(values, new_primary)
+}
+
+fn main() -> unit {
+    match try_heap_array<u8>(usize(1)) {
+        None => { unit },
+        Some(primary) => {
+            match try_heap_array<u8>(usize(3)) {
+                None => { release_heap(primary) },
+                Some(backup) => {
+                    let state = Reserve { primary: primary, reserve: backup };
+                    match try_heap_array<u8>(usize(2)) {
+                        None => { unit },
+                        Some(replacement) => {
+                            loan_write(state) { |w| refresh_primary(w, replacement) }
+                        },
+                    };
+                    let last = loan_read(state) { |r|
+                        let backup_contents = array_span(r@reserve);
+                        read(element(backup_contents, usize(2)))
+                    };
+                    assert(last == u8(0));
+                    let Reserve { primary: ending_primary, reserve: ending_backup } = state;
+                    release_heap(ending_primary);
+                    release_heap(ending_backup)
+                },
+            }
+        },
+    }
+}
