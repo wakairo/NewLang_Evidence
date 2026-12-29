@@ -2,6 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第25回の引き継ぎ（2026-12-29 JST）
+
+- **Terra Pankの伸び率超過2本を再計測。** オーナー提供の元カードと最終ソースを照合し、固定Compiler `8df83439` で `check` と `assume` を比較。元の小・大入力5条件すべてで戻り値・使用長・出力が期待値に一致した。生成Cの `assert` 失敗箇所は30→0、7→0。単一CPUの直列再計測では中央値から得た比が `check` 59.3–96.5倍、`assume` 64.4–99.1倍で、どちらも全5条件で40倍超。個別計時にはばらつきがあり、`assert` 単体の費用と伸びを支配する処理は未特定。追加APIは0回。 [固定集計](https://github.com/wakairo/NewLang_Evidence/blob/45fbcb8df82095fc4f2a9ee805a26d3abb2ce361/v2568/audit25/assurance/TERRA.md)
+- **書込み効果から添字の保証を再判定。** 公開自作例で、実Compilerの直接・中継効果と、呼出し前後の同一フィールド、部分範囲、実際のアクセスの依存を結んだ。旧証拠失効、再証明成功、追加条件、具体的反例の4結果を自動識別。効果記録の欠落は不明。CHECK・C生成と受理3版の各4 native例を照合し、反例は安全な境界観測とCompilerの拒否で確認。固定の構文範囲を対象とする。 [保証差分](https://github.com/wakairo/NewLang_Evidence/blob/45fbcb8df82095fc4f2a9ee805a26d3abb2ce361/v2568/audit25/assurance/RESULT.md)
+- **同じ保証の8組比較に維持と再監査を追加。** 容量取得入口を同じ仕様で加える変更、保証ごとの再確認、別AIの再監査と5費用区分を定義。初期12組と除外4組の集計を保持し、成功した8組の選択条件を明記した。同水準の8組と独立再監査の実施はこれから。 [比較計画](https://github.com/wakairo/NewLang_Evidence/blob/45fbcb8df82095fc4f2a9ee805a26d3abb2ce361/v2568/audit25/assurance/MAINTENANCE.md)
+- 固定 `45fbcb8` の6ファイル22,101 bytesを別クローンから復元し全SHA-256を照合。公開対照の再実行は保存JSONとバイト一致。元カード、ソース、生成C、生ログはプロジェクト内で扱う。
+
 ## 第24回の引き継ぎ（2026-12-29 JST）
 
 - **TerraのPank未合格4本を分類。** 結果相違の2本は、成功または容量不足を返す入力を不正と判定した記録があり、可視または自作の試験が未達のまま60回。残る2本は、実際の時間切れではなく、入力10倍に対し計時した大入力の時間が40倍を超える基準超過と訂正。上限に届いたのは成長2本のうち1本。要求の誤解、証明用変更、実行時処理の寄与は未確定。 [第24回V報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8182061053) · [4本の分類](https://github.com/wakairo/NewLang_Evidence/blob/c5be4e6df68f227736bd56163611e15222a617f8/v2568/audit24/terra/PANK.md)
