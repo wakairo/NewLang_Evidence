@@ -13,3 +13,7 @@ C RELEASE #2270 comment 8209786266。固定main c7881021ab61c7154c15f9a3f8b850da
 ## 同じ数値IDを持つ別辺
 
 両方の腕で同じ実grantを同じforwardへ渡す対照を追加した。二つの真正なIF腕は別のworldに属し、結果の数値IDが一致しても、所属armを入れ替えた読取り照会は拒否されると予測する。
+
+## 各到達辺の実callを直接観測する対照
+
+合流後のforwardだけを読む場合、true版とfalse版の保存済み履歴で同じ代表packageが見えた。各辺のactual／formal／resultを直接測るため、左右の真正なIF腕それぞれに元のgrantを引数とするforwardを一つずつ置く。両版で同じ二つの腕を別のworldとして読み、実行時には真偽に従って解放順が変わると予測する。
