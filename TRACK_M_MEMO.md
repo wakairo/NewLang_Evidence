@@ -12,6 +12,8 @@
 - **位置入替え。** §§27.5–6 で同じ実責務を運ぶ source は合法。§34.9 は精度不足で必要な循環相関を失った場合の拒否を許す。実 ptr/A/D の二つの位置を固定し Copy の旗で役割を選ぶ形をCHECK／C17・通常と各確保失敗6 nativeで立証。外置きHeapArray＋予備の形式は成功時のみ旗を変え、通常と各確保失敗12 native。旧c2は第3〜5の予備失敗を実測しておらず、交換が失敗しても奇数回交換を仮定する。 [固定対照](https://github.com/wakairo/NewLang_Evidence/tree/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls)
 - **§5.3 の対照。** 同じ合法な `-m8(1)` の結果を m8 formal に渡す正例で255、u8 formal に渡す差分で意味エラー `P3-TYPE-MISMATCH`。旧u8単項minusの `P5-EXPECTED-EXPRESSION` と旧正例も保存。 [新旧4入力](https://github.com/wakairo/NewLang_Evidence/tree/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls/modular) · [実行結果](https://github.com/wakairo/NewLang_Evidence/blob/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls/observed/modular-native.json)
 
+- **旧 #2201 の12件。** 原本はすべて NOT_RUN。旧 LiveTail／専用 producer・known-None adopter の exact は分母外。現在の ordinary carrier は実 backing・Domain の正負と終了後の再貸出を固定試験で照合。 `wrong_raw_range/partial_issue` は正規 grant の一括発行と範囲保存の構造根拠に対応する。actual と証拠の root 対応、競合 loan の実移転境界、同じ到達 edge の相関の独立観測は通常 CHECK の拒否からは得られず、後二者は #2270 に残る。 [12行の静的対応](https://github.com/wakairo/NewLang_Evidence/blob/bc5bca80b37958a27685508bfea0459e34a65426/cycle26_m/judgment/2201-crosswalk.md)
+
 ## 第25回の引き継ぎ
 
 C の開始 `50d290adcf5f10e3f7ff2edcc987322e85f63063` と助言原本の `27111f448b86ae82852fa2e31ecaaccdcde38d2b` は正本 blob `f0aef1cd96619c6018316813dfb664e0e3ec7f3d` を共有する。Compass、Development Process、Pank Minus 0.7＋E1〜E7、公開追加、設計台帳を照合。規範・Compiler 実装と Issue 投稿は C/P の担当。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
