@@ -1,0 +1,9 @@
+# 第26回の固定基線対照
+
+Compiler `569d7452c85284e4d437b567eda9417f9938abb8`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e`。GCC 14.2 Release frontend、`newlangc` SHA-256 `71e9b438410046dd2a530d12afa66e341273716e5fd7181b48eab42d95ec7c6a`。 [正本](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/docs/reference/NewLang_v0_spec.md) · [公開再現元](https://github.com/wakairo/NewLang_Evidence/tree/670e20b610de4e2890e234fa75a28b5d4037e07c/advisor-probes/compiler-569d7452)
+
+- **位置入替えの代替。** 実 ptr・Allocation・Domain 二つを固定して読書きの役割を選ぶ `cases/ptr_roles.pank` は通常 CHECK／C17 と GCC strict O0/O2 の6実行に成功。成功時の値は8、確保／解放は通常2/2・第1失敗0/0・第2失敗1/1。 `cases/heap_spare_guarded.pank` は予備配列の確保と交換が成功した回だけ旗を更新し、通常と第1〜5確保失敗を各最適化で12実行。第3〜5の予備失敗では実確保・解放4/4で、成功した交換回数の偶奇に合う長さを照合した。 [事前の適合判定](cases/EXPECTATIONS.md) · [実行の個票](observed/native.json)
+- **§5.3 の結果型。** `m8_negation_result.pank` は `-m8(1)` を同じ m8 formal へ渡し、255を通常 CHECK、C17、strict GCC O2 の実行で照合。 `m8_negation_wrong_formal.pank` は同じ合法な単項演算の結果を u8 formal に渡す行で `P3-TYPE-MISMATCH`。旧Cの正例も実行まで0、旧u8単項の負例は `P5-EXPECTED-EXPRESSION`。 [§5.3](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/docs/reference/NewLang_v0_spec.md#L1258-L1271) · [入口の個票](observed/checks.json) · [旧・新の実行](observed/modular-native.json)
+- **§18.1c の旧正例の保持。** C の `clause-18-1c-good.nl` は、実旧値が `No` と確定した match の `Held` 腕の全体分解で `P5-AGGREGATE-VALUE-UNSUPPORTED`。 `e2` の `P3-DEAD-DOMAIN` と同じく、型検査された非実行腕へ実際には存在しない payload の状態を仮定するかを照合する。 [固定旧正例](originals/c-cycle26/clause-18-1c-good.nl) · [e2](originals/advisor/controls/e2.nl)
+
+復元はこのフォルダーを scratch に置き、`sha256sum -c SHA256SUMS`、`python3 replay_native.py gcc-14`。生成Cを同梱している。通常入口から再実行する場合は `python3 observe.py /absolute/path/to/newlangc`。通常入口のログには、個票の `originals/archives` に展開した公開6入力も含む。6入力の固定元と配置は分類資料に対応を残す。再実行用の `observed/` は scratch 側に生成する。

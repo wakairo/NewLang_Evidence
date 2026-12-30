@@ -1,0 +1,68 @@
+struct Cell { reading: u8 }
+
+fn next_value(source: ref<read,Cell>, target: ref<write,Cell>) -> unit {
+    let current = read(source);
+    let value = current@reading;
+    if (value < u8(255)) {
+        store(target, Cell { reading: value + u8(1) })
+    } else {
+        store(target, current)
+    }
+}
+
+fn main() -> unit {
+    match try_allocate_one<Cell>() {
+        None => { unit },
+        Some(left_grant) => {
+            match try_allocate_one<Cell>() {
+                None => {
+                    let OneBacking { allocation, raw } = left_grant;
+                    deallocate(allocation, raw)
+                },
+                Some(right_grant) => {
+                    let OneBacking { allocation: left_mem, raw: left_raw } = left_grant;
+                    let OneBacking { allocation: right_mem, raw: right_raw } = right_grant;
+                    let left_slot = into_slot<Cell>(left_raw);
+                    let right_slot = into_slot<Cell>(right_raw);
+                    let left_domain = lifetime_domain();
+                    let right_domain = lifetime_domain();
+                    let left = loan_read(left_domain) { |stable|
+                        initialize(left_slot, Cell { reading: u8(5) }, stable)
+                    };
+                    let right = loan_read(right_domain) { |stable|
+                        initialize(right_slot, Cell { reading: u8(0) }, stable)
+                    };
+                    let left_is_current = loop (use_left = true, count = u8(0)) {
+                        if (count < u8(3)) {
+                            loan_read(left_domain) { |ls|
+                                loan_read(right_domain) { |rs|
+                                    if (use_left) {
+                                        next_value(ref_from_ptr(read, left, ls), ref_from_ptr(write, right, rs))
+                                    } else {
+                                        next_value(ref_from_ptr(read, right, rs), ref_from_ptr(write, left, ls))
+                                    }
+                                }
+                            };
+                            continue(!use_left, count + u8(1));
+                        } else {
+                            break use_left;
+                        };
+                    };
+                    let final_cell = if (left_is_current) {
+                        loan_read(left_domain) { |stable| read(ref_from_ptr(read, left, stable)) }
+                    } else {
+                        loan_read(right_domain) { |stable| read(ref_from_ptr(read, right, stable)) }
+                    };
+                    let left_empty = loan_exclusive_read(left_domain) { |end| destroy(left, end) };
+                    let right_empty = loan_exclusive_read(right_domain) { |end| destroy(right, end) };
+                    finalize_domain(left_domain);
+                    finalize_domain(right_domain);
+                    deallocate(left_mem, erase_slot<Cell>(left_empty));
+                    deallocate(right_mem, erase_slot<Cell>(right_empty));
+                    let observed = final_cell@reading;
+                    assert(observed == u8(8))
+                },
+            }
+        },
+    }
+}
