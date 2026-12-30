@@ -4,6 +4,7 @@ from pathlib import Path
 from random import Random
 import sys
 
+sys.dont_write_bytecode = True
 HERE = Path(__file__).resolve().parent
 BASE_PATH = HERE.parents[1] / "audit29/owner-audit-4x"
 spec = spec_from_file_location("two_bank_fixed_oracle", BASE_PATH/"rig/oracle.py")
