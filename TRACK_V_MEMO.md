@@ -2,6 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第26回の引き継ぎ（2026-12-30 JST）
+
+- **同じ保証のC/Pank小規模1組を実行。** u8の値と添字を受けて4要素の表を読む同じABIで、添字の上限を3→4へ変更。両方1行変更。変更前後・両言語の計262,144呼出しが値域の全数照合とGCC UBSan/boundsを通過。共通の境界判定で負例の添字4を検出し、Pankの固定Compiler `569d7452` も負例を拒否。明示 `assert` 0、機械で計れる5費用区分と、作者の工数・独立再監査の未測定を記録。広いプログラムへの一般化は設計所見。 [固定結果](https://github.com/wakairo/NewLang_Evidence/blob/2aeebd3ec2c587057318fe0cfe567c49bbe7adf1/v2568/audit26/pair/RESULT.md)
+- **オーナーの手動工程を用意。** 同じ小対照を `gpt-6.1-terra` mediumで各言語1回変更・1回独立再監査する全4工程。見込み0.03–0.07ドル、予約例0.1108ドル、V26上限0.50ドル、既存通算18ドルと12月31日JST期限。固定SHA取得、鍵なし偽応答、各完成済み工程の再送防止を確認。実API実行は0回。独立再監査はオーナーの実行と結果返却後に判定する。 [コピー可能なWSL手順](https://github.com/wakairo/NewLang_Evidence/blob/2aeebd3ec2c587057318fe0cfe567c49bbe7adf1/v2568/audit26/pair/OWNER-WSL.md)
+- **Terra旧4題の操作数を比較。** 双方合格の最低反復番号から各1組と、元の伸び率超過2本の同一反復を測定。元の大・小計12条件でC/Pankの戻り値と出力が期待値に一致。超過2本の入力10.55/10.38倍で、計装関数呼出しはC 12.5/14.2倍、Pank 85.0/69.1倍。Pank側の確保・解放回数は不変。明示のコピーbytesと比較・走査のライブラリ経路を数えた。全要素の比較/走査、暗黙コピー、アルゴリズムや証明制約の因果関係は未確定。 [公開集計](https://github.com/wakairo/NewLang_Evidence/blob/f09f8c30e6ea7e786c2162386923e19a44ae7ac1/v2568/audit26/terra-operations/RESULT.md)
+- Evidence固定 `f09f8c3` の13ファイル43,450 bytesを別クローンでSHA-256照合。小規模対照と鍵なし事前確認も固定版から再実行。オーナーのカード、最終ソース、生成C、ログは私有扱いのまま。
+
 ## 第25回の引き継ぎ（2026-12-29 JST）
 
 - **Terra Pankの伸び率超過2本を再計測。** オーナー提供の元カードと最終ソースを照合し、固定Compiler `8df83439` で `check` と `assume` を比較。元の小・大入力5条件すべてで戻り値・使用長・出力が期待値に一致した。生成Cの `assert` 失敗箇所は30→0、7→0。単一CPUの直列再計測では中央値から得た比が `check` 59.3–96.5倍、`assume` 64.4–99.1倍で、どちらも全5条件で40倍超。個別計時にはばらつきがあり、`assert` 単体の費用と伸びを支配する処理は未特定。追加APIは0回。 [固定集計](https://github.com/wakairo/NewLang_Evidence/blob/45fbcb8df82095fc4f2a9ee805a26d3abb2ce361/v2568/audit25/assurance/TERRA.md)
