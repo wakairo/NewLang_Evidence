@@ -18,7 +18,7 @@ fn main() -> unit {
             let life = lifetime_domain();
             let p = loan_read(life) { |g| initialize(slot, Token { mark: u8(73) }, g) };
             let donor = Carrier { link: p, bank: allocation, life: life };
-let observed = loan_read(donor) { |r| let q = read(r@link); unit };
+let observed = loan_read(donor) { |r| unit };
  let receiver = donor; let value = end(receiver); assert(value == u8(73));
         },
     }

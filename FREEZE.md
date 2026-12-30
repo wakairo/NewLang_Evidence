@@ -5,3 +5,7 @@ C RELEASE #2270 comment 8209786266。固定main c7881021ab61c7154c15f9a3f8b850da
 移転元の同じcarrierへのread loan内でwhole moveする二本と、loanが閉じてから移す二本を比較する。元typed rootの値73と元Allocation／Domainを保持して一度解放する。別のCopy rootのloan内で移す対照も含める。
 
 二つの正規pre-slot grantを真偽の辺で選び、他方を解放して透明なforwardへ渡す。正常tailとReturnの両方を測る。成功値87、実確保解放の番号、各確保失敗を照合する。読取りobserverは、通常CHECKが作った不変artifactの所属world・辺・実call・actual／formal／resultを既存関係APIで照合する。人工artifactは作らない。旧#2201 exact 12はNOT_RUN。
+
+## 貸出し入力の追加固定
+
+初回の4本は `read(r@link)` の段階で `HEAP-LINK-READ-PROFILE` に停止した。診断と原本は初回コミット・ログに保存する。loanの字句scope自体を対象にするため、この不要なptr fieldの読取りを除いた4本を再固定する。loanを開いている間の元carrierの移転と、そのscopeを閉じた直後の移転の予測は維持する。
