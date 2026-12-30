@@ -11,7 +11,7 @@
 ## 個別差分
 
 - **09、76557d36**。公開09と独立の外側read loan付き入力は親で `P13-JOIN-PRECISION`、候補で両入口0。外側の値229を子の呼出し前後で照合した。確保のない分岐、途中の実OOM、元の確保成功と一度の解放を識別し、外側の解放が最後に残ることを7 fault設定で確認。別非所有tagは両版 `P13-JOIN-PRECISION`、owner破棄は候補 `P5-SCOPE-OBLIGATION`。外側所有者・貸出の正例と命名出力保存を確認した。freshなownerを運ぶ公開09のtagは、条件付きsum自身の非所有tagと照合され、枝をまたいで別のpayload事実を採らないことをコードで確認。
-- **14、c5548368**。公開14と独立のruntime bool・実引数 `(bool, Cabinet, u8)`・空actualの入力は親で拒否、候補で両入口0。候補で真は元のA2を返して次のA3の終了後にF2、偽はA2を関数内で終了してからA3。bool試行とactualのOOMを個別・同時に入れ、8設定すべてがassertと一致。引数順の違い、返り値の二重終了、元の責務の破棄は拒否・出力保全。定義の元の責務と、実callで知っている有無ごとの元の権限を別に判定する。初回試料はassertの式の制約に先に当たり、呼出しをletに移した追加試料を使用した。
+- **14、c5548368**。公開14と独立のruntime bool・実引数 `(bool, Cabinet, u8)`・空actualの入力は親で拒否、候補で両入口0。候補で真は元のA2を返して次のA3の終了後にF2、偽はA2を関数内で終了してからA3。bool試行とactualのOOMを個別・同時に入れ、8設定すべてがassertと一致。引数順の違い、返り値の二重終了、元の責務の破棄はそれぞれ P3-TYPE-MISMATCH、P3-USE-AFTER-CONSUME、P6-AVAILABILITY-JOIN で拒否し、出力を保全した。定義の元の責務と、実callで知っている有無ごとの元の権限を別に判定する。初回試料はassertの式の制約に先に当たり、呼出しをletに移した正負の追加試料で当該判定を通るようにした。
 - **ループ、557e8443**。実boolにより `continue → ループ内Return` と `continue → break → 通常結果` を分け、どちらでも元のactualを同じIDの解放で一度終え、空actualとOOMも確認。通常の早期Returnを共存させた対照、08/16、既存ループbank（周回、break、return、外側loan）、holdingも両親比較で維持。ループ出口で元の責務を捨てると `P5-SCOPE-OBLIGATION`、終了済みの値を返すと `P3-USE-AFTER-CONSUME`、別のownerへの差替えは `P14-LOOP-PRECISION`。ソース上では `custody_outcome_exits` が通常Returnと `loop_returns` の到達辺を同じ元の責務に対して検査し、 `join_custody_returns` はループReturnを含むと早期確保の専用合流を使わない。ループReturnで片側が元ownerを返し他方が終端して空を返す追加形は、両版が `P13-JOIN-PRECISION`。新しい個別判定が最初の拒否になる負例は得られていない。初回の早期確保混在形も両版 `P14-LOOP-PRECISION`。
 
 ## 固定統合候補
