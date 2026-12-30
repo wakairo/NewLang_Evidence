@@ -1,0 +1,91 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 2e5e3200..4f114378 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1317,6 +1317,50 @@ static bool set_match_sum(Check *, NLPlaceId, NLValueId, NLSourceSpan);
+ static NLPlaceId ordinary_sum_loan_root(const Check *, NLReferenceFacts,
+                                         NLAccessSyntax);
+ 
++
++static void donor_observe(const char *phase, const NLSemanticContext *c,
++                          NLSymbolId symbol, NLSourceSpan span)
++{
++    const NLSemanticBindingView b = c->bindings[symbol - 1].view;
++    const NLSemanticPlaceView p = c->places[b.place - 1];
++    const NLSemanticValueView v = c->values[b.value - 1];
++    if (v.field_count != 3)
++        return;
++    const NLSemanticValueView pointer = c->values[v.fields[0] - 1];
++    const NLSemanticValueView alloc = c->values[v.fields[1] - 1];
++    const NLSemanticValueView domain = c->values[v.fields[2] - 1];
++    if (!alloc.allocation_region || !domain.domain || !pointer.reference.place)
++        return;
++    const NLSemanticPlaceView root = c->places[pointer.reference.place - 1];
++    fprintf(stderr, "DONOR %s %zu:%zu available=%d place=%zu place_live=%d "
++            "place_incarnation=%zu current=%zu fact=%zu package=%zu "
++            "carrier=%d owner_place=%zu members=%zu,%zu,%zu root=%zu "
++            "root_live=%d incarnation=%zu alloc=%zu domain=%zu domain_live=%d loans=",
++            phase, span.start_byte, span.end_byte, b.availability,
++            (size_t)b.place, p.live, (size_t)p.incarnation,
++            (size_t)p.current_value, (size_t)p.current_fact, (size_t)b.value,
++            v.carrier, (size_t)v.owner_place, (size_t)v.fields[0],
++            (size_t)v.fields[1], (size_t)v.fields[2], (size_t)pointer.reference.place,
++            root.live, (size_t)pointer.reference.incarnation,
++            (size_t)alloc.allocation_region, (size_t)domain.domain,
++            c->domains[domain.domain - 1].live);
++    for (size_t i = 0; i < c->value_count; ++i) {
++        const NLSemanticValueView candidate = c->values[i];
++        if (candidate.carrier == NL_CARRIER_ENDED ||
++            (c->types[candidate.type - 1].view.kind != NL_TYPE_REF &&
++             c->types[candidate.type - 1].view.kind != NL_TYPE_SPAN))
++            continue;
++        for (size_t j = 0; j < nl_sem_ref_count(candidate); ++j) {
++            const NLReferenceFacts f = nl_sem_ref_fact(candidate, j);
++            if (f.place && f.scope && scope_active(c, f.scope) &&
++                nl_fixed_overlap(c, f.place, b.place))
++                fprintf(stderr, "%zu:%zu:%zu:%zu,", i + 1, (size_t)f.place,
++                        (size_t)f.incarnation, (size_t)f.scope);
++        }
++    }
++    fputc('\n', stderr);
++}
++
+ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                                    NLSourceSpan span, NLSourceSpan name)
+ {
+@@ -1360,7 +1404,9 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                  "surviving value depends on the ending root");
+             return 0;
+         }
++        donor_observe("before", c, symbol, span);
+         if (conflicts(check, binding.place, PLACE_END, 0, span)) {
++            donor_observe("rejected", c, symbol, span);
+             return 0;
+         }
+         nl_sum_detach(c, binding.place);
+@@ -1372,6 +1418,7 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+         c->places[binding.place - 1].governing_domain = 0;
+         c->values[value - 1].carrier = NL_CARRIER_LOOSE;
+         c->values[value - 1].owner_place = 0;
++        donor_observe("consumed", c, symbol, span);
+     }
+     const NLSemanticValueView original = c->values[binding.value - 1];
+     const bool array_point_copy =
+@@ -11513,6 +11560,17 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+                                            call_id),
+               call_span))
+         goto failure;
++
++    fprintf(stderr, "CALL-RESULT at=%zu node=%zu entry=%d symbolic=%d:%d "
++            "world=%d control=%d predicate=%d reads=%d other=%d world-seal=%d\n",
++            call_span.start_byte, (size_t)call_id, entry_body,
++            body.symbolic_domains != 0, body.symbolic_owner_values != 0,
++            result_world, ordinary_control, predicate_result, scalar_h_read,
++            widening_result || scalar_unit_result || current_result ||
++                quantity_result || nominal_result || five_tail_writer ||
++                array_update_result || grant_result,
++            result_world || ordinary_control || (quantity_result && entry_body) ||
++                array_update_result || nominal_result || grant_result);
+     nl_h_custody_commit(caller->artifact, body.artifact, NL_CUSTODY_BODY,
+                         count);
+     nl_h_origin_take_body(caller->artifact, body.artifact, call_id, count);

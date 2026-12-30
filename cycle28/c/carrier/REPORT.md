@@ -7,3 +7,5 @@
 - 選択された実worldの結果は `nl_h_custody_seal_result` が呼出し・子を記録し、成功後に `nl_h_custody_commit`、`nl_h_origin_take_body` へ進む。通常relayは既存Fの観測でcanonical BODYまで、world receiptは0。早期退出は `nl_h_custody_merge_arm_exits`／`nl_h_custody_arm_exit_projection` が腕の来歴と退出集合を照合。全公開経路の到達と省略検出は未完了。
 
 固定SHAから二つのcheckoutを作り、片方で `python3 observe.py CHECKOUT` を実行する。両方を `CC=gcc-14 cmake -S CHECKOUT -B BUILD -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON -DBUILD_TESTING=OFF` と `cmake --build BUILD --target newlangc` で構成・ビルドする。最後に `python3 verify-loans.py BASE_BUILD/newlangc OBSERVER_BUILD/newlangc` を実行する。独立Fが確認できた範囲を #2270 に記録する。
+
+別の読取り観測では、7本×2入口のBODY commit直前を追った。各入口で延べ128件のcommit直前に到達し、そのうち15件で、非symbolicのworld付きsealを要求する分岐を通った。7本とも無計装とCHECK・生成結果が一致した。ここで数えたものは経路への到達であり、各検査が欠けた版を観測器が拒むことや、合流後に参照した根拠の完全性は未確認。読取りを追加する順は `observe.py`、`observe-results.py`。再ビルド後 `compare-results.py BASE_CLI OBSERVER_CLI` で確認する。
