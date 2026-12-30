@@ -406,3 +406,8 @@
 
 - `841b10e5`／tree `2f29711e` は独立審査版 `b9575be3` と実main `10eea550` を親に持ち、独立審査版とのファイル差分は0件。初回 `52640984652`・`52640984630` は必須8/8・実16/16成功。11実行枠は実checkout `e053fd0b`、通常PR範囲、prefix `[p2557]`。API合成 `d5929739` と実checkoutは親順・treeが一致。00:10:20 UTC完了、907秒・3,920 runner秒。 [初回の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/6c155c53464fb341107c39c2080664b94bedf7a2/archive/cycle25-t/pr-2640-opened)
 - 保持と所有者ループはGCC・UBSan u1・ASan a1で実行成功。所有者結果はGCC・UBSan u2・ASan a2で実行成功。証拠4点49,290 bytesを新規HTTPSから復元し、全ハッシュと集計を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/6c155c53464fb341107c39c2080664b94bedf7a2/archive/cycle25-t/pr-2640-opened/job-log-excerpts.json)
+
+## 第25回 #2639 所有権統合の採用後main
+
+- 実main `10eea550`／tree `a59fcd11` は `a7908816` と `8ce1245d` を親に持ち、採用HEADとのファイル差分は0件。自然push `52640788259`・`52640787937` は必須8/8・実16/16が初回成功。11実行枠は実main・Full・prefix `[]`。00:23:50 UTC完了、1,796秒・14,312 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main)
+- 保持・所有者ループ・所有者結果、診断回帰 `p1968`・`p2524` は各6構成で実行成功。GCCとASan a1のCLI台帳は各3,041件。証拠5点63,121 bytesを新規HTTPS取得し、採用直前に保存済み再開Fullと一致した最新check ID 8件も再照合した。 [採用直前の照合](https://github.com/wakairo/NewLang_Evidence/blob/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main/pr-2639-latest-gate.json) · [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main/job-log-excerpts.json)
