@@ -2,6 +2,14 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第28回の引き継ぎ
+
+保護main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d` の正本 blob `272bd6917caa484ad6313731e410f0375fecb49f` を優先。凍結タグ `06551992` の blob は `47620ea0`。現mainで採用された §18.1e のIF例外、§3.2c／§26.26a、§34.8の限定循環とE8を照合した。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [規範差と裁定](cycle28_m/README.md)
+
+- **公開18本は別集計。** ptr 8本版内・4/8、HeapArray 11本版内・11/11、両側版内8組。h09の既存未変更whole値を選ぶlexical IFは版内。h04/10/15の異起源汎用MATCHはptrから外す。Heap h08は版外受理、h11は非修飾の値constructor。h13の再帰境界はCopyのみで所有者を各activationで閉じる。 [18行の根拠](cycle28_m/PUBLIC-SCOPE.tsv) · [§18.1e](https://github.com/wakairo/NewLang_Compiler/blob/0a4864c91a5b9d7176f55df9ffaa9de554be9e1d/docs/reference/NewLang_v0_spec.md#L4594-L4606)
+- **独立Rへの範囲。** 単一loopでの確保失敗break/Return、同じ実payloadを別具体直和へ全体移転、二つのby-value owner直和の個別処理は版内。選択tag・実元・値・各出口の一度の終了を観測する。Rへの引渡しは観測条件と正本、Pへの戻しは合否・診断。公開材料・後から渡した入力は独立試験の分母外。 [入力本文を含まない契約](cycle28_m/R-CONDITIONS.md)
+- **要約A/B。** 通常の同一単位でA2、B2、B4は下限内、合法な確保失敗で範囲外になるB3は拒否。将来の要約にはactualと結果tag/flag、同じownerの来歴・長さ・責務、途中効果と各退出のpost-stateが要る。Bは失敗／伸長不要の同一元、成功のfreshと旧元終了を分ける。物理的な本体遮断と別プロセスの保存・読込みは別の試験。 [要約の裁定](cycle28_m/SUMMARY-FLOOR.md) · [§28.8–9](https://github.com/wakairo/NewLang_Compiler/blob/0a4864c91a5b9d7176f55df9ffaa9de554be9e1d/docs/reference/NewLang_v0_spec.md#L8401-L8426) · [§34.8/E8](https://github.com/wakairo/NewLang_Compiler/blob/0a4864c91a5b9d7176f55df9ffaa9de554be9e1d/docs/reference/NewLang_v0_spec.md#L8956-L8962)
+
 ## 第27回の引き継ぎ
 
 基線 `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、正本 blob `272bd6917caa484ad6313731e410f0375fecb49f`。固定助言18組の両本文を条文と照合。通常 CHECK の42本を固定 GCC 14.2 frontend で再実行し公開の終了値と一致。固定証拠には新規対照と期待、元の49入力、Git blob・SHA-256、診断、成功2本のC17と実行記録を収録。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [裁定と復元](https://github.com/wakairo/NewLang_Evidence/blob/1262dcebdb18302bdf9ef4147f77d9d3fcee59fc/cycle27_m/README.md)
