@@ -456,3 +456,7 @@
 
 - 公開版 `eb2cb2a4` のC基準3段、`api.h`、共通オラクルの5ファイルは検証したものと同じバイト。C基準とPank生成Cの各3段・before/afterを厳格C17 O2とASan＋UBSanで照合し、24実行・10,944ケースがすべて成功した。1実行の件数は436／466／466で、第2・3段には2回目のOOMを各30件含む。 [公開版の試験](https://github.com/wakairo/NewLang_Evidence/tree/eb2cb2a4ba154c08817f6d4ad195165410729790/v2568/audit27/difficulty) · [固定検証個票](https://github.com/wakairo/NewLang_Evidence/tree/361f3fd1e7f91bcdb5a740e4c79ef95114ae17f3/archive/cycle27-t/assurance-oracle-validation)
 - 要求の欠落、重複解放要求、取消時の左誤公開、右公開だけを抑えて一時領域を構築する対照は、各3段でオラクルが想定どおり拒否した。GCC `-fanalyzer` はCの6翻訳単位とPank生成Cの第2・3段で終了0、Pank生成Cの第1段の両版で `analyzer-null-argument`。証拠3点16,394 bytesを新規HTTPSで照合し、公開固定版からもC beforeの3段を復元して436／466／466ケースの一致を確認した。 [再現条件と結果](https://github.com/wakairo/NewLang_Evidence/blob/361f3fd1e7f91bcdb5a740e4c79ef95114ae17f3/archive/cycle27-t/assurance-oracle-validation/README.md)
+
+## 第27回 #2646 固定候補の自然Full
+
+固定HEAD `bc90d7298356e26e661d9466eb6b0ff45b76599b`、base `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `c94114372613d82ad88185c84c66e8fced68aafb`。実装版 `557e84431a1cc651b0e451183433fa53c7e5d4ed` とsource、tests、CLI台帳のGitオブジェクトが一致。自然pull_request初回 `52686493842` / `52686493826` は必須8/8、実16/16が成功。11枠の実checkoutは `56b8770fbad0f81244897f0cd599f5009ef5adcf` × 11、全枠Full、prefix `[p2557]`。5集約の原ログで全laneの成功receiptと同じpartitionを確認した。2026-12-30 06:01:30 UTC完了、経過2,208秒、16,014 runner秒。GCCとASan a1のCLI台帳は各3,042件。別HTTPS cloneで5点125,312 bytesを照合した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/4f6f934416e0eadef0d1521433a0ecb6ff5f9838/archive/cycle27-t/pr-2646) · [復元記録](archive/cycle27-t/pr-2646-restore.json)
