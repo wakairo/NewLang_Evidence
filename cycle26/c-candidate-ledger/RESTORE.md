@@ -1,0 +1,3 @@
+# 復元
+
+固定コミット `2308b7597045fbe25edeaac224dba4ff9fc34132` を新規HTTPS cloneから取得した。集計、その内訳、診断6点とmanifestの計9点・5,493 bytesをSHA-256と保存前のbytesで照合した。固定正例の原入力はCompiler助言役のEvidence、nativeの生ログと生成CはPの固定Evidenceを参照。
