@@ -10,6 +10,14 @@
 - `dfcf765` のように今回の発行だけを比較から投影し、外側のownerとframeを照合する。独立が証明できる間は結果ごとに保持し、相互作用する操作でだけ辺を突き合わせる。07はtag別payloadの一般則、04は入口・全退出で反復内の実ownerが閉じてCopyカウンタだけが後退する既存のframe検査。08・09・16は通常合流とReturnを分け、16の先行解放は実効果として残す。12・14は実引数と出口に基づき、追加Copy引数、元ownerの全体返却と終了を照合する。現在の空variant、ループ外、単一引数の形への依存を、この証拠に置き換える案。 [現行の失敗側と投影](https://github.com/wakairo/NewLang_Compiler/blob/814708be91fd515ece890a2a943313bf0f3f2136/src/semantic_check.c#L18737-L18801) · [ループなどの入口制約](https://github.com/wakairo/NewLang_Compiler/blob/814708be91fd515ece890a2a943313bf0f3f2136/src/semantic_check.c#L19168-L19199) · [終端の署名](https://github.com/wakairo/NewLang_Compiler/blob/814708be91fd515ece890a2a943313bf0f3f2136/src/semantic_check.c#L1534-L1542)
 - 受入れの対照は固定18組の通常CHECK・C17・値と確保失敗各位置の実owner終了、同時／逐次1〜3の時間とメモリ。旧13の実行時条件は公開14番の真固定と別に見る。反復を越える未確定ownerや別originのlive-root結果は別の判定範囲として残る。 [オーナー方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [Mの台帳](https://github.com/wakairo/NewLang_Evidence/blob/1262dcebdb18302bdf9ef4147f77d9d3fcee59fc/cycle27_m/README.md)
 
+### 第27回追記 · 片腕だけReturnする直接MATCH
+
+Mは `inline-return-one.nl` を実装下限内と裁定し、Cは旧09の直接MATCHに属する退出別の残件として受理した。固定 `557e8443` では通常CHECK・名前付きC17とも `CUSTODY-MATCH-CONTINUATION`、既存出力は保持。18組の集計は従前の分母。今回のB作業は固定ソースの読取り助言で、コンパイラのソース変更はなし。 [M裁定](https://github.com/wakairo/NewLang_Evidence/blob/9c9581d66e2711dcf87f58f6e26dd9ed2c8d765e/cycle27_m/supplement/README.md) · [Cの残件と採用条件](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8211175317)
+
+- `checked_match` はscrutineeを一度消費し、選んだtagの実payloadと責務を腕へ渡す。FullのReturnでは元のroot・Domain・backingの一度の終了を、保存した退出状態で照合する。 [腕ごとの責務検査](https://github.com/wakairo/NewLang_Compiler/blob/557e84431a1cc651b0e451183433fa53c7e5d4ed/src/semantic_check.c#L20480-L20515)
+- `join_normal_arms` は正常辺だけの値・外側状態を運ぶ。唯一の正常辺にもavailability、frame、現在値の照合を適用する。この入力のMATCH結果はEmpty腕の `u8(0)`。 [正常辺の合流](https://github.com/wakairo/NewLang_Compiler/blob/557e84431a1cc651b0e451183433fa53c7e5d4ed/src/semantic_check.c#L18975-L19075)
+- Returnは認証済みの腕から対象関数の退出へ一度投影し、結果型・依存・呼出し元への効果を確認する。`branch_exit_evidence` の現行のCopy sum側の入口と、C17側の正常合流・退出の検証を一緒に照合する。 [関数退出](https://github.com/wakairo/NewLang_Compiler/blob/557e84431a1cc651b0e451183433fa53c7e5d4ed/src/semantic_check.c#L14820-L14887) · [C17検証](https://github.com/wakairo/NewLang_Compiler/blob/557e84431a1cc651b0e451183433fa53c7e5d4ed/src/c17_copy_call_internal.h#L2432-L2457)
+
 ## 第25回 · 特殊ループの先行走査と除算の注意
 
 - 実main `34a0c9ef` で、登録済みbodyを関数単位の判定前に揃え、`may_specialize` が構文全体を走査することを確認。実呼出しで選ばれるbodyはその登録済みbodyか、循環用・呼出し要約用のループを含まない合成body。実選択3種の局所条件は候補を減らし、stutter内の合成Breakはstutter選択後。固定版で先行走査外から特殊経路を通常判定へ入れる呼出しは見つからなかった。表の48比較を再集計し、特殊経路98回・判定中の突入と特殊経路起因の取消し各0回を確認。広い探索を伴う拒否の取消しは別に維持する。特殊経路廃止の条件は通常経路による実発行・退出、所有権、失敗時の状態、費用の照合。 [B短報 #2628](https://github.com/wakairo/NewLang_Compiler/issues/2628#issuecomment-8188328504)
