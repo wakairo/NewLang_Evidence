@@ -1,0 +1,94 @@
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index ff323861..f11fa5d0 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -5188,6 +5188,7 @@ static bool linear_element_range(const NLCheckedFragment *f,
+     bool below = false;
+     if (span.span_length && !linear_proved(&goal, path, &below))
+         return false;
++    fprintf(stderr, "SPAN-LINEAR goal=index_below_length proved=%d\n", below);
+     if (below)
+         *range = (NLIntegerRange){0, span.span_length - 1};
+     return true;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 17c149ab..85db9ddf 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1317,6 +1317,22 @@ static bool set_match_sum(Check *, NLPlaceId, NLValueId, NLSourceSpan);
+ static NLPlaceId ordinary_sum_loan_root(const Check *, NLReferenceFacts,
+                                         NLAccessSyntax);
+ 
++
++static void choice_observe(const char *phase, const NLSemanticContext *c,
++                           NLValueId value, NLSourceSpan span, size_t side)
++{
++    NLSemanticValueView package;
++    if (!nl_semantic_value_view(c, value, &package) || package.field_count != 2 ||
++        !c->types[package.type - 1].one_backing_target)
++        return;
++    const NLSemanticValueView alloc = c->values[package.fields[0] - 1];
++    const NLSemanticValueView raw = c->values[package.fields[1] - 1];
++    fprintf(stderr, "CHOSEN-OWNER %s span=%zu:%zu side=%zu package=%zu place=%zu "
++            "allocation=%zu backing=%zu range_backing=%zu\n",
++            phase, span.start_byte, span.end_byte, side, (size_t)value,
++            (size_t)package.owner_place, (size_t)package.fields[0],
++            (size_t)alloc.allocation_region, (size_t)raw.occupancy.region);
++}
+ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                                    NLSourceSpan span, NLSourceSpan name)
+ {
+@@ -1360,9 +1376,12 @@ static NLCheckedNodeId binding_use(Check *check, NLSymbolId symbol,
+                  "surviving value depends on the ending root");
+             return 0;
+         }
++        choice_observe("permission-input", c, binding.value, span, 0);
+         if (conflicts(check, binding.place, PLACE_END, 0, span)) {
++            choice_observe("permission-refused", c, binding.value, span, 0);
+             return 0;
+         }
++        choice_observe("permission-accepted", c, binding.value, span, 0);
+         nl_sum_detach(c, binding.place);
+         nl_fixed_detach(c, binding.place);
+         c->bindings[symbol - 1].view.availability = NL_CONSUMED;
+@@ -7454,6 +7473,31 @@ static NLCheckedNodeId array_intrinsic(Check *check, const NLSyntaxView *s,
+             (void)host(check, NL_CHECK_OUT_OF_MEMORY, s->span);
+             return 0;
+         }
++
++        fprintf(stderr, "SPAN-PROOF op=%zu:%zu span=%zu index=%zu "
++                "root=%zu inc=%zu current=%zu len_value=%zu len_limit=%zu "
++                "scope=%zu index_bounds=%" PRIu64 ":%" PRIu64 " status=%s\n",
++                s->span.start_byte, s->span.end_byte, (size_t)values[0],
++                (size_t)values[1], (size_t)base.reference.place,
++                (size_t)base.reference.incarnation, (size_t)root.current_value,
++                (size_t)base.length_value, length, (size_t)base.reference.scope,
++                index.lower, index.upper,
++                !nl_integer_range_empty(index) && index.upper < length ? "proved" : "refused");
++        for (const IntegerGuardPath *p = check->integer_guard_path; p; p = p->outer) {
++            const NLCheckedNodeView *guard = nl_checked_node_view(p->guard.owner, p->guard.site);
++            if (guard) {
++                fprintf(stderr, "SPAN-GUARD site=%zu:%zu arm=%zu kind=%d\n",
++                        guard->span.start_byte, guard->span.end_byte,
++                        p->guard.arm, (int)guard->kind);
++                const NLCheckedNodeView *predicate = guard->kind == NL_CHECKED_IF
++                    ? nl_checked_node_view(p->guard.owner, guard->initializer) : NULL;
++                NLSourceView spelling;
++                if (predicate && nl_source_view(p->guard.owner->source,
++                                                predicate->span, &spelling))
++                    fprintf(stderr, "SPAN-PREDICATE %.*s\n", (int)spelling.length,
++                            (const char *)spelling.bytes);
++            }
++        }
+         if (nl_integer_range_empty(index) || index.upper >= length) {
+             unproved(check, s->span, "SPAN-ELEMENT-BOUNDS",
+                      "element needs an index below the span length");
+@@ -13793,6 +13837,9 @@ static NLCheckedNodeId source_owner_choice(Check *check, NLCheckedNodeId id,
+         conditional->result_count = 1;
+         conditional->results[0] = result[normal_result_arm];
+     }
++    for (size_t i = 0; i < 2; ++i)
++        choice_observe("arm", edges[i]->context, result[i].value, span, i);
++    choice_observe("replay", c, actual.value, span, choice->arm);
+     return host(check,
+                 nl_h_owner_select(check->artifact, id,
+                                   (NLOwnerReplay){choice->arm, replay}),
