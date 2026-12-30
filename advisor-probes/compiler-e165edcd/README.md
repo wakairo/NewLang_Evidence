@@ -10,3 +10,8 @@ Evaluation of 2026-12-30 UTC. Baseline: main 4b8cfdd8. Release build, GCC 14.2, 
 - **Old inputs** (`tools/reg.py`): 3,302 files, 0 lost, 5 gained.
 - **Random changes** (`tools/fz29.py`, seeds 29 and 30): 5,000 changes, 200 accepted and run with ASan + UBSan and failed allocations: no report, no leak. 8 more hit the C17 mismatch above, 23 lost `main`. 2 gave `P3-INTERNAL`; both use a keyword as a pattern name (`Some(fn)`, `Some(let)`), and one of them did so on the baseline too.
 - **Four-times audit material** (`v2568/audit29/owner-audit-4x` at 53c369e3): `rig/verify.py` rerun with this compiler: 447 of 447 for each version shown. The change shown to the auditor is 6 to 23 changed lines in C and 18 to 38 in Pank, out of about 900 to 980.
+
+## Added for the recommendations after cycle 29
+
+- `facts/g*`: one array access under several grounds (`--check`): no guard refused; guard A, guard B, both, a transitive bound with a constant or with a variable, a bound from a function result, and a loop condition all pass. So the inputs for "several grounds" can be written today.
+- `facts/z1_three_way_sum` (success, failure, no growth needed, as three variants) passes; `z2_BAD_three_way` (long index in the failure arm) is refused.
