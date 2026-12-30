@@ -991,3 +991,11 @@ GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea5
 `dfcf7658` は独立した実確保結果を同時に複数保持し、元の権限を保ったまま whole replace へ渡す。`814708be` はその値の直接 consuming match で各実行結果の元責務を照合。`71cd44c9` は§18.1cの旧06で一回の置換から実旧値を返す。`27ca85af` は旧§18.1c正例の既知空から入れない腕を隔離定義で型・責務まで検査し、実行のcall/退出にその腕の領域を発行しない。計352 native（184、80、48、40）、両ホストCコンパイラと確保失敗。これらは採用前 `b1372cb9198c14b178488bc331e2b0e8782d96db` / tree `38a1392ce8b5e6b86cf514d13cd0174b3ca3fe7d` に統合。GCC/Clang ASan・UBSan holding、CLI追跡3,042/3,042。先行統合の正例は ptr 11/18、HeapArray 17/18。 [固定差分と実行結果](https://github.com/wakairo/NewLang_Evidence/tree/e798dbcc28ecd706dbfa1d8f354f3f8f0c9429cc/cycle27/p-owner-worlds/first-candidates)
 
 `2767b18b` でpaired 07の失敗側スカラーがその実tagに伴う。旧13・助言のCHECK/C17差の次段は、所有者の実元を保持する腕と実際に終了する腕を、元以外の状態も含めて照合中。このメモの時点で先行候補のC調整・独立F、実行時IFの最終固定と18組の残りは進行中。
+
+## 第27回 所有者直和の最終固定
+
+`557e84431a1cc651b0e451183433fa53c7e5d4ed` / tree `cc0c3b4e005eeb038b06fd8568468a34dadd1831` / 直前の14 `c5548368184b5b5af18ddb1c30c4423df1664f16` / その親の09 `76557d369ecb9979601fcad4b4ff25ca4749c999`。同一頭の通常Release frontend SHA-256 `481923162b95158691364a4c31028347f7f149553efac2193b3dc1742043392c`。台帳5行（原本6入力）とM独立7は、通常CHECK・名前付きC17とも成功。固定のptr 18/18、HeapArray 17/18、選択済みpaired 17は双方17/17。追跡3,042/3,042、既存期待の変更0。GCC/Clang O0/O2・通常とASan/UBSanで、paired 856、実行時の返却136、loopと外側loan112、同時／逐次184の観測。Compiler計装でも固定36入力の両入口結果が一致。 [最終固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/2238576e8b4386b52c3448eada306e732a638471/cycle27/p-owner-worlds/final)
+
+08/16は実早期退出の空tagと正常tailの非所有tagを照合。09は発行済みの条件付きownerをIFの到達辺に結びつける。14は単一の受取ownerと通常Copy引数につき、各退出が実元を返すか終了することを照合。実元は元のAllocation、BackingRegion、root世代、Domainから識別し、終了する辺と保持する辺で残りの状態を確認。実v=0/7、実false/true、元の確保ごとの失敗を検証した。mixed MATCHの片腕だけReturnは両入口 `CUSTODY-MATCH-CONTINUATION`、既存の指定出力は保持。通常2腕と全腕Returnは成功。公開・独立F・Full CIの裁定はC。
+
+同じ入力を基線と候補に交互7回与え、ptr同時1/2/3は3.155/3.939/5.839ms、RSS 3604/4308/5236KiB。逐次は3.012/5.407/6.695ms、3604/4308/5140KiB。全31ファイルのSHAと生成C二件・既存出力・選択測定個票・固定入力の5点を別HTTPS cloneで復元照合。証拠固定後にP所有の重複checkoutの展開と再生成可能なビルド生成物を整理し、約525MiBを回収。元入力、ビルド条件と生ログ、固定履歴、候補と基線の実行ファイル、SDKを保持。 [復元・整理](https://github.com/wakairo/NewLang_Evidence/tree/5a98b6283ec583242d592324d6a2b17bf25bf39e/cycle27/p-owner-worlds/restoration)
