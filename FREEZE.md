@@ -9,3 +9,7 @@ C RELEASE #2270 comment 8209786266。固定main c7881021ab61c7154c15f9a3f8b850da
 ## 貸出し入力の追加固定
 
 初回の4本は `read(r@link)` の段階で `HEAP-LINK-READ-PROFILE` に停止した。診断と原本は初回コミット・ログに保存する。loanの字句scope自体を対象にするため、この不要なptr fieldの読取りを除いた4本を再固定する。loanを開いている間の元carrierの移転と、そのscopeを閉じた直後の移転の予測は維持する。
+
+## 同じ数値IDを持つ別辺
+
+両方の腕で同じ実grantを同じforwardへ渡す対照を追加した。二つの真正なIF腕は別のworldに属し、結果の数値IDが一致しても、所属armを入れ替えた読取り照会は拒否されると予測する。
