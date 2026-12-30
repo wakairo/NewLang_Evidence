@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第26回 独立Fの基線
+
+独立Cloudターミナルで、固定main `569d7452c85284e4d437b567eda9417f9938abb8`／tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` を detached で取得。GCC 14.2.0、CMake 3.31.10、Release frontend-onlyでconfigure／`newlangc` build成功。バイナリSHA-256 `3ecbd4debac376945ac3156c019aca3d1c1f208f80204405aa63badb478d096e` は第25回Fの同treeビルドと一致した。CHECK・名前付きC17・GCC厳格C17 O2・nativeを確認。未定義呼出しは両入口で `P3-UNKNOWN-CALLEE`、出力保全。別cloneで51点のSHA-256と正例を復元した。 [#2136の基線報告](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206787223) · [原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/86a0f17f54f7b1c33958305b877e4f38b8875650)
+
+Cの第26回正式審査依頼に固定head・tree・範囲・報告先がそろった版を待つ。このFスレッドで #2136 を10分ごとに1回確認し、第26回の締めで監視を停止する。対象が出たら実装側と別のCloud端末でSHAを照合し、採否・根拠を指定Issueへ記録する。 [Cの起動依頼](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206676797)
+
 ## 第25回 固定2版の独立Cloud審査完了
 
 **所有権統合・Domain終端とも採用可。** FのCloud端末に接続し、固定版を個別にGCC 14.2.0／CMake 3.31.10 Release frontend-onlyでビルド・実行した。下の「独立F再開審査」のCloud実行保留は解消。定期監視は停止。 [#2557の最終報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8203863375)
