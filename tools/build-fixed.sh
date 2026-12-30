@@ -22,4 +22,4 @@ while read -r name sha tree parent second_parent; do
         -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON >"logs/$name.configure.log" 2>&1
     "$cmake_tool" --build "build-$name" --target newlangc --parallel 4 >"logs/$name.build.log" 2>&1
 done <"$ev/identity.tsv"
-git -C compiler merge-base --is-ancestor 0a4864c91a5b9d7176f55df9ffaa9de554be9e1d a7dc21b74e6f49f0b452017469c533a5fdce7d38
+git -C compiler merge-base --is-ancestor 4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb cb54bc2e02079c27c7b7181a78669ef9b1dd9b04
