@@ -14,6 +14,12 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - 採用前の検証を継続する。最終HEADの独立F報告と自然PR Full確認を待つ条件確認をこのチャットに登録済み。両条件が揃えば #2650 の固定HEADを採用し、実main CIだけになった時点で締める。 [採用待ちの記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8216277399) · [最終C証拠](https://github.com/wakairo/NewLang_Evidence/tree/093ab6c240a511125e399ce568bfab2d9d1e41d3/cycle29/c)
 
+### 第29回の締め（2026-12-30 JST、実main Full確認待ち）
+
+- #2650の最終HEAD 17039ebb6c7d59b8919886713a9f2e3962786353 を固定して採用。独立Fは同HEADを採用可と判定。自然PR Fullは必須8/8、実16/16、11実行枠の実checkoutとFullを確認。実main e165edcdaee105632f821ff88d74baec78dddc5b、tree 4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c。実mainの結果照合だけとなったため、オーナー指示どおり第29回を締めた。 [#2136締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8217125690) · [F判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216460301) · [T原記録](https://github.com/wakairo/NewLang_Evidence/tree/15a2a8f2a215aaef9ba6c5da798b95325d5e7455/archive/cycle29-t/pr-2650)
+- 実mainの自然pushは [Compiler validation 52725544617](https://github.com/wakairo/NewLang_Compiler/actions/runs/52725544617) と [Production 52725544687](https://github.com/wakairo/NewLang_Compiler/actions/runs/52725544687)。既存監視はこの2本を対象とする。失敗時は第29回を開き直す。Rの正例2件と#2270の合流後公開前認証1行が残り、Minus 0.7の完成は保留。 [#2270の独立F](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8216527210)
+- 第29回のオーナー監査の次の試験は別枠で準備完了。C/Pankの有効行数4.11/4.64倍、機械観測8,940件。独立監査16要求はオーナー実行待ち。 [四倍規模版の固定証拠](https://github.com/wakairo/NewLang_Evidence/blob/53c369e3e558fe1973abcb6495440188813a5037/v2568/audit29/owner-audit-4x/RESULT.md)
+
 ## 第28回（2026-12-30 JST、採用前）
 
 実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4` から着手。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [第28回の進捗](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8214006165)
