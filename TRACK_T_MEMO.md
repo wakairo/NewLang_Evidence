@@ -486,3 +486,7 @@
 ## 第30回 #2651 先行 d7eeb9d9 の最初のCI失敗
 
 先行draft HEAD `d7eeb9d9`、実main基点 `e165edcd`、仮合成 `3aa7f0de`、tree `eaf91392`。自然pull_request初回 validation `52739040195` のClang `163227332593` は実checkoutとFull・prefix `[]` を確認。11:19:42 UTCに2ファイル計8箇所の整形診断でfailure、CTest stepはskipped。初回の原ログとjob状態を固定し、別HTTPS cloneで4点52,708 bytesを全照合した。 [先行RED固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/3495e1963e121be7e46485ed626d3a406a4461ac/archive/cycle30-t/pr-2651-d7eeb9d9-red) · [復元記録](archive/cycle30-t/pr-2651-d7eeb9d9-red-restore.json)
+
+## 第30回 #2651 途中3HEADの記録
+
+先行 `e837a17e`、`b25a76a2`、`166875ec` の自然runを実head単位で保存。取得済み原ログの実checkoutは各 `fcd54616`、`9f64735f`、`8b13c8a0`。別HTTPS cloneで3組12点79,404 bytesを復元した。保全後に旧run 9件の取消を受理し、11:52:16 UTCの公式APIで9件がcompleted/cancelledと確定した。 [e837a17e](https://github.com/wakairo/NewLang_Evidence/tree/8b6fc962efdcded96af7ba4ba5f8ab0e7ca099dd/archive/cycle30-t/pr-2651-e837a17e) · [b25a76a2](https://github.com/wakairo/NewLang_Evidence/tree/8b6fc962efdcded96af7ba4ba5f8ab0e7ca099dd/archive/cycle30-t/pr-2651-b25a76a2) · [166875ec](https://github.com/wakairo/NewLang_Evidence/tree/8b6fc962efdcded96af7ba4ba5f8ab0e7ca099dd/archive/cycle30-t/pr-2651-166875ec) · [取消記録](archive/cycle30-t/intermediate-cancellations.json)
