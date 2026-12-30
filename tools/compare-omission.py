@@ -41,4 +41,4 @@ with (out/'comparison.tsv').open('w') as summary:
             assert a[0]==0
             if b[0]!=0:
                 assert b[3]
-            fields.writerow((case,entry,a[0],b[0],a[1],b[1],a[2]==b[2],b[3] if b[0] else ''))
+            fields.writerow((case,entry,a[0],b[0],a[1],b[1],a[2]==b[2],b[3] if b[0] else '-'))

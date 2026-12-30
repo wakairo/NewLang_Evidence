@@ -39,7 +39,7 @@ def donor(line):
 
 with (out/'loans.tsv').open('w') as o:
     w=csv.writer(o,delimiter='\t',lineterminator='\n')
-    w.writerow(('case','entry','status','diagnostic','before_available','before_place_live','after_place_live',
+    w.writerow(('case','entry','status','diagnostic','before_available','after_available','before_place_live','after_place_live',
                 'package','root','incarnation','allocation','domain','live_loans','published_output_sha256'))
     for case in fixed:
         source=sources/'inputs'/(case+'.nl')
@@ -66,10 +66,10 @@ with (out/'loans.tsv').open('w') as o:
             diag=re.search(r'error(?:\([^\n]*?\))?\[([^\]\n]+)\]', '\n'.join(b[2]))
             if not close:
                 assert diag and diag.group(1)=='P3-REF-CONFLICT'
-            w.writerow((case,entrance,b[0],diag.group(1) if diag else '',before['available'],
+            w.writerow((case,entrance,b[0],diag.group(1) if diag else '',before['available'],after['available'],
                         before['place_live'],after['place_live'],before['package'],before['root'],
                         before['incarnation'],before['alloc'],before['domain'],before['loans'],
-                        hashlib.sha256(b[3]).hexdigest() if b[3] and b[3]!=sentinel else ''))
+                        hashlib.sha256(b[3]).hexdigest() if b[3] and b[3]!=sentinel else '-'))
 
 with (out/'publication.tsv').open('w') as o:
     w=csv.writer(o,delimiter='\t',lineterminator='\n')
