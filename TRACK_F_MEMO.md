@@ -4,6 +4,15 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第27回 #2557 片腕Returnと後続統合 #2647
+
+**直接差分と後続統合は指定範囲で採用可。** #2646で保留した直接MATCHの片腕ReturnはM裁定の固定原本と独立の両向き対照で解消。比較親は `557e84431a1cc651b0e451183433fa53c7e5d4ed`（tree `cc0c3b4e005eeb038b06fd8568468a34dadd1831`）。前回の固定18組と#2646の報告は参照先に保持した。 [今回のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8211661738) · [原ログ・固定入力・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/610740ced789758ede4f2c1e3fb7e341726df0cb)
+
+- `3e45dffa958d2db893b1f6a4554e1435d24bbeea`／tree `1f50753562bac78b773376bbb3839d562b670976`。Full ReturnとEmpty Return、入れ子Returnと通常腕、外側のwriteと実ownerのread loan、各確保成否を測定。早期Returnの責務残しは `P5-SCOPE-OBLIGATION`、Return側だけに除数3の根拠がある対照は `INTEGER-ARITHMETIC-PRECISION`。名前付き出力は保全。
+- `69cc052fc31968c01a4bb8beadd3fb9a7aa6d9f9`／tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。#2646の固定HEADを第一親鎖上に含み、直接差分と `src/`、`include/`、`tests/`、`ci/`、ビルドしたバイナリが同一。独立Cloudの3ビルドはGCC 14.2／CMake 3.31.10、Release frontend-only。両候補CHECK/C17で12受理・6拒否、通常実行・ASan＋UBSanは各62/62、3版のholdingも成功。別取得して判定・生成C・実行を再現した。
+
+LLVM、全CTest、未指定のMATCH形は未確認。後続審査はCが公開した固定版を対象とする。
+
 ## 第27回 #2557 最終3差分と #2646
 
 **09、14、ループReturnの防御追加、固定統合版は指定範囲で採用可。** 固定版・tree・比較親、両入口の先頭診断、名前付き出力の保全、実行の原ログを保存。別Cloudで6版をGCC 14.2／CMake 3.31.10、Release frontend-onlyでビルドし、証跡を別取得して結果を再現した。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8211370871) · [固定証拠と再現手順](https://github.com/wakairo/NewLang_Evidence/tree/dda4d25d5925582c573b0765f5881bcfc76b88a2)
