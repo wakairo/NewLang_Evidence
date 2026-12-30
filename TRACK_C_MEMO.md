@@ -2,6 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第27回の開始（2026-12-30 JST）
+
+実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39` を基点とする。前回の自然main Full 52671582583/52671582581 は両本成功。4修復＋CHECKとC17の食い違い1件、#2270、保証上の不確実性の別表、C/Pankの条件一致実験を進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209785208)
+
+- #2270は実mainを対象に独立FへRELEASEした。通常のcarrierの移転とloanの対照、真正なactual／formal／resultと到達辺の読取り照合。旧12件のNOT_RUNを保持する。Tの補助観測を独立Fに数えない。 [#2270の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8209786266)
+- Mは18組のptr側18件を全て版内と裁定。15のHeapArray側は既存のwhole-loan/replace Deferred。生18と版内比較17を分ける。公開のCHECK→C17食い違い例は確保失敗時の期待値を修正しても同じ食い違い。追加の台帳行として修正対照も保持する。 [M判定・修正対照](https://github.com/wakairo/NewLang_Evidence/tree/1262dcebdb18302bdf9ef4147f77d9d3fcee59fc/cycle27_m)
+- 固定550入力の本体遮断は411/421。観測器の有無で通常判定・先頭診断差0。要約の独立指標で完了台帳との合算なし。 [測定と原記録](https://github.com/wakairo/NewLang_Evidence/tree/71785eae2952a53df18a819a1ad795090f206c99/cycle27/c-body-observer)
+- オフラインの所有者移転・再確保失敗比較は共通ABI下で計1920正例成功。Pankの静的検出がこの1題で1件多く、監査工数は未測定。任意のオーナー実行は年末JST期限・上限$0.60でチャットにも転載。Terraは保存版の反復探索が拒否前からあり、G10の同じhash/scan方式ではパス照合件数がC/Pank一致。約98倍の伸びは両言語で先頭探索を選んだ時に再現。 [VとCの照合](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8210114389)
+- 独立した先行修復は `dfcf765875000346950dad134c30d3ecf0426c5f`（10、ptr15と同時1–3）・`71cd44c94becae2d8d181b2760cb8d7b6cc636f5`（06）。固定候補だけをFにRELEASEし、実装はPが継続。 [審査範囲](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210066891)
+
 ## 第26回の開始（2026-12-30 JST）
 
 実 `main` `569d7452c85284e4d437b567eda9417f9938abb8`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` が基点。第25回に結果確認を引き継いだ実main Fullは両run成功。第26回はMinus 0.7の完成条件と下限を明記し、所有者直和・条件を揃えた価値比較・READMEを進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206357284) [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206676797)
