@@ -4,6 +4,13 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第26回 確保の成否と返る実所有者
+
+**採用可。** 固定 `cbb8e8b079eebb548131360d2cd2d3d093bbd01b`／tree `a939cc7b25f6de8f31a3fa491b1b1666b03edf02`、親 `37096d6821f6da7cb59c99427086097473a06133`／tree `b8b89c30bfd227402cf207972662e9dc6ec992fb`。別CloudでGCC 14.2・CMake 3.31.10・Release frontend-only。18本のCHECK／名前付きC17は基線1受理・17拒否、候補8受理・10拒否。候補の厳格C17 O0/O2とASan＋UBSanは各40/40。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8208175908) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/27d830abda0b41da4ed550b43989e49c30752dc7)
+
+- 原本09は両入口で受理・実行できた。成功時の実tagと元ptr／Allocation／Domain、空tagで新たな終了が不要なことを照合。独立対照で第三tag、順序変更、中継と実引数、外側の生存ownerとread loan、順次2回のそれぞれの確保失敗を確認した。
+- 二重使用、破棄、網羅性不足、別Domain・終了済みDomainでの外側読取りを拒否。原本10・同時二owner・旧ownerの返却を新しい確保に結びつける対照は `ALLOCATED-ORIGIN-JOIN-PRECISION`。原本13は `P13-JOIN-PRECISION`。原本11とHoldingは従来どおり成功。全拒否でC17出力を保全し、別取得から最終18本を再実行した。
+
 ## 第26回 条件が既知の所有者返却
 
 **既知条件のC17差分は採用可。** 固定 `37096d6821f6da7cb59c99427086097473a06133`／tree `b8b89c30bfd227402cf207972662e9dc6ec992fb`、親 `700879a5cc5bc7e29bf934cb0bfacddb21752272`／tree `3927524edbc0f3d83b6635cad12521dabb6d8a8e`。別Cloudで両版をGCC 14.2・CMake 3.31.10・Release frontend-onlyでビルド。22本のうち候補はCHECK 7受理、名前付きC17 6受理。厳格C17 O0/O2とASan＋UBSanは各36/36。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207772430) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/ee727001a713e4dec2f22e32a4512453c9fc1fae)
