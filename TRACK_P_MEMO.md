@@ -965,3 +965,13 @@ GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea5
 `b9575be3a15a33a664e8d3190246cafc4bed8dac`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e`。GCC14.2 Debug＋LLVM23.1.3の全ターゲットと既定台帳3,041/3,041が成功。標準CTestの初回は1,478件を完走し、1,467成功、旧出力ディレクトリ衝突10件、`p2011`の既定90秒での時間切れ1件。実衝突した旧ディレクトリの退避後、同じ固定CLIと登録で10/10が成功した。時間切れの1件は既定90秒のまま1 workerで47.21秒で成功した。初回と各再試験の登録IDを照合し、全1,478件に成功を確認した。 [固定CLI・初回・再試験](https://github.com/wakairo/NewLang_Evidence/tree/1cb72b66d233082b979235f40338f768f4442156/cycle25/p-owner-loops/domain-terminal-full)
 
 別HTTPS取得から57ファイル・4,123,648 bytes、旧出力10ディレクトリの1,221ファイル、固定CLIの展開後SHA-256と実行を照合済み。公開CIと採否の管理はTrack C。 [復元記録](https://github.com/wakairo/NewLang_Evidence/blob/7eeec96c81940c1e63c19750eb0ed23cd74e4669/cycle25/p-owner-loops/receipts/domain-terminal-full.md)
+
+## 第26回 所有者直和の固定単位
+
+基点 `569d7452c85284e4d437b567eda9417f9938abb8`。e2初回両入口は非実行 Spare の `P3-DEAD-DOMAIN`。`514662c1daf5ce309918a26ef9721a30b50a9631` / tree `283e168dc0f28d1de2c2c3af06086ea1327aab18` は未進入の型付き束縛を消費し、実IDのある領域を従来条件で終了。e2/e3/relayと実Spareの32 native、実借用・governed root・未消費や重複など6拒否、指定済み出力の保全を確認。 [最初の停止と固定対照](https://github.com/wakairo/NewLang_Evidence/tree/a3d3960e779c0cfe69cd9d8ae6ccf6c714ce9010/cycle26/p-owner-sums/e2)
+
+`700879a5cc5bc7e29bf934cb0bfacddb21752272` / tree `3927524edbc0f3d83b6635cad12521dabb6d8a8e` は追加 Copy/owner payload と具体 owner の包み返し。型は実 tag から選び、Copy と空の variant に権限を生じさせない。原本01/03とc_fill/d_wrap、実追加variant、異型・異なるfield順の計152 native。型判定と C17 の追跡3,041件、9拒否を確認。Track C の Draft #2644 はこの単位。 [固定測定と試験](https://github.com/wakairo/NewLang_Evidence/tree/0bf2e309fed63485c85f7cd78d74831a24971030/cycle26/p-owner-sums/variants)
+
+`37096d6821f6da7cb59c99427086097473a06133` / tree `b8b89c30bfd227402cf207972662e9dc6ec992fb` は受取拒否の原本11、実条件が既知の両辺と明示Returnを通過。条件の実値とptr/A/Domainの同一性をC17個体で照合。全体の経路試行が選んだ一世界の値を実行用の条件に採らない。88 native、3,041追跡、6拒否。未確定boolの原本13はP13、inline MATCHの実false対照は未進入payloadで精度拒否、09/10は確保の条件付きjoinで未達。09の別CHECK試作 `042f5a37` は CHECK 0、条件別のcaller証拠が揃わず C17 4。 [固定原本・試作・復元対象](https://github.com/wakairo/NewLang_Evidence/tree/45819b5ef393a395634ea806db0b253219b6817e/cycle26/p-owner-sums/conditional)
+
+各資料を別HTTPS cloneで照合済み。owner型の `--audit-summaries` は `answered:false`。本文がない場合は実Tagの前提、各Tagで残る又は終了する元資源、相対的な領域/Domainと貸出し、終了と解放を別に明示して実引数に照合する方式が必要。現行のC宣言でowner権限は発行しない。09は単一の実確保から返るownerと空に範囲を限り、C17と実行の比較を継続。公開と全件の裁定はC。
