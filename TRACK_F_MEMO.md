@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第26回 既知の直和のDomain終端
+
+**採用可。** 固定 `514662c1daf5ce309918a26ef9721a30b50a9631`／tree `283e168dc0f28d1de2c2c3af06086ea1327aab18`、基線 `569d7452c85284e4d437b567eda9417f9938abb8`。独立CloudでGCC 14.2 Release frontend-onlyを両版別にビルドした。基線／候補のCHECK・名前付きC17は2受理／30拒否 → 11受理／21拒否。候補のnativeは通常・ASan＋UBSanとも34/34。 [#2557の独立F報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207134408)
+
+- 原本 `e2`、腕順変更 `e3`、既知直接呼出しの本体内でのMATCHは、基線の `P3-DEAD-DOMAIN` から受理へ改善した。非実行腕はDomain IDを生成せず、型・消費・網羅性を検査。生存root、依存loan、二重消費・終了漏れを拒否し、各実variantの値、通常と3箇所の確保失敗をC17/nativeで照合した。
+- 外側Domainを片腕だけが消費する予測対照は候補で `P6-AVAILABILITY-JOIN`。Copy直和でも両版で同じ。2個のDomain payloadを持つ直和の一般仮引数は両版 `P8-SIGNATURE-PRECISION`、別審査の範囲。
+- 固定archiveから52点をハッシュ照合し、候補32本を再実行した。第26回の正式な次の審査依頼の監視は継続。 [原ログ・入力・生成C17・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/041fd4a2d333c80c379b385dcabc8dc36a8032b6)
+
 ## 第26回 独立Fの基線
 
 独立Cloudターミナルで、固定main `569d7452c85284e4d437b567eda9417f9938abb8`／tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` を detached で取得。GCC 14.2.0、CMake 3.31.10、Release frontend-onlyでconfigure／`newlangc` build成功。バイナリSHA-256 `3ecbd4debac376945ac3156c019aca3d1c1f208f80204405aa63badb478d096e` は第25回Fの同treeビルドと一致した。CHECK・名前付きC17・GCC厳格C17 O2・nativeを確認。未定義呼出しは両入口で `P3-UNKNOWN-CALLEE`、出力保全。別cloneで51点のSHA-256と正例を復元した。 [#2136の基線報告](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206787223) · [原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/86a0f17f54f7b1c33958305b877e4f38b8875650)
