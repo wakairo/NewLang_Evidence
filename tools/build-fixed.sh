@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+ev=$(cd -- "$(dirname "$0")/.." && pwd)
+out=${1:?Pass a new output directory}
+cmake_tool=${CMAKE:-cmake}
+mkdir "$out"
+cd "$out"
+mkdir -p sources logs
+git init -q compiler
+git -C compiler remote add origin https://github.com/wakairo/NewLang_Compiler.git
+mapfile -t refs < <(cut -d' ' -f2 "$ev/revisions.tsv")
+git -C compiler fetch --no-tags --depth=3 origin "${refs[@]}"
+while read -r name sha tree parent; do
+    test "$(git -C compiler rev-parse "$sha^{tree}")" = "$tree"
+    if test "$parent" != -; then
+        test "$(git -C compiler rev-parse "$sha^")" = "$parent"
+    fi
+    mkdir "sources/$name"
+    git -C compiler archive "$sha" | tar -x -C "sources/$name"
+    CC=gcc-14 "$cmake_tool" -S "sources/$name" -B "build-$name" \
+        -DCMAKE_BUILD_TYPE=Release -DNEWLANG_FRONTEND_ONLY=ON >"logs/$name.configure.log" 2>&1
+    "$cmake_tool" --build "build-$name" --target newlangc --parallel 4 >"logs/$name.build.log" 2>&1
+done <"$ev/revisions.tsv"

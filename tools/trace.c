@@ -32,7 +32,7 @@ static void *record(char kind, size_t name, void *address)
 
 static int refused(size_t name)
 {
-    const char *const chosen = getenv("P2507_FAIL");
+    const char *chosen = getenv("P2507_FAIL");
     while (chosen && *chosen) {
         char *end;
         if (strtoul(chosen, &end, 10) == name)
