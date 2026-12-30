@@ -23,6 +23,12 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 三段の追加比較はオーナーの12件完了。独立VでC/Pankとも各436/466/466合格、再監査は全6本で欠陥指摘0。変更＋監査のPank/Cの費用比1.86→1.69→1.17、合計実費$0.0633155。公開API1つの小規模題材の各段1組で、一般の監査負担の差は未測定。公開の集計を別取得で復元し、一時コピーを整理した。 [結果と規模](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8211600579)
 - 次の索引ストアの比較をオーナー指示で準備。共通基準はC179行・Pank168行、同時所有最大2→4、状態を共有する4操作と二つの独立な変更。固定 `74e2eaff3abfde01b2c9022e72e54f895a8835a5`、C/Pankの基準・参照差分と各O2/ASan+UBSan計904実行に合格。復元した基準で各72件再確認。予約例$0.4256、上限$0.60、共通$18、12/31 JST末。チャットと固定手順にGit取得・手動8行・梱包を記載。準備での課金API0、返却tarはオーナー待ち。 [固定版と手順](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8211873496)
 
+### 第27回の締め（2026-12-30 JST、実main Fullの結果確認待ち）
+
+- 採用 #2647 と先行 #2646 は同じ実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。親は `c7881021ab61c7154c15f9a3f8b850da4ad28a8e` と `69cc052fc31968c01a4bb8beadd3fb9a7aa6d9f9`。採用前自然Fullは両PRで必須8/8・実16/16、11枠をTが原ログ照合し別checkoutで再現。#2647は2,235秒／15,737 runner秒。固定台帳の5修復と追加の片腕ReturnをF確認。固定18組のptr側18/18、HeapArray側17/18、両側版内17/17。本体非参照は411/421。#2270の根拠追加確認、#2628の別表は継続。 [Cの締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8212267441) · [T証拠](https://github.com/wakairo/NewLang_Evidence/tree/203ead3ee63aa15ea6853e676c9c7292c360035b/archive/cycle27-t/pr-2647)
+- 索引ストアのオーナー8件も締め前に集計。共通oracleで課題1はC/Pank各78/78、課題2は各76/76、厳格C17とASan/UBSanで一致。静的解析警告0、Pank両候補の通常CHECK・C ABI生成を確認。総実費$0.092314、Pank/Cは1.70と1.55。前回の最難段に比べると課題ごとの両言語合計費用は1.89と1.97倍。再監査では課題1の内部順序条件に1件指摘、外部挙動の差は観測されなかった。実行の限界は固定条件では未観測。 [最新結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8212241424) · [Vの独立結果](https://github.com/wakairo/NewLang_Evidence/blob/86d27456341454dfaa04d0c4cab42b5a2b5d26c2/v2568/audit27/index-v-results/RESULT.md)
+- 実main自然pushの [validation 52693925381](https://github.com/wakairo/NewLang_Compiler/actions/runs/52693925381) と [Production 52693925438](https://github.com/wakairo/NewLang_Compiler/actions/runs/52693925438) の起動後に締め。結果監視は16:22 JSTから1時間周期、失敗時は第27回を開き直す。第27回の独立Fの定期確認だけを停止し、次の開発サイクルは着手待ち。
+
 ## 第26回の開始（2026-12-30 JST）
 
 実 `main` `569d7452c85284e4d437b567eda9417f9938abb8`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` が基点。第25回に結果確認を引き継いだ実main Fullは両run成功。第26回はMinus 0.7の完成条件と下限を明記し、所有者直和・条件を揃えた価値比較・READMEを進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206357284) [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206676797)
