@@ -2,6 +2,12 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第30回の変更作成パイロット（2026-12-30 JST）
+
+- 第29回の四倍規模監査16要求を停止。第30回は2-5の初回編集から測る試験を先行する。同じ2バンク索引のC/Pankへ条件付き採用モードを足し、判定に必要な条件数を1→5に固定。レベル4のC/Pank各1要求から開始し、結果に応じてレベル5への拡張か低い段階からの境界探索を選ぶ。最初の2要求の予約例0.1682ドル、最大8要求の例0.6711ドル、今回上限0.75ドル、通算18ドル、期限は12月31日JST末。課金API0件。 [固定手動手順](https://github.com/wakairo/NewLang_Evidence/blob/645a5fba824bf2d537773beddb11654b2ddd2c27/v2568/audit30/change-authoring/OWNER-WSL.md)
+- 正常参照5段階は e165edcd のPankとGCC14のCで、厳格C17・ASan＋UBSan合わせて15,120観測が一致。L4の条件1つ不足の対照は7組で外部差（3組は所有者履歴にも差）。最後のB主表の解放を1つ欠いた対照では通常Pank CHECKが P5-SCOPE-OBLIGATION、CのビルドとGCC静的解析は通過し、実行観測506組で解放履歴に差。鍵なし偽応答12件で両分岐および停止・復元を確認した。 [機械検証](https://github.com/wakairo/NewLang_Evidence/blob/645a5fba824bf2d537773beddb11654b2ddd2c27/v2568/audit30/change-authoring/RESULT.md)
+- 第29回訂正版の返却物を再照合して16件の個別集計を公開。検出12/12、正常の具体的誤指摘0/4、0.13103050ドル。応答に基づく再確認分類を載せ、実際の追加取得量は未測定。C/D比較の計画では追加の一意行、重複込み送信量と重大な見落としを対応付け、既存予算内の今回2-5とは別に保全した。 [個別集計](https://github.com/wakairo/NewLang_Evidence/blob/90694d8e49bdb4aadd2608b361c3b6b263f17f68/v2568/audit30/change-authoring/previous-audit/RESULT.md) · [C/D比較計画](https://github.com/wakairo/NewLang_Evidence/blob/645a5fba824bf2d537773beddb11654b2ddd2c27/v2568/audit30/change-authoring/ON-DEMAND-AUDIT-PLAN.md)
+
 ## 第29回の四倍規模監査（2026-12-30 JST）
 
 - 単独実行、原子的更新、前提付き更新、試行、読取り専用を持つ2バンク索引をC/Pankで揃えた。正常版は空行・コメントを除いて前回比C 4.11倍（189→777）、Pank 4.64倍（193→895）。各構成447組、5版×2言語×厳格C17とASan＋UBSanで計8,940観測が独立オラクルに一致。欠陥に現れる差は9・5・13組で両言語同じ。5組の差は所有者の履歴だけ。 [固定結果と再現](https://github.com/wakairo/NewLang_Evidence/blob/53c369e3e558fe1973abcb6495440188813a5037/v2568/audit29/owner-audit-4x/RESULT.md)
