@@ -31,6 +31,11 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 候補の109行は完了102、修復4、errata裁定待ち0、許容精度1、Deferred 1、追加保証1。修復は一般の条件付き確保・返却、06の実旧値、旧§18.1c。#2270は実root対応の独立根拠。 [候補台帳差分](https://github.com/wakairo/NewLang_Evidence/blob/2308b7597045fbe25edeaac224dba4ff9fc34132/cycle26/c-candidate-ledger/RESULT.md) · [Pの最終メモ](https://github.com/wakairo/NewLang_Evidence/blob/bbd42ebfb886c1593f6358c59aa791ad955233ec/TRACK_P_MEMO.md)
 - #2641の実main Fullは必須8/8・実16/16。#2642–44は後続の同じ統合履歴に含めたため旧validationを停止し、停止前ログと取消後の集約を保全。先行e2のローカル実登録は1478件。初回は疎checkoutの固定文書1点が欠落したので同じHEADから復元し、唯一の失敗を単独で再試験して成功。CI用のT991合成2点も直接再現。全原ログと実登録を公開から復元し、Cの不要な生成物を整理済み。 [実main証拠](https://github.com/wakairo/NewLang_Evidence/tree/a5de9dc322d20454670fb439902801e8111e07b8/archive/cycle26-t/post-2641-main) · [旧候補中止](https://github.com/wakairo/NewLang_Evidence/tree/cb17d0bd88d2878ca9968cca72a076783161e67a/archive/cycle26-t/superseded-before-2645) · [local復元](https://github.com/wakairo/NewLang_Evidence/blob/c768cc935531e9d29ad3a73b1bec737fadd312da/cycle26/c-e2-local/RESTORE.md)
 
+### 第26回の締め（2026-12-30 JST、実main Fullの結果確認待ち）
+
+- #2645を採用。実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39`、parents `d6cb9442ea4539baaeb803d6ced3c84cc545a6bd` と `a11ae9768e69bd6bf6c2bd582bde9624d0c0af5d`。#2642・#2643・#2644は同じ実mainでGitHub上もmerged。採用前Full必須8/8・実16/16、11実行枠の実checkout・Full・prefixをTが復元照合。 [#2645](https://github.com/wakairo/NewLang_Compiler/pull/2645) · [採用前T証拠](https://github.com/wakairo/NewLang_Evidence/tree/ea47c3a5210ae36b5706035c6f1b59dc4856af8c/archive/cycle26-t/pr-2645)
+- 第26回を締め、自然main push `52671582583`／`52671582581` の結果確認だけを残した。13:10 JSTからの条件確認に引継ぎ、失敗時は第26回を開き直し、元ログを保全して次のマージを止める。独立Fの定期確認は本回の締め条件に従って停止済み。 [Cの締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8208727902) · [final validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582583) · [final Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582581)
+
 ## 第25回の開始（2026-12-29 JST）
 
 実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e` を基点に開始。予算8時間。主題は§18.1cの六操作を同じプログラムで検証することと、要約の下限の確立。 [オーナーの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [Cの着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
