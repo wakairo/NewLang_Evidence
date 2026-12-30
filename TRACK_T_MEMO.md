@@ -478,3 +478,7 @@
 ## 第29回 #2649 固定候補の自然Full
 
 固定HEAD `cb54bc2e02079c27c7b7181a78669ef9b1dd9b04`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `fde760d7d71591ac353a386f694ff3231fcb562c`。自然pull_request初回 `52717526849` / `52717526831` は最新必須8/8と実16/16が成功。実checkoutは `efaffcac3391467e7829e4a757f07688c4848552` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,044件が一致。2026-12-30 09:38:37 UTC完了、経過2,025秒、15,333 runner秒。別のHTTPS cloneで5点119,725 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/833f6e8aa1cccbbe1e567f57565ed56795c30b76/archive/cycle29-t/pr-2649) · [復元記録](archive/cycle29-t/pr-2649-restore.json)
+
+## 第29回 #2650 固定候補の自然Full
+
+固定HEAD `17039ebb6c7d59b8919886713a9f2e3962786353`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。自然pull_request初回 `52719099262` / `52719099252` は最新必須8/8と実16/16が成功。実checkoutは `a721f0dc9668b68803ef244d36d7e27620014491` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,047件が一致。2026-12-30 09:53:24 UTC完了、経過2,324秒、13,938 runner秒。別のHTTPS cloneで5点122,485 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/15a2a8f2a215aaef9ba6c5da798b95325d5e7455/archive/cycle29-t/pr-2650) · [復元記録](archive/cycle29-t/pr-2650-restore.json)
