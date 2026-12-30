@@ -14,6 +14,7 @@ import stat
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.error
 
 sys.dont_write_bytecode = True
@@ -272,25 +273,29 @@ def run_step(fixture, step, out, purse, key, transport):
     data = fixture.request(step, candidate)
     reserved = reserve(data)
     account = purse.begin(step.label, reserved, 1)
-    result = usage = None
+    result = usage = reply = None
     reason = None
+    started = time.monotonic()
     try:
         reply = transport(data, key)
-        if isinstance(reply, dict):
-            result, usage, reason = capture_reply(reply, step)
-        else:
-            reason = "unexpected-response"
     except urllib.error.HTTPError as exc:
         reason = f"http-{exc.code}"
         if exc.code < 500 and exc.code != 408:
             usage = {"input_tokens": 0, "output_tokens": 0}
     except (OSError, ValueError):
         reason = "reply-unconfirmed"
+    finally:
+        wall_seconds = round(time.monotonic() - started, 3)
+    if reason is None:
+        if isinstance(reply, dict):
+            result, usage, reason = capture_reply(reply, step)
+        else:
+            reason = "unexpected-response"
     amount = wallet.cost(MODEL, usage) if usage is not None else None
     row = {"fixture_sha256": fixture.fingerprint, "step": step.label, "model": MODEL,
            "ledger_id": account["id"], "state": "completed" if result is not None else "stopped",
            "stop_reason": reason, "reserved_usd": reserved, "usd": amount,
-           "usage": usage, "result": result}
+           "usage": usage, "transport_wall_seconds": wall_seconds, "result": result}
     pilot.save(result_path(out, step), row)
     if usage is not None:
         purse.end(account, "返事あり", amount, usage)
@@ -331,6 +336,7 @@ def report_data(fixture, out, entries):
         records.append({"level": step.level, "role": step.role, "arm": step.arm, "state": state,
                         "confirmed_usd": saved.get("usd") if saved else None,
                         "ledger_usd": ledger["usd"] if ledger else None,
+                        "transport_wall_seconds": saved.get("transport_wall_seconds") if saved else None,
                         "stop_reason": saved.get("stop_reason") if saved else None})
     return {"protocol": PROTOCOL, "fixture_sha256": fixture.fingerprint, "planned": len(STEPS),
             "completed": sum(row["state"] == "completed" for row in records),

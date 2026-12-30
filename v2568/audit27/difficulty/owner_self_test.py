@@ -66,6 +66,8 @@ def fully_run(root, fixture):
         assert data["completed"] == len(purse.open) == 12
         assert abs(data["confirmed_usd"] - 12 * 0.000055) < 1e-12
         assert data["ledger_usd"] == data["confirmed_usd"]
+        assert all(isinstance(row["transport_wall_seconds"], float) and row["transport_wall_seconds"] >= 0
+                   for row in data["steps"])
         assert "MATCHING-CANDIDATE" not in json.dumps(data)
         (out / "unrelated.txt").write_text("UNRELATED-PRIVATE-DATA")
         (out / "stray.json").symlink_to(out / "unrelated.txt")
