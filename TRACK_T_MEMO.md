@@ -482,3 +482,7 @@
 ## 第29回 #2650 固定候補の自然Full
 
 固定HEAD `17039ebb6c7d59b8919886713a9f2e3962786353`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。自然pull_request初回 `52719099262` / `52719099252` は最新必須8/8と実16/16が成功。実checkoutは `a721f0dc9668b68803ef244d36d7e27620014491` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,047件が一致。2026-12-30 09:53:24 UTC完了、経過2,324秒、13,938 runner秒。別のHTTPS cloneで5点122,485 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/15a2a8f2a215aaef9ba6c5da798b95325d5e7455/archive/cycle29-t/pr-2650) · [復元記録](archive/cycle29-t/pr-2650-restore.json)
+
+## 第30回 #2651 先行 d7eeb9d9 の最初のCI失敗
+
+先行draft HEAD `d7eeb9d9`、実main基点 `e165edcd`、仮合成 `3aa7f0de`、tree `eaf91392`。自然pull_request初回 validation `52739040195` のClang `163227332593` は実checkoutとFull・prefix `[]` を確認。11:19:42 UTCに2ファイル計8箇所の整形診断でfailure、CTest stepはskipped。初回の原ログとjob状態を固定し、別HTTPS cloneで4点52,708 bytesを全照合した。 [先行RED固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/3495e1963e121be7e46485ed626d3a406a4461ac/archive/cycle30-t/pr-2651-d7eeb9d9-red) · [復元記録](archive/cycle30-t/pr-2651-d7eeb9d9-red-restore.json)
