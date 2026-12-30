@@ -10,10 +10,11 @@ git init -q compiler
 git -C compiler remote add origin https://github.com/wakairo/NewLang_Compiler.git
 mapfile -t refs < <(cut -d' ' -f2 "$ev/identity.tsv")
 git -C compiler fetch --no-tags --depth=3 origin "${refs[@]}"
-while read -r name sha tree parent; do
+while read -r name sha tree parent second_parent; do
     test "$(git -C compiler rev-parse "$sha^{tree}")" = "$tree"
     if test "$parent" != -; then
         test "$(git -C compiler rev-parse "$sha^")" = "$parent"
+        if test -n "$second_parent"; then test "$(git -C compiler rev-parse "$sha^2")" = "$second_parent"; fi
     fi
     mkdir "sources/$name"
     git -C compiler archive "$sha" | tar -x -C "sources/$name"
