@@ -4,6 +4,14 @@
 
 static const NLCheckedFragment *visited[4096];
 static size_t seen_count, call_count, pair_count, failed_pairs;
+typedef struct {
+    const NLCheckedFragment *owner, *arm;
+    NLCheckedNodeId site;
+    size_t index;
+    NLCheckedResult result;
+} Edge;
+static Edge anchor;
+
 
 static bool seen(const NLCheckedFragment *f)
 {
@@ -38,6 +46,11 @@ static void package(const NLSemanticContext *c, NLValueId value)
             printf(" pointer=%zu root=%zu incarnation=%zu", v.fields[i],
                    member.reference.place, member.reference.incarnation);
     }
+    for (size_t r=1;r<=c->region_count;++r) {
+        NLSemanticBackingView b;
+        if (nl_semantic_backing_view(c,r,&b))
+            printf(" backing%zu_live=%u",r,(unsigned)b.live);
+    }
 }
 
 static void walk(const NLCheckedFragment *f, const char *path, unsigned depth)
@@ -66,11 +79,15 @@ static void walk(const NLCheckedFragment *f, const char *path, unsigned depth)
                     position,formal.value,n->result_count ? n->results[0].value : 0,
                     (unsigned)matching,(unsigned)nl_h_custody_result_valid(f,id),
                     (unsigned)nl_h_custody_result_world_present(f,id));
+                printf("CALL-HISTORY canonical_body=%u same_world=%u\n",
+                    (unsigned)(nl_h_custody_observe_body(f,id)==body),
+                    (unsigned)(c==nl_checked_context(body)));
                 if (n->result_count) {
                     printf("CALL-RESULT path=%s node=%zu",path,id);
                     package(c,n->results[0].value);
                     puts("");
                 }
+                failed_pairs += !matching || nl_h_custody_observe_body(f,id)!=body;
                 ++call_count;
             }
             if (body) {
@@ -99,12 +116,14 @@ static void walk(const NLCheckedFragment *f, const char *path, unsigned depth)
                         (unsigned)(oe && oe->result_count && e->results[0].value == oe->results[0].value));
                     package(nl_checked_context(arms[i]),e->results[0].value);
                     puts("");
+                    if (!anchor.owner)
+                        anchor=(Edge){f,arms[i],id,i,e->results[0]};
                     ++pair_count;
                     failed_pairs += !valid || crossed;
                 } else if (e && e->terminates) {
                     size_t count = 0;
                     bool projected = nl_h_custody_arm_exit_projection(f,id,i,arms[i],&count);
-                    printf("RETURN-EDGE path=%s node=%zu arm=%zu projection=%u exits=%zu",
+                    printf("RETURN-EDGE path=%s node=%zu arm=%zu projection=%u first_exit=%zu",
                         path,id,i,(unsigned)projected,count);
                     package(nl_checked_context(arms[i]),e->returned.value);
                     puts("");
@@ -119,6 +138,16 @@ static void walk(const NLCheckedFragment *f, const char *path, unsigned depth)
                 snprintf(next,sizeof(next),"%s/m%zu-%zu",path,id,i);
                 walk(arm,next,depth+1);
             }
+        }
+        if (n->kind == NL_CHECKED_LOAN_HEADER) {
+            printf("LOAN path=%s node=%zu source=%zu place=%zu scope=%zu nonescape=%u\n",
+                path,id,n->loan.source,n->loan.place,n->loan.scope,
+                (unsigned)n->loan.body_nonescape_proved);
+        }
+        if (n->kind == NL_CHECKED_INITIALIZE || n->kind == NL_CHECKED_DESTROY) {
+            printf("LIFETIME path=%s node=%zu kind=%u root=%zu incarnation=%zu domain=%zu backing=%zu\n",
+                path,id,(unsigned)n->kind,n->lifetime_place,n->lifetime_incarnation,
+                n->lifetime_domain,n->lifetime_range.region);
         }
         if (n->kind == NL_CHECKED_BINDING && n->symbol &&
             n->symbol <= c->binding_count) {
@@ -182,6 +211,7 @@ static bool examine(const char *path)
             seen_count=call_count=pair_count=failed_pairs=0;
             printf("ACCEPT source=%s origin_valid=%u custody_valid=%u\n",path,
                 (unsigned)nl_h_origin_validate(entry),(unsigned)nl_h_custody_validate(entry));
+            CHECK(nl_h_origin_validate(entry) && nl_h_custody_validate(entry));
             walk(entry,"entry",0);
             printf("TOTAL fragments=%zu calls=%zu pairs=%zu failed_pairs=%zu\n",
                 seen_count,call_count,pair_count,failed_pairs);
@@ -199,8 +229,34 @@ static bool examine(const char *path)
     nl_source_destroy(source);
     return true;
 }
+static bool compare_independent(const char *path)
+{
+    TestNode a={0}, b={0};
+    CHECK(node_checked_load(path,&a) && node_checked_load(path,&b));
+    seen_count=call_count=pair_count=failed_pairs=0;
+    anchor=(Edge){0};
+    walk(a.entry,"independent-A",0);
+    Edge left=anchor;
+    seen_count=call_count=pair_count=failed_pairs=0;
+    anchor=(Edge){0};
+    walk(b.entry,"independent-B",0);
+    Edge right=anchor;
+    CHECK(left.owner && right.owner);
+    bool same_numeric=left.result.value==right.result.value &&
+        left.result.type==right.result.type;
+    bool crossed=nl_h_custody_normal_if_edge(left.owner,left.site,left.index,
+        right.arm,nl_checked_context(right.arm),right.result);
+    printf("INDEPENDENT-CROSS same_numeric=%u crossed=%u\n",
+        (unsigned)same_numeric,(unsigned)crossed);
+    CHECK(same_numeric && !crossed);
+    node_checked_destroy(&a);
+    node_checked_destroy(&b);
+    return true;
+}
 int main(int argc,char **argv)
 {
+    if(argc==3 && !strcmp(argv[1],"--independent"))
+        return compare_independent(argv[2]) ? 0 : 1;
     if(argc!=2)
         return 2;
     return examine(argv[1]) ? 0 : 1;
