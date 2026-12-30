@@ -8,6 +8,11 @@
 - 正常参照5段階は e165edcd のPankとGCC14のCで、厳格C17・ASan＋UBSan合わせて15,120観測が一致。L4の条件1つ不足の対照は7組で外部差（3組は所有者履歴にも差）。最後のB主表の解放を1つ欠いた対照では通常Pank CHECKが P5-SCOPE-OBLIGATION、CのビルドとGCC静的解析は通過し、実行観測506組で解放履歴に差。鍵なし偽応答12件で両分岐および停止・復元を確認した。初回資料のCLIの出所を訂正し、無変更mainのCLIでPank5段階と負対照を再走した。 [機械検証](https://github.com/wakairo/NewLang_Evidence/blob/11ac3a95fd8a5320096bd09f02f856a9d6133dae/v2568/audit30/change-authoring/RESULT.md)
 - 第29回訂正版の返却物を再照合して16件の個別集計を公開。検出12/12、正常の具体的誤指摘0/4、0.13103050ドル。応答に基づく再確認分類を載せ、実際の追加取得量は未測定。C/D比較の計画では追加の一意行、重複込み送信量と重大な見落としを対応付け、既存予算内の今回2-5とは別に保全した。 [個別集計](https://github.com/wakairo/NewLang_Evidence/blob/90694d8e49bdb4aadd2608b361c3b6b263f17f68/v2568/audit30/change-authoring/previous-audit/RESULT.md) · [C/D比較計画](https://github.com/wakairo/NewLang_Evidence/blob/11ac3a95fd8a5320096bd09f02f856a9d6133dae/v2568/audit30/change-authoring/ON-DEMAND-AUDIT-PLAN.md)
 
+### レベル4・5の実績と高難度ペア
+
+- レベル4・5はC/Pank各1要求の初回編集がすべて機械検証を通過。厳格C17とASan＋UBSanは各756/756、応答と所有者履歴も同じ。4要求の実費は合計$0.06494450。固定範囲で上端は未観測のため、事前規則に従ってこの分岐を終了。 [レベル4](https://github.com/wakairo/NewLang_Evidence/blob/2080cb0499482507899d85932080cf04df92b660/cycle30/c/change-authoring-level4/RESULT.md) · [レベル5と固定規則](https://github.com/wakairo/NewLang_Evidence/blob/74ea4da5211c0d7f3547f186745046495e3f2a01/cycle30/c/change-authoring-level5/RESULT.md)
+- 高難度版は同じ正常参照を起点に、キーごとの最大16状態の確定履歴と、採用直前の確保失敗における巻き戻しを扱う。正常参照は最大64フレーム、88系列、各構成1,153組、両言語・2構成で4,612観測一致。誤実装5種類の差が両言語で一致。別取得の鍵なし模擬2件で返却と復元まで確認。初回はC/Pank各1件、追加は最大1組。予約例$0.201805、上限$0.45、通算$18、12月31日JST末。課金API0件でオーナーの実行待ち。 [固定結果](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/RESULT.md) · [手順](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/OWNER-WSL.md)
+
 ## 第29回の四倍規模監査（2026-12-30 JST）
 
 - 単独実行、原子的更新、前提付き更新、試行、読取り専用を持つ2バンク索引をC/Pankで揃えた。正常版は空行・コメントを除いて前回比C 4.11倍（189→777）、Pank 4.64倍（193→895）。各構成447組、5版×2言語×厳格C17とASan＋UBSanで計8,940観測が独立オラクルに一致。欠陥に現れる差は9・5・13組で両言語同じ。5組の差は所有者の履歴だけ。 [固定結果と再現](https://github.com/wakairo/NewLang_Evidence/blob/53c369e3e558fe1973abcb6495440188813a5037/v2568/audit29/owner-audit-4x/RESULT.md)
