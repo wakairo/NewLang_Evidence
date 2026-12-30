@@ -2,6 +2,14 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第29回の引き継ぎ
+
+実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`（正本blob `272bd6917caa484ad6313731e410f0375fecb49f`）で9公開例の下限と完成条件を照合。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853) · [規範裁定](cycle29_m/VERDICT.md)
+
+- **台帳の9本。** h07/m3/m4の実payload移転、m1の2引数の別終了、h09の限定lexical IF、h06/h17の直接Return/break、A2/B4のHeapArray長さの相関は全て現行下限内。9本は修復対象。通常CHECKと名前付きC17の先頭診断を再現し、既存出力の保全と未作成出力の未生成を確認した。 [公開例と実測](cycle29_m/PUBLIC-NINE.tsv)
+- **独立判定。** 新規7系統の正例各1本と対応する規範負例各1本を事前に固定。合計14本。各系統の値・退出・資源経路を照合し、Pへの返却は合否・先頭コード。過去の公開回帰・開発用材料は分ける。 [Rへ渡す条件だけのファイル](cycle29_m/R-CONDITIONS.md)
+- **完成条件。** 固定の版と構成で規範下限の未解決・未裁定errata・重大な保証根拠不足が0、かつ新規独立集合の全系統通過。#2628は先行走査・実体への移行・取消しを保持する現状では重大項目から外す。未到達の取消し識別、一般の到達不能、守り変更後の同等性はopen。#2270は合流後の許可根拠と公開前認証だけが残る。 `conflicting_loan` の観測は揃った。旧12件の履歴および認証の限定省略対照は既決のまま。 [#2270の条件](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8213617282) · [独立F](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8214380457)
+
 ## 第28回の引き継ぎ
 
 保護main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d` の正本 blob `272bd6917caa484ad6313731e410f0375fecb49f` を優先。凍結タグ `06551992` の blob は `47620ea0`。現mainで採用された §18.1e のIF例外、§3.2c／§26.26a、§34.8の限定循環とE8を照合した。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [規範差と裁定](cycle28_m/README.md)
