@@ -24,6 +24,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 採用工程の残りが実main CIだけになった時点で締めた。実main自然pushの [Compiler validation 52749771901](https://github.com/wakairo/NewLang_Compiler/actions/runs/52749771901) と [Production 52749771790](https://github.com/wakairo/NewLang_Compiler/actions/runs/52749771790) を自動確認（`Automation_10bb24a7876881918279f290a8ed65f3`）。失敗、取消、時間切れの際は第30回を開き直す。
 - 高難度履歴の初回はCが両構成で各1,153/1,153、Pankは構文拒否。構文だけ直した別対照も `SPAN-ELEMENT-BOUNDS`。チェックポイントの比較は別途 #2568 で扱う。両言語で同じ保証要件を共通の根拠で評価し、未確認なら修正を続ける。 [履歴初回の結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8220535019)
 
+- 反復試験の固定Evidenceは `c958c1d4fa9eaa5ff156ebd1718386eec184e48a`。C/Pankとも最大6回。共通の保証合格線は同一ソースで公開試験、5義務の独立レビュー、保留試験の全通過。正常参照は公開121/121、保留2,092/2,092が各構成で一致し、独立レビュー5/5。課金APIは0件、期限は12月31日JST末。 [#2568の起動・保証条件](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8221194063)
+
 ## 第29回（2026-12-30 JST、採用前）
 
 実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2` で着手。第28回の実main Fullは必須8/8・実16/16・実checkout11/11を確認し、前回の監視を終了。 [第29回指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215682404) · [第28回main結果](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8216139518)
