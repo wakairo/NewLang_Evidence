@@ -3,6 +3,18 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第28回 · 監査保証の試行 A・B
+
+### C の実測
+
+- 固定 main `0a4864c9` のセンサー例（約20行）。試行Aの基線は約6.3 KB・壁時計0.27秒、試行Bの変更版は約7.4 KB・0.26秒（基線キャッシュあり）。旧18〜21分・約15 KBとの比較は保留。固定版の照合は変更入力なし。差分対照は `sample` の空判定を除くソース変更1点で、両版とも同じ外部契約を使用した。`put` の停止項目は再確認に戻り、`extern sensor_read` の要確認は `fill` から `sample` まで伝播した。固定した基線記録から1項目欠落させると終了2・`unknown`・再利用対象0。 [固定報告・再現](https://github.com/wakairo/NewLang_Evidence/blob/95ad51c3bcea6024895511eaaad66237375d7251/cycle28/c/assurance/REPORT.md) · [実測JSON](https://github.com/wakairo/NewLang_Evidence/tree/95ad51c3bcea6024895511eaaad66237375d7251/cycle28/c/assurance/results)
+
+### B の裁定
+
+- A・Bは小対照で観測できた。段階Cへの判定は保留。同じコンパイラ実体の通常 `--check` は両版とも終了0。`--audit-summaries` は関数の前提・効果・関係と呼出しの照合、`--trace-definition-proofs` は定義ごとの試行を出す。個々の保証項目が実際に使った事実と、その供給元を公開CLIから取得する証拠が足りない。版の一致、関数の不変、再CHECKの成功はそれぞれ観測として記録する。 [通常CLI](https://github.com/wakairo/NewLang_Compiler/blob/0a4864c91a5b9d7176f55df9ffaa9de554be9e1d/src/main.c#L49-L85) · [段階の定義](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957)
+- 範囲保証1件に、操作位置と対象、長さ・添字の供給元、成立する分岐／正常出口、実呼出しと仮引数の対応、途中効果と別置・貸出し・領域世代を結ぶ。実行時 `assert`、作者の `unchecked`、C呼出者の生存・初期化・必要長は残る条件として示す。固定したソース、コンパイラ実体・SHA、仕様とErrata、外部契約、設定・道具に結び付け、供給元の欠落・変更を解決できなければ該当保証を未確定に戻す。 [供給元の公開例](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8171629657)
+- 次の最小対照は、静的な添字アクセス1件と無関係な項目1件。版と設定を固定して、同じ上限を保つ変更と、使った上限だけを `< len` から `<= len` に弱める変更を比べる。前者では保存した根拠を照合して維持、後者では依存する保証を失効させる。別にその根拠の記録だけを欠落させ、コンパイラが受理しても独立照合は `unknown` とする。結果は保証項目単位で照合し、通常CHECK、コンパイラが出した根拠、独立照合の判定を記録する。今回のBの実行は固定2入力のCLI確認まで。
+
 ## 第27回 · 未確定所有者を運ぶ通常の直和
 
 - 固定main `c7881021` の公表18組は、Mの裁定でptr側18本が版内、HeapArray側は15番の直和のwhole loan／replaceを除く17本。基線はptr 6/18、HeapArray 17/18。Pの固定 `dfcf765` とその子 `814708be` の記録では、後者のptr側は両入口11/18。残る合法例は04・07・08・09・12・14・16。同条件の17組では10/17対17/17。BはソースとPの記録を読み合わせた。独立判定は別。 [Mの個票](https://github.com/wakairo/NewLang_Evidence/blob/1262dcebdb18302bdf9ef4147f77d9d3fcee59fc/cycle27_m/pair-scope.tsv) · [全体移転](https://github.com/wakairo/NewLang_Compiler/commit/dfcf765875000346950dad134c30d3ecf0426c5f) · [消費MATCH](https://github.com/wakairo/NewLang_Compiler/commit/814708be91fd515ece890a2a943313bf0f3f2136)
