@@ -1,0 +1,22 @@
+# #2201 の12件と現行の完成判定
+
+固定基点 `569d7452` の登録試験と現行 §§34.2–34.5、34.12 を、旧 C 裁定に照合した。旧12件の独立 FIRST は全件 `NOT_RUN`。Trial 18 の9ホスト試験は当時の project evidence、Trial 19 の exact は0/12。今回の判断も既存記録・固定試験の静的照合。 #2201 の閉鎖と現在の proof 観測を、旧行の独立実測には読み替えない。 [旧 C 裁定](https://github.com/wakairo/NewLang_Compiler/issues/2201#issuecomment-7701074221) · [Trial 18](https://github.com/wakairo/NewLang_Compiler/issues/2201#issuecomment-7670083088) · [現行完成判定](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/docs/NewLang_v0_Completion_Design.md#L143-L153)
+
+| 旧行 | 現在の対応と、完成表へ残す粒度 |
+| --- | --- |
+| `wrong_ptr` | 旧 LiveTail issuer／relay の exact は分母外。通常 carrier の実 ptr の provenance と actual root は §§18.1a・34.3–5。固定 `typed_owner_precision` は ordinary owner 関係で provenance の条件を照合。 `p2476` の移行済み ordinary carrier の正例は元のノードとリンクを処理する。専用 relay の独立実測への置換には使わない。 |
+| `wrong_allocation` | 旧 relay は分母外。現在の終端の backing 対応には `p2557/holding.py` の二つの実 owner と `P193-CALL-BACKING`、`p2479/run.py` の `mixed-backings` と `P4-ALLOCATION-MISMATCH` がある。普通の source の実 backing 条件はこの層で「実装済み」。 |
+| `wrong_domain` | 旧 relay は分母外。現行の実書込み・再貸出・EndRoot は actual の governing Domain を検査。 `p2557/holding.py` の `P193-CALL-DOMAIN`、`p2479` の変化した Domain の拒否が通常 source の層を裏付ける。 |
+| `wrong_root` | 専用 terminal の exact は分母外。普通の実 root と実 ptr の対応は保持。 `typed_owner_precision` 等は関係の局所証拠があり、`p2476` の `return-wrong-root-sibling-good` 自体は前段の `RESULT-MATCH-CONTINUATION`。actual の ptr／Allocation／Domain は有効なまま、checked root の対応そのものだけが食い違う場合の公開前照合を独立に裏付けたとは数えない。必要な保証行は「根拠不足」。 |
+| `stale_root` | 専用 LiveTail exact は分母外。実 root の終了後の再貸出は `p2476` の `retained-stale-reloan` と `p2479` の `released-node-read/released-link-read` が `P3-STALE-POINTER` で停止し、現行の通常 source の責務を裏付ける。 |
+| `wrong_head_link` | 旧 producer の固定 pre-state に固有の拒否を分母外。現在の unlink の実旧値・Change・必要な貸出しは §§17.4、34.5/12 の行。 `p2476_specialized_programs` の ordinary ノードと `p2479` の `shared.nl` の対応を使う。 |
+| `occupied_sink` | 旧 known-None adopter の拒否は分母外。現行 §18.1c の占有済み保管先は一回の whole replace で実旧値を返す。 `p2557_holding` の `letter_case` で旧・新の実 owner と両確保失敗、旧 occurrence の処理を通常入口で照合。旧 #2201 の recipient preflight の結果は回復しない。 |
+| `unknown_sink` | 旧 known-None adopter の条件は分母外。現行では actual の write/scope/alias と実旧値の処理を個別に判定し、当初の variant が不明なだけで ordinary whole replace を禁止しない。必要な actual 権限が不明なら拒否する。§18.1c と §§13.5a–c の一般条件に置く。 |
+| `wrong_raw_range` | §§3.2a、34.2–3 の正規 pre-slot grant の範囲保存として扱う。現行の一括発行と conservation の点検、`p2479_carried_grants` の正常と実確保失敗が裏付け。短い範囲の旧 artifact を作って拒否した観測ではない。 |
+| `partial_issue` | 同じ正規の成功構成で二つの実 authority がそろって carrier を作り、成功発行の normal path に載る。現行の閉じた発行経路に構造根拠があり、 F/T が独立にこの境界を照合した証拠は別に求める。 `wrong_raw_range` と合わせて structural な保証行へ置く。 |
+| `conflicting_loan` | 引継ぎ #2270。現在の通常 source の `permit-live-loan.pank` は live Domain loan 下の移転を `P3-REF-CONFLICT` で拒否する。旧登録は早期拒否のみ。現行の実移転直前・直後の donor、recipient、未公開を伴う既存の独立観測とは区別し、その契約は #2270 に残す。 |
+| `foreign_world` | 引継ぎ #2270。 `node_join_public_negative` は local proof の別 world／同じ数値 ID を認めない。この層の既存確認を記録し、ordinary carrier の同じ到達 edge の actual/formal/result を実公開境界まで追った独立証拠を代替したとは数えない。 |
+
+[ordinary owner 対照](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/tests/p2557/holding.py#L101-L150) · [grant の通常対照](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/tests/p2479/run.py#L86-L152) · [旧例から ordinary への移行](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/tests/p2476/specialized/programs.tsv#L406-L476) · [owner relation の状態保存](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/tests/unit/typed_owner_test.c#L214-L287)
+
+**根拠不足欄の単位。** 正規構築で消える二つの旧入力の観測を再要求する必要はない。新しい証拠は正規発行・whole transfer の不変条件の点検として扱う。実 root 対応の局所テストの先、loan 衝突時の実移転トランザクション、公開前の実 edge 相関には現在の完成判定が求める独立な根拠を残す。元の12を再集計せず、残る現行の責務ごとに受付層・根拠・Issue を引く。 [正規発行](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/src/allocated_node.c#L212-L266) · [範囲保存](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/src/raw_storage.c#L101-L186) · [局所の world 照合](https://github.com/wakairo/NewLang_Compiler/blob/569d7452c85284e4d437b567eda9417f9938abb8/tests/unit/node_join_proof_test.c#L120-L161) · [#2270](https://github.com/wakairo/NewLang_Compiler/issues/2270) · [T の既存観測の境界](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-7701147099)
