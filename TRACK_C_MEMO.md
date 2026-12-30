@@ -2,7 +2,7 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 第30回（2026-12-30 JST、進行中）
+## 第30回（2026-12-30 JST、採用済み・実main CI確認中）
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、tree 4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c から着手。第29回の実main確認は完了済み。 [オーナー提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8219025674)
 
@@ -16,6 +16,13 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - #2270は独立Fと「存在記録を維持し、読み手のいない値の保持を省く」と裁定。実結果・退出・BODY・C17の検査を保持した 6d2cc095 は固定候補の祖先。Cの比較コピーで旧3047本と公開7本の結果を照合済み。独立Fの最終同HEAD判定を待つ。 [Cの証拠](https://github.com/wakairo/NewLang_Evidence/blob/9e7f4b0968cb30a8393397b33f57cf1553745510/cycle30/c/carrier/REPORT.md) · [F基線判定](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219377623)
 - 副線1は17ソースで新規成立5・維持4・再証明2・失効6、証拠欠落対照2は不明。副線2は通常CHECKで3条件の到達辺から実ownerと長さを抽出し、737 bytesの保存要約で別プロセスを照合。通常CLIの公式要約はこの関係を消失させ、取込みとowned ABIの接続は今後。 [副線1](https://github.com/wakairo/NewLang_Evidence/blob/2af3a894a81768476bab41723550dcc15f1b975d/cycle30/c/assurance/REPORT.md) · [副線2](https://github.com/wakairo/NewLang_Evidence/blob/77f7c921d7a1a951d3115329e7d8c82d4bfdaa78/cycle30_m/projection/compiler-bridge/README.md)
 - 新しい変更作成の固定資料は 11ac3a95fd8a5320096bd09f02f856a9d6133dae。無変更mainで参照を再走済み。最初のレベル4の2件は両言語・両構成各756/756一致、実費$0.03260725。事前規則に従ってレベル5をオーナーに案内。C/Dの追加ソース取得比較は設計を別に保全。 [レベル4の結果](https://github.com/wakairo/NewLang_Evidence/blob/2080cb0499482507899d85932080cf04df92b660/cycle30/c/change-authoring-level4/RESULT.md) · [C/D設計](https://github.com/wakairo/NewLang_Evidence/blob/11ac3a95fd8a5320096bd09f02f856a9d6133dae/v2568/audit30/change-authoring/ON-DEMAND-AUDIT-PLAN.md)
+
+### 第30回の締め（2026-12-30 JST）
+
+- #2651 の固定HEAD `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b` を採用。実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`。同じHEADの独立Fが採用可、自然PR Fullは必須8/8・実16/16・実checkout11/11。#2270は公開前の実結果と許可元の判断を維持した整理として完了。旧#2201の12件は履歴の `NOT_RUN`。 [第30回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8220905568) · [独立F](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8220096010) · [T固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/313f5ec4968e298c1341c744a387e1577990b047/archive/cycle30-t/pr-2651-3d4d65f5)
+- 新規独立Rは5正・5負の実ptr系、7正・7負のHeapArray系で全予定経路が期待一致。隔離した旧正例は16/22から22/22、6/6系統。旧負例は5/5拒否、目的規範に直接到達4/5。旧7系統の形は実ptr1、HeapArray6。 [新規R](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8219944926) · [隔離回帰](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8220241862)
+- 採用工程の残りが実main CIだけになった時点で締めた。実main自然pushの [Compiler validation 52749771901](https://github.com/wakairo/NewLang_Compiler/actions/runs/52749771901) と [Production 52749771790](https://github.com/wakairo/NewLang_Compiler/actions/runs/52749771790) を自動確認（`Automation_10bb24a7876881918279f290a8ed65f3`）。失敗、取消、時間切れの際は第30回を開き直す。
+- 高難度履歴の初回はCが両構成で各1,153/1,153、Pankは構文拒否。構文だけ直した別対照も `SPAN-ELEMENT-BOUNDS`。チェックポイントの比較は別途 #2568 で扱う。両言語で同じ保証要件を共通の根拠で評価し、未確認なら修正を続ける。 [履歴初回の結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8220535019)
 
 ## 第29回（2026-12-30 JST、採用前）
 
