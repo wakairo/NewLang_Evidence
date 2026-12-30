@@ -34,7 +34,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ### 第26回の締め（2026-12-30 JST、実main Fullの結果確認待ち）
 
 - #2645を採用。実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39`、parents `d6cb9442ea4539baaeb803d6ced3c84cc545a6bd` と `a11ae9768e69bd6bf6c2bd582bde9624d0c0af5d`。#2642・#2643・#2644は同じ実mainでGitHub上もmerged。採用前Full必須8/8・実16/16、11実行枠の実checkout・Full・prefixをTが復元照合。 [#2645](https://github.com/wakairo/NewLang_Compiler/pull/2645) · [採用前T証拠](https://github.com/wakairo/NewLang_Evidence/tree/ea47c3a5210ae36b5706035c6f1b59dc4856af8c/archive/cycle26-t/pr-2645)
-- 第26回を締め、自然main push `52671582583`／`52671582581` の結果確認だけを残した。13:10 JSTからの条件確認に引継ぎ、失敗時は第26回を開き直し、元ログを保全して次のマージを止める。独立Fの定期確認は本回の締め条件に従って停止済み。 [Cの締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8208727902) · [final validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582583) · [final Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582581)
+- 第26回の締めを確定。実main `c7881021` の自然pushで [Compiler validation 52671582583](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582583)（必須7/7、物理13/13）と [Production 52671582581](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582581)（必須1/1、物理3/3）がともに成功。11実行枠でcheckoutと環境記録が上記SHAに一致し、全枠Fullで実行件数と合格件数が一致。ProductionはLLVMなしのCHECK・C17/native参照の範囲。 [#2136の成功確認](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190)。独立Fの定期確認は本回の締め条件に従って停止済み。 [Cの締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8208727902)
 
 ## 第25回の開始（2026-12-29 JST）
 
