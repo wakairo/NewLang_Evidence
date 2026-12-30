@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第28回 #2557 既知の非到達owner腕と #2270 通常carrier
+
+**#2648 は旧§18.1cの指定範囲で採用可。** `a7dc21b74e6f49f0b452017469c533a5fdce7d38`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`、比較実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`／tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。公開ptr u1/u2の通常helper呼出しは `P3-INTERNAL` からCHECK/C17とも0。直分解・HeapArray・実確保と終了を維持し、誤型・責務残し・二重消費・別Domainを拒否。公開custodyの読取りでは、仮の腕と呼出しが親の結果に混ざらず、外側の値73と実ownerを保全した。非到達の書込みによる除算負例は `INTEGER-DIVISOR-ZERO`。候補11受理・6拒否、厳格C17とASan＋UBSan各32/32。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214269666) · [固定証拠・原ログ](https://github.com/wakairo/NewLang_Evidence/tree/0c52d01ee26068ef5356887f1ebc8be57a586bf8)
+
+**#2270 は上記実mainで競合拒否時の移転元まで独立確認。** localとrelayの両入口で、拒否直前・直後のAvailable、元place・package・root/incarnation・Allocation/Domain・live loanが同一。loan終了後の成功で元bindingがConsumedになり、同じ実権限が継続。合流後の `forward(selected)` と別腕／別履歴拒否は確認したが、許可決定点への根拠追跡は保留。公開前は各128件中15件でworld付きsealの要求条件に到達。試験専用コピーでgrant-resultのentry sealを省くと、CHECKは7/7終了0、C17は7/7 `V0-C-EVIDENCE`。全公開経路の省略検出は保留。旧 #2201 の履歴12件は `NOT_RUN`。 [#2270報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8214380457) · [固定証拠・原ログ](https://github.com/wakairo/NewLang_Evidence/tree/8823e93d2e009ce5c4a4df50ecb07847d7b874ae)
+
+実装と別CloudでGCC 14.2／CMake 3.31.10、Release frontend-only。両証跡を別取得して再現した。LLVM、全CTest、非公開R原本は審査範囲外。
+
 ## 第27回 #2557 片腕Returnと後続統合 #2647
 
 **直接差分と後続統合は指定範囲で採用可。** #2646で保留した直接MATCHの片腕ReturnはM裁定の固定原本と独立の両向き対照で解消。比較親は `557e84431a1cc651b0e451183433fa53c7e5d4ed`（tree `cc0c3b4e005eeb038b06fd8568468a34dadd1831`）。前回の固定18組と#2646の報告は参照先に保持した。 [今回のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8211661738) · [原ログ・固定入力・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/610740ced789758ede4f2c1e3fb7e341726df0cb)
