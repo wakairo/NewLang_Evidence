@@ -12,6 +12,14 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - README短縮とビルドガイドは #2641。文書どおり新規frontend-only configure/build、CHECK、名前出力、GCC strict C17とnativeに成功。 [#2641](https://github.com/wakairo/NewLang_Compiler/pull/2641)
 - VはC/Pankで同じ1行変更を計262,144呼出しで照合。実APIは0、別の変更と再監査をオーナーが実行するための固定手順と予算を記録。Terraの大小入力12条件の出力は一致し、伸び率超過2組の大/小の呼出し増加はPank85.0・69.1倍、対応C12.5・14.2倍だった。要素比較・走査の全数や暗黙コピーは別課題。 [先行比較とWSL手順](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8206821811) [Terra操作数](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8206974261)
 
+### 第26回の進行（実験受領後）
+
+- READMEとビルドガイドは #2641 採用済み。実main `d6cb9442ea4539baaeb803d6ced3c84cc545a6bd`、tree `a42250ab673f988b7987e0cd8bfa0fdf0100de6d`。固定版のC17生成とnativeを確認。 [#2641](https://github.com/wakairo/NewLang_Compiler/pull/2641)
+- 完成台帳・§34.8/E8・書き方とPR本文の3項目は #2642。109項目の基線は完了99、修復7、裁定待ち0、許容精度1、Deferred 1、独立保証1。#2201の旧12件は観測上NOT_RUNで、実移転前後のrootは #2270。 [#2642](https://github.com/wakairo/NewLang_Compiler/pull/2642) · [Mの復元済み裁定](https://github.com/wakairo/NewLang_Evidence/tree/57d12ed1268b1ea120cba72bbe1f6a389901ac91/cycle26_m/judgment)
+- e2はFが別Cloudで採用可と判定。正例の厳格C17 34/34、sanitizer 34/34。差分同一の #2643 で採用確認。手元GCC14 Debug/LLVMは新規出力、p2011単独38.44秒、全追跡3041一致、全登録未了につき最終頭の自然Fullを採用前に確認する。 [Fのe2報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207134408) · [#2643](https://github.com/wakairo/NewLang_Compiler/pull/2643)
+- 固定 `700879a5cc5bc7e29bf934cb0bfacddb21752272` の実variantと包み返しをFへ別途RELEASE。一般の「確保して成功か空」「拒否時返却」はPが別worldとcaller証拠を試作中。 [F向け依頼](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207241993)
+- オーナーの同条件実験は4応答完了。CとPankが固定オラクルで各65,536/65,536。監査ツール実行0で、実行はCが別途確認。C $0.004142、Pank $0.006304、計 $0.010446。公開集計は独立復元済み。 [結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8207207511)
+
 ## 第25回の開始（2026-12-29 JST）
 
 実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e` を基点に開始。予算8時間。主題は§18.1cの六操作を同じプログラムで検証することと、要約の下限の確立。 [オーナーの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [Cの着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
