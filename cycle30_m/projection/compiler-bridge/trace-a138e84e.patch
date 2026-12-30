@@ -1,0 +1,139 @@
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index cd5a568a..e4817a81 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4669,6 +4669,68 @@ static bool other_ref_operand(Check *check, const NLSyntaxNode *syntax)
+ 
+ static bool array_subscript(Check *, NLCheckedNodeId);
+ 
++/* Cycle 30 observation only. All IDs are local to this checked edge. */
++static bool m30_trace(const NLSemanticContext *c)
++{
++    return getenv("PANK_M30_HEAP_TRACE") &&
++           nl_semantic_find_binding(c, "old") &&
++           nl_semantic_find_binding(c, "want") &&
++           nl_semantic_find_binding(c, "need");
++}
++
++static bool m30_grown(const NLSemanticContext *c, NLTypeId type)
++{
++    return type && c->types[type - 1].name &&
++           strcmp(c->types[type - 1].name, "Grown") == 0;
++}
++
++static NLValueId m30_bound(const NLSemanticContext *c, const char *name)
++{
++    const NLSymbolId binding = nl_semantic_find_binding(c, name);
++    return binding ? c->bindings[binding - 1].view.value : 0;
++}
++
++static NLSemanticValueView m30_value(const NLSemanticContext *c,
++                                            NLValueId id)
++{
++    NLSemanticValueView v = {0};
++    (void)nl_semantic_value_view(c, id, &v);
++    return v;
++}
++
++static void m30_log_result(const char *event, const NLSemanticContext *c,
++                           size_t span, size_t arm, NLValueId sum)
++{
++    const NLSemanticValueView v = m30_value(c, sum);
++    if (!m30_grown(c, v.type))
++        return;
++    const NLValueId old = m30_bound(c, "old");
++    const NLValueId fresh = m30_bound(c, "fresh");
++    const NLValueId want = m30_bound(c, "want");
++    const NLValueId need = m30_bound(c, "need");
++    const NLSemanticValueView decision = m30_value(c, need);
++    const NLSemanticValueView previous = m30_value(c, old);
++    const size_t count = c->types[v.type - 1].view.variant_count;
++    for (size_t variant = 1; variant <= count; ++variant) {
++        const NLValueId payload = v.variant == variant
++                                      ? v.sum_payload
++                                      : v.variant == 0 ? nl_sem_payload_bounds(&v, variant) : 0;
++        if (!payload)
++            continue;
++        const NLSemanticValueView owner = m30_value(c, payload);
++        const NLSemanticValueView length = m30_value(c, owner.length_value);
++        fprintf(stderr,
++                "M30\t%s\t%zu\t%zu\t%zu\t%zu\t%s\t%zu\t%zu\t%zu\t%zu\t%d\t%zu\t%zu\t%zu\t%d\t%zu\t%zu\t%d\t%d\t%zu\n",
++                event, span, arm, sum, v.variant,
++                c->types[v.type - 1].variant_names[variant - 1],
++                payload, old, fresh, want, (int)previous.carrier, need,
++                owner.length_value, length.scalar_value, length.scalar_known,
++                previous.length_value, decision.scalar_value,
++                decision.scalar_known, nl_integer_unentered(decision),
++                owner.allocation_region);
++    }
++}
++
+ static NLCheckedNodeId try_heap_array(Check *check, const NLSyntaxView *s)
+ {
+     const NLTypeId type = heap_array_type(check, s->data.call.type, s->span);
+@@ -4703,6 +4765,9 @@ static NLCheckedNodeId try_heap_array(Check *check, const NLSyntaxView *s)
+     const NLValueId value = new_value(check, trial, s->span);
+     if (!value)
+         return 0;
++    if (m30_trace(c))
++        fprintf(stderr, "M30\ttrial\t%zu\t%zu\t%zu\t%zu\t%zu\n",
++                s->span.start_byte, value, array, count, m30_bound(c, "want"));
+     end_temporary(check, count);
+     return add(check, (NLCheckedNodeView){.kind = NL_CHECKED_TRY_HEAP_ARRAY,
+                                           .name = s->data.call.callee,
+@@ -4732,6 +4797,9 @@ static NLCheckedNodeId release_heap(Check *check, const NLSyntaxView *s)
+              "HEAP-ARRAY-REQUIRED", "release_heap consumes one HeapArray");
+         return 0;
+     }
++    if (m30_trace(check->context))
++        fprintf(stderr, "M30\trelease\t%zu\t%zu\t%zu\n", s->span.start_byte,
++                value, m30_bound(check->context, "old"));
+     end_temporary(check, value);
+     return add(check, (NLCheckedNodeView){
+                           .kind = NL_CHECKED_RELEASE_HEAP,
+@@ -11736,6 +11804,8 @@ static NLCheckedNodeId sum_constructor(Check *check, const NLSyntaxView *s)
+         c->values[payload - 1].carrier = NL_CARRIER_SUM;
+         c->values[payload - 1].sum_owner = value;
+     }
++    if (m30_trace(c))
++        m30_log_result("constructor", c, s->span.start_byte, 0, value);
+     return add(check,
+                (NLCheckedNodeView){.kind = NL_CHECKED_SUM_CONSTRUCTOR,
+                                    .span = s->span,
+@@ -14625,6 +14695,19 @@ static NLCheckedNodeId source_if(Check *check, const NLSyntaxView *syntax)
+         if (output == 0 ||
+             (!link && !join_bounds(check, output, incoming, 2, syntax->span)))
+             return 0;
++        if (m30_trace(c) && m30_grown(c, types[0])) {
++            const NLSemanticValueView tested =
++                m30_value(c, cond.results[0].value);
++            fprintf(stderr, "M30\tselector\t%zu\t%zu\t%zu\t%d\t%zu\n",
++                    syntax->span.start_byte, cond.results[0].value,
++                    m30_bound(c, "need"), tested.scalar_known,
++                    tested.scalar_value);
++            for (size_t i = 0; i < 2; ++i)
++                m30_log_result("if-edge", post[i], syntax->span.start_byte,
++                               i + 1, results[i].value);
++            m30_log_result("if-result-before-length", c, syntax->span.start_byte,
++                           0, output);
++        }
+         NLSemanticValueView selection;
+         if (owning &&
+             nl_guard_scalar_value(c, cond.results[0].value, cond.type,
+@@ -19111,6 +19194,16 @@ static bool join_normal_arms(Check *check, NLCheckedNodeId id,
+             return false;
+         keep_common_length(check, joined, incoming, edges, parted.value, span);
+     }
++    if (m30_trace(c) && m30_grown(c, match->type)) {
++        for (size_t i = 0; i < edges; ++i) {
++            const NLCheckedFragment *body =
++                nl_checked_match_arm(check->artifact, id, arm[i]);
++            const NLCheckedNodeView *root = nl_checked_node_view(body, body->root);
++            m30_log_result("match-edge", post[i], span.start_byte,
++                           root->variant, result[i].value);
++        }
++        m30_log_result("match-result", c, span.start_byte, 0, joined);
++    }
+     if (match->input)
+         end_temporary(check, match->input);
+     NLCheckedNodeView *node = reissue(check, id);

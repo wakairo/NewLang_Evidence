@@ -66,3 +66,7 @@ Python 3でこのディレクトリから実行する。保存結果は同じ出
     PANK_TEST_NEED=0 PANK_TEST_FAIL_SECOND=0 "$replay_dir/consumer/check"
 
 拒否の再現はbodyless-caller.nlとunsupported-owned-export.nlを同じCHECK／C17生成に渡す。診断は [本体無し](bodyless-caller.check.txt) と [owned公開](unsupported-owned-export.check.txt) 。公式C境界の記録は [成功](scalar-success.native.txt) · [失敗](scalar-failure.native.txt) · [不要](scalar-unneeded.native.txt) 。
+
+## 通常CHECKの内部観測からの接続
+
+a138e84eの読取り専用計装で、評価済みbool、Option MATCHの腕、実payloadの旧・新の対応、長さ、旧ownerの終了を取り出した。既存の保存試作へ射影して、別プロセスで8対照を再現した。現在の所有領域世代・独立した効果証明はこの観測の範囲外。 [接続の実測・再現](compiler-bridge/README.md)

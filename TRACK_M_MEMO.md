@@ -9,6 +9,7 @@
 - 6本の修復行を維持。単一ownerの終了委譲、a05/a06のCopy直和、a10の第2実引数由来の返却、1 active loop内のMATCH入れ子のbreak／continue／returnも下限内。現行規範・適格な負例を固定した。 [規範裁定](cycle30_m/VERDICT.md)
 - 同じ実bool／tag、ownerの元・世代・現在長・責務を同じ到達辺で扱う。通常合流でA2/B4に必要な局所関係を先に保ち、要約はcallerに見えるactual・効果・各退出のpost-stateへ射影する。成功・失敗・不要の通常CHECK/C17/nativeを確認。 [意味論と土台の対照](cycle30_m/CONDITIONAL-FACTS.md)
 - **副線2の保存・分離の対照。** 実試料は3条件×1 ownerで632 bytes。合成形は15点、最大16×9で10,379 bytes。別プロセスの20対照は期待に一致し、古い世代・別結果のtag・効果欠落を不明にした。現行通常CHECK/C17では本体のない呼出しを拒否し、ownedなC公開も対象外。スカラーtagだけを公開する公式C境界は別TUリンクで全3経路に成功した。 [保存・再読込みと測定](cycle30_m/projection/README.md)
+- **通常CHECKの内部表現からの受渡し。** a138e84eの読取り計装で、同一到達辺のboolとOptionの選択、旧／新のaffine値、長さ8／4、旧owner終了を3条件で観測。呼出し条件付きの関係を保存試作へ射影し、別プロセスで8対照を照合。従来のaudit-summariesは4測定で空の関係を返し、実世代と一般の効果完全性の取得は未達。 [接続の固定実測](cycle30_m/projection/compiler-bridge/README.md)
 - 独立Rは12正＋12負。ptrとHeapArrayで各5系統を作り、HeapArrayだけ長さ2系統を追加する。旧22本は別回帰。前回の形式開示は系統別件数のみ。 [Rの規範・規模](cycle30_m/R-CONDITIONS.md)
 
 ## 第29回の引き継ぎ
