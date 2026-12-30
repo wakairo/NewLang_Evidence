@@ -7,6 +7,7 @@
 - **候補04の欠陥をC/Pankで揃えた。** Pankの `Edit.tag` を正常に戻し、交換直後の応答だけが旧タグを返すようにした。実main `4b8cfdd8` のGCC14.2 Release CLIで厳格C17・ASan/UBSan各105対（既存85＋交換後の全キー・全タグ検索と確保失敗20）が一致した。異常は各構成でSWAP応答のタグ13バイトだけ。全後続GET、確保・解放、入力と出力のガードは正常オラクルに一致。旧候補は最初の交換後GETで差を検出した。候補01/02/03も各85対×2構成の全応答と所有者トレースをそれぞれのオラクルで照合。03は差分の空の較正例。 [技術結果](https://github.com/wakairo/NewLang_Evidence/blob/c2c5e6a080c49429d10ef73b97840d94e725455e/v2568/audit29/owner-audit/RESULT.md)
 - **一般の解放漏れ対照を別ファイルでも測った。** CのGCC `-fanalyzer` は呼出し側と同じ翻訳単位で1件、独立に解析した2単位では警告0、リンク実行後のASan/UBSanは両配置で32バイトの漏れを検出。Pankは関数のCHECKで `P5-SCOPE-OBLIGATION`。解放を戻した対照はC両配置で警告・漏れ0、Pank受理。機械対照と監査16件の検出力を分ける。 [分割対照](https://github.com/wakairo/NewLang_Evidence/blob/c2c5e6a080c49429d10ef73b97840d94e725455e/v2568/audit29/owner-audit/leak-observations.json)
 - **オーナーの監査16件は訂正版だけを実行する。** 第28回版と同じ予算・同じ帳面を使う。固定SHA `c2c5e6a080c49429d10ef73b97840d94e725455e`、資料指紋 `9e6eb7008dde129d1dd72bd854bc0df3a0bc9c02b6d2b3a4c9d99bb33afa5c4d`、予約例$0.8316、今回$1.00・通算$18・2026年12月31日JST末。旧版の予約が帳面にあれば訂正版は停止。鍵なし16偽応答と返却梱包を確認。課金API0件。返却物は `~/pank-v29-owner-audit.tar.gz`。監査の実結果、全開発工程の欠陥検出、同等保証の再確立総費用は未測定。 [手動WSL手順](https://github.com/wakairo/NewLang_Evidence/blob/c2c5e6a080c49429d10ef73b97840d94e725455e/v2568/audit29/owner-audit/OWNER-WSL.md)
+- 固定版46ファイル・176,015 bytesを別HTTPS checkoutで全照合し、鍵なし偽応答、漏れの分割対照、候補の全応答対照、12行の機械検証を再実行。観測は所要時間を除いて公開結果と一致した。
 
 ## 第28回の引き継ぎ（2026-12-30 JST）
 
