@@ -47,8 +47,8 @@ fn main() -> unit {
                 let r = ref_from_ptr(read, pointer, gate);
                 let before = read(r);
                 assert(before == u8(229));
-                let before = open_letter(u8(0));
-                let pre = close_letter(before);
+                let pre_trial = open_letter(u8(0));
+                let pre = close_letter(pre_trial);
                 assert(pre == u8(0));
                 let after = open_letter(u8(7));
                 let ended = close_letter(after);
