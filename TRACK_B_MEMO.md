@@ -3,6 +3,12 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第29回 · 配列アクセスの保証根拠と条件付き所有者の保存要約
+
+- **監査保証の段階Cは、固定 main `4b8cfdd8` の `sample` の配列アクセス1件で観測した。** 読取り計装は範囲問合せ、真の腕のガード、値・参照元・世代を記録した。ガードを `true` にした別対照では同じアクセスが拒否された。6変更では、無関係な関数と同値なガードは再CHECKで維持（0/0）、添字・配列・境界の変更は `SPAN-ELEMENT-BOUNDS` で失効（3/3）、C側の契約ファイル変更は `unknown`（0/0）。基線ログだけを欠落させた分類対照も `unknown`（基線の0/0を使用）。各組は通常CHECK／名前付きC17公開。公開成功版は厳格C17でコンパイルした。保存根拠の再利用、一般の依存抽出、C呼出者の初期化の検証は今後の確認範囲。 [Cの報告](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/assurance/REPORT.md) · [判定原表](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/assurance/results/outcomes.tsv)
+- **保存要約は専用の単一確保 `HeapArray<u8>` プロファイルで段階1〜6。** 通常CHECKを通った定義から専用試作器が525バイトのJSONを保存した。`Same` は元の長さ4、`More` は新規の長さ8で旧所有者を終了し、両腕とも返した所有者の終了責務を持つ。本体とコンパイラのない別プロセスで、添字6を `More` で受理し `Same` で拒否した。通常 `--audit-summaries` の `grow` 行にはこの相関が出ず、通常CHECKには保存要約を読む入口がない。 [Cの報告](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/summary/REPORT.md) · [隔離結果](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/summary/results/isolated.tsv)
+- **要約を用いた段階7・8は未検証。** 厳格C17、確保失敗注入時の解放、負例の名前付き出力保全は通常の本体あり経路の結果。通常CHECKでは `sum` と `guard_len` が受理、A2のインライン形、B4の `bool` 形と呼出しなし版、`BAD_sum` が境界診断で拒否された。525バイトの要約試作がA2/B4を通した証拠や、別実装への差替え結果はまだない。9回の中央値3.572／72.690 msは別プロセスの壁時計で、専用側はPython起動を含む。 [通常CHECK](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/summary/results/ordinary.tsv) · [実行列](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/summary/results/native.tsv) · [計時](https://github.com/wakairo/NewLang_Evidence/blob/d840e66a4e5b9f256e387f26b43e4cfabb969549/cycle29/c/summary/results/elapsed.tsv)
+
 ## 第28回 · 監査保証の試行 A・B
 
 ### C の実測
