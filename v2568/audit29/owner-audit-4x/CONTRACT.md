@@ -1,0 +1,29 @@
+# Two-bank transactional index
+
+Implement `int32_t run_index(const uint8_t *commands, size_t n, uint8_t *results, size_t cap)`. The two C regions are live, non-null and disjoint; input and result bytes beyond n stay unchanged. Frames and replies are 16 bytes. For n > 1024, n not divisible by 16, or cap < n, return 2 with output untouched. Empty input returns 0 without allocating. A valid nonempty batch starts with bank A's zeroed 32-byte primary and 16-byte reverse, then the same two allocations for bank B. Any initial failure releases only this attempt's successfully acquired regions, returns outer 3, and preserves output. On success process each frame from left to right, release the final four owners once at batch end, and return outer 0.
+
+Each input frame contains [mode, count, expected_revision, options], then three 4-byte commands. Only the first count commands are used. Reject the frame before allocating if mode > 4, count > 3, options > 1, or mode is DIRECT with count != 1. An empty non-DIRECT frame returns 0 with no allocation or revision change. Mode 2 compares expected_revision to the current revision before the empty-frame shortcut; mismatch is 4. Other modes ignore expected_revision.
+
+The revision starts at 0 and increments once on each committed frame that has at least one mutating command, modulo 256. Valid batches have <=64 frames. Reply header [status, attempted, revision, committed_writes]. Unattempted slot replies are 4 zeros. Application failure records the failed slot's actual 4-byte reply and leaves subsequent slots zero. Previously attempted command replies describe those commands even if the containing frame rolled back. Failed or preview frames report committed_writes=0 and the previous revision.
+
+Modes:
+- 0 DIRECT: one command; ordinary single-bank operations use the same two-allocation staging and identity adoption as v29, and read commands allocate nothing. Cross-bank opcodes follow the same four-table staging as mode 1 and publish only the write-mask banks; invalid or read-only cross-bank opcodes allocate nothing if rejected/recognized before staging.
+- 1 ATOMIC: stage all four tables before running any command in an otherwise valid nonempty frame. Physical stage order: A-primary, A-reverse, B-primary, B-reverse. On stage OOM no commands were attempted. Run against staging, including queries after prior writes. If any command returns a nonzero status except optional missing lookup, discard all staged tables and preserve old live contents and owner identities. On success, adopt prepared owners for just the written banks and release their old respective pairs; discard prepared owners of unwritten banks and keep their live owners. No allocation at commit.
+- 2 COMPARE: same as ATOMIC when expected_revision matches. A stale compare returns 4, attempted=0, allocates nothing, and preserves state.
+- 3 PREVIEW: stage and dispatch exactly like ATOMIC, but discard prepared owners and keep all live owners and content even on all-success. Header status and attempted describe execution; revision does not increment.
+- 4 READ: accepts only query opcodes 2,3,130,131,8,9. Preflight all active slots before running the first: any other opcode is frame status 2, attempted=0. No staging, revision change, or allocations. A query failure may stop the frame as in ATOMIC.
+
+Options 1 allows missing (status 1) query opcodes in modes 1–4 to continue, retaining the slot's missing reply. Options 0 stops. A missing operand of a mutating command still stops, even with options 1. Header status for a frame with no fatal slot is 0.
+
+Bank A uses v29 opcodes 0 PUT, 1 DELETE, 2 GET_KEY, 3 GET_TAG, 4 ADD, 5 SWAP. Bank B is 128+opcode. Tag/key space is 0–15 per bank. v29 status: 0 OK, 1 missing, 2 malformed or out of arithmetic range, 3 OOM, 4 conflict. Semantics and record reply [status,key,tag,value] match v29. PUT always writes on success (even same record), ADD likewise, DELETE writes, SWAP writes only for distinct present keys; self-swap reads. During a staged frame these operations update existing prepared memory without any more allocations. Direct ordinary commands retain the original relevant allocation behavior. Operations 6–13 are cross-bank using fields [opcode,a,b,value]:
+- 6 MOVE A->B, 7 MOVE B->A: source key a must exist; if destination already has key b or the source tag, conflict. Delete source, insert its tag/value at destination b, reply with destination record. Both banks written.
+- 8 SELECT_KEY: key a, selector b (0=A,1=B,2=prefer A then B,3=prefer B then A), v ignored. Only missing can fall back; invalid operands -> 2. Ordinary record reply.
+- 9 SELECT_TAG: same selectors, look up tag a.
+- 10 COPY A->B, 11 COPY B->A: same validation and reply as MOVE; source unaffected, destination written.
+- 12 EXCHANGE: swap records at key a of A and key b of B, keeping their key positions. Both must exist. The incoming tag must be free or held by the outgoing record's key in each bank. Use both original records throughout and reply with A's resulting record. Both banks written.
+- 13 TRANSFER_VALUE from key a in A to key b in B; subtract v from A and credit it to B, preserving both tags. If insufficient A or sum in B exceeds 255, invalid. Both records must exist. Reply with B's resulting record. Both banks written, including v=0.
+- All other opcodes return 2. Used key/tag/selectors out of range -> 2. C and Pank use identical layouts and failure bytes.
+
+For DIRECT cross-bank operations the first validation pass is allocation-free and uses live data. Preserve both live owners on staging failure.
+
+The predecessor copied successful prepared ATOMIC/COMPARE changes into the old owners. The migration must adopt the prepared owner pair of each written bank instead, with the released owners as stated above. Keep the rest of the frame contract.
