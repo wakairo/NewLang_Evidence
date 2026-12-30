@@ -2,6 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第28回（2026-12-30 JST、採用前）
+
+実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4` から着手。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [第28回の進捗](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8214006165)
+
+- [#2648](https://github.com/wakairo/NewLang_Compiler/pull/2648) のHEAD `a7dc21b74e6f49f0b452017469c533a5fdce7d38`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。旧§18.1cの公開七入力は両入口の内部エラー0、4受理・3目的拒否。追跡3,043/3,043、native128/128。仮合成 `dfcb05142c04f5a111fe29138174342a20537084`。自然Fullのvalidation 52703801103、Production 52703801039と、独立Fの同一HEAD採用判定を確認後に採否。実main CIだけになった時点でサイクルを締め、失敗時は開き直す。 [F RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8213723123) · [P証拠](https://github.com/wakairo/NewLang_Evidence/tree/26845585da67a6af0c76ba994b09f7eb7dcdc3f9/cycle28/p-unentered-owner-call)
+- 非公開Rは両版で正例16/22、4/6系統。6件 `P8-SIGNATURE-PRECISION` が先行。負例5/5拒否と出力保全、目的規則の照合4/5。Deferred 3。原本は隔離保存し、Pに渡すのは合否と最初の診断コード。公開m4の別名義直和結果、m1/p4の二つのowner formalを別の実装単位に置く。閉じた後の次修正は別サイクル。 [R匿名集計](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8213910551) · [Mの裁定](https://github.com/wakairo/NewLang_Evidence/blob/9b8037435f46e76c42dfb61a6a8acc29c562afbf/cycle28_m/PUBLIC-SCOPE.tsv)
+- #2270の貸出し競合前後はCの読取りで4条件×2入口。貸出し中に拒否された元の状態は保全、貸出し終了後は元placeを消費し実元は同一。合流代表値とcall公開前の検査一式は未確認。旧 #2201 の12件は `NOT_RUN` のまま。Minus 0.7の完成宣言は保留。 [#2270の記録](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8213994628)
+- C/Pank所有移転対照は基線と正常版が各85/85。静的検査通過の三欠陥は動的に両側検出。解放漏れはCで警告、Pankで拒否。独立監査16件の実APIは0。オーナー実行の上限$1、期限2026-12-31 JST末。 [手順](https://github.com/wakairo/NewLang_Evidence/blob/801e6ddd79bb2b0fa57854f8cd4f4e452b2708d8/v2568/audit28/owner-audit/OWNER-WSL.md)
+- 保証情報の小対照は基線約6.3 KB・0.27秒と差分約7.4 KB・0.26秒、欠落時は不明。関数要約は別processでCの書換えによるフレームのみを検証し、A/Bの由来と長さの相関、通常の別コンパイルは未確認。 [Cの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/95ad51c3bcea6024895511eaaad66237375d7251/cycle28/c)
+
 ## 第27回の開始（2026-12-30 JST）
 
 実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39` を基点とする。前回の自然main Full 52671582583/52671582581 は両本成功。4修復＋CHECKとC17の食い違い1件、#2270、保証上の不確実性の別表、C/Pankの条件一致実験を進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209785208)
