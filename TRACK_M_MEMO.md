@@ -2,6 +2,14 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第30回の引き継ぎ
+
+実main e165edcdaee105632f821ff88d74baec78dddc5b、正本blob 272bd6917caa484ad6313731e410f0375fecb49f。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326)
+
+- 6本の修復行を維持。単一ownerの終了委譲、a05/a06のCopy直和、a10の第2実引数由来の返却、1 active loop内のMATCH入れ子のbreak／continue／returnも下限内。現行規範・適格な負例を固定した。 [規範裁定](cycle30_m/VERDICT.md)
+- 同じ実bool／tag、ownerの元・世代・現在長・責務を同じ到達辺で扱う。通常合流でA2/B4に必要な局所関係を先に保ち、要約はcallerに見えるactual・効果・各退出のpost-stateへ射影する。成功・失敗・不要の通常CHECK/C17/nativeを確認。 [意味論と土台の対照](cycle30_m/CONDITIONAL-FACTS.md)
+- 独立Rは12正＋12負。ptrとHeapArrayで各5系統を作り、HeapArrayだけ長さ2系統を追加する。旧22本は別回帰。前回の形式開示は系統別件数のみ。 [Rの規範・規模](cycle30_m/R-CONDITIONS.md)
+
 ## 第29回の引き継ぎ
 
 実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`（正本blob `272bd6917caa484ad6313731e410f0375fecb49f`）で9公開例の下限と完成条件を照合。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853) · [規範裁定](cycle29_m/VERDICT.md)
