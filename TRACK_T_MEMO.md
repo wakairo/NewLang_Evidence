@@ -401,3 +401,8 @@
 
 - 公開審査版 `b9575be3`／tree `2f29711e` の先行手動run `52560547595`・`52560548142` は初回の実16/16が成功。11実行枠の原ログはすべて実 `b9575be3`、Full、prefix `[]`。16:47:40 UTC完了、2,222秒・14,965 runner秒。 [手動Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e2562e3cc72a09aefaf286425c62d056c93d3db7/archive/cycle25-t/manual-b9575b)
 - 保持、所有者ループ、所有者結果は各6構成で実行成功。Production f1で保持と所有者ループ、f2で所有者結果を実行し、GCCとASan a1のCLI台帳はそれぞれ3,041件成功。証拠4点47,756 bytesを新規HTTPS取得し、全ハッシュ、checkout、実行行、集計を再照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/e2562e3cc72a09aefaf286425c62d056c93d3db7/archive/cycle25-t/manual-b9575b/job-log-excerpts.json)
+
+## 第25回 #2640 Domain終端の初回通常PR
+
+- `841b10e5`／tree `2f29711e` は独立審査版 `b9575be3` と実main `10eea550` を親に持ち、独立審査版とのファイル差分は0件。初回 `52640984652`・`52640984630` は必須8/8・実16/16成功。11実行枠は実checkout `e053fd0b`、通常PR範囲、prefix `[p2557]`。API合成 `d5929739` と実checkoutは親順・treeが一致。00:10:20 UTC完了、907秒・3,920 runner秒。 [初回の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/6c155c53464fb341107c39c2080664b94bedf7a2/archive/cycle25-t/pr-2640-opened)
+- 保持と所有者ループはGCC・UBSan u1・ASan a1で実行成功。所有者結果はGCC・UBSan u2・ASan a2で実行成功。証拠4点49,290 bytesを新規HTTPSから復元し、全ハッシュと集計を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/6c155c53464fb341107c39c2080664b94bedf7a2/archive/cycle25-t/pr-2640-opened/job-log-excerpts.json)
