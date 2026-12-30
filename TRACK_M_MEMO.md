@@ -2,6 +2,16 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第26回の引き継ぎ
+
+基線 `569d7452c85284e4d437b567eda9417f9938abb8`、正本 `f0aef1cd96619c6018316813dfb664e0e3ec7f3d`。Compass、Development Process、Pank Minus 0.7＋E1〜E7と公開追加、設計台帳を確認。C の規範の要約明文化と独立して、M の規範裁定・固定対照を保存した。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206357284) · [裁定と復元](https://github.com/wakairo/NewLang_Evidence/tree/f60d8709c57043e6bf18a982565876563642e55b/cycle26_m/judgment)
+
+- **所有者を含む具体直和を一つの規則で判定。** §26.1 は完成した各 variant を ordinary by-value に使う。失敗し得る producer の `09_open_function`、拒否時に同じ available な実 Claim を返す `11/13`、`Broken(u8)` 又は同じ実 carrier 型を別 variant に持つ `01/03` は版内。§18.1c＋E4 の whole write helper は一つの actual place の一回の replace と旧値の非逃避で判定し、copy 引数の個数や variant 数を適格性に用いない。任意の別 origin 選択、終端後の refund、`Option<Claim>` 一般、非 Copy 直和の一般 ref formal の拡張は今回の判断の対象外。 [詳細](https://github.com/wakairo/NewLang_Evidence/blob/f60d8709c57043e6bf18a982565876563642e55b/cycle26_m/judgment/README.md)
+- **既知の非実行腕。** `e2` の `Held`／`Spare` は両方 `LifetimeDomain`、actual `Held` の空 Domain を一度終了する。非実行腕の型・網羅性と、存在しない actual payload の liveness を分ける。基線 `P3-DEAD-DOMAIN` は正例の誤診断。旧98行の §18.1c 正例も、実旧値 `No` の非実行 `Held` の whole destructuring に `P5-AGGREGATE-VALUE-UNSUPPORTED` が残る。 [固定診断](https://github.com/wakairo/NewLang_Evidence/blob/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls/observed/checks.json)
+- **§34.8 の明文化案。** 「非循環で既知の Pank の直接呼出しについては、同じ意味的コンパイル単位で本体が利用可能な通常のコンパイルを適合判定の対象とし、その本体又は同じ判定に十分な情報を用いて下限を満たしてよい。」§28.7 の source 利用、§34.8 の限定循環と §28.9 の包装の透明性を KEEP。前回の分類 A 19件は必要な証明力の分類。本体遮断の試行を通常の適合条件に追加しない。19定義を含む元6本の通常 CHECK が全件0、C17/nativeはこの6本について再実行していない。411/421、残りは30観測／24定義。減少した16件はすべて HeapArray値渡しのB。 [19件の行き先](https://github.com/wakairo/NewLang_Evidence/blob/f60d8709c57043e6bf18a982565876563642e55b/cycle26_m/judgment/lower-bound-19.tsv)
+- **位置入替え。** §§27.5–6 で同じ実責務を運ぶ source は合法。§34.9 は精度不足で必要な循環相関を失った場合の拒否を許す。実 ptr/A/D の二つの位置を固定し Copy の旗で役割を選ぶ形をCHECK／C17・通常と各確保失敗6 nativeで立証。外置きHeapArray＋予備の形式は成功時のみ旗を変え、通常と各確保失敗12 native。旧c2は第3〜5の予備失敗を実測しておらず、交換が失敗しても奇数回交換を仮定する。 [固定対照](https://github.com/wakairo/NewLang_Evidence/tree/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls)
+- **§5.3 の対照。** 同じ合法な `-m8(1)` の結果を m8 formal に渡す正例で255、u8 formal に渡す差分で意味エラー `P3-TYPE-MISMATCH`。旧u8単項minusの `P5-EXPECTED-EXPRESSION` と旧正例も保存。 [新旧4入力](https://github.com/wakairo/NewLang_Evidence/tree/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls/modular) · [実行結果](https://github.com/wakairo/NewLang_Evidence/blob/3d4b801bbbb5e1e46d486e55a5b5a5dc641ab279/cycle26_m/controls/observed/modular-native.json)
+
 ## 第25回の引き継ぎ
 
 C の開始 `50d290adcf5f10e3f7ff2edcc987322e85f63063` と助言原本の `27111f448b86ae82852fa2e31ecaaccdcde38d2b` は正本 blob `f0aef1cd96619c6018316813dfb664e0e3ec7f3d` を共有する。Compass、Development Process、Pank Minus 0.7＋E1〜E7、公開追加、設計台帳を照合。規範・Compiler 実装と Issue 投稿は C/P の担当。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
