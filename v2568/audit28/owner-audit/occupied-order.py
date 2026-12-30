@@ -12,6 +12,7 @@ p.add_argument("output",type=lambda path:Path(path).resolve())
 a=p.parse_args()
 old=a.fixed
 a.output.mkdir()
+sys.dont_write_bytecode = True
 sys.path.insert(0,str(old))
 from oracle import PUT,GET_KEY,GET_TAG,with_commands,expected,assert_trace
 source=a.reference

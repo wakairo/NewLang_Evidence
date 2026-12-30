@@ -6,8 +6,10 @@ import json
 import os
 import re
 import subprocess
+import sys
 import time
 
+sys.dont_write_bytecode = True
 from oracle import assert_trace, cases, expected, fault_positions
 
 HERE = Path(__file__).resolve().parent
