@@ -2,6 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第29回（2026-12-30 JST、採用前）
+
+実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2` で着手。第28回の実main Fullは必須8/8・実16/16・実checkout11/11を確認し、前回の監視を終了。 [第29回指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215682404) · [第28回main結果](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8216139518)
+
+- 現行下限内の公開9例を台帳に登録。最終候補 [#2650](https://github.com/wakairo/NewLang_Compiler/pull/2650) HEAD `17039ebb6c7d59b8919886713a9f2e3962786353`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`、仮合成 `a721f0dc9668b68803ef244d36d7e27620014491`。先行 [#2649](https://github.com/wakairo/NewLang_Compiler/pull/2649) HEAD `cb54bc2e02079c27c7b7181a78669ef9b1dd9b04` を祖先に含む。m1・h06・h17および別のCopy積結果対照が両入口0。公開残り6例は基線診断、追跡3,047/3,047、既存3,043の期待変更なし。GCC/Clang通常とASan+UBSan holding4/4。最終HEADの自然PR Full（52719099262、52719099252）と独立Fを採用条件とする。 [最終F RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216120811) · [P証拠](https://github.com/wakairo/NewLang_Evidence/tree/e6a5e489604197aec14de35e197e1b5fe2b6a04c/cycle29/p-owner-copy-result) · [公開9例の判定](https://github.com/wakairo/NewLang_Evidence/blob/3879272f2369b892a64e2b2695ca283fb0892fcf/cycle29/c/ledger/final.tsv)
+- 内容が独立したRは正例7・負例7の試行を先に固定。基線4/7から最終Release5/7、予定native15/20・到達後15/15。残る正例は長さと条件の2系統。負例7/7で出力保全、狙った規範拒否5/7。完成には必須処理の未達と重大な保証不足がゼロ、事前固定の規模で独立R全合格が要る。 [M裁定](https://github.com/wakairo/NewLang_Evidence/blob/3668e5748d06c098c2b37d4f340c00adc39ef260/cycle29_m/VERDICT.md) · [最終R集計](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216206984)
+- #2270の重大な未確認条件は `foreign_world` の合流後の許可根拠と、4行に限った公開前認証。元の拒否時状態は独立F確認済み。#2628は現行の先行ガード付き固定版では重大項目から外し、未確認として追跡。 [#2270の条件](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8215837303) · [読取り観測](https://github.com/wakairo/NewLang_Evidence/blob/3879272f2369b892a64e2b2695ca283fb0892fcf/cycle29/c/carrier/REPORT.md)
+- Vは候補4を両言語ともSWAP応答だけの欠陥へ修正。全索引・タグ・解放まで厳格C17とASan+UBSan各105対で照合。訂正版16件の課金APIは準備時0、上限1ドル、12月31日JST末。旧予約が有る場合は帳面保全を優先。 [固定手順](https://github.com/wakairo/NewLang_Evidence/blob/c2c5e6a080c49429d10ef73b97840d94e725455e/v2568/audit29/owner-audit/OWNER-WSL.md)
+- 保証情報の配列アクセス一件は維持2・失効3・外部契約変更で不明1、観測欠落も不明。条件付きHeapArray要約は525 bytes、別プロセスで本体なしの正負を識別した。通常CHECKに要約取込みは追加していない。 [原結果と手順](https://github.com/wakairo/NewLang_Evidence/tree/3879272f2369b892a64e2b2695ca283fb0892fcf/cycle29/c) · [Bレビュー](https://github.com/wakairo/NewLang_Evidence/blob/455201e68152c2f20f0b022c8ec0279b052bd872/TRACK_B_MEMO.md)
+
 ## 第28回（2026-12-30 JST、採用前）
 
 実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4` から着手。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [第28回の進捗](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8214006165)
