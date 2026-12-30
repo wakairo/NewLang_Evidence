@@ -1,0 +1,44 @@
+import os
+P='/tmp/w/probes/advisor-probes/compiler-c7881021/'
+pre={d:(lambda s:s[:s.index('fn main()')])(open(P+d+'/00_base.nl').read()) for d in('own','heap')}
+O='fn main() -> unit { let a = open_letter(u8(5)); let b = open_letter(u8(6)); '
+D={
+# --- functions that close owners (written before seeing any result)
+'a01_three_params':'fn f(a: Cabinet, b: Cabinet, c: Cabinet) -> u8 { let x = close_letter(a); let y = close_letter(b); let z = close_letter(c); y }\n'+O+'let c = open_letter(u8(7)); let n = f(a, b, c); assert(n == u8(6) || n == u8(0)) }',
+'a02_match_each_inline':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = match a { Vacant => { u8(0) }, Sealed(p) => { close_letter(Cabinet::Sealed(p)) }, }; let y = match b { Vacant => { u8(0) }, Sealed(q) => { close_letter(Cabinet::Sealed(q)) }, }; if (x < y) { y } else { x } }\n'+O+'let n = f(a, b); assert(n <= u8(6)) }',
+'a03_nested_match':'fn f(a: Cabinet, b: Cabinet) -> u8 { match a { Vacant => { close_letter(b) }, Sealed(p) => { let n = close_letter(b); let m = close_letter(Cabinet::Sealed(p)); m }, } }\n'+O+'let n = f(a, b); assert(n <= u8(6)) }',
+'a04_unit_result':'fn f(a: Cabinet, b: Cabinet) -> unit { let x = close_letter(a); let y = close_letter(b); unit }\n'+O+'f(a, b) }',
+'a05_copy_sum_result':'sum Report { Empty, Had(u8), }\nfn f(a: Cabinet, b: Cabinet) -> Report { let x = close_letter(a); let y = close_letter(b); if (x == u8(0)) { Report::Empty } else { Report::Had(y) } }\n'+O+'match f(a, b) { Empty => { unit }, Had(v) => { assert(v <= u8(6)) }, } }',
+'a06_one_param_copy_sum_result':'sum Report { Empty, Had(u8), }\nfn f(a: Cabinet) -> Report { match a { Vacant => { Report::Empty }, Sealed(p) => { let n = close_letter(Cabinet::Sealed(p)); Report::Had(n) }, } }\nfn main() -> unit { match f(open_letter(u8(5))) { Empty => { unit }, Had(v) => { assert(v == u8(5)) }, } }',
+'a07_one_param_delegates':'fn f(a: Cabinet) -> u8 { let n = close_letter(a); n + u8(1) }\nfn main() -> unit { let a = open_letter(u8(5)); let n = f(a); assert(n == u8(6) || n == u8(1)) }',
+'a08_two_kinds':'sum Shelf { Bare, Full(Claim), }\nfn f(a: Cabinet, s: Shelf) -> u8 { let x = close_letter(a); match s { Bare => { x }, Full(p) => { close_letter(Cabinet::Sealed(p)) }, } }\nfn main() -> unit { let a = open_letter(u8(5)); let n = f(a, Shelf::Bare); assert(n <= u8(5)) }',
+'a09_two_level_calls':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = close_letter(a); let y = close_letter(b); y }\nfn g(a: Cabinet, b: Cabinet) -> u8 { f(b, a) }\n'+O+'let n = g(a, b); assert(n == u8(5) || n == u8(0)) }',
+'a10_close_one_return_other':'fn f(a: Cabinet, b: Cabinet) -> Cabinet { let n = close_letter(a); b }\n'+O+'let c = f(a, b); let n = close_letter(c); assert(n == u8(6) || n == u8(0)) }',
+'a11_open_inside_and_close':'fn f(a: Cabinet, v: u8) -> u8 { let t = open_letter(v); let x = close_letter(a); let y = close_letter(t); y }\nfn main() -> unit { let a = open_letter(u8(5)); let n = f(a, u8(7)); assert(n == u8(7) || n == u8(0)) }',
+'a12_swap_in_struct':'struct Desk { left: Cabinet, right: Cabinet }\nfn f(d: Desk) -> u8 { let Desk { left, right } = d; let x = close_letter(left); let y = close_letter(right); y }\n'+O+'let n = f(Desk { left: a, right: b }); assert(n == u8(6) || n == u8(0)) }',
+'a13_early_return_each':'fn f(a: Cabinet, b: Cabinet) -> u8 { match a { Vacant => { return close_letter(b); }, Sealed(p) => { let x = close_letter(Cabinet::Sealed(p)); }, }; close_letter(b) }\n'+O+'let n = f(a, b); assert(n == u8(6) || n == u8(0)) }',
+# --- leaving a loop from an arm
+'b01_break_from_owner_arm':'fn main() -> unit { let r = loop (i = u8(0)) { match open_letter(i) { Vacant => { break i; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); if (v < u8(3)) { continue(i + u8(1)); } else { break v; } }, } }; assert(r <= u8(3)) }',
+'b02_continue_from_empty_arm':'fn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { continue(i + u8(1)); }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); }, } } else { break i; } }; assert(r == u8(3)) }',
+'b03_outer_owner_alive':'fn main() -> unit { let o = open_letter(u8(9)); let r = loop (i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { break i; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); }, } } else { break i; } }; let n = close_letter(o); assert(r <= u8(3)) }',
+'b04_two_opens_per_round':'fn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { break i; }, Sealed(p) => { match open_letter(i) { Vacant => { let v = close_letter(Cabinet::Sealed(p)); break i; }, Sealed(q) => { let v = close_letter(Cabinet::Sealed(p)); let w = close_letter(Cabinet::Sealed(q)); continue(i + u8(1)); }, } }, } } else { break i; } }; assert(r <= u8(3)) }',
+'b05_sum_state_total':'fn total(n: u8) -> u8 { loop (i = u8(0), t = u8(0)) { if (i < n) { match open_letter(i) { Vacant => { return u8(255); }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); if (t < u8(100)) { continue(i + u8(1), t + u8(1)); } else { break t; } }, } } else { break t; } } }\nfn main() -> unit { let n = total(u8(3)); assert(n == u8(3) || n == u8(255)) }',
+'b06_carry_owner_exit_on_failure':'fn main() -> unit { let last = loop (c = open_letter(u8(1)), i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { break c; }, Sealed(p) => { let n = close_letter(c); continue(Cabinet::Sealed(p), i + u8(1)); }, } } else { break c; } }; let n = close_letter(last); assert(n <= u8(2)) }',
+'b07_return_with_outer_owner':'fn f(n: u8) -> bool { let o = open_letter(u8(9)); let r = loop (i = u8(0)) { if (i < n) { match open_letter(i) { Vacant => { let k = close_letter(o); return false; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); }, } } else { break i; } }; let k = close_letter(o); true }\nfn main() -> unit { let b = f(u8(3)); unit }',
+'b08_nested_loops':'fn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(2)) { let k = loop (j = u8(0)) { if (j < u8(2)) { match open_letter(j) { Vacant => { break j; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(j + u8(1)); }, } } else { break j; } }; continue(i + u8(1)); } else { break i; } }; assert(r == u8(2)) }',
+'b09_struct_break_value':'struct Out { at: u8, full: bool }\nfn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { break Out { at: i, full: false }; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); }, } } else { break Out { at: i, full: true }; } }; assert(r@at <= u8(3)) }',
+# --- must be refused
+'x01_BAD_drop_second':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = close_letter(a); x }\n'+O+'let n = f(a, b); unit }',
+'x02_BAD_drop_in_empty_case':'fn f(a: Cabinet, b: Cabinet) -> u8 { match a { Vacant => { u8(0) }, Sealed(p) => { let n = close_letter(b); close_letter(Cabinet::Sealed(p)) }, } }\n'+O+'let n = f(a, b); unit }',
+'x03_BAD_twice':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = close_letter(a); let y = close_letter(a); let z = close_letter(b); x }\n'+O+'let n = f(a, b); unit }',
+'x04_BAD_same_actual':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = close_letter(a); let z = close_letter(b); x }\nfn main() -> unit { let a = open_letter(u8(5)); let n = f(a, a); unit }',
+'x05_BAD_early_return_drops':'fn f(a: Cabinet, b: Cabinet, q: bool) -> u8 { let x = close_letter(a); if (q) { return x; } else { unit }; let y = close_letter(b); y }\n'+O+'let n = f(a, b, false); unit }',
+'x06_BAD_loop_break_leak':'fn main() -> unit { let r = loop (i = u8(0)) { if (i < u8(3)) { match open_letter(i) { Vacant => { break i; }, Sealed(p) => { if (i == u8(1)) { break i; } else { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); } }, } } else { break i; } }; unit }',
+'x07_BAD_loop_return_leaks_outer':'fn f(n: u8) -> bool { let o = open_letter(u8(9)); let r = loop (i = u8(0)) { if (i < n) { match open_letter(i) { Vacant => { return false; }, Sealed(p) => { let v = close_letter(Cabinet::Sealed(p)); continue(i + u8(1)); }, } } else { break i; } }; let k = close_letter(o); true }\nfn main() -> unit { let b = f(u8(3)); unit }',
+'x08_BAD_assert_open':'fn f(a: Cabinet, b: Cabinet) -> u8 { let x = close_letter(a); let y = close_letter(b); y }\n'+O+'let n = f(a, b); let k = u8(1) / n; unit }',
+}
+for k in range(2,8):
+    ps=', '.join(f'p{i}: Cabinet' for i in range(k)); cl=' '.join(f'let x{i} = close_letter(p{i});' for i in range(k)); op=' '.join(f'let c{i} = open_letter(u8({i+1}));' for i in range(k))
+    D[f's{k}_owners']=f'fn f({ps}) -> u8 {{ {cl} x0 }}\nfn main() -> unit {{ {op} let n = f({", ".join(f"c{i}" for i in range(k))}); unit }}'
+for n,s in D.items():
+    for d in pre: open(f'/tmp/w/n29/{d}/{n}.nl','w').write(pre[d]+s+'\n')
