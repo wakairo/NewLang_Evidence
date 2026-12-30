@@ -494,3 +494,7 @@
 ## 第30回 #2651 先行 d7eeb9d9 の終端
 
 11:54:53 UTCに先行runが終端。最新attempt 1で必須7成功・1失敗、物理15成功・1失敗。11枠の実checkoutは `3aa7f0de` でFull、prefix `[]`。Clangは最初の整形失敗でCTest stepがskipped、実行した10枠のCTestは成功した。CLI台帳はGCCとASan a1で各3,049件一致。経過2,153秒、13,866 runner秒。別HTTPS cloneで4点106,351 bytesを復元した。 [先行終端の証拠](https://github.com/wakairo/NewLang_Evidence/tree/d90858f93c8fe4bc599a2d585e54f50dcd54cfc6/archive/cycle30-t/pr-2651-d7eeb9d9) · [復元記録](archive/cycle30-t/pr-2651-d7eeb9d9-restore.json)
+
+## 第30回 #2651 3d4d65f5 固定候補の自然Full
+
+固定HEAD `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`、実main `e165edcdaee105632f821ff88d74baec78dddc5b`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`。自然pull_request初回 `52742892766` / `52742892863` は最新必須8/8と実16/16が成功。実checkoutは `1926b15c68530afe8ccb77da2563173af6a28889` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,054件が一致。2026-12-30 12:25:09 UTC完了、経過2,494秒、16,155 runner秒。別のHTTPS cloneで5点124,381 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/313f5ec4968e298c1341c744a387e1577990b047/archive/cycle30-t/pr-2651-3d4d65f5) · [復元記録](archive/cycle30-t/pr-2651-3d4d65f5-restore.json)
