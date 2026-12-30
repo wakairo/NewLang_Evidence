@@ -411,3 +411,8 @@
 
 - 実main `10eea550`／tree `a59fcd11` は `a7908816` と `8ce1245d` を親に持ち、採用HEADとのファイル差分は0件。自然push `52640788259`・`52640787937` は必須8/8・実16/16が初回成功。11実行枠は実main・Full・prefix `[]`。00:23:50 UTC完了、1,796秒・14,312 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main)
 - 保持・所有者ループ・所有者結果、診断回帰 `p1968`・`p2524` は各6構成で実行成功。GCCとASan a1のCLI台帳は各3,041件。証拠5点63,121 bytesを新規HTTPS取得し、採用直前に保存済み再開Fullと一致した最新check ID 8件も再照合した。 [採用直前の照合](https://github.com/wakairo/NewLang_Evidence/blob/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main/pr-2639-latest-gate.json) · [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/f10aec523875f58c152b123a2f1ac68cbca54bf6/archive/cycle25-t/post-2639-main/job-log-excerpts.json)
+
+## 第25回 #2640 Domain終端の採用前Full
+
+- 固定HEAD `841b10e5`、実main基点 `10eea550`、tree `2f29711e`。自然再開 `52641053716`・`52641053735` は必須8/8・実16/16初回成功。11実行枠の原ログは `e053fd0b`、Full、prefix `[]`。API合成 `d5929739` と実checkoutの親順・treeが一致し、00:37:45 UTCの最新check ID 8件も同じrunの成功jobと一致した。00:37:16 UTC完了、2,496秒・15,072 runner秒。 [採用前Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/920191b102728f27ef5d7af1edfd9daacd3e2ac5/archive/cycle25-t/pr-2640)
+- 保持・所有者ループ・所有者結果と診断回帰 `p1968`・`p2524` は各6構成で実行成功。GCCとASan a1のCLI台帳は各3,041件。証拠5点68,495 bytesを新規HTTPSで復元し、全ハッシュ、checkout、実行行、最新check、集計を再照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/920191b102728f27ef5d7af1edfd9daacd3e2ac5/archive/cycle25-t/pr-2640/job-log-excerpts.json)
