@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第29回 #2557 二つの独立owner引数と #2270 の残る二条件
+
+**#2649 は指定範囲で採用可。** `cb54bc2e02079c27c7b7181a78669ef9b1dd9b04`／tree `fde760d7d71591ac353a386f694ff3231fcb562c`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。公開m1・p4は両入口の `P8-SIGNATURE-PRECISION` から両入口0。二つの異なる実値・元領域、Copy引数、両確保成否、早期Returnと通常出口を再現。型違い、同じ旧ownerの二重使用、各出口の責務残しを拒否。19対照は基線0受理・19拒否、候補4受理・15拒否。候補で通常nativeとASan＋UBSan各36/36。公開9例のうちm1以外は診断維持。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216061702) · [固定原ログ](https://github.com/wakairo/NewLang_Evidence/tree/3ee0f91e7b595ff5dc3c5c37ad4be85450bbf4b5)
+
+**#2270 は上記実mainで合流後の実許可を固定経路まで確認。公開前認証の4行目は保留。** 真正な左右が同じpackage 3/backing 1に見える対照で両腕のframeと選択を確認。混在Returnでは正常結果の代表7/2と実許可3/1を区別でき、 `binding_use` から `owner_entry` のroot 12/incarnation 15/backing 1まで追跡。通常側は7/2から14/17/2。別腕・独立別履歴の持込みは拒否。通常BODY commit省略は両入口 `P3-INTERNAL`、実world付きentry seal省略はC17 7/7 `V0-C-EVIDENCE`、実Return射影の記録省略はC17 4/4 `V1-BACKEND-UNSUPPORTED`。合流後は記録省略8例・反対腕使用4例で両入口と生成Cが同一で、公開前検出は未確認。 `conflicting_loan` の既報と旧 #2201 固定12件の履歴 `NOT_RUN` を維持。 [#2270報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8216185969) · [固定原ログと復元](https://github.com/wakairo/NewLang_Evidence/tree/397c4b2eaedf741ea6aaf4284a57af7ef7ae7bec)
+
+実装と別CloudでGCC 14.2／CMake 3.31.10、Release frontend-only。両証跡を別取得して再現した。LLVM、全CTest、非公開R原本は審査範囲外。
+
 ## 第28回 #2557 既知の非到達owner腕と #2270 通常carrier
 
 **#2648 は旧§18.1cの指定範囲で採用可。** `a7dc21b74e6f49f0b452017469c533a5fdce7d38`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`、比較実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`／tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。公開ptr u1/u2の通常helper呼出しは `P3-INTERNAL` からCHECK/C17とも0。直分解・HeapArray・実確保と終了を維持し、誤型・責務残し・二重消費・別Domainを拒否。公開custodyの読取りでは、仮の腕と呼出しが親の結果に混ざらず、外側の値73と実ownerを保全した。非到達の書込みによる除算負例は `INTEGER-DIVISOR-ZERO`。候補11受理・6拒否、厳格C17とASan＋UBSan各32/32。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214269666) · [固定証拠・原ログ](https://github.com/wakairo/NewLang_Evidence/tree/0c52d01ee26068ef5356887f1ebc8be57a586bf8)
