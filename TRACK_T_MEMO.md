@@ -474,3 +474,7 @@
 固定HEAD `a7dc21b74e6f49f0b452017469c533a5fdce7d38`、実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。自然pull_request初回 `52703801103` / `52703801039` は最新必須8/8と実16/16が成功。実checkoutは `dfcb05142c04f5a111fe29138174342a20537084` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,043件が一致。2026-12-30 08:06:37 UTC完了、経過2,051秒、16,422 runner秒。別のHTTPS cloneで5点120,005 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/78d604bb41287a37a0d724aea8366a348d9667bc/archive/cycle28-t/pr-2648) · [復元記録](archive/cycle28-t/pr-2648-restore.json)
 
 #2648は08:08:02 UTCに採用され、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb` のtreeは採用前と一致。両親は `0a4864c9` と `a7dc21b7`。採用後の自然pushは初回実行を確認し、終端の監視はCが担当。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895577) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895452)
+
+## 第29回 #2649 固定候補の自然Full
+
+固定HEAD `cb54bc2e02079c27c7b7181a78669ef9b1dd9b04`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `fde760d7d71591ac353a386f694ff3231fcb562c`。自然pull_request初回 `52717526849` / `52717526831` は最新必須8/8と実16/16が成功。実checkoutは `efaffcac3391467e7829e4a757f07688c4848552` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,044件が一致。2026-12-30 09:38:37 UTC完了、経過2,025秒、15,333 runner秒。別のHTTPS cloneで5点119,725 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/833f6e8aa1cccbbe1e567f57565ed56795c30b76/archive/cycle29-t/pr-2649) · [復元記録](archive/cycle29-t/pr-2649-restore.json)
