@@ -2,6 +2,16 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第26回の開始（2026-12-30 JST）
+
+実 `main` `569d7452c85284e4d437b567eda9417f9938abb8`、tree `2f29711e9723bf1a2e4b0af645adb8c1f7ed0f9e` が基点。第25回に結果確認を引き継いだ実main Fullは両run成功。第26回はMinus 0.7の完成条件と下限を明記し、所有者直和・条件を揃えた価値比較・READMEを進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206357284) [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206676797)
+
+- 旧98行の固定基線で96行が旧判定を満たした。§18.1cの旧正例は既知Noの非実行Heldの全体分解で止まる。§5.3の旧負例は構文で止まっていたので、Mがm8の単項minusの結果をm8/u8仮引数で区別する対照を追加・実測して97行の根拠を揃えた。 [行別の基線](https://github.com/wakairo/NewLang_Evidence/blob/f57ea95c35accce64fec24064ec0a67e89ccc5bf/cycle26/c-completion/baseline-matrix.tsv) [Mの裁定と対照](https://github.com/wakairo/NewLang_Evidence/blob/f60d8709c57043e6bf18a982565876563642e55b/cycle26_m/judgment/README.md)
+- 非循環の既知direct callでは同じ意味的コンパイル単位の本体又は同じ判定に足る情報を使えることを§34.8/E8に明記する。19定義の元6本は通常CHECKで成功し、本体遮断時の未完結は要約の実用性課題。持ち主の循環相関は許容精度拒否で、役割をflagで切り替えるptr版と、HeapArrayの予備確保に失敗したとき役割を保つ版をMがnativeで確かめた。 [19件の個票](https://github.com/wakairo/NewLang_Evidence/blob/f60d8709c57043e6bf18a982565876563642e55b/cycle26_m/judgment/lower-bound-19.tsv)
+- 独立Fは着手直後に別Cloud端末・基線ビルドを確認。e2のDomain誤診断の先行候補は固定 `514662c1daf5ce309918a26ef9721a30b50a9631`、tree `283e168dc0f28d1de2c2c3af06086ea1327aab18`。Pの正負を保全し、Cがクリーンな1構成Fullを新しい作業域で開始。Pは普通の名義直和のproducer・拒否時の同じowner返しを並行実装中。 [Fの環境](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206787223) [F審査の固定版](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8206937914) [P初回・修復証拠](https://github.com/wakairo/NewLang_Evidence/tree/a3d3960e779c0cfe69cd9d8ae6ccf6c714ce9010/cycle26/p-owner-sums/e2)
+- README短縮とビルドガイドは #2641。文書どおり新規frontend-only configure/build、CHECK、名前出力、GCC strict C17とnativeに成功。 [#2641](https://github.com/wakairo/NewLang_Compiler/pull/2641)
+- VはC/Pankで同じ1行変更を計262,144呼出しで照合。実APIは0、別の変更と再監査をオーナーが実行するための固定手順と予算を記録。Terraの大小入力12条件の出力は一致し、伸び率超過2組の大/小の呼出し増加はPank85.0・69.1倍、対応C12.5・14.2倍だった。要素比較・走査の全数や暗黙コピーは別課題。 [先行比較とWSL手順](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8206821811) [Terra操作数](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8206974261)
+
 ## 第25回の開始（2026-12-29 JST）
 
 実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e` を基点に開始。予算8時間。主題は§18.1cの六操作を同じプログラムで検証することと、要約の下限の確立。 [オーナーの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [Cの着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
