@@ -12,6 +12,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - Vは候補4を両言語ともSWAP応答だけの欠陥へ修正。全索引・タグ・解放まで厳格C17とASan+UBSan各105対で照合。訂正版16件の課金APIは準備時0、上限1ドル、12月31日JST末。旧予約が有る場合は帳面保全を優先。 [固定手順](https://github.com/wakairo/NewLang_Evidence/blob/c2c5e6a080c49429d10ef73b97840d94e725455e/v2568/audit29/owner-audit/OWNER-WSL.md)
 - 保証情報の配列アクセス一件は維持2・失効3・外部契約変更で不明1、観測欠落も不明。条件付きHeapArray要約は525 bytes、別プロセスで本体なしの正負を識別した。通常CHECKに要約取込みは追加していない。 [原結果と手順](https://github.com/wakairo/NewLang_Evidence/tree/3879272f2369b892a64e2b2695ca283fb0892fcf/cycle29/c) · [Bレビュー](https://github.com/wakairo/NewLang_Evidence/blob/455201e68152c2f20f0b022c8ec0279b052bd872/TRACK_B_MEMO.md)
 
+- 採用前の検証を継続する。最終HEADの独立F報告と自然PR Full確認を待つ条件確認をこのチャットに登録済み。両条件が揃えば #2650 の固定HEADを採用し、実main CIだけになった時点で締める。 [採用待ちの記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8216277399) · [最終C証拠](https://github.com/wakairo/NewLang_Evidence/tree/093ab6c240a511125e399ce568bfab2d9d1e41d3/cycle29/c)
+
 ## 第28回（2026-12-30 JST、採用前）
 
 実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4` から着手。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8213466957) · [第28回の進捗](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8214006165)
