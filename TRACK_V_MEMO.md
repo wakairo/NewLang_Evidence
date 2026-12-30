@@ -15,6 +15,11 @@
 
 - 高難度試験の初回1組を採点。Cは厳格C17とASan＋UBSanとも1,153/1,153、Pankは通常CHECKが P5-EXPECTED-EXPRESSION で拒否。構文だけを置換した補助対照でも両固定CLIが SPAN-ELEMENT-BOUNDS で履歴添字を拒否した。初回成績は検査止まりとし、Pankの実行時の契約差は未測定。1組で区切った。実費$0.05498100。 [機械検証](https://github.com/wakairo/NewLang_Evidence/blob/061a4c878b14ec896f89308a67849802474bf7ef/cycle30/c/history-authoring-result/RESULT.md) · [#2568の結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8220535019)
 
+### チェックポイントの反復試験と共通の保証水準
+
+- 深さ16の履歴に独立した2スロットの保存・復元を加える。復元は両バンクの4確保と任意の途中失敗、所有権の取替え、履歴への事前状態の記録を伴う。各言語に同じ gpt-6.1-terra medium、12,288出力トークン、初回込み最大6回。公開診断や独立レビューの未確認項目を次回修正に戻す。
+- 合格は同一ソースで公開・保留試験とも全通過、かつ境界・所有権と寿命・失敗時の保全・状態公開・履歴を独立確認。両正常参照は公開121/121・保留2,092/2,092が厳格C17・ASan＋UBSanの各条件で一致、5義務も確認。保留入力は隔離保全。別取得からSHAと鍵なし模擬を再現。初回2要求の予約$0.262398、段階上限$2.25・通算$18、12月31日JST末。課金結果0件、オーナー実行待ち。 [起動記録](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8221194063) · [固定手順](https://github.com/wakairo/NewLang_Evidence/blob/c958c1d4fa9eaa5ff156ebd1718386eec184e48a/v2568/audit30/checkpoint-revision/OWNER-WSL.md)
+
 ## 第29回の四倍規模監査（2026-12-30 JST）
 
 - 単独実行、原子的更新、前提付き更新、試行、読取り専用を持つ2バンク索引をC/Pankで揃えた。正常版は空行・コメントを除いて前回比C 4.11倍（189→777）、Pank 4.64倍（193→895）。各構成447組、5版×2言語×厳格C17とASan＋UBSanで計8,940観測が独立オラクルに一致。欠陥に現れる差は9・5・13組で両言語同じ。5組の差は所有者の履歴だけ。 [固定結果と再現](https://github.com/wakairo/NewLang_Evidence/blob/53c369e3e558fe1973abcb6495440188813a5037/v2568/audit29/owner-audit-4x/RESULT.md)
