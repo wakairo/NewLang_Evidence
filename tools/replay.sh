@@ -40,3 +40,7 @@ def records(directory):
 assert records(sys.argv[1])==records(sys.argv[2])
 print('Matched both ordinary and crossed published-history observations.')
 PYCOMPARE
+python3 -B "$ev/tools/probe-frames.py" "$ev/groups/inputs/N2-typed-true.nl" "$out/frame-inputs"
+diff -r "$ev/extra" "$out/frame-inputs"
+python3 -B "$ev/tools/check-frames.py" "$main" "$obs" "$out/frame-inputs" "$out/frame-replay" >"$out/frame-results.tsv"
+cmp "$ev/results/frame-results.tsv" "$out/frame-results.tsv"
