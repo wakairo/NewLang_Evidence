@@ -421,3 +421,8 @@
 
 - `d44c7239`／tree `a42250ab` はREADMEと詳細ビルド手順の2ファイルを更新。自然run `52658989899`・`52658989898` は必須8/8、実16/16初回成功。11実行枠の原ログは実main基点 `569d7452` と候補HEADを親に持つ実checkout `a6d8c333`、通常PR、prefix `[]`。02:11:34 UTC完了、742秒・4,028 runner秒。必須外早期は2/2。 [固定PRの証拠](https://github.com/wakairo/NewLang_Evidence/tree/df3285b9a2f69df708bda560cf77c8493668b76e/archive/cycle26-t/pr-2641)
 - GCCは943件、Production f1は `cli.check_source`、f2は `p2567_values.integration` を実行成功。GCCとASan a1のCLI台帳は各3,041件成功。証拠5点51,498 bytesを新規HTTPSで復元し、全ハッシュ、checkout、実行行、最新必須check ID 8件に加えて集計を照合した。 [採用前の最新必須check](https://github.com/wakairo/NewLang_Evidence/blob/df3285b9a2f69df708bda560cf77c8493668b76e/archive/cycle26-t/pr-2641/latest-required-gate.json) · [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/df3285b9a2f69df708bda560cf77c8493668b76e/archive/cycle26-t/pr-2641/job-log-excerpts.json)
+
+## 第26回 #2641 README採用後の実main
+
+- 実main `d6cb9442`／tree `a42250ab` は `569d7452` と `d44c7239` を親に持ち、採用HEADとファイル差分0。自然push `52660985249`・`52660985165` は必須8/8・実16/16が初回成功。11実行枠の原ログは実main、Full、prefix `[]`。02:53:26 UTC完了、2,401秒・16,057 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/a5de9dc322d20454670fb439902801e8111e07b8/archive/cycle26-t/post-2641-main)
+- `p2011` はGCC Debug・GCC Release・Clang・UBSan u1・ASan a3・Production f2で実行成功。保持・所有者ループ・所有者結果も各6構成、GCCとASan a1のCLI台帳は各3,041件成功。証拠4点66,796 bytesを新規HTTPS取得し、全ハッシュ、実行行、必須checkと時刻を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/a5de9dc322d20454670fb439902801e8111e07b8/archive/cycle26-t/post-2641-main/job-log-excerpts.json)
