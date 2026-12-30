@@ -15,7 +15,7 @@ def main():
                    '-Wl,--wrap=malloc,--wrap=calloc,--wrap=free','-o',binary]
         subprocess.run(command, check=True)
         for fail in ('0', '1', '2', '3'):
-            process = subprocess.run([binary], capture_output=True, 
+            process = subprocess.run([binary], capture_output=True,
                                      env=dict(os.environ,P2507_FAIL=fail), timeout=45)
             stem = out / (opt+'-'+fail)
             stem.with_suffix('.stdout').write_bytes(process.stdout)

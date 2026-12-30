@@ -4,7 +4,7 @@
 
 ## 固定版と条件
 
-完全SHA・tree・親は [identity.tsv](identity.tsv)。統合候補の直接の親は `c2be9172ce469a3e22855e6a0711dd3617c5741d`、`557e84431a1cc651b0e451183433fa53c7e5d4ed`。RELEASEで比較指定されたmain `c7881021ab61c7154c15f9a3f8b850da4ad28a8e` は統合候補の第一親鎖上にある。統合版の `src/`、`include/`、`tests/`、`ci/` は `557e8443` と一致し、差分は文書とworkflowの7ファイル。 `CURRENT_SPEC`、Pank Minus 0.7規範とerrataのblobはmain比較で同一。普通のcarrierは§16.3.7、貸出は§13.8、通常IF/Returnは§18.1e、owner入りsumは§26.26a、同じaffine packageの移転と退出は§27を照合した。 [規範のblob](specification.tsv)
+完全SHA・tree・親は [identity.tsv](identity.tsv)。統合候補の直接の親は `c2be9172ce469a3e22855e6a0711dd3617c5741d`、`557e84431a1cc651b0e451183433fa53c7e5d4ed`。RELEASEで比較指定されたmain `c7881021ab61c7154c15f9a3f8b850da4ad28a8e` は統合候補の第一親鎖上にある。統合版の `src/`、`include/`、`tests/`、`ci/` は `557e8443` と一致し、差分は文書とworkflowの7ファイル。独立ビルドした両版のnewlangcのSHA-256も一致した。 `CURRENT_SPEC`、Pank Minus 0.7規範とerrataのblobはmain比較で同一。普通のcarrierは§16.3.7、貸出は§13.8、通常IF/Returnは§18.1e、owner入りsumは§26.26a、同じaffine packageの移転と退出は§27を照合した。 [規範のblob](specification.tsv)
 
 独立F Cloud、GCC 14.2、CMake 3.31.10、Release frontend-only、6版をそれぞれ固定木からビルド。両入口は普通の `--check` と名前付き `--emit-c17-to`。実行はGCC 14の厳格C17をO0/O2でビルドし、通常実行とASan+UBSanで、公開assertと実malloc/calloc/freeの順序を照合した。負例は既存の名前付き出力のバイト列・inode・mtime、および出力先がない時にファイルが作られないことを確認。各実行のコマンド・終了値・先頭診断・時間・トレースを記録した。
 
