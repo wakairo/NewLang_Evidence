@@ -1,5 +1,19 @@
 # Track P メモ
 
+## 第30回の状態（2026-12-30 JST）
+
+Compiler実main `e165edcdaee105632f821ff88d74baec78dddc5b`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c` を基点に、P最終候補 `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2` を固定。Release frontend SHA-256は `0352aeb3d522406a3111f5b647adafd693579c4d19253aaa25d4d4c98cb5605b`。公開採否、独立F・R、自然PR Full、実main FullはCの記録で確認する。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) [Compiler #2651](https://github.com/wakairo/NewLang_Compiler/pull/2651)
+
+- **単一所有者の終了と入れ子退出。** o1/o3/a05/a06とi1/i2/i5が通常CHECK/C17で受理。末尾の構文形を問わず各元の終了を検証し、入れ子の終端は各実Break・Continue・Returnの後状態と認証済みのplace投影で検証する。a07は所有者の構文制限を越えた後、任意の `u8` に1を足す範囲を証明できず、両入口で `INTEGER-ARITHMETIC-PRECISION`。
+- **実出所の移転と非所有タグ。** h07/m3/m4/h09/a10が両入口で受理。元のAllocation、root世代、Domainを照合し、返さない元の終了を確かめる。h07の正常尾部と早期Returnのタグ・Copy payloadを別々に保持。h09の片腕だけ不消費はP6、合流なしで元を残すa10型はP5。既存の確保専用関数に分岐選択を広げた際のClang strict回帰は、実出所を検査する所有引数付きの関数に限ることで修復。
+- **HeapArray長さ。** A2は評価済みBoolが選んだ辺の長さを使い、B4は既存の線形証明に同じ辺のBoolと配列長を渡す。成功・実確保失敗、反転・上書き・別フラグ・別owner・曖昧なtrue・短縮subspanを確認。通常検査の修復であり、関数要約への射影は次段。
+- **#2270。** 検証済みreplayの存在、登録時検証、実結果と実退出の整合を維持。腕番号とbody IDの保存を削減。 [独立Fの基線判断](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219377623)
+- **固定試験。** 公開34本は両入口で21受理、13目的拒否。記名出力を拒否時に保全。Releaseの追跡3,054件一致、固定C/H整形473件、GCC/Clang/Clang ASan+UBSanのholding全件、公開17本の357 nativeを確認。 [固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/a83e242bc7d64ab30e08c6d18fcf0dbd2a7948f4/cycle30/p-ordinary)
+
+別のHTTPS cloneで49ファイルと公開入力23本のSHA-256を照合し、復元した3パッチを基線に適用して同じCompiler treeを確認した。
+
+[復元記録](https://github.com/wakairo/NewLang_Evidence/tree/e4b655e672ff50b7bbfd05aee90528d6aa923779/cycle30/p-ordinary-restoration)
+
 ## 第29回の状態（2026-12-30 JST）
 
 Compiler実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb` / tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。公開の9例と前回の基線3,043入力を回帰対照に使った。非公開R原本は独立側の管理。Compiler公開・PR・採否はC担当。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853)
