@@ -9,3 +9,7 @@ Evaluation of 2026-12-30 UTC. Baseline: main c7881021. Release build, GCC 14.2, 
 - **Old inputs**: 18,793 files (15,702 from this repository, the rest from the compiler's tests): 0 lost, 76 gained, 6 time out at 6 s on both.
 - **Random changes** (`tools/fz27.py`, seeds 27-29): 4,100 changes, 232 accepted and run with ASan + UBSan and failed allocations: no report, no leak.
 - **Owners not yet known to exist, held at once** (`tools/sc.py`): with `ptr`, 1 to 12 pass, in at most 27 ms.
+
+## Added for the recommendations after cycle 27
+
+- `summaries/`, `results/summaries.txt` (`--trace-definition-proofs`): functions that return one of two `HeapArray` owners. `A_choose` and `B_grow`: the caller is decided by the summary alone. `B2_len`: the caller then reads index 2 of the returned array (length 4 or 8). The summary does not carry enough, and the body is needed. `B4_len_if_ok` (index 6 only when the new array was made) and `A2_param_known` (which owner is known from a constant argument) are refused with the body too. `B3_BAD_len` is wrong and refused. No ruling says whether B4 and A2 are above the floor.
