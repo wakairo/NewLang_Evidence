@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第30回 #2270 合流後の結果の公開前判断
+
+**固定実mainの判定は整理。** `e165edcdaee105632f821ff88d74baec78dddc5b`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。選択記録の224回の参照は存在だけで腕番号・再実行BODYの読出し0回。省略と反対腕の対照は各8入力×2入口で受理と生成Cが一致。省略時は一般出口走査に延べ340件到達した。実腕のframe、移転元の消費、各退出の責務、実結果、BODY commit、C17 world入場は独立に検査する。正常結果の代表7/2に対して早期Returnの実結果3/1がBODYに登録された。同じ数値IDを持つ別腕と別履歴の交差照合を拒否した。 [依頼](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219039105) · [#2270報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219377623)
+
+固定16本は両入口で10受理・6拒否で、名前付きC17の既存・未作成出力を保全。別F CloudのGCC 14.2・CMake 3.31.10 Release frontend-onlyで厳格C17 O0/O2の通常native、ASan＋UBSanは各58/58。公開p2199所有者viewの8入力とholdingは成功。追加の公開派生3本は両入口で受理。このうち2本で専用frameの検査失敗と、その経路のBODY登録なしを観測。前回3行、競合拒否、旧 #2201 の12件の履歴 `NOT_RUN` を保持。派生対照のnative、LLVM、全CTestは未測定。 [初回判断](https://github.com/wakairo/NewLang_Evidence/commit/8e957072a7c1a57f0ad1da6996d639bbba0c7620) · [原ログと復元手順](https://github.com/wakairo/NewLang_Evidence/tree/d3b48b3b4f41bc6f559e79f12178be3ddb2876de)
+
+最終候補の採否は別記する。Cが第30回の同一HEADを #2557 と #2270 に固定した後、その版をこのF Cloudで取得・審査し、両Issueに採否を掲載する。第30回専用の条件監視を登録済み。
+
 ## 第29回 #2650 最終HEADと #2270 追試
 
 **#2650 最終HEADは指定範囲で採用可。** `17039ebb6c7d59b8919886713a9f2e3962786353`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。指定実main `4b8cfdd8`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2` と先行 #2649 `cb54bc2e`／tree `fde760d7d71591ac353a386f694ff3231fcb562c` は祖先。#2649の採用可と先行対照の結果を維持。公開 `h06`・`h17` はMATCH腕のReturn・Breakからそれぞれ実退出に進み、成功・初回／途中OOMで元の解放順が一致。二ownerを終えた後の `Closed` Copy積を早期／通常の出口で確認し、元ownerを残す負例は `P5-SCOPE-OBLIGATION`。32対照は基線32拒否、先行4受理、最終12受理・20拒否で両入口一致。最終通常native・ASan＋UBSan各104/104、3版のholdingも成功。 [#2557の判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216460301) · [証跡](https://github.com/wakairo/NewLang_Evidence/tree/a6631fadcd690bbb0c79d87e34859a65f9c2921b)
