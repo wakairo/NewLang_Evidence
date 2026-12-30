@@ -16,6 +16,12 @@
 
 負の切り分けには、責務漏れ、消費後の再利用、二つの起源の誤った引渡し、各退出での未終了、短い元を返した合法な確保失敗での添字6などを使う。各負例は意図した規範違反で止め、生成先を保全する。現行下限内にあるA2/B4は通常の本体付きCHECK/C17で先に成立させる。本体なし要約の試作は別の観測とする。 [§18.1e](https://github.com/wakairo/NewLang_Compiler/blob/4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb/docs/reference/NewLang_v0_spec.md#L4594-L4606) · [§26.1](https://github.com/wakairo/NewLang_Compiler/blob/4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb/docs/reference/NewLang_v0_spec.md#L6546-L6570) · [§§27.7–9](https://github.com/wakairo/NewLang_Compiler/blob/4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb/docs/reference/NewLang_v0_spec.md#L7939-L8069) · [§§34.8–9](https://github.com/wakairo/NewLang_Compiler/blob/4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb/docs/reference/NewLang_v0_spec.md#L8956-L8968) · [A/B下限と負例](https://github.com/wakairo/NewLang_Evidence/blob/9b8037435f46e76c42dfb61a6a8acc29c562afbf/cycle28_m/SUMMARY-FLOOR.md) · [切り分けの実測](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214048286)
 
+## 公開9本の再測定
+
+[Pが固定した第28回候補](https://github.com/wakairo/NewLang_Evidence/tree/26845585da67a6af0c76ba994b09f7eb7dcdc3f9/cycle28/p-unentered-owner-call)のGCC 14.2 Release frontend-onlyのCLIを再使用。候補 `acff12aa765420b011900b53b6de1640e75525fa` と実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb` のtree差は `docs/NewLang_v0_Completion_Design.md` のみ。CLI SHA-256は `7dbaee86be93f2cbd02f871bfe18dc3f2ef8b8ea90bca3546fddc9a751f149a6`。同一ソース版の既存バイナリによる測定で、実mainの新規ビルドは行っていない。 [公開原本のSHAと結果](PUBLIC-NINE.tsv)
+
+各固定入力を `newlangc --check INPUT` と `newlangc --emit-c17-to OUTPUT INPUT` で走らせ、C17は既存の目印ファイルを指す場合と未作成のパスを指す場合を別に試した。全27回が終了3。同一入力の先頭診断は三呼出しで一致した。既存ファイルのバイト、inode、mtimeは全9件で保全し、未作成パスには出力しなかった。実行は全例で未到達。経路の独立判定は別に行う。
+
 ## 完成判定と「重大」
 
 時点、採用tree、Pank Minus 0.7＋errata、通常の提供構成を明記する。仕様の下限内の反例、未裁定errata、重大な保証の未確認を各0とする。事前固定した7系統・14本文を独立に一回全て通す。未達なら対処後に同じ規模で新規集合を固定して再試験。規範が明示的に許容する精度不足は根拠を記録する。Deferredは版の分母の外に置く。完成後に必須の反例や重大な未確認が判明したときは当該版の公開保証を更新する。 [現行完成設計](https://github.com/wakairo/NewLang_Compiler/blob/4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb/docs/NewLang_v0_Completion_Design.md)
