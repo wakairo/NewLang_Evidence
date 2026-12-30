@@ -4,6 +4,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第29回 #2650 最終HEADと #2270 追試
+
+**#2650 最終HEADは指定範囲で採用可。** `17039ebb6c7d59b8919886713a9f2e3962786353`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。指定実main `4b8cfdd8`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2` と先行 #2649 `cb54bc2e`／tree `fde760d7d71591ac353a386f694ff3231fcb562c` は祖先。#2649の採用可と先行対照の結果を維持。公開 `h06`・`h17` はMATCH腕のReturn・Breakからそれぞれ実退出に進み、成功・初回／途中OOMで元の解放順が一致。二ownerを終えた後の `Closed` Copy積を早期／通常の出口で確認し、元ownerを残す負例は `P5-SCOPE-OBLIGATION`。32対照は基線32拒否、先行4受理、最終12受理・20拒否で両入口一致。最終通常native・ASan＋UBSan各104/104、3版のholdingも成功。 [#2557の判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216460301) · [証跡](https://github.com/wakairo/NewLang_Evidence/tree/a6631fadcd690bbb0c79d87e34859a65f9c2921b)
+
+**#2270 は最終HEADで合流後の実許可を再確認し、公開前認証の4行目は保留。** 既報の通常・world付き結果を再現。 `h06`・`h17` と所有腕の早期退出を含む4例は射影記録省略でC17が4/4 `V1-BACKEND-UNSUPPORTED`。消えたplaceの証拠を外すと両入口で4/4 `CUSTODY-MATCH-CONTINUATION`。元の代表7/2と許可された3/1の区別を再確認した。合流後の選択記録省略8例・反対腕4例は両入口の受理と生成Cが同一。固定実mainの先行観測40行・試験対照48行・許可表は最終HEADでも一致。旧 #2201 固定12件は履歴 `NOT_RUN`。 [#2270報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8216527210) · [証跡](https://github.com/wakairo/NewLang_Evidence/tree/b75383a1e87685b9a0b3ad5bcb92357528bd5d83)
+
+別F CloudでGCC 14.2／CMake 3.31.10、Release frontend-only。両証跡を別取得して再現した。LLVM、全CTest、非公開R原本、他の台帳未達は審査範囲外。
+
 ## 第29回 #2557 二つの独立owner引数と #2270 の残る二条件
 
 **#2649 は指定範囲で採用可。** `cb54bc2e02079c27c7b7181a78669ef9b1dd9b04`／tree `fde760d7d71591ac353a386f694ff3231fcb562c`、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`／tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。公開m1・p4は両入口の `P8-SIGNATURE-PRECISION` から両入口0。二つの異なる実値・元領域、Copy引数、両確保成否、早期Returnと通常出口を再現。型違い、同じ旧ownerの二重使用、各出口の責務残しを拒否。19対照は基線0受理・19拒否、候補4受理・15拒否。候補で通常nativeとASan＋UBSan各36/36。公開9例のうちm1以外は診断維持。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8216061702) · [固定原ログ](https://github.com/wakairo/NewLang_Evidence/tree/3ee0f91e7b595ff5dc3c5c37ad4be85450bbf4b5)
