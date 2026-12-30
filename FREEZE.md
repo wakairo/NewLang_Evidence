@@ -7,3 +7,7 @@
 - loop は04、通常継続・Break・Return、各反復の確保失敗、外側の実rootとloan、終了しないContinue。
 - copy は12、実owner formalの中間・末尾、Copy実引数と実型、成功・空、型・位置・終了漏れ。
 - early は08／16、確保前のReturn、確保後の終了と早期Return、通常tail、OOM、外側の実ownerとloan、未終了のgrant。
+
+## 追加対照
+
+失敗番号は実行時に選んだ値を、失敗tagの腕の内側で厳密に比較する対照を追加した。成功側でも元の値を腕内で厳密に確認する。未確定条件の返却では両方の実ownerを維持したまま、それぞれのAllocationだけ、またはDomainだけを入れ替え、単なる同一束縛の再使用と区別した。
