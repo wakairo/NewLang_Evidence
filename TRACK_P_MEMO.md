@@ -999,3 +999,11 @@ GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea5
 08/16は実早期退出の空tagと正常tailの非所有tagを照合。09は発行済みの条件付きownerをIFの到達辺に結びつける。14は単一の受取ownerと通常Copy引数につき、各退出が実元を返すか終了することを照合。実元は元のAllocation、BackingRegion、root世代、Domainから識別し、終了する辺と保持する辺で残りの状態を確認。実v=0/7、実false/true、元の確保ごとの失敗を検証した。mixed MATCHの片腕だけReturnは両入口 `CUSTODY-MATCH-CONTINUATION`、既存の指定出力は保持。通常2腕と全腕Returnは成功。公開・独立F・Full CIの裁定はC。
 
 同じ入力を基線と候補に交互7回与え、ptr同時1/2/3は3.155/3.939/5.839ms、RSS 3604/4308/5236KiB。逐次は3.012/5.407/6.695ms、3604/4308/5140KiB。全31ファイルのSHAと生成C二件・既存出力・選択測定個票・固定入力の5点を別HTTPS cloneで復元照合。証拠固定後にP所有の重複checkoutの展開と再生成可能なビルド生成物を整理し、約525MiBを回収。元入力、ビルド条件と生ログ、固定履歴、候補と基線の実行ファイル、SDKを保持。 [復元・整理](https://github.com/wakairo/NewLang_Evidence/tree/5a98b6283ec583242d592324d6a2b17bf25bf39e/cycle27/p-owner-worlds/restoration)
+
+## 第27回 混在MATCHの別候補
+
+`3e45dffa958d2db893b1f6a4554e1435d24bbeea` / tree `1f50753562bac78b773376bbb3839d562b670976` / 親 `557e84431a1cc651b0e451183433fa53c7e5d4ed`。GCC14.2 Release frontend SHA-256 `58998578e266eeb4e03b4d4cef586e61623b2dc091eadb64086e142f96d54dce`。Mが規範内と裁定した、片腕がReturnし一方の通常腕だけが続くMATCHを別候補にした。Cの#2646と自然CIは公開済みの固定版で扱う。
+
+通常のMATCH合流を唯一の継続へ適用する。Returnは元の親・腕に結ばれた退出射影を一度使用し、関数境界でtargetと効果を照合。空腕Returnとowner腕Return、外側Copy書込み、外側の実貸出し、通常腕内の別Return、両腕Return、両腕通常を確認した。11形が両入口0、GCC/Clang O0/O2・通常/ASan+UBSan・各OOMの224 native。未閉鎖ownerと早期Returnの書込みによる算術前提不足の目的拒否4件は既存名前付き出力保全。追跡3,042/3,042、助言18組×2と負6の行は親と同じ。別計装4件で `normal=1 changed=1 join_receipt=1 world_sealed=1` と退出個数、通常版の生成Cとのバイト一致を確認。 [差分と検証](https://github.com/wakairo/NewLang_Evidence/tree/37795d19353d517b9afefe961865baf48e9014be/cycle27/p-owner-worlds/mixed-match) [別HTTPS復元](https://github.com/wakairo/NewLang_Evidence/tree/9a5e20953b45e630c9dd0042eabcf3772082f7e4/cycle27/p-owner-worlds/mixed-restoration)
+
+固定基線c788と同じ12条件を交互7回、計168 CHECKで再測定。候補は全条件がCHECK 0。ptr同時1/2/3の中央値は4.005/7.567/8.172ms、RSS 3616/4308/5268KiB、逐次は4.037/7.072/9.442ms、3616/4372/5148KiB。HeapArrayも同じ原本・手順で測定した。時間は共有ホストでの実測。測定一式を別HTTPS cloneで復元し、6ファイルのSHA、168回の個票と入力2件を照合。 [交互測定](https://github.com/wakairo/NewLang_Evidence/tree/f2288b4203ad8b3325c3877261ae0e8036e46ccf/cycle27/p-owner-worlds/mixed-scale)
