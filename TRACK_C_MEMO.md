@@ -12,6 +12,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - C/Pank所有移転対照は基線と正常版が各85/85。静的検査通過の三欠陥は動的に両側検出。解放漏れはCで警告、Pankで拒否。独立監査16件の実APIは0。オーナー実行の上限$1、期限2026-12-31 JST末。 [手順](https://github.com/wakairo/NewLang_Evidence/blob/801e6ddd79bb2b0fa57854f8cd4f4e452b2708d8/v2568/audit28/owner-audit/OWNER-WSL.md)
 - 保証情報の小対照は基線約6.3 KB・0.27秒と差分約7.4 KB・0.26秒、欠落時は不明。関数要約は別processでCの書換えによるフレームのみを検証し、A/Bの由来と長さの相関、通常の別コンパイルは未確認。 [Cの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/95ad51c3bcea6024895511eaaad66237375d7251/cycle28/c)
 
+- 採用前Productionは3/3成功。Compiler validationと同一HEADの独立F採用判定を引き続き確認する。Cの条件確認はこのチャットに登録済み。公開の署名切り分けは既存候補と分けて #2557 に保存。Bの上限対照は `<` の維持版が受理、`<=` への変更版は範囲診断、独立関数の範囲 `7..7` の出力は共通。 [公開残件](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214048286) · [上限対照](https://github.com/wakairo/NewLang_Evidence/blob/71da48dc3fa71e044dfb6ab65ccb8e52f3a2a1bf/cycle28/c/assurance/range-control/statuses.tsv) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52703801039)
+
 ## 第27回の開始（2026-12-30 JST）
 
 実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39` を基点とする。前回の自然main Full 52671582583/52671582581 は両本成功。4修復＋CHECKとC17の食い違い1件、#2270、保証上の不確実性の別表、C/Pankの条件一致実験を進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209785208)
