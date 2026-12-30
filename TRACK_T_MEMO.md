@@ -468,3 +468,9 @@
 ## 第28回 #2648 Productionの先行記録
 
 固定HEAD `a7dc21b7` の自然PR Production `52703801039` は2026-12-30 07:47:33 UTCに3/3成功。実checkout `dfcb0514` の2枠でFull、prefix `[]`、CTest 739/739と740/740、両receiptの分割一致を確認。経過907秒、1,631 runner秒。別HTTPS cloneで4点21,045 bytesを全照合した。Compiler validationは先行記録の時点で実行中。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/f7a38bbf5c557fe0a0d6ea391c68aeafbba17921/archive/cycle28-t/pr-2648-production) · [復元記録](archive/cycle28-t/pr-2648-production-restore.json)
+
+## 第28回 #2648 正式PRの自然Full
+
+固定HEAD `a7dc21b74e6f49f0b452017469c533a5fdce7d38`、実main `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。自然pull_request初回 `52703801103` / `52703801039` は最新必須8/8と実16/16が成功。実checkoutは `dfcb05142c04f5a111fe29138174342a20537084` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,043件が一致。2026-12-30 08:06:37 UTC完了、経過2,051秒、16,422 runner秒。別のHTTPS cloneで5点120,005 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/78d604bb41287a37a0d724aea8366a348d9667bc/archive/cycle28-t/pr-2648) · [復元記録](archive/cycle28-t/pr-2648-restore.json)
+
+#2648は08:08:02 UTCに採用され、実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb` のtreeは採用前と一致。両親は `0a4864c9` と `a7dc21b7`。採用後の自然pushは初回実行を確認し、終端の監視はCが担当。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895577) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895452)
