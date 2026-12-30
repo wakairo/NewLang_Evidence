@@ -14,6 +14,14 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 - 採用前Productionは3/3成功。Compiler validationと同一HEADの独立F採用判定を引き続き確認する。Cの条件確認はこのチャットに登録済み。公開の署名切り分けは既存候補と分けて #2557 に保存。Bの上限対照は `<` の維持版が受理、`<=` への変更版は範囲診断、独立関数の範囲 `7..7` の出力は共通。 [公開残件](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214048286) · [上限対照](https://github.com/wakairo/NewLang_Evidence/blob/71da48dc3fa71e044dfb6ab65ccb8e52f3a2a1bf/cycle28/c/assurance/range-control/statuses.tsv) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52703801039)
 
+### 第28回の締め（2026-12-30 JST、実main Full待ち）
+
+[#2648](https://github.com/wakairo/NewLang_Compiler/pull/2648) を08:08:02 UTCに採用。実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`、両親 `0a4864c91a5b9d7176f55df9ffaa9de554be9e1d` と `a7dc21b74e6f49f0b452017469c533a5fdce7d38`。同一HEADの独立Fが旧§18.1cの採用可。自然PR Fullは最新attempt 1の必須8/8、実16/16、仮合成 `dfcb05142c04f5a111fe29138174342a20537084` の実行枠11/11でFullとcheckoutを照合し、Tが別取得で復元。 [採用前F](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8214269666) · [採用前T](https://github.com/wakairo/NewLang_Evidence/tree/78d604bb41287a37a0d724aea8366a348d9667bc/archive/cycle28-t/pr-2648)
+
+#2270は独立Fも競合拒否時の移転元を照合。公開前認証を一経路で省くと7本のC17が拒否。合流後の許可根拠、`foreign_world` と認証全経路を保留。Rの `P8-SIGNATURE-PRECISION` も残件とし、Minus 0.7の完成は見送った。 [独立観測](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8214380457) · [第28回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8214532751)
+
+実main自然pushの [Compiler validation 52708895577](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895577) と [Production 52708895452](https://github.com/wakairo/NewLang_Compiler/actions/runs/52708895452) を確認対象に固定。残りが実main CIだけなので第28回を締め、自動確認をこの2runに絞った。失敗時は当回を開き直す。
+
 ## 第27回の開始（2026-12-30 JST）
 
 実main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `02e6e31ea512f666b2e17df03bad03e519205e39` を基点とする。前回の自然main Full 52671582583/52671582581 は両本成功。4修復＋CHECKとC17の食い違い1件、#2270、保証上の不確実性の別表、C/Pankの条件一致実験を進める。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209664190) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8209785208)
