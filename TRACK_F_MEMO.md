@@ -4,13 +4,21 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第30回 #2651 最終HEADの独立審査
+
+**指定F範囲で採用可。** 固定HEAD `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`／tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`、基線 `e165edcdaee105632f821ff88d74baec78dddc5b`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。自然PR仮合成 `1926b15c68530afe8ccb77da2563173af6a28889` と同tree。h07/m3/m4/h09/A2/B4/a10、単一owner終端とCopy直和、入れ子MATCHの3退出を確認。A2/B4の8負例とFのsubspan境界は `SPAN-ELEMENT-BOUNDS`、3退出で元ownerを残した対照は `P5-SCOPE-OBLIGATION`。公開台帳と派生42本は両入口28受理・14拒否。GCC O0/O2・Clang O2・ASan＋UBSan O2は各49/49、退出派生はGCC/Clangで18/18。既存 `taken-conditional-trial` は厳格Clangで確保0回、既存下限3047本と追加7本の測定も一致した。 [#2557判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8220091751)
+
+**#2270の整理は同じ最終HEADで採用可。** 整理コミット `6d2cc095a58e553cf76ab0ad4968c2a878b5c7a6` を祖先に保持。記録を検査済みIFのIDに限定し、実結果・各退出・BODY・C17の検査を維持。通常と読取り版の24入力×2入口は一致し、存在登録114件、二重集約省略224件、実結果照合・BODY登録48件ずつ、world入場26件を観測。固定16本は10受理・6拒否、拒否時の出力保全、生成Cと通常・ASan＋UBSanの各58/58が基線と一致。先行3行と旧 #2201 の履歴12件 `NOT_RUN` を保持した。 [#2270判定](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8220096010)
+
+別F CloudのGCC 14.2／CMake 3.31.10 Release frontend-only、厳格C17はGCCとClang 19.1.7。両Issueの本文を照合し、証跡を別取得して公開・固定対照、退出、Clang holdingと読取り観測を再現した。全CTest・LLVM・非公開R入力はFの未実測範囲。自然PRのvalidation・ProductionはCの採用条件。 [固定原ログ・復元手順](https://github.com/wakairo/NewLang_Evidence/tree/cfb9f2339ab5a757f65e6dad5353f20b33c347c3)
+
 ## 第30回 #2270 合流後の結果の公開前判断
 
 **固定実mainの判定は整理。** `e165edcdaee105632f821ff88d74baec78dddc5b`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。選択記録の224回の参照は存在だけで腕番号・再実行BODYの読出し0回。省略と反対腕の対照は各8入力×2入口で受理と生成Cが一致。省略時は一般出口走査に延べ340件到達した。実腕のframe、移転元の消費、各退出の責務、実結果、BODY commit、C17 world入場は独立に検査する。正常結果の代表7/2に対して早期Returnの実結果3/1がBODYに登録された。同じ数値IDを持つ別腕と別履歴の交差照合を拒否した。 [依頼](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219039105) · [#2270報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219377623)
 
 固定16本は両入口で10受理・6拒否で、名前付きC17の既存・未作成出力を保全。別F CloudのGCC 14.2・CMake 3.31.10 Release frontend-onlyで厳格C17 O0/O2の通常native、ASan＋UBSanは各58/58。公開p2199所有者viewの8入力とholdingは成功。追加の公開派生3本は両入口で受理。このうち2本で専用frameの検査失敗と、その経路のBODY登録なしを観測。前回3行、競合拒否、旧 #2201 の12件の履歴 `NOT_RUN` を保持。派生対照のnative、LLVM、全CTestは未測定。 [初回判断](https://github.com/wakairo/NewLang_Evidence/commit/8e957072a7c1a57f0ad1da6996d639bbba0c7620) · [原ログと復元手順](https://github.com/wakairo/NewLang_Evidence/tree/d3b48b3b4f41bc6f559e79f12178be3ddb2876de)
 
-最終候補の採否は別記する。Cが第30回の同一HEADを #2557 と #2270 に固定した後、その版をこのF Cloudで取得・審査し、両Issueに採否を掲載する。第30回専用の条件監視を登録済み。
+この節は候補固定前の実mainの判断。固定候補の採否は直前の節に記録した。
 
 ## 第29回 #2650 最終HEADと #2270 追試
 
