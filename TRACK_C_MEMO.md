@@ -11,6 +11,10 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 固定550入力の本体遮断は411/421。観測器の有無で通常判定・先頭診断差0。要約の独立指標で完了台帳との合算なし。 [測定と原記録](https://github.com/wakairo/NewLang_Evidence/tree/71785eae2952a53df18a819a1ad795090f206c99/cycle27/c-body-observer)
 - オフラインの所有者移転・再確保失敗比較は共通ABI下で計1920正例成功。Pankの静的検出がこの1題で1件多く、監査工数は未測定。任意のオーナー実行は年末JST期限・上限$0.60でチャットにも転載。Terraは保存版の反復探索が拒否前からあり、G10の同じhash/scan方式ではパス照合件数がC/Pank一致。約98倍の伸びは両言語で先頭探索を選んだ時に再現。 [VとCの照合](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8210114389)
 - 独立した先行修復は `dfcf765875000346950dad134c30d3ecf0426c5f`（10、ptr15と同時1–3）・`71cd44c94becae2d8d181b2760cb8d7b6cc636f5`（06）。固定候補だけをFにRELEASEし、実装はPが継続。 [審査範囲](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210066891)
+- 条件値の直接MATCH `814708be91fd515ece890a2a943313bf0f3f2136` と非実行所有payloadの定義検査 `27ca85af6c424888c1c8405e9626b8cd9359be11` を独立Fに追加RELEASE。Pが先行4差分の統合 `b1372cb9198c14b178488bc331e2b0e8782d96db` を私有で固定し、runtime 13とCHECK/C17の差を追試中。 [#2557の固定範囲](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210310313)
+- 独立Fの #2270 基線報告は固定18本10受理・8拒否、厳格実行とsanitizer各54件適合。貸出し中の移転拒否、終了後の移転、二つの到達辺のactual・formal・resultと反対辺の拒否を確認した。拒否時の非公開donor状態と公開前の結果認証全体は保留。旧 #2201 の12件は引き続きNOT_RUN。 [F報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8210421182)
+- オーナーの比較はGPT-6.1-Terra 4件完了。Vの独立機械試験でC/Pankとも各480件合格。費用C $0.012996、Pank $0.01543475。比較の予備実験として妥当と判断し、保証義務を単一所有者、二重確保の回復、分岐と関数間移転の三段階に増やして反復する案を別途記録。追加の有料実行なし。 [#2568の結果と案](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8210496124) · [Vの固定メモ](https://github.com/wakairo/NewLang_Evidence/blob/24ed4deef9ce026fc3aff670850c2bf609e3b2cf/TRACK_V_MEMO.md)
+- C側の文書とCI集約の固定 `21ac527b11c4b1f33eeb5c9d838924b2ca8f25d1`。取消、試験failure、証跡の欠落を各分割名で表示する。3集約×6入力を実YAMLから抜いて照合し、同じ全分割の成功条件を確認した。Pの統合候補が固まってから合わせて自然Fullを流す。
 
 ## 第26回の開始（2026-12-30 JST）
 
