@@ -10,3 +10,9 @@ Evaluation of 2026-12-30 UTC. Baseline: main 50d290ad. Build: Release, GCC 14, f
 - **Owner loops** (`loops/`): three owners in one struct, and three owner slots beside a Copy struct, pass. A known variant that changes to another one in `continue` is `P14-LOOP-PRECISION`.
 - **Random changes** (`tools/fz.py`): 26,500 changes of the new accepted programs; 1,048 accepted and run with GCC 14 ASan + UBSan and failed allocations: no report, no leak. `P3-INTERNAL` appears for `Some(u8)`, `Some(let)` (a reserved name as a binding); it is older than this cycle.
 - **Advice by default**: of R's 657 refused originals, 64 before and 240 now. The figure of 595 with `--errors=some` in the README for 27111f44 was wrong as a target: most of it was the note "the rest of ... is not checked further". Track C found this.
+
+## Added for the recommendations after cycle 25
+
+- `tools/some.py`: on the same 657 refused originals, the advice on the first error is the same text by default and with `--errors=some` in 657 of 657: 240 have it, 417 do not. Of the 597 with any note under `--errors=some`, 357 have only "the rest of ... is not checked further".
+- `swaps/`: exchanging two owners between loop parameters (`a`) is refused with `P14-LOOP-PRECISION`. Three ways to write a double buffer pass with GCC 14 ASan + UBSan and failed allocations: a flag that selects the roles of two fixed buffers (`b`), `replace` of the fields of a struct outside the loop with a spare (`c2`), and a function that returns the struct with the fields exchanged, outside a loop (`d`).
+- The 19 definitions of class A fall in five groups: a constant returned by a function plus a guard 10 (G07 and V07 are one program before and after a change, so 5 functions), calls in a cycle 4, spans of bytes 3, a byte passed to C 1, a ref to a field of a linked node 1.
