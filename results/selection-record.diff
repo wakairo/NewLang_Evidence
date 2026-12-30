@@ -1,0 +1,106 @@
+commit 6d2cc095a58e553cf76ab0ad4968c2a878b5c7a6
+Author: J W <a_kg@ninegw.sakura.ne.jp>
+
+    Retain only the presence of a validated owner replay
+
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 086e32a..6153f30 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -80,7 +80,6 @@ typedef struct CustodyParent {
+     size_t issued_node_count, issued_node_capacity;
+     NLCheckedNodeId issued_root;
+     NLCheckedNodeId owner_if;
+-    NLOwnerReplay owner_replay;
+     NLSymbolId exact_formal_base; /* checked at BODY entry before any Change */
+     bool nodes_sealed;
+     /* same result receipt, CHECK-issued bytes */
+@@ -247,32 +246,26 @@ void nl_h_custody_commit(NLCheckedFragment *parent, NLCheckedFragment *child,
+         }
+ }
+ 
+-NLCheckStatus nl_h_owner_select(NLCheckedFragment *f, NLCheckedNodeId id,
+-                                NLOwnerReplay replay)
++NLCheckStatus nl_h_owner_note_replay(NLCheckedFragment *f, NLCheckedNodeId id,
++                                     size_t arm, NLCheckedNodeId body_id)
+ {
+     CustodyParent *p = f ? custody_parent(f->h_origin, f) : NULL;
+-    if (!p || p->nodes_sealed || p->owner_if || !id || replay.arm >= 2)
++    if (!p || p->nodes_sealed || p->owner_if || !id || arm >= 2)
+         return NL_CHECK_INTERNAL_ERROR;
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+-    const NLCheckedNodeView *body = nl_checked_node_view(f, replay.body);
++    const NLCheckedNodeView *body = nl_checked_node_view(f, body_id);
+     if (!node || node->kind != NL_CHECKED_IF || node->tail || !body ||
+         body->kind != NL_CHECKED_BLOCK || !nl_checked_if_arm(f, id, 0) ||
+         !nl_checked_if_arm(f, id, 1))
+         return NL_CHECK_INTERNAL_ERROR;
+     p->owner_if = id;
+-    p->owner_replay = replay;
+     return NL_CHECK_OK;
+ }
+ 
+-bool nl_h_owner_replay(const NLCheckedFragment *f, NLCheckedNodeId id,
+-                       NLOwnerReplay *out)
++bool nl_h_owner_has_replay(const NLCheckedFragment *f, NLCheckedNodeId id)
+ {
+     const CustodyParent *p = f ? custody_parent(f->h_origin, f) : NULL;
+-    if (!p || !id || p->owner_if != id)
+-        return false;
+-    if (out)
+-        *out = p->owner_replay;
+-    return true;
++    return p && id && p->owner_if == id;
+ }
+ 
+ const NLCheckedFragment *nl_h_owner_alternate(const NLCheckedFragment *f)
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index 9839131..9227588 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -29,16 +29,11 @@ void nl_h_custody_discard(NLCheckedFragment *parent, NLCheckedFragment *child,
+ /* Two CHECK replays of one issued allocation success. The alternate owns a
+  * distinct world and borrows the already issued original grants. */
+ const NLCheckedFragment *nl_h_owner_alternate(const NLCheckedFragment *);
+-typedef struct {
+-    size_t arm;
+-    NLCheckedNodeId body;
+-} NLOwnerReplay;
+-/* The original IF owns its actual edges. C17 follows this private replay
+- * within the individual caller world. */
+-NLCheckStatus nl_h_owner_select(NLCheckedFragment *, NLCheckedNodeId,
+-                                NLOwnerReplay);
+-bool nl_h_owner_replay(const NLCheckedFragment *, NLCheckedNodeId,
+-                       NLOwnerReplay *);
++/* A checked owner IF already validated the chosen arm through its
++ * caller-specific replay. Do not also collect its original branch exits. */
++NLCheckStatus nl_h_owner_note_replay(NLCheckedFragment *, NLCheckedNodeId,
++                                     size_t arm, NLCheckedNodeId body);
++bool nl_h_owner_has_replay(const NLCheckedFragment *, NLCheckedNodeId);
+ /* CHECK-only result lineage. Seal records the actual call plus its complete
+  * owned callee subtree before publication. Validation authenticates those
+  * issued bytes; it never mints a value, owner, or source permission. A ptr IF
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index cd5a568..e76c949 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -13825,8 +13825,8 @@ static NLCheckedNodeId source_owner_choice(Check *check, NLCheckedNodeId id,
+         conditional->results[0] = result[normal_result_arm];
+     }
+     return host(check,
+-                nl_h_owner_select(check->artifact, id,
+-                                  (NLOwnerReplay){choice->arm, replay}),
++                nl_h_owner_note_replay(check->artifact, id, choice->arm,
++                                       replay),
+                 span)
+                ? id
+                : 0;
+@@ -14898,7 +14898,7 @@ static bool branch_exit_evidence(Check *check,
+         if (parent->kind != NL_CHECKED_IF && !grant && !custody &&
+             !nl_ordinary_copy_sum_type(world, matched))
+             continue;
+-        if (nl_h_owner_replay(artifact, artifact->arms[i].match, NULL))
++        if (nl_h_owner_has_replay(artifact, artifact->arms[i].match))
+             continue;
+         const NLCheckedFragment *arm = artifact->arms[i].artifact;
+         const NLCheckedNodeView *result = nl_checked_node_view(arm, arm->root);
