@@ -1,0 +1,52 @@
+--- counter.c
++++ counter.c
+@@ -10,0 +11,16 @@
++static uint64_t marked_compares, marked_loads;
++
++void nl_v26_mark_compare(void) {
++    if (active) ++marked_compares;
++}
++
++void nl_v26_mark_load(void) {
++    if (active) ++marked_loads;
++}
++enum { BUCKET_COUNT = 4096 };
++typedef struct {
++    uintptr_t function;
++    uintptr_t return_address;
++    uint64_t count;
++} CallSite;
++static CallSite profile[BUCKET_COUNT];
+@@ -13,2 +29,19 @@
+-    (void)func; (void)site;
+-    if (active) ++calls;
++    if (!active) return;
++    ++calls;
++    uintptr_t function = (uintptr_t)func;
++    uintptr_t return_address = (uintptr_t)site;
++    size_t key = ((function >> 4) ^ (return_address >> 2) ^ (return_address >> 12)) % BUCKET_COUNT;
++    for (size_t attempt = 0; attempt < BUCKET_COUNT; ++attempt) {
++        CallSite *item = &profile[(key + attempt) % BUCKET_COUNT];
++        if (!item->count) {
++            item->function = function;
++            item->return_address = return_address;
++            item->count = 1;
++            return;
++        }
++        if (item->function == function && item->return_address == return_address) {
++            ++item->count;
++            return;
++        }
++    }
++    abort();
+@@ -108 +141,2 @@
+-           ",\"compare_library\":%" PRIu64 ",\"scan_library\":%" PRIu64 "}\n",
++           ",\"compare_library\":%" PRIu64 ",\"scan_library\":%" PRIu64
++           ",\"marked_compares\":%" PRIu64 ",\"marked_loads\":%" PRIu64 "}\n",
+@@ -110 +144,5 @@
+-           compare_calls, scan_calls);
++           compare_calls, scan_calls, marked_compares, marked_loads);
++    for (size_t i = 0; i < BUCKET_COUNT; ++i)
++        if (profile[i].count)
++            fprintf(stderr, "%" PRIxPTR "\t%" PRIxPTR "\t%" PRIu64 "\n",
++                    profile[i].function, profile[i].return_address, profile[i].count);
