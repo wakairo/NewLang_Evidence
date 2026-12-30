@@ -441,3 +441,13 @@
 
 - 採用後の実mainは `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`／tree `02e6e31ea512f666b2e17df03bad03e519205e39`。親は `d6cb9442` と `a11ae976`。採用HEADとのファイル差分は0件。GitHubで#2642・#2643・#2644・#2645が同じ実mainへの採用として閉じたことを確認した。 [起動時のGitオブジェクトとPR個票](archive/cycle26-t/post-2645-main-start.json)
 - 実mainの自然push Fullは2026-12-30 03:31:10 UTCに起動。03:32:05 UTCの観測では両runが実行中だった。第26回は最終main CIの結果確認待ち。 [Compiler validation 52671582583](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582583) · [Production 52671582581](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582581)
+
+## 第27回の起点 第26回の最終main Full
+
+- 実main `c7881021`／tree `02e6e31e`、親 `d6cb9442`・`a11ae976`。自然push `52671582583`・`52671582581` は必須8/8・実16/16が初回成功。11実行枠の原ログは実main、Full、prefix `[]`。04:06:56 UTC完了、2,146秒・17,688 runner秒。GCCとASan a1のCLI台帳は各3,041件成功。第26回からのmain CI確認待ちはこの終端を照合した。 [起点Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/5733727971d8f4bcfc285ec9f6f685b646099991/archive/cycle27-t/post-2645-main)
+- p2199のread-only viewと拒否rollback、p733のsource rollback、Holding、p2468、p2011はそれぞれ6構成で実行成功。証拠4点74,750 bytesを新規HTTPSで復元し、全ハッシュ、実行行と集計を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/5733727971d8f4bcfc285ec9f6f685b646099991/archive/cycle27-t/post-2645-main/job-log-excerpts.json)
+
+## 第27回 #2270の補助観測
+
+- c7881021の共有Releaseで、p2199の登録済み8正例とtyped carrierの `p2557/holding/exact-native.nl` は通常CHECK・位置指定/名前付きC17・厳格C17 O0/native・既存traceとauditがすべて終了0。C17の2入口のバイト列は9本とも一致。p2199のviewは実callのIF/Return辺ごとの結果package・元のbacking・他方の解放を確認し、typed carrier正例は初期化側の貸出終了後に作ったOwnerをordinary callへ渡す。 [Tの固定観測](https://github.com/wakairo/NewLang_Evidence/tree/5733727971d8f4bcfc285ec9f6f685b646099991/archive/cycle27-t/2270-readonly-baseline)
+- p2193由来6件と旧p733のactive loan対照は現行CLI台帳で先頭 `P3-UNKNOWN-TYPE`。p2199の `choose_packet` とtyped carrierの `deposit` はauditの対象呼出しの比較から外れ、いずれも `confirmed=0`。#2270に必要な追加観測は、同じ実carrierの貸出終了と移転の前後、一つの到達辺・実call内でのactual/formal/resultの関係。T補助資料5点55,859 bytesを新規HTTPSから復元し、9入力63段階の結果、出力ハッシュ、trace/auditを再実行して照合した。 [到達層と未計測の個票](https://github.com/wakairo/NewLang_Evidence/blob/5733727971d8f4bcfc285ec9f6f685b646099991/archive/cycle27-t/2270-readonly-baseline/README.md) · [独立F RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8209786266)
