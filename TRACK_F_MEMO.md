@@ -4,6 +4,13 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第26回 条件が既知の所有者返却
+
+**既知条件のC17差分は採用可。** 固定 `37096d6821f6da7cb59c99427086097473a06133`／tree `b8b89c30bfd227402cf207972662e9dc6ec992fb`、親 `700879a5cc5bc7e29bf934cb0bfacddb21752272`／tree `3927524edbc0f3d83b6635cad12521dabb6d8a8e`。別Cloudで両版をGCC 14.2・CMake 3.31.10・Release frontend-onlyでビルド。22本のうち候補はCHECK 7受理、名前付きC17 6受理。厳格C17 O0/O2とASan＋UBSanは各36/36。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207772430) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/ee727001a713e4dec2f22e32a4512453c9fc1fae)
+
+- 原本11、真偽両方の実呼出し、同時に生存する二領域の元ownerの返却・消費と解放順、確保失敗、終了済みownerと実root／Allocation／Domainの取り違えを照合した。片方の腕で元ownerを失う定義は拒否された。
+- 原本13と未知条件を直接渡す対照は両入口で `P13-JOIN-PRECISION`。確保の成否を中継関数に渡す独立対照はCHECK 0・C17 3で同診断。各実行辺から固定boolを渡す対照は受理・実行成功。原本11のinline false派生は `CUSTODY-TERMINAL-ACTUAL`。09／10は条件付き確保の別範囲。初回の条件伝播の事前予測と両入口の差を原記録に保存し、別取得で再現した。
+
 ## 第26回 直和の実variantと包み返し
 
 **採用可。** 固定 `700879a5cc5bc7e29bf934cb0bfacddb21752272`／tree `3927524edbc0f3d83b6635cad12521dabb6d8a8e`、親 `514662c1daf5ce309918a26ef9721a30b50a9631`／tree `283e168dc0f28d1de2c2c3af06086ea1327aab18`。実装とは別のCloudで両版をGCC 14.2 Release frontend-onlyにビルド。固定21本のCHECK／名前付きC17は基線3受理・18拒否、候補7受理・14拒否。O0／O2 nativeは基線16/16、候補40/40、候補ASan＋UBSan 40/40。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207543671) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/758d87f9da20bf2fb7cdab3199ae2b6ee853b7b2)
