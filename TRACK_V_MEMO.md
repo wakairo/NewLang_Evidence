@@ -11,7 +11,9 @@
 ### レベル4・5の実績と高難度ペア
 
 - レベル4・5はC/Pank各1要求の初回編集がすべて機械検証を通過。厳格C17とASan＋UBSanは各756/756、応答と所有者履歴も同じ。4要求の実費は合計$0.06494450。固定範囲で上端は未観測のため、事前規則に従ってこの分岐を終了。 [レベル4](https://github.com/wakairo/NewLang_Evidence/blob/2080cb0499482507899d85932080cf04df92b660/cycle30/c/change-authoring-level4/RESULT.md) · [レベル5と固定規則](https://github.com/wakairo/NewLang_Evidence/blob/74ea4da5211c0d7f3547f186745046495e3f2a01/cycle30/c/change-authoring-level5/RESULT.md)
-- 高難度版は同じ正常参照を起点に、キーごとの最大16状態の確定履歴と、採用直前の確保失敗における巻き戻しを扱う。正常参照は最大64フレーム、88系列、各構成1,153組、両言語・2構成で4,612観測一致。誤実装5種類の差が両言語で一致。別取得の鍵なし模擬2件で返却と復元まで確認。初回はC/Pank各1件、追加は最大1組。予約例$0.201805、上限$0.45、通算$18、12月31日JST末。課金API0件でオーナーの実行待ち。 [固定結果](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/RESULT.md) · [手順](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/OWNER-WSL.md)
+- 高難度版は同じ正常参照を起点に、キーごとの最大16状態の確定履歴と、採用直前の確保失敗における巻き戻しを扱う。正常参照は最大64フレーム、88系列、各構成1,153組、両言語・2構成で4,612観測一致。誤実装5種類の差が両言語で一致。別取得の鍵なし模擬2件で返却と復元まで確認。初回はC/Pank各1件、追加は最大1組。予約例$0.201805、上限$0.45、通算$18、12月31日JST末。準備時の課金API0件。 [固定結果](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/RESULT.md) · [手順](https://github.com/wakairo/NewLang_Evidence/blob/74f9e3f77f8d805f7c8d560db3547daaaf9dc52f/v2568/audit30/history-authoring/OWNER-WSL.md)
+
+- 高難度試験の初回1組を採点。Cは厳格C17とASan＋UBSanとも1,153/1,153、Pankは通常CHECKが P5-EXPECTED-EXPRESSION で拒否。構文だけを置換した補助対照でも両固定CLIが SPAN-ELEMENT-BOUNDS で履歴添字を拒否した。初回成績は検査止まりとし、Pankの実行時の契約差は未測定。1組で区切った。実費$0.05498100。 [機械検証](https://github.com/wakairo/NewLang_Evidence/blob/061a4c878b14ec896f89308a67849802474bf7ef/cycle30/c/history-authoring-result/RESULT.md) · [#2568の結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8220535019)
 
 ## 第29回の四倍規模監査（2026-12-30 JST）
 
