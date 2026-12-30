@@ -4,6 +4,13 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第27回 #2270 通常carrierの移転
+
+**固定対照は適合。保証完了は保留。** 固定main `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`／tree `02e6e31ea512f666b2e17df03bad03e519205e39`。独立Cloud、GCC 14.2.0、CMake 3.31.10、Release frontend-only。CHECK・名前付きC17は18本で10受理・8拒否、GCC C17 O0/O2とASan＋UBSanは各54/54。別取得から再ビルドし、実行・判定・生成C・読取りを再現。 [#2270のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8210421182) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/cf308dd5c1a816a3c616578382ced38900d14921)
+
+- loan中のlocal moveとrelayは定義登録の `donor` で `P3-REF-CONFLICT`。公開contextのrollbackと出力保全を確認。loan終了直後は元root／incarnation／Allocation／Domainと受け手の新しいplaceを追い、元値73と一度の解放を確認した。初回のfield読取りに起因する精度拒否は入力とログを保全した。
+- 真正なIF二腕に置いたforwardは各worldでactual・formal・resultが一致し、左はbacking 1、右はbacking 2。別腕や別履歴との照合は、結果IDが同じ場合も拒否された。両腕の実行と各確保失敗を照合した。合流後の代表履歴には同じpackageが見える場合がある。拒否時のprivate donor状態と公開前のcall結果認証の全体は未確認。旧#2201 exact 12は `NOT_RUN`。
+
 ## 第26回 確保の成否と返る実所有者
 
 **採用可。** 固定 `cbb8e8b079eebb548131360d2cd2d3d093bbd01b`／tree `a939cc7b25f6de8f31a3fa491b1b1666b03edf02`、親 `37096d6821f6da7cb59c99427086097473a06133`／tree `b8b89c30bfd227402cf207972662e9dc6ec992fb`。別CloudでGCC 14.2・CMake 3.31.10・Release frontend-only。18本のCHECK／名前付きC17は基線1受理・17拒否、候補8受理・10拒否。候補の厳格C17 O0/O2とASan＋UBSanは各40/40。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8208175908) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/27d830abda0b41da4ed550b43989e49c30752dc7)
