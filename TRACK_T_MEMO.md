@@ -460,3 +460,7 @@
 ## 第27回 #2646 固定候補の自然Full
 
 固定HEAD `bc90d7298356e26e661d9466eb6b0ff45b76599b`、base `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `c94114372613d82ad88185c84c66e8fced68aafb`。実装版 `557e84431a1cc651b0e451183433fa53c7e5d4ed` とsource、tests、CLI台帳のGitオブジェクトが一致。自然pull_request初回 `52686493842` / `52686493826` は必須8/8、実16/16が成功。11枠の実checkoutは `56b8770fbad0f81244897f0cd599f5009ef5adcf` × 11、全枠Full、prefix `[p2557]`。5集約の原ログで全laneの成功receiptと同じpartitionを確認した。2026-12-30 06:01:30 UTC完了、経過2,208秒、16,014 runner秒。GCCとASan a1のCLI台帳は各3,042件。別HTTPS cloneで5点125,312 bytesを照合した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/4f6f934416e0eadef0d1521433a0ecb6ff5f9838/archive/cycle27-t/pr-2646) · [復元記録](archive/cycle27-t/pr-2646-restore.json)
+
+## 第27回 #2647 固定候補の自然Full
+
+固定HEAD `69cc052fc31968c01a4bb8beadd3fb9a7aa6d9f9`、base `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。実装版 `3e45dffa958d2db893b1f6a4554e1435d24bbeea` とsource、tests、CLI台帳のGitオブジェクトが一致。自然pull_request初回 `52688781357` / `52688781391` は必須8/8、実16/16が成功。11枠の実checkoutは `19a22e0646d1f564bb470a981bfaecb74e702161` × 11、全枠Full、prefix `[p2557]`。5集約の原ログで全laneの成功receiptと同じpartitionを確認した。2026-12-30 06:19:35 UTC完了、経過2,235秒、15,737 runner秒。先行 #2646 は祖先。追加された `mixed-owner-return.pank` を含む `p2557_holding.integration` は6構成の実行成功行で照合した。 GCCとASan a1のCLI台帳は各3,042件。別HTTPS cloneで5点126,692 bytesを照合した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/203ead3ee63aa15ea6853e676c9c7292c360035b/archive/cycle27-t/pr-2647) · [復元記録](archive/cycle27-t/pr-2647-restore.json)
