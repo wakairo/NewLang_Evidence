@@ -4,6 +4,13 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第26回 直和の実variantと包み返し
+
+**採用可。** 固定 `700879a5cc5bc7e29bf934cb0bfacddb21752272`／tree `3927524edbc0f3d83b6635cad12521dabb6d8a8e`、親 `514662c1daf5ce309918a26ef9721a30b50a9631`／tree `283e168dc0f28d1de2c2c3af06086ea1327aab18`。実装とは別のCloudで両版をGCC 14.2 Release frontend-onlyにビルド。固定21本のCHECK／名前付きC17は基線3受理・18拒否、候補7受理・14拒否。O0／O2 nativeは基線16/16、候補40/40、候補ASan＋UBSan 40/40。 [#2557のF報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207543671) · [固定証拠・原ログ・再現手順](https://github.com/wakairo/NewLang_Evidence/tree/758d87f9da20bf2fb7cdab3199ae2b6ee853b7b2)
+
+- 異なる型・欄配置の実ownerを二つ同時に保持し、既知directの明示Return／tailを通して実tagで元rootを終端。通常 `A1:1 A2:2 F2 F1`、初回失敗 `N1:1`、第2確保失敗 `A1:1 N2:2 F1` を再現した。Allocation／Domainだけの取り違え、消費後再利用、終了漏れを両入口で拒否し、出力を保全した。
+- 公開09／10は `ALLOCATED-ORIGIN-JOIN-PRECISION`、11／13は `P193-CALL-ROOT`。一般の出所の合流や拒否時返却は未成立。Clang・LLVMバックエンド・全CTestは未実測。Evidenceを別取得して、両版と候補サニタイザの全対照を再実行した。
+
 ## 第26回 既知の直和のDomain終端
 
 **採用可。** 固定 `514662c1daf5ce309918a26ef9721a30b50a9631`／tree `283e168dc0f28d1de2c2c3af06086ea1327aab18`、基線 `569d7452c85284e4d437b567eda9417f9938abb8`。独立CloudでGCC 14.2 Release frontend-onlyを両版別にビルドした。基線／候補のCHECK・名前付きC17は2受理／30拒否 → 11受理／21拒否。候補のnativeは通常・ASan＋UBSanとも34/34。 [#2557の独立F報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207134408)
