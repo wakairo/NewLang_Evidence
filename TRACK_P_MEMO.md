@@ -975,3 +975,11 @@ GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea5
 `37096d6821f6da7cb59c99427086097473a06133` / tree `b8b89c30bfd227402cf207972662e9dc6ec992fb` は受取拒否の原本11、実条件が既知の両辺と明示Returnを通過。条件の実値とptr/A/Domainの同一性をC17個体で照合。全体の経路試行が選んだ一世界の値を実行用の条件に採らない。88 native、3,041追跡、6拒否。未確定boolの原本13はP13、inline MATCHの実false対照は未進入payloadで精度拒否、09/10は確保の条件付きjoinで未達。09の別CHECK試作 `042f5a37` は CHECK 0、条件別のcaller証拠が揃わず C17 4。 [固定原本・試作・復元対象](https://github.com/wakairo/NewLang_Evidence/tree/45819b5ef393a395634ea806db0b253219b6817e/cycle26/p-owner-sums/conditional)
 
 各資料を別HTTPS cloneで照合済み。owner型の `--audit-summaries` は `answered:false`。本文がない場合は実Tagの前提、各Tagで残る又は終了する元資源、相対的な領域/Domainと貸出し、終了と解放を別に明示して実引数に照合する方式が必要。現行のC宣言でowner権限は発行しない。09は単一の実確保から返るownerと空に範囲を限り、C17と実行の比較を継続。公開と全件の裁定はC。
+
+## 第26回 実確保からの戻り直和
+
+`cbb8e8b079eebb548131360d2cd2d3d093bbd01b` / tree `a939cc7b25f6de8f31a3fa491b1b1666b03edf02` / 親 `37096d6821f6da7cb59c99427086097473a06133`。審査用 `cycle26/review-fallible-owner` をCと照合。09の元ソースを通常 CHECK、指定先 C17、GCC/Clang O0/O2 と両 sanitizer で確認。成功は1バイトの確保と一回の解放、失敗は確保無し。ラッパー、直接の通話引数、let、追加tag、元の外側owner、逐次2回と既知Vacantを含む128 native。既知条件の原本11と対照を同じ頭で88再確認、計216 native。8拒否の指定済み出力、GCC/Clang holding、GCC p2468、追跡3,041件を確認。 [公開審査ref](https://github.com/wakairo/NewLang_Compiler/tree/cycle26/review-fallible-owner) [固定測定](https://github.com/wakairo/NewLang_Evidence/tree/5d73796df8ce6bd8738a1513bed0a5369e43b23d/cycle26/p-owner-sums/factory)
+
+成功腕の元grantから新しいroot・Allocation・Domainの一組だけを戻り値が運ぶ。空の腕の比較世界へ投影した後に外側を照合し、終端の実tagの両方で元の責務を確認。C17は既存のtag付きunion、発行済みの実確保、callを越えた同一payloadを照合。未確定の値を二つ同時に保持する10、未確定boolの13、独立に検査済みの終端に通さず直接 MATCH で消費する派生が残る。 [直接 MATCH の精度境界](https://github.com/wakairo/NewLang_Evidence/tree/fc2889bee028de0664c488aca4fd2851920138db/cycle26/p-owner-sums/inline-boundary)
+
+現行の09と11は本体を使って実行できる。`--audit-summaries` のowner callerは `answered:false`。§34.8で将来本体なしへ移すためには、どの実入口の条件とtagが元領域、Domain、貸出し、終了または保全を与えたかの記録を、実引数と検証できる形で運ぶ必要がある。この時点の型署名やC宣言だけでは供給しない。復元を別HTTPS cloneで照合。公開採否、LLVM全件、自然CI、独立審査はCの判断。 [復元記録](https://github.com/wakairo/NewLang_Evidence/tree/e02eba43bbd6bb7cdf92515be5cec0c0a3560199/cycle26/p-owner-sums/receipts)
