@@ -426,3 +426,8 @@
 
 - 実main `d6cb9442`／tree `a42250ab` は `569d7452` と `d44c7239` を親に持ち、採用HEADとファイル差分0。自然push `52660985249`・`52660985165` は必須8/8・実16/16が初回成功。11実行枠の原ログは実main、Full、prefix `[]`。02:53:26 UTC完了、2,401秒・16,057 runner秒。 [採用後Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/a5de9dc322d20454670fb439902801e8111e07b8/archive/cycle26-t/post-2641-main)
 - `p2011` はGCC Debug・GCC Release・Clang・UBSan u1・ASan a3・Production f2で実行成功。保持・所有者ループ・所有者結果も各6構成、GCCとASan a1のCLI台帳は各3,041件成功。証拠4点66,796 bytesを新規HTTPS取得し、全ハッシュ、実行行、必須checkと時刻を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/a5de9dc322d20454670fb439902801e8111e07b8/archive/cycle26-t/post-2641-main/job-log-excerpts.json)
+
+## 第26回 #2645へ集約した旧3候補のCI
+
+- #2642・#2643・#2644 は実main `d6cb9442` 基点で自然Fullを実行した。集約のため、旧候補の21原ログと状態を先に固定し、未完了のvalidation `52661773441`・`52662139323`・`52663154759` を取消。3本は `cancelled`、各Production 3/3と各早期2/2は成功。範囲を決めた11実行枠は各候補の指定checkoutでFullだった。 [取消前後の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/cb17d0bd88d2878ca9968cca72a076783161e67a/archive/cycle26-t/superseded-before-2645)
+- #2642の実16は15成功・GCC取消。GCC原ログでは取消の直前にCTest 1,480件成功を記録した。#2643・#2644はそれぞれ実16で4成功・8取消・集約4失敗。失敗した集約8件の原ログに `cancelled or missing evidence` があり、試験ジョブの失敗・時間切れは観測されなかった。#2643のClangとProduction f1で `p2468`、#2644のProduction f1で `p2468` と保持、ASan a3で保持が実行成功。証拠7点244,393 bytesを新規HTTPSで復元し、47原ログ、checkout、取消と集約の個票を照合した。 [実行行と集約ログ](https://github.com/wakairo/NewLang_Evidence/blob/cb17d0bd88d2878ca9968cca72a076783161e67a/archive/cycle26-t/superseded-before-2645/after-cancel-log-excerpts.json)
