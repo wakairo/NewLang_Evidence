@@ -431,3 +431,13 @@
 
 - #2642・#2643・#2644 は実main `d6cb9442` 基点で自然Fullを実行した。集約のため、旧候補の21原ログと状態を先に固定し、未完了のvalidation `52661773441`・`52662139323`・`52663154759` を取消。3本は `cancelled`、各Production 3/3と各早期2/2は成功。範囲を決めた11実行枠は各候補の指定checkoutでFullだった。 [取消前後の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/cb17d0bd88d2878ca9968cca72a076783161e67a/archive/cycle26-t/superseded-before-2645)
 - #2642の実16は15成功・GCC取消。GCC原ログでは取消の直前にCTest 1,480件成功を記録した。#2643・#2644はそれぞれ実16で4成功・8取消・集約4失敗。失敗した集約8件の原ログに `cancelled or missing evidence` があり、試験ジョブの失敗・時間切れは観測されなかった。#2643のClangとProduction f1で `p2468`、#2644のProduction f1で `p2468` と保持、ASan a3で保持が実行成功。証拠7点244,393 bytesを新規HTTPSで復元し、47原ログ、checkout、取消と集約の個票を照合した。 [実行行と集約ログ](https://github.com/wakairo/NewLang_Evidence/blob/cb17d0bd88d2878ca9968cca72a076783161e67a/archive/cycle26-t/superseded-before-2645/after-cancel-log-excerpts.json)
+
+## 第26回 #2645 統合候補の採用前Full
+
+- `a11ae976`／tree `02e6e31e` の自然run `52666526080`・`52666526020` は必須8/8・実16/16初回成功。11実行枠の原ログは実main基点 `d6cb9442` と固定HEADを親に持つ `d00c4491`、Full、prefix `[p2468,p2557]`。03:29:26 UTC完了、2,122秒・15,520 runner秒。採用直前の03:30:17 UTCに現行mainと合成refを再確認し、厳格mainルールの最新必須8件を同じ実job IDに照合した。 [採用前Fullの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/ea47c3a5210ae36b5706035c6f1b59dc4856af8c/archive/cycle26-t/pr-2645)
+- `p2468`、保持、`p2011`、所有者ループ、所有者結果はそれぞれ6構成で実行成功。GCCとASan a1のCLI台帳は各3,041件。証拠5点79,905 bytesを新規HTTPSで復元し、全ハッシュ、checkout、実行行、最新check ID、集計を照合した。 [原ログ](https://github.com/wakairo/NewLang_Evidence/blob/ea47c3a5210ae36b5706035c6f1b59dc4856af8c/archive/cycle26-t/pr-2645/job-log-excerpts.json)
+
+## 第26回 最終main CI確認待ち
+
+- 採用後の実mainは `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`／tree `02e6e31ea512f666b2e17df03bad03e519205e39`。親は `d6cb9442` と `a11ae976`。採用HEADとのファイル差分は0件。GitHubで#2642・#2643・#2644・#2645が同じ実mainへの採用として閉じたことを確認した。 [起動時のGitオブジェクトとPR個票](archive/cycle26-t/post-2645-main-start.json)
+- 実mainの自然push Fullは2026-12-30 03:31:10 UTCに起動。03:32:05 UTCの観測では両runが実行中だった。第26回は最終main CIの結果確認待ち。 [Compiler validation 52671582583](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582583) · [Production 52671582581](https://github.com/wakairo/NewLang_Compiler/actions/runs/52671582581)
