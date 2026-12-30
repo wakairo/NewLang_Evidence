@@ -1,5 +1,14 @@
 # Track P メモ
 
+## 第29回の状態（2026-12-30 JST）
+
+Compiler実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb` / tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2`。公開の9例と前回の基線3,043入力を回帰対照に使った。非公開R原本は独立側の管理。Compiler公開・PR・採否はC担当。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853)
+
+- **m1・独立した複数所有引数。** `654214f6d691bfb984c4766334d7213289b2ca25` / tree `1be9c54189062514ad57bf9af0128fd685af1552`。定義でタグの組合せを検査し、実際の各引数の元を照合。各退出でそれぞれ元package、親root、Domain、Allocation/backingの終了を要求。直接二MATCHも通り、片方の漏れ、早期Returnの漏れ、同じ引数の再消費は拒否。固定3,044件とGCC/Clang通常・ASan＋UBSanのholdingが通過。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/34a3182034bab857033cf105565390c2586bfffe/cycle29/p-independent-owner-inputs)
+- **h06/h17・途中のMATCHからのループ退出。** `c35dbc9cb741cd3676987991e98ae2c247879393` / tree `90155ab0ac3ee22c8a38624ccb7b3f98986794b8` はm1の子。実退出の投影で終了済みplaceを捨てた範囲を明示し、元資源の終了照合を継続する。C17が所有MATCHから認証済みのループを辿る時は、既存の腕の退出投影で関係を照合する。両公開例のCHECK/C17、実成功と1〜3番目の確保失敗、漏れの拒否と出力保全、追跡3,046件を確認。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/763549b4bc756d4c80e1fb241e1b6ff36042da5a/cycle29/p-owner-loop-exits)
+- **通常Copy積の戻り値。** `71605e1319168de2ce6b0e5856cc455cffc1ea03` / tree `09cd41e64bb9ed699231794cd61cd99b01f1d110` はループ修復の子。既存の元責務の終了判定を通常Copy積の結果にも適用する追加は一行。公開Copy積入力の通常CHECK/C17・ネイティブ・確保失敗、終了漏れ負例、先行修復、3,047件を確認。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e6a5e489604197aec14de35e197e1b5fe2b6a04c/cycle29/p-owner-copy-result)
+- **公開台帳の残り。** h07/m3/m4の直和再梱包、h09の選択、A2/B4の長さ相関は基線の先頭診断のまま。Copy積の結果は固定9本とは別の追加対照。Rの事前分母への追加は行っていない。追跡とビルドの結果は、独立F・自然PR Full・実main Fullとは別の確認である。
+
 ## 第23回の状態（2026-12-29 JST）
 
 基点 `ec0fd296e54facaf55a935917cab30123d6b3306`。P の配列交換の固定候補は `236bb5dc2a1f4a77e8cc1291df684eee81f9f649`、tree `96c4d2d52af50145d55473515f0b9fe1a3fac17a`、作業先 `/workspace/scratch/cycle23-p-exchange`。Compiler の公開・統合は C が扱う。 [オーナーの選択](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8175765849)
