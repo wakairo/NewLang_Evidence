@@ -15,6 +15,8 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 独立Fの #2270 基線報告は固定18本10受理・8拒否、厳格実行とsanitizer各54件適合。貸出し中の移転拒否、終了後の移転、二つの到達辺のactual・formal・resultと反対辺の拒否を確認した。拒否時の非公開donor状態と公開前の結果認証全体は保留。旧 #2201 の12件は引き続きNOT_RUN。 [F報告](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8210421182)
 - オーナーの比較はGPT-6.1-Terra 4件完了。Vの独立機械試験でC/Pankとも各480件合格。費用C $0.012996、Pank $0.01543475。比較の予備実験として妥当と判断し、保証義務を単一所有者、二重確保の回復、分岐と関数間移転の三段階に増やして反復する案を別途記録。追加の有料実行なし。 [#2568の結果と案](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8210496124) · [Vの固定メモ](https://github.com/wakairo/NewLang_Evidence/blob/24ed4deef9ce026fc3aff670850c2bf609e3b2cf/TRACK_V_MEMO.md)
 - C側の文書とCI集約の固定 `21ac527b11c4b1f33eeb5c9d838924b2ca8f25d1`。取消、試験failure、証跡の欠落を各分割名で表示する。3集約×6入力を実YAMLから抜いて照合し、同じ全分割の成功条件を確認した。Pの統合候補が固まってから合わせて自然Fullを流す。
+- オーナーの実行指示で三段比較を準備。固定Evidence `eb2cb2a4ba154c08817f6d4ad195165410729790` のC/Pank変更前と手書き変更後は段ごとに436/466/466件、厳格C17・ASan/UBSanに適合。新規取得で12点のハッシュと最難段、課金なし自己試験を復元済み。予約例$0.5233、上限$0.60、既存通算$18、期限2026-12-31 JST末。手作業の全コマンドをチャットと固定手順に記載。送信と返却tarはオーナー待ち。準備での実API 0件。 [固定と手順](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8210876118)
+- 独立Fは同時保持・旧値取出し・非実行Heldを採用可と判定。直接MATCHは通常腕・全腕Returnを採用可、片腕だけReturnは `CUSTODY-MATCH-CONTINUATION` で保留。runtime 13と入口差、通常ループ、Copy引数と早期Returnはそれぞれ固定して追加RELEASE。 [独立判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210699313) · [runtime](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210564611) · [ループ](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210720075) · [早期Return](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8210773616)
 
 ## 第26回の開始（2026-12-30 JST）
 
