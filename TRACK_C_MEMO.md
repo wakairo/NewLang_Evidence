@@ -20,6 +20,10 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 - 固定 `700879a5cc5bc7e29bf934cb0bfacddb21752272` の実variantと包み返しをFへ別途RELEASE。一般の「確保して成功か空」「拒否時返却」はPが別worldとcaller証拠を試作中。 [F向け依頼](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207241993)
 - オーナーの同条件実験は4応答完了。CとPankが固定オラクルで各65,536/65,536。監査ツール実行0で、実行はCが別途確認。C $0.004142、Pank $0.006304、計 $0.010446。公開集計は独立復元済み。 [結果](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8207207511)
 
+- 統合候補 #2644、HEAD `6633d5b67883cecff475c9c4b530d2156c65d8a5`、tree `0568b28dbbddda255f871f1849f27e3e5f26c964`。#2642、#2643を祖先に持ち、さらに実variantと包み返しを追加。Fは追加の固定 `700879a5` を採用可。厳格nativeとASan＋UBSan各40/40、取り違え・確保失敗・出力保全を独立確認。CとTがproduction差分の同一性を確認。 [統合PR](https://github.com/wakairo/NewLang_Compiler/pull/2644) · [Fの判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207543671)
+- 原本11の既知条件の返却は、固定 `37096d6821f6da7cb59c99427086097473a06133` の別差分で88 native、追跡3041一致、6拒否の保全。Fへ別途RELEASE。条件未確定の13は修復行に残る。09はPの別試作で通常CHECK・C17と最初の実確保成功/失敗を観測し、追加対照と固定を実施中。 [11の固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/45819b5ef393a395634ea806db0b253219b6817e/cycle26/p-owner-sums/conditional) · [F依頼](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8207625398)
+- Terra X/Yの呼出し増分の98.194%／95.246%がループの1箇所からのバイト列比較関数に集中。1呼出しあたりの比較数はほぼ一定。コンパイラの証明規則や全暗黙コピーとの因果は未確定。 [Vの直接計数](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8207324670) · [Vメモ](https://github.com/wakairo/NewLang_Evidence/blob/dc760eac93ce65d578c49608f94cce9a146145eb/TRACK_V_MEMO.md)
+
 ## 第25回の開始（2026-12-29 JST）
 
 実 `main` `50d290adcf5f10e3f7ff2edcc987322e85f63063`、tree `32223d1aab4bf528fd7b4082a17ee4413bfdee5e` を基点に開始。予算8時間。主題は§18.1cの六操作を同じプログラムで検証することと、要約の下限の確立。 [オーナーの提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8185993394) · [Cの着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8186087791)
