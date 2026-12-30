@@ -2,6 +2,14 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第30回（2026-12-30 JST、進行中）
+
+実main e165edcdaee105632f821ff88d74baec78dddc5b、tree 4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c から着手。第29回の実main確認は完了済み。 [オーナー提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8219025674)
+
+- 本線はh07/m3/m4/h09/A2/B4と追加の単一所有者終了、Copy直和a05/a06、終端しなかった実引数の返却a10、入れ子の所有MATCHからのcontinue/break/return i1/i2/i5。Mは現行下限内と裁定し、Pが通常CHECK・C17・nativeで検証。A2/B4では到達辺ごとに結果条件・所有者の実occurrenceと世代・長さを関連付け、一般化した関数要約へは公開可能な部分を同じ意味論で射影する。
+- #2270の前回既確認3行、拒否時の保全、旧#2201の履歴を維持。合流した結果の公開前判断について別環境のFへ独立に依頼した。Rも別環境に分け、新規12正・12負、型別の分母、旧22本の別回帰を事前固定。 [F起動](https://github.com/wakairo/NewLang_Compiler/issues/2270#issuecomment-8219039105) · [R起動](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8219047205)
+- 旧四倍規模版16件を停止。旧訂正版の個別結果を固定した。次はVの変更作成から機械検査・残存を測る試験を先行する。副線1は複数根拠と失効・不明、副線2は3条件の事後状態を条件・所有者を増やしながら検証中。 [実験記録](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8219083038)
+
 ## 第29回（2026-12-30 JST、採用前）
 
 実main `4b8cfdd806ef7efa5b803a83b4ad0ef4301286eb`、tree `0b80675c92e33c3c2cef3034d5e9dbd7f01767b2` で着手。第28回の実main Fullは必須8/8・実16/16・実checkout11/11を確認し、前回の監視を終了。 [第29回指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215553853) · [着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8215682404) · [第28回main結果](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8216139518)
