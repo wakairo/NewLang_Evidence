@@ -1,0 +1,2 @@
+sum Grown { Enough(HeapArray<u8>), More(HeapArray<u8>), Same(HeapArray<u8>), }
+fn main() -> unit { match try_heap_array<u8>(usize(4)) { None => { unit }, Some(a) => { match grow(a, usize(8), true) { Enough(d) => { let x = loan_read(d) { |r| read(element(array_span(r), usize(3))) }; release_heap(d) }, More(d) => { let x = loan_read(d) { |r| read(element(array_span(r), usize(6))) }; release_heap(d) }, Same(d) => { let x = loan_read(d) { |r| read(element(array_span(r), usize(3))) }; release_heap(d) }, } }, } }
