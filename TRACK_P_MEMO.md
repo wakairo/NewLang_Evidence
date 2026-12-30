@@ -983,3 +983,11 @@ GCC14.2 Debug＋LLVM23.1.3で、コンパイラ本体が同一の `5b3cf74379ea5
 成功腕の元grantから新しいroot・Allocation・Domainの一組だけを戻り値が運ぶ。空の腕の比較世界へ投影した後に外側を照合し、終端の実tagの両方で元の責務を確認。C17は既存のtag付きunion、発行済みの実確保、callを越えた同一payloadを照合。未確定の値を二つ同時に保持する10、未確定boolの13、独立に検査済みの終端に通さず直接 MATCH で消費する派生が残る。 [直接 MATCH の精度境界](https://github.com/wakairo/NewLang_Evidence/tree/fc2889bee028de0664c488aca4fd2851920138db/cycle26/p-owner-sums/inline-boundary)
 
 現行の09と11は本体を使って実行できる。`--audit-summaries` のowner callerは `answered:false`。§34.8で将来本体なしへ移すためには、どの実入口の条件とtagが元領域、Domain、貸出し、終了または保全を与えたかの記録を、実引数と検証できる形で運ぶ必要がある。この時点の型署名やC宣言だけでは供給しない。復元を別HTTPS cloneで照合。公開採否、LLVM全件、自然CI、独立審査はCの判断。 [復元記録](https://github.com/wakairo/NewLang_Evidence/tree/e02eba43bbd6bb7cdf92515be5cec0c0a3560199/cycle26/p-owner-sums/receipts)
+
+## 第27回 所有者直和の先行差分
+
+基点 `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`。台帳の4行、通常CHECK／名前付きC17の差、助言18組を固定再現。両入口は ptr 6/18、HeapArray 17/18。範囲内の対は ptr 6/17、HeapArray 17/17。HeapArrayを含む直和の15番whole loanは§26.26aのDeferredで、同番号のptr側は選択済み。固定GCC14.2 Release frontendの基線CLI SHA `ab32d594624df938718b47aa0c70e0b37a13c70dbfb52cb3ecaad369a725879e`。逐次ptr 1/2/3のCHECK中央値 3.520/5.321/7.319ms、同時2/3は精度拒否。同じ公開原本・実行オラクル・個別ログを別HTTPS cloneで復元した。 [基線](https://github.com/wakairo/NewLang_Evidence/tree/8e8ddf2b5c079ba21e333681f13172c8cd0ed2a0/cycle27/p-owner-worlds/baseline)
+
+`dfcf7658` は独立した実確保結果を同時に複数保持し、元の権限を保ったまま whole replace へ渡す。`814708be` はその値の直接 consuming match で各実行結果の元責務を照合。`71cd44c9` は§18.1cの旧06で一回の置換から実旧値を返す。`27ca85af` は旧§18.1c正例の既知空から入れない腕を隔離定義で型・責務まで検査し、実行のcall/退出にその腕の領域を発行しない。計352 native（184、80、48、40）、両ホストCコンパイラと確保失敗。これらは採用前 `b1372cb9198c14b178488bc331e2b0e8782d96db` / tree `38a1392ce8b5e6b86cf514d13cd0174b3ca3fe7d` に統合。GCC/Clang ASan・UBSan holding、CLI追跡3,042/3,042。先行統合の正例は ptr 11/18、HeapArray 17/18。 [固定差分と実行結果](https://github.com/wakairo/NewLang_Evidence/tree/e798dbcc28ecd706dbfa1d8f354f3f8f0c9429cc/cycle27/p-owner-worlds/first-candidates)
+
+`2767b18b` でpaired 07の失敗側スカラーがその実tagに伴う。旧13・助言のCHECK/C17差の次段は、所有者の実元を保持する腕と実際に終了する腕を、元以外の状態も含めて照合中。このメモの時点で先行候補のC調整・独立F、実行時IFの最終固定と18組の残りは進行中。
