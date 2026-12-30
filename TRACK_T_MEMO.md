@@ -464,3 +464,7 @@
 ## 第27回 #2647 固定候補の自然Full
 
 固定HEAD `69cc052fc31968c01a4bb8beadd3fb9a7aa6d9f9`、base `c7881021ab61c7154c15f9a3f8b850da4ad28a8e`、tree `d07f6bfa9ef59556487807dc7ac5a3ab8f6f06a4`。実装版 `3e45dffa958d2db893b1f6a4554e1435d24bbeea` とsource、tests、CLI台帳のGitオブジェクトが一致。自然pull_request初回 `52688781357` / `52688781391` は必須8/8、実16/16が成功。11枠の実checkoutは `19a22e0646d1f564bb470a981bfaecb74e702161` × 11、全枠Full、prefix `[p2557]`。5集約の原ログで全laneの成功receiptと同じpartitionを確認した。2026-12-30 06:19:35 UTC完了、経過2,235秒、15,737 runner秒。先行 #2646 は祖先。追加された `mixed-owner-return.pank` を含む `p2557_holding.integration` は6構成の実行成功行で照合した。 GCCとASan a1のCLI台帳は各3,042件。別HTTPS cloneで5点126,692 bytesを照合した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/203ead3ee63aa15ea6853e676c9c7292c360035b/archive/cycle27-t/pr-2647) · [復元記録](archive/cycle27-t/pr-2647-restore.json)
+
+## 第28回 #2648 Productionの先行記録
+
+固定HEAD `a7dc21b7` の自然PR Production `52703801039` は2026-12-30 07:47:33 UTCに3/3成功。実checkout `dfcb0514` の2枠でFull、prefix `[]`、CTest 739/739と740/740、両receiptの分割一致を確認。経過907秒、1,631 runner秒。別HTTPS cloneで4点21,045 bytesを全照合した。Compiler validationは先行記録の時点で実行中。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/f7a38bbf5c557fe0a0d6ea391c68aeafbba17921/archive/cycle28-t/pr-2648-production) · [復元記録](archive/cycle28-t/pr-2648-production-restore.json)
