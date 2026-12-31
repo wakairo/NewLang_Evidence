@@ -3,7 +3,7 @@ on:
   push:
     branches: [validate/cycle32-pilot]
 permissions:
-  contents: read
+  contents: write
 jobs:
   prepare-and-replay:
     runs-on: ubuntu-24.04
@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
-          persist-credentials: false
+          persist-credentials: true
       - name: Fetch fixed inputs
         run: |
           set -euo pipefail
@@ -27,6 +27,9 @@ jobs:
           python3 prepare.py --compiler "$RUNNER_TEMP/compiler" --formal "$RUNNER_TEMP/formal" \
             --cache "$RUNNER_TEMP/tools" --out "$RUNNER_TEMP/preparation"
           cat "$RUNNER_TEMP"/preparation/logs/*.status.json
+          for tool in wp why3; do
+            cat "$RUNNER_TEMP/preparation/logs/$tool.stdout" "$RUNNER_TEMP/preparation/logs/$tool.stderr"
+          done
           python3 -c 'import json,sys; record=json.load(open(sys.argv[1])); print(record["checks"]); assert record["paid_readiness"]' "$RUNNER_TEMP/preparation/manifest.json"
       - name: Replay two languages, two phases, and the same command after completion
         working-directory: cycle32/v/pilot
@@ -48,3 +51,18 @@ jobs:
             ${{ runner.temp }}/mock/pilot-result.tar.gz
             ${{ runner.temp }}/mock/complete.json
           if-no-files-found: warn
+      - name: Preserve preparing and replaying receipts in Git
+        if: always()
+        run: |
+          set -euo pipefail
+          test -d "$RUNNER_TEMP/preparation"
+          evidence="cycle32/v/pilot/preparation/ci-${GITHUB_RUN_ID}"
+          mkdir -p "$evidence"
+          cp -R "$RUNNER_TEMP/preparation" "$evidence/host-preparation"
+          if test -f "$RUNNER_TEMP/mock/pilot-result.tar.gz"; then
+            cp "$RUNNER_TEMP/mock/pilot-result.tar.gz" "$RUNNER_TEMP/mock/complete.json" "$evidence/"
+          fi
+          git add -- "$evidence"
+          git -c user.name=github-actions -c user.email=41898282+github-actions[bot]@users.noreply.github.com \
+            commit -m "Archive keyless pilot preparation run ${GITHUB_RUN_ID}"
+          git push origin "HEAD:refs/heads/archive/cycle32-pilot-ci-${GITHUB_RUN_ID}"
