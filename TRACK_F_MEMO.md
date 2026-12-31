@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第31回 #2652 修正版の独立F審査
+
+**指定F範囲で採用可。** 固定HEAD `79541b5cbd96fc00486ea168d9438142c9bd06c9`／tree `f2c2673a3668f1a3439213428634b4323179c8fb`、自然PR仮合成 `5423ab0e51cc399dcfa726f8e82c604b9d3fcf37` と同tree。差分はC17解放出力のみ。 `taken-conditional-trial` は生成Cから未使用の `nl_release_one` が消え、厳格Clang 19と同ASanで成功。解放のある3対照ではブロック内宣言と呼出しの数が一致し、成功・確保失敗の実行は各12/12。完全なClang holdingもASanあり・なしで通過。自然PRのClang 23 ASan a1はholdingを含め93/93。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8242367380) · [自然PRのASan a1](https://github.com/wakairo/NewLang_Compiler/actions/runs/52888869683/job/163735707007)
+
+公開104本と固定F 35本は旧HEADの測定と一致。版内74/74は両入口と厳格GCC native、公開規範負例17/17は目的拒否と出力保全。固定対照の実行31本はGCC・Clang・ASan＋UBSan各100/100。e01の実owner Returnと非所有Break、e03の同じptr ownerの運搬、既存下限3054本を再確認した。派生右項の `P13-JOIN-PRECISION` は継続。全CTest・LLVMはFのローカル実測範囲外。 [固定証跡と復元手順](https://github.com/wakairo/NewLang_Evidence/tree/fd78a85630c624886cafbe94974224bb0528a5a8)
+
 ## 第31回 #2652 固定HEADの独立審査
 
 **要修正。** `9406b6d07eab8873f231646c1707148bc6c278eb`／tree `a45188cd374591c1715a809cbcefd188af9dd550`、基線 `677dd17f97d34cbd6e2dc51e4d7571594906e103`／tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`。自然PR仮合成 `7ac5d7ccd1af31748a9da19ecc8b85e6c4a31ac2` と同tree。既存 `taken-conditional-trial` は両版のCHECK・名前付きC17が0。候補の未使用 `nl_release_one` により厳格Clang 19.1.7はASanあり・なしで基線0、候補1。最初の実装差分 `e7541ef8943a39575336622c92dbd4cafadfa837` でも再現し、自然PR ASan a1はClang 23.1.3で同じ失敗。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8242219493) · [ASan a1](https://github.com/wakairo/NewLang_Compiler/actions/runs/52887448777/job/163731008534)
