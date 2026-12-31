@@ -4,7 +4,7 @@
 C・Pankとも1組、計4段階。機能採点は初版85点、変更後100点。独立採点のためのソース先読み用と
 証拠先読み用の二つの提出束を自動生成する。正式な保証の範囲と確認費用は、二名の別担当による照合後に
 確定する。実行結果や著者の自己申告から機械検査済みの保証を自動認定しない。
-[基線の設計書](https://github.com/wakairo/NewLang_Evidence/blob/55d3547a1fe5bc1909dfd6daefedc3d7b45472f1/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md)
+[基線の設計書](https://github.com/wakairo/NewLang_Evidence/blob/55d3547a1fe5bc1909dfd6daefedc3d7b45472f1/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md) · [準備証跡とUbuntu 24.04の鍵なし実行](preparation/README.md)
 
 - [出題仕様](TASK.md) はF1〜F4の著者向け正本。F5はオーナーに別途渡す封印ファイルの本文。
 - [採点器](grade.py) と [オラクル](oracle.py) は、機能点、依存欠落、直接不一致、ビルドでの観測不能を記録。

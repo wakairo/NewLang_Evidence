@@ -19,6 +19,12 @@ Dockerfile、較正片、実行と復元手順は親ディレクトリにある�
   陰性を確認した。外から渡すポインタへの0番・1番の書込みではQedがRTEの1件を閉じられなかったため、
   較正の陽性を自動記憶域の2要素への書込み・読取りと外部frameに固定した。
   [公式イメージの確認・較正の原ログ](https://github.com/wakairo/NewLang_Evidence/tree/cd4ee3cce72659e5fca9e07ef00cbcce9000235c/cycle32/v/pilot/preparation/ci-52945730960)
+- 固定版 `1367056` を含むUbuntu 24.04 CIは**準備10件が通過**。WPの局所配列の陽性は5/5、前提を欠く陰性は2/5で、
+  未証明の3件を原ログに残した。C/Pankの初版・変更後と公開・封印の8枠で通常・ASan/UBSanのビルドを確認した。
+  4段階の模擬実行、同じコマンドでの再開、保存済み最終候補の鍵なし再採点が完了した。
+  GitHubから成果物を取得してアーカイブのSHA、3,203件の収納ファイル、提出4段階、機械採点8枠を再照合した。
+  [CI](https://github.com/wakairo/NewLang_Evidence/actions/runs/52947108220) ·
+  [保存した準備と模擬実行](https://github.com/wakairo/NewLang_Evidence/tree/0f8c31ad638d605e95a6f1185091129ab0f242f0/cycle32/v/pilot/preparation/ci-52947108220)
 - [OWNER-SEAL.sha256](OWNER-SEAL.sha256) は有償候補に使う封印の事前指紋。模擬試行には公開可能な別の封印を使用。
   オーナーと主催者が有償用の原本を手元に持ち、実際の初版の著者が全て固定されるまでF5を事前に公開しない。
 - 共有Dockerデーモンではストレージ不足が起きた。旧サイクルの再生成可能なコンパイル済みバイナリと

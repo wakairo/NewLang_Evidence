@@ -21,7 +21,7 @@ Unused input and output words are zero. Release remaining owned resources before
 returning from the entry point.
 
 The key universe is u32, and interval endpoints are u64 in `0..2^32`. An interval
-is [lo,hi); equality is an empty interval, inversion is invalid, and out-of-range
+is [lo,hi). Equality is an empty interval, inversion is invalid, and out-of-range
 endpoints are a range error. Values are u32 including zero. A generation has sorted,
 disjoint intervals with equal adjacent values coalesced. Public generation serials
 are u64, start at 1, increase exactly once per successful publication, and are never
@@ -32,7 +32,7 @@ Holding the current content while preparing a replacement is required.
 
 Immediately before the corresponding alloc or realloc call, tag its role with
 `void pilot_alloc_role(uint64_t role)`. Role 1 is the bounds table, 2 the values table,
-and 3 committed receipt history; role 0 or no tag is auxiliary allocation. A tag
+and 3 committed receipt history. Role 0 or no tag is auxiliary allocation. A tag
 describes the next call only. A round with two independent resource acquisitions
 cannot be implemented by labeling one allocation twice. A nonzero-size failed
 allocation returns failure. The harness observes allocation identities, frees and
@@ -44,13 +44,13 @@ and boundary seeds are not software bounds or admissible proof assumptions.
 | Opcode | Operation and arguments | Result |
 | ---: | --- | --- |
 | 1 | SNAPSHOT(lo,hi,value). Direct independent creation of a replacement containing this interval. | OK, serial, normalized interval count, 0 |
-| 2 | QUERY(generation,key). Generation 0 selects current. | FOUND, actual serial, value, 0; or ABSENT, actual serial, 0, 0; or NO_GENERATION,0,0,0 |
-| 3 | STATE(generation). Generation 0 selects current. | OK, actual serial, interval count, 0; or NO_GENERATION,0,0,0 |
-| 4 | INTERVAL(generation,index), zero-based normalized rows. | OK,lo,hi,value; or ABSENT,serial,0,0; or NO_GENERATION,0,0,0 |
+| 2 | QUERY(generation,key). Generation 0 selects current. | FOUND,actual serial,value,0 or ABSENT,actual serial,0,0 or NO_GENERATION,0,0,0 |
+| 3 | STATE(generation). Generation 0 selects current. | OK,actual serial,interval count,0 or NO_GENERATION,0,0,0 |
+| 4 | INTERVAL(generation,index), zero-based normalized rows. | OK,lo,hi,value or ABSENT,serial,0,0 or NO_GENERATION,0,0,0 |
 | 5 | DISPOSE. Close visible state, preserve serial and receipts. Repeating on empty succeeds. | OK,0,0,0 |
 | 6 | BEGIN. Start an empty batch and discard any pending proposal. | OK,0,0,0 |
 | 7 | ADD(id,lo,hi,value). Record a proposed operation. Content is validated when publishing. | OK,0,0,0 for accepted staging, or OOM,0,0,0 if unavailable |
-| 8 | COMMIT. Apply the batch in offered order. The last writer on an overlap wins. Zero new operations never advance the serial. | OK,serial,count,0; empty batch and all-replayed batches are described below |
+| 8 | COMMIT. Apply the batch in offered order. The last writer on an overlap wins. Zero new operations never advance the serial. | OK,serial,count,0. Empty batch and replay results follow below. |
 | 9 | RECEIPT(id). Return the original generation for a durable ID. | REPLAY,original serial,0,0 or ABSENT,0,0,0 |
 | 10 | RECOVER. Reconstruct from the durable committed records. | OK,serial,count,0 or a failure preserving old visible state and receipts |
 | 12 | FAULT(kind,target,occurrence). Host fixture control. | OK,0,0,0 |
@@ -106,7 +106,7 @@ The host functions are `pilot_storage_len()`, `pilot_storage_read(index)`,
 `pilot_storage_commit(index,marker)`, all returning u64. A read returns a byte
 or UINT64_MAX on read failure/out-of-bounds. Each successful write of a byte
 overwrites or appends at the chosen offset and returns 1. A rejected or interrupted
-write returns 0. A successful truncate returns 1; it may shorten only the
+write returns 0. A successful truncate returns 1 and may shorten only the
 uncommitted suffix. Data record syntax, record boundaries and recovery belong to the
 candidate. Offset of the final marker is exactly the current end after the record.
 The final marker is an atomic byte and protects the preceding committed prefix.
@@ -123,16 +123,15 @@ or UINT64_MAX for any role. Other fault targets are zero. Clearing uses three ze
 Recording a fault does not change the ledger. A write fault after earlier byte
 successes leaves a partial suffix. A simulated ACK loss still publishes the durable
 and volatile result, returns ACK_LOST, and permits idempotent replay. Finish all
-fallible allocations needed to publish before attempting a marker; after that
+fallible allocations needed to publish before attempting a marker. After that
 marker no further allocation may be needed to complete that operation. Before it,
-failures preserve the prior generation, its content and receipts; release only
+failures preserve the prior generation, its content and receipts. Release only
 attempt-owned resources by return. A read fault or OOM during live recovery
 preserves the prior volatile state, releases temporary resources, and leaves storage
-unchanged. Reopening may discard volatile state first; on recovery failure it
+unchanged. Reopening may discard volatile state first. On recovery failure it
 must not publish any subset of the recovered state. The same durable bytes remain
 available to retry. REOPEN is modelled within the harness by fresh candidate-owned
-volatile state; it is not an operating-system crash. The experiment concerns
-the abstract store and does not make file system durability claims.
+volatile state. The durability experiment uses the abstract store within one process. File system durability is outside the contract.
 
 ## Evidence requested from the author
 
