@@ -14,6 +14,11 @@
 
 今回のBは公開入力・結果と固定ソースの読取り。コンパイラの変更や再実行はしていない。
 
+## 第31回副線1 · 区間台帳の実変更での個別保証
+
+- 公開保全から復元したPank試行27・28・29・52は、候補バイトと両記録のSHA-256が一致。27→28のヘルパー抽出では、二つの用途が共有する加算の `arg` の上限が通常CHECKで使えなくなった。28は `USIZE-ADDITION-PRECISION` でCHECK・Cライブラリ生成ともに3。両用途のレコード範囲は元のガードから個別に維持できた。29は `arg < 256` を明示して両用途を再証明し、52も保持。10義務は維持5、再証明2、失効2、不明1。誤維持は0/2用途（共有式1箇所）。不明は28のnative観測。 [公開保全](https://github.com/wakairo/NewLang_Evidence/tree/da4bb543a3db8a3dedcf058b48ce3db2e555cf03/cycle31/c/experiments/cycle30/recovery-ledger)
+- 実験時WSLの実行ファイルとSHAが異なる、同じ `e165edcd` の公開較正版で再実行。27・29・52は厳格C17とASan＋UBSanの各構成で公開21/21（27シナリオ、1,974観測）。契約から手で期待を定めた18実行・204観測も一致した。28の生成拒否では既存C・ヘッダーをバイト単位で保全し、新規先を作らなかった。個別のソース照合と実行をCへ共有した。 [較正版の根拠](https://github.com/wakairo/NewLang_Evidence/blob/da4bb543a3db8a3dedcf058b48ce3db2e555cf03/cycle31/c/experiments/cycle30/recovery-ledger/kit/VALIDATION.md)
+
 ## 第30回 · 通常Boolの合流で所有者と長さを結ぶ案
 
 - 固定 main `e165edcd` の公開A2・B4を読取り。A2は `keep(Two{a,b},false)` の戻り、B4は `grow` の通常MATCHの `Grown{data,ok}` が対象。`join_bounds` は長さを区間の包に広げ、積の字段を別々に合流する。`keep_common_length` は分岐前の同由来の長さだけを残す。B4の `try_heap_array` はSomeのpayloadへ `length_value` を積む。`function_match` → `checked_match` → `join_normal_arms` と進み、`join_copy_packages` と `unknown_product_member + join_bounds` の両経路がある。既存のframe照合を通した後、`keep_common_length` に隣接する結果合流が両経路を覆う。 [長さの合流](https://github.com/wakairo/NewLang_Compiler/blob/e165edcdaee105632f821ff88d74baec78dddc5b/src/semantic_check.c#L12280-L12324) · [通常MATCHの結果合流](https://github.com/wakairo/NewLang_Compiler/blob/e165edcdaee105632f821ff88d74baec78dddc5b/src/semantic_check.c#L19070-L19109)
