@@ -2,6 +2,14 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第31回（進行中）
+
+- 実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2` を基線に開始。固定採用treeの版内未達・未裁定・重大な保証不足を0にし、独立R/Fと必須Fullを照合する。 [開始裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241531835) · [基線台帳](https://github.com/wakairo/NewLang_Evidence/blob/691062cafb36e10c87d8b4e02bebfe0c6cfc7e3f/cycle31/c/ledger/BASELINE.md)
+- Mは公開104本文を裁定。独立Rは外部環境で新作正20・負4、予定native45経路を候補開示前に固定。旧22正・旧5負・旧7系統は別回帰。 [M裁定](https://github.com/wakairo/NewLang_Evidence/tree/c65caa4dee0d6f9a0b3f9856b2ce097d9f26042b/cycle31_m) · [R固定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8241723557)
+- Pの中間候補は追跡3,054/3,054、公開版内73/74。残るe01は試作で両入口とnativeに到達し最終候補へ向けて照合中。旧版E2と現行§5.2/A12の差により、k01–03は現行の優先順位が受理する追加構文として区分。 [固定errataのE2とA12](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_Minus_0_7_Errata.md)
+- 区間台帳とチェックポイント変更の課題、応答・費用記録、候補、封印試験、独立評価を公開保全。新比較のC/Pank各2段階の手作り参照は実行試験とCBMCを通過。Dockerと鍵なし模擬、事前独立公平性審査、証明と採点範囲の照合を準備中。課金API送信0。 [第30回2試験の再現資料](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8241926642)
+- 副線2の通常要約は改名対照を含む対象比較0/12。8条件の同一所有者で到達辺列挙28,539 B・順序付き761 B、独立の場合765 B。これは有限対照での保存形式の比較。 [Mの固定実測](https://github.com/wakairo/NewLang_Evidence/blob/ce994452343c725daba87795f9cc3220f5136c6e/cycle31_m/SUMMARY-EXPERIMENT.md)
+
 ## 第30回（2026-12-30 JST、採用済み・実main CI確認済み）
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、tree 4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c から着手。第29回の実main確認は完了済み。 [オーナー提言](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) · [C着手](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8219025674)
