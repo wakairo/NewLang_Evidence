@@ -33,6 +33,7 @@ static struct {
 static unsigned char storage[STORAGE_CAPACITY];
 static size_t storage_end;
 static size_t protected_end;
+static bool marker_in_operation;
 
 void pilot_main(void);
 
@@ -86,6 +87,7 @@ void pilot_control(uint64_t op_index)
     }
     const size_t start = 1 + operations_entered * ARGUMENTS_PER_OPERATION;
     ++operations_entered;
+    marker_in_operation = false;
     fprintf(stderr, "PILOT\tcontrol\t%" PRIu64 "\t%" PRIu64 "\n", op_index, words[start]);
     if (words[start] == FAULT_OPCODE) {
         const uint64_t kind = words[start + 1];
@@ -161,6 +163,10 @@ void *__wrap_malloc(size_t size)
         return __real_malloc(size);
     if (!ready("malloc-before-control"))
         return NULL;
+    if (marker_in_operation) {
+        invalid_call("allocation-after-marker");
+        return NULL;
+    }
     const uint64_t role = take_role();
     const bool faulted = interrupt(FAULT_ALLOC, role);
     void *const result = faulted ? NULL : __real_malloc(size);
@@ -174,6 +180,10 @@ void *__wrap_calloc(size_t count, size_t size)
         return __real_calloc(count, size);
     if (!ready("calloc-before-control"))
         return NULL;
+    if (marker_in_operation) {
+        invalid_call("allocation-after-marker");
+        return NULL;
+    }
     const uint64_t role = take_role();
     const bool faulted = interrupt(FAULT_ALLOC, role);
     void *const result = faulted ? NULL : __real_calloc(count, size);
@@ -187,6 +197,10 @@ void *__wrap_realloc(void *address, size_t size)
         return __real_realloc(address, size);
     if (!ready("realloc-before-control"))
         return NULL;
+    if (marker_in_operation) {
+        invalid_call("allocation-after-marker");
+        return NULL;
+    }
     const uint64_t role = take_role();
     const size_t previous = address == NULL ? MAX_LIVE_ALLOCATIONS : allocation_slot(address);
     if (address != NULL && previous == MAX_LIVE_ALLOCATIONS) {
@@ -301,6 +315,7 @@ uint64_t pilot_storage_commit(uint64_t index, uint64_t marker)
     } else if (!before && index < STORAGE_CAPACITY) {
         storage[(size_t)index] = (unsigned char)marker;
         protected_end = ++storage_end;
+        marker_in_operation = true;
         result = interrupt(FAULT_ACK, 0) ? 2 : 1;
     }
     storage_event("commit", index, marker, result, before || result == 2);

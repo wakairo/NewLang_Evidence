@@ -35,7 +35,7 @@ RUN --mount=from=tool_inputs,source=cbmc.deb,target=/tmp/cbmc.deb,readonly \
     && dpkg-deb -x /tmp/cbmc.deb /tmp/cbmc \
     && install /tmp/cbmc/usr/bin/cbmc /usr/local/bin/cbmc \
     && mkdir -p /opt/lean /opt/formal-proof-source \
-    && tar --zstd -xf /tmp/lean.tar.zst -C /opt/lean --strip-components=1 --wildcards \
+    && tar --zstd -xf /tmp/lean.tar.zst -C /opt/lean --strip-components=1 --wildcards --wildcards-match-slash \
          '*/bin/lean' '*/lib/lean/*.olean*' '*/lib/lean/*.so*' '*/lib/lib*.so*' \
     && tar -xzf /tmp/formal.tar.gz -C /opt/formal-proof-source \
     && rm -rf /tmp/cbmc \

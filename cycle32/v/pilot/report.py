@@ -82,6 +82,9 @@ def machine(state, arm, phase, digest, image, seeds):
             put(out / (run_path.name + ".stderr"), proc.stderr)
             if proc.returncode:
                 raise PilotError(f"Machine grading failed; see {out / (run_path.name + '.stderr')}.")
+            report = load(run_path / "report.json")
+            if report.get("grader_environment_unavailable"):
+                raise PilotError(f"The grading environment was unavailable. Resume after reading {run_path}.")
             save(pointer, {"generation": run_path.name, "source_sha256": digest})
         result[section] = load(run_path / "report.json")
     return result
@@ -150,7 +153,7 @@ def independent_packages(state, stages):
                               for file in sorted(role_root.rglob("*")) if file.is_file()])
 
 
-def finish(state, preparation, image, seal, finals, mock):
+def finish(state, preparation, image, seal_bytes, finals, mock):
     result_archive = state / "pilot-result.tar.gz"
     complete = state / "complete.json"
     if complete.exists():
@@ -158,7 +161,10 @@ def finish(state, preparation, image, seal, finals, mock):
             return result_archive
         raise PilotError("The completed archive has changed; restore the bytes recorded in complete.json.")
     # Freeze all author phases before deriving the independent case list or exposing the change.
-    save(state / "released-seal.json", seal)
+    if sha(seal_bytes) != load(state / "run.json")["frozen"]["seal_sha256"]:
+        raise PilotError("The original seal bytes changed.")
+    seal = json.loads(seal_bytes)
+    put(state / "released-seal.json", seal_bytes)
     seeds = state / "seeds"
     put(seeds / "public.txt", b"0\n")
     put(seeds / "sealed.txt", f"{seal['seed']}\n".encode())
