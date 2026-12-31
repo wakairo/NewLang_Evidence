@@ -9,6 +9,8 @@
 - **固定再現。** 実行時14組はHeapArray両入口14/14、ptr両入口0/14（CHECKのみ4）。s1–s5・t1のptrはCHECK6/6・C17 0/6。d1/d2/d4/e1/e2/e7のptrは両拒否。公開110本、新対照4本の記録を保全。助言の5選択原本は未収録。独立に書いた定数選択4/5の即時閉鎖は両入口で全受理。 [両入口の記録](https://github.com/wakairo/NewLang_Evidence/tree/fdf5f2f45a02b6eb3210918c7e99fa75401e498f/cycle32_m/observed)
 - **関数要約。** 同じ到達辺で実元・世代・各責務・返り値・途中効果を対応づける。通常のraw監査で入れ子0/184、2組owner0/102、loop0/26（監査入口P13）。HeapArray loopはCopy結果7/30。合成256状態の8条件で条件付き保存量は入れ子321 B、相互依存256 B、局所終了96 B。外部writeの前後を同じ版とした対照で4通り中2誤り。本体を開かない通常のraw要約経路は未採用。 [保存・時間・反例と本番の条件](https://github.com/wakairo/NewLang_Evidence/blob/fdf5f2f45a02b6eb3210918c7e99fa75401e498f/cycle32_m/SUMMARY.md)
 
+- **#2657の合流設計レビュー。** 二つの正常腕と各実resultを保持し、透明な移転後の直接端末を実元ごとに照合。両腕の消費後のフレームが同じ時に閉じて、次の独立選択の直積を避ける。書込み・貸出し・条件版変更や依存する複数の未消費値に旧worldを再利用しない。 [実装境界](https://github.com/wakairo/NewLang_Evidence/blob/2ffb4a111fe0500118b966a83b485b4d252d1f5a/cycle32_m/SUMMARY.md#2657の実装レビュー二つの正常腕が別の既存ownerを返すif)
+
 ## 第31回の引き継ぎ
 
 実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、正本blob `272bd6917caa484ad6313731e410f0375fecb49f`。公開の所有者対照80本文と長さ24本文の全行を裁定。版内の対応28組でptr16/28、HeapArray28/28（固定助言の両入口観測）。n1/n2/v9の入口差、e01の成功即Return、e03のptrの同じ元のwhole carryは下限内。異なるlive元の競合を明示Return/MATCHで選ぶptr形、非Copy所有者積のfield内包、HeapArray owner直和のloop parameterは各条文で範囲外。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [規範裁定](cycle31_m/VERDICT.md) · [全104行](cycle31_m/PUBLIC.tsv)
