@@ -2,6 +2,14 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第31回の引き継ぎ
+
+実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、正本blob `272bd6917caa484ad6313731e410f0375fecb49f`。公開の所有者対照80本文と長さ24本文の全行を裁定。版内の対応28組でptr16/28、HeapArray28/28（固定助言の両入口観測）。n1/n2/v9の入口差、e01の成功即Return、e03のptrの同じ元のwhole carryは下限内。異なるlive元の競合を明示Return/MATCHで選ぶptr形、非Copy所有者積のfield内包、HeapArray owner直和のloop parameterは各条文で範囲外。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [規範裁定](cycle31_m/VERDICT.md) · [全104行](cycle31_m/PUBLIC.tsv)
+
+- **独立Rに渡す資料。** 正例20と負例4の形態軸だけを固定。個別の組合せ・source・期待値はRが選ぶ。公開の行別裁定と他Trackの結論を独立入力へ混ぜない。 [形態軸と件数](cycle31_m/R-AXES.md)
+- **副線2の実測。** 条件1/2/4/8のJSON保存量は、独立296/363/497/765 B、同ownerの辺列挙367/525/1,599/28,539 B、同じ直列置換の順序付き292/359/493/761 B。3方式とも完全形の未証明0。共通の長さ下限だけ残すと、8条件では独立側の範囲1,024/2,048・元と終了2,048/2,048、同owner側255/256・256/256が未証明。別プロセスで再読込みした合成契約の測定。 [規模・失った事実・再実行](cycle31_m/SUMMARY-EXPERIMENT.md)
+- **通常要約への統合状況。** 固定 `677dd17f` の旧名／改名各2とrelayの通常CHECK/C17は全5本受理。要約監査の対象比較0/12回答、relations空、本文なし対照は両入口 `P3-UNKNOWN-CALLEE`。旧計装は識別子依存、現 `Relation` はowner世代・長さの条件付き対応を持たない。 [通常要約の固定観測](cycle31_m/baseline-audit/results.json) · [§28.8](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8401-L8403)
+
 ## 第30回の引き継ぎ
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、正本blob 272bd6917caa484ad6313731e410f0375fecb49f。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326)
