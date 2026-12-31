@@ -15,6 +15,8 @@
 
 - **#2655の二つの空タグ。** 別の空タグを異なる実辺から持ち運ぶP対照は、§§26.1、34.4の有限な名義直和と§§18.1e、34.2、34.8/E8の通常呼出し下限内。P中間候補の両入口P13を版の残る未達に数える。 [追補裁定](cycle31_m/continuation/README.md#2655追補二つの別の空タグ)
 
+- **C/Pank比較のPank独立採点。** 公開・封印採点で保存した11時点（9ソース）の生成C17を固定Dockerで再生成し、SHA-256が全件一致。申告長0..32の共通ホスト前提で、通常CHECKと主催者の全入力のソース証明・生成ABI照合によりA1–A5を確認した。実書込み範囲・保存バイトと、各assert・ABIの異常停止条件も照合した。生成C17に対する固定CBMCの完走は初版2/3、変更後0/3（時間切れ・SIGKILL、反例0）。ソース証明に主催者が補った根拠を含むため、元の機械検証の到達費用は実行記録で判定する。 [独立採点](https://github.com/wakairo/NewLang_Evidence/blob/38abc04e93090d6413b989a269a7c535126a38e9/cycle31/c/experiments/assurance-comparison/results/PANK-ADJUDICATION.md) · [Cの報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8244984054)
+
 ## 第30回の引き継ぎ
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、正本blob 272bd6917caa484ad6313731e410f0375fecb49f。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326)
