@@ -75,13 +75,11 @@ def pull_inputs(args, logs, private_cache):
 def check_tools(image, frama, output, stage):
     flags = ["docker", "run", "--rm", "--pull=never", "--network", "none", "--read-only",
              "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
-             "--cpus", "2", "--memory", "4g", "--user", "65534:65534",
+             "--cpus", "2", "--memory", "4g",
              "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
              "--mount", f"type=bind,src={stage},dst=/calibration,readonly"]
-    primary = flags + ["--env", "HOME=/tmp", image]
-    formal = ([item for index, item in enumerate(flags)
-               if item != "--user" and (index == 0 or flags[index - 1] != "--user")]
-              + ["--env", "XDG_CACHE_HOME=/tmp", frama]) if frama else primary
+    primary = flags + ["--user", "65534:65534", "--env", "HOME=/tmp", image]
+    formal = flags + ["--env", "XDG_CACHE_HOME=/tmp", frama] if frama else primary
     checks = [
         ("packages", ["cat", "/usr/local/share/pilot-packages.tsv"], 0),
         ("gcc", ["gcc-14", "--version"], 0),
@@ -158,7 +156,7 @@ def main():
                    for file in sorted(dest.rglob("*")) if file.is_file()}
         save(dest / "manifest.json", {"schema": 1, "files": content, "checks": checks,
              "compiler": FIXED_SOURCE, "compiler_tree": COMPILER_TREE, "formal_proof": FORMAL,
-              "image": identified, "frama_image": frama,
+             "image": identified, "frama_image": frama,
              "frama_reference": FRAMA if frama else None,
              "paid_readiness": bool(frama) and all(checks.values()),
              "time": now()})

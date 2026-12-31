@@ -1,5 +1,8 @@
 """Regression checks for resume and accounting without paid requests or Docker."""
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+import runpy
 from tempfile import TemporaryDirectory
 from unittest import TestCase, main
 from unittest.mock import patch
@@ -60,6 +63,17 @@ class Journal(TestCase):
         usage = {"input_tokens": 1000, "output_tokens": 800,
                  "input_tokens_details": {"cached_tokens": 800}}
         self.assertEqual(cost(usage, self.config["prices"]), amount("0.00424"))
+
+    def test_solver_detection_runs_in_the_same_command_sandbox(self):
+        script = Path(__file__).with_name("author-tool.py")
+        arguments = [str(script), "30", "why3", "prove", "obligation.mlw"]
+        with patch("sys.argv", arguments), patch("shutil.copytree"), redirect_stdout(StringIO()):
+            with patch("subprocess.run") as run:
+                run.return_value.returncode = 0
+                runpy.run_path(str(script), run_name="__main__")
+        commands = [call.args[0] for call in run.call_args_list]
+        self.assertEqual(commands, [["why3", "config", "detect"],
+                                    ["why3", "prove", "obligation.mlw"]])
 
     def test_unchanged_scoring_denominators(self):
         for phase, total in ((1, 85), (2, 100)):
