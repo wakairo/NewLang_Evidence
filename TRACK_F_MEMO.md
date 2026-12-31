@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第31回 #2656 固定HEADの独立F審査
+
+**#2653・#2654は指定範囲で採用可。#2655は版内C17未達を維持。** HEAD `4375d52ab04bcd88f852394fa8805aa05f64c6b1`／tree `4714ca3b5564bbac2d34ec1eaa50e566d021f841`、実base `9f28497f0b37a52d7af1ddf74085bb57521ac3e1`。指定仮合成 `b9028c7f5df96c13418441f3426b62c6907328f9` とPR表示の `43207cb097b6566903beed1ce83a61e562c04bd3` も同tree。既知Copy条件で選んだ長さ13/4の直接フィールドを両入口で確認し、未知Bool派生は基線でも6経路通過。短絡右項が必要な場合だけ一時領域を確保・終了し、両実ownerを一回ずつ終了。相手の終了漏れ、別条件・境界の誤り、未到達のbool添字を拒否し、出力を保全した。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8243238023)
+
+右項に到達するAND/ORの認証済み2案が公開Cとバイト一致。#2655はM・P両原本でCHECK 0・名前付きC17 4で、後続のVacant腕の有無が異なる。既存・未作成出力を保全。Cライブラリ・実験u8の所有例は目的診断で公開を拒否し、Copy例を外部Cから実行。20対照11公開・9拒否、厳格GCC/Clang/ASan＋UBSan各57/57。前回公開104本、共通3054本が一致し追加1本を受理。GCC CTest 4/4、Clang holdingの通常とASan、ASan計装したコンパイラの重点12入口を確認。別取得で対照・一時C17案を再現した。 [固定証跡](https://github.com/wakairo/NewLang_Evidence/tree/cf09a253bd24e0c21e63ca614ee5cd1ecae06dcb)
+
 ## 第31回 #2652 修正版の独立F審査
 
 **指定F範囲で採用可。** 固定HEAD `79541b5cbd96fc00486ea168d9438142c9bd06c9`／tree `f2c2673a3668f1a3439213428634b4323179c8fb`、自然PR仮合成 `5423ab0e51cc399dcfa726f8e82c604b9d3fcf37` と同tree。差分はC17解放出力のみ。 `taken-conditional-trial` は生成Cから未使用の `nl_release_one` が消え、厳格Clang 19と同ASanで成功。解放のある3対照ではブロック内宣言と呼出しの数が一致し、成功・確保失敗の実行は各12/12。完全なClang holdingもASanあり・なしで通過。自然PRのClang 23 ASan a1はholdingを含め93/93。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8242367380) · [自然PRのASan a1](https://github.com/wakairo/NewLang_Compiler/actions/runs/52888869683/job/163735707007)
