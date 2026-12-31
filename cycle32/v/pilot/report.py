@@ -225,7 +225,7 @@ def clean_for_push(artifact):
                 raise PilotError("A credential-like value was found in the public archive; review it locally.")
 
 
-def publish(state, repo, run_id, artifact):
+def publish(repo, run_id, artifact):
     """Publish a completed archive to a new evidence branch, without touching the user's index."""
     if artifact.stat().st_size > 90 * 1024 * 1024:
         raise PilotError("Raw evidence exceeds 90 MiB; publish a split archive after review.")
@@ -237,9 +237,6 @@ def publish(state, repo, run_id, artifact):
                                   "git@github.com:wakairo/NewLang_Evidence.git"}:
         raise PilotError("The publication checkout must point to wakairo/NewLang_Evidence.")
     branch = f"refs/heads/archive/{run_id}"
-    receipt = state / "publication.json"
-    if receipt.exists():
-        return
     digest = file_digest(artifact)
     path = f"cycle32/v/pilot-runs/{run_id}/pilot-result.tar.gz"
     existing = subprocess.check_output(["git", "ls-remote", "origin", branch], cwd=repo, text=True).strip()
@@ -249,6 +246,11 @@ def publish(state, repo, run_id, artifact):
         recorded = subprocess.check_output(["git", "show", f"{head}:{path}.sha256"], cwd=repo)
         if recorded.decode().split()[0] != digest:
             raise PilotError("This Evidence branch already contains a different archive.")
+        with subprocess.Popen(["git", "cat-file", "blob", f"{head}:{path}"],
+                              cwd=repo, stdout=subprocess.PIPE) as blob:
+            archived_digest = hashlib.file_digest(blob.stdout, "sha256").hexdigest()
+            if blob.wait() != 0 or archived_digest != digest:
+                raise PilotError("The Evidence archive does not match its recorded digest.")
     else:
         with tempfile.TemporaryDirectory(prefix="pank-pilot-publish-") as work:
             temporary = Path(work) / "evidence"
@@ -269,5 +271,4 @@ def publish(state, repo, run_id, artifact):
     verified = subprocess.check_output(["git", "ls-remote", "origin", branch], cwd=repo, text=True).split()
     if not verified or verified[0] != head:
         raise PilotError("GitHub did not confirm the Evidence ref.")
-    save(receipt, {"branch": branch, "commit": head, "archive_sha256": digest, "time": now()})
     print(f"https://github.com/wakairo/NewLang_Evidence/tree/{head}/cycle32/v/pilot-runs/{run_id}")

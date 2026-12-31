@@ -1,20 +1,25 @@
-"""Verify the archive and optionally re-run its saved machine grading with no API."""
+"""Verify a received archive, optionally regrade it or publish it to Evidence."""
 import argparse
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 
-from pilot import image_identity
+from pilot import image_identity, validate
 from records import PilotError, load
-from report import file_digest, machine, summary
+from report import file_digest, machine, publish, summary
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
     parser.add_argument("--image", help="Regrade the final snapshots with this prepared image")
+    parser.add_argument("--publish-from", type=Path, help="Operator checkout of NewLang_Evidence")
+    parser.add_argument("--authorization", type=Path, help="Approved run file for publication")
     args = parser.parse_args()
+    if args.publish_from and not args.authorization:
+        parser.error("--publish-from requires --authorization")
     try:
         with tempfile.TemporaryDirectory(prefix="pank-pilot-replay-") as directory:
             extracted = Path(directory)
@@ -33,14 +38,15 @@ def main():
                 if file_digest(extracted / name) != digest:
                     raise PilotError(f"Reference digest mismatch for {name}.")
             state = extracted / "run"
-            if file_digest(state / "released-seal.json") != load(state / "run.json")["frozen"]["seal_sha256"]:
+            run = load(state / "run.json")
+            if file_digest(state / "released-seal.json") != run["frozen"]["seal_sha256"]:
                 raise PilotError("The released seal did not match its commitment.")
             result = load(state / "report.json")
             print(json.dumps({"files_verified": len(manifest), "original_mode": result["mode"],
                               "author_cost_usd": result["cost_usd"]}))
             if args.image:
                 image = image_identity(args.image)
-                frozen = load(state / "run.json")["frozen"]["image"]
+                frozen = run["frozen"]["image"]
                 if image["platform"] != frozen["platform"]:
                     raise PilotError("Replay needs the original target platform.")
                 print(json.dumps({"same_image_config": image["config"] == frozen["config"],
@@ -60,7 +66,20 @@ def main():
                     print(json.dumps({"arm": arm, "phase": stage, "regraded": True,
                                       "points": observed["functional_points"],
                                       "total": observed["functional_total"]}))
-    except (PilotError, OSError, ValueError) as error:
+            if args.publish_from:
+                approved = load(args.authorization)
+                if run["mode"] != "paid" or result["mode"] != "paid" or run["config"] != approved:
+                    raise PilotError("The archive does not match the approved paid run.")
+                validate(approved, run["frozen"], mock=False)
+                preparation = extracted / "preparation" / "manifest.json"
+                if (file_digest(preparation) != run["frozen"]["preparation_sha256"]
+                        or not load(preparation)["paid_readiness"]):
+                    raise PilotError("The archive does not match the approved preparation.")
+                stages = [(stage["arm"], stage["phase"]) for stage in result["stages"]]
+                if sorted(stages) != [("c", 1), ("c", 2), ("pank", 1), ("pank", 2)]:
+                    raise PilotError("Publication requires all four stages of the pilot.")
+                publish(args.publish_from, approved["id"], args.archive)
+    except (PilotError, KeyError, OSError, ValueError, subprocess.SubprocessError, tarfile.TarError) as error:
         parser.exit(1, f"Replay halted. {error}\n")
 
 

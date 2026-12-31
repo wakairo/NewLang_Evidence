@@ -579,7 +579,6 @@ def main():
     parser.add_argument("--state", type=Path)
     parser.add_argument("--wallet", type=Path)
     parser.add_argument("--authorization", type=Path)
-    parser.add_argument("--publish-from", type=Path)
     args = parser.parse_args()
     os.umask(0o077)
     try:
@@ -609,17 +608,12 @@ def main():
         if not mock and not prepared.get("paid_readiness"):
             raise PilotError("The complete keyless readiness requirements have not been demonstrated.")
         config = config_for_mock() if mock else load(args.authorization)
-        if args.publish_from and mock:
-            raise PilotError("Use the preparation evidence already in Git for the mock run.")
         wallet_path = state / "mock-wallet.jsonl" if mock else args.wallet.resolve()
         if not mock and not wallet_path.is_file():
             raise PilotError("Use the existing project wallet.")
         with lock(state / "runner.lock"), lock(wallet_path) as wallet:
             runner = Runner(state, prepare, identity, config, seal, Wallet(wallet), mock)
             artifact = runner.run(args.seal.read_bytes())
-            if args.publish_from:
-                from report import publish
-                publish(state, args.publish_from, config["id"], artifact)
             print(artifact)
     except (PilotError, KeyError, ValueError, OSError, subprocess.SubprocessError) as error:
         parser.exit(1, f"Pilot halted. {error}\n")

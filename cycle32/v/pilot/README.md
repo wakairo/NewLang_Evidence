@@ -17,8 +17,8 @@ C・Pankとも1組、計4段階。機能採点は初版85点、変更後100点�
 
 ## WSL Ubuntu 24.04での準備
 
-Linux側のホームディレクトリを使う。ホストでGit、Python 3.12以上、curl、Docker（BuildKit対応）と
-GitHubへpushできる資格情報を利用できることを確認する。DockerのビルドキャッシュとLean、Frama-C公式イメージの展開に空き容量を確保する。
+Linux側のホームディレクトリを使う。ホストでGit、Python 3.12以上、curl、Docker（BuildKit対応）を利用できることを確認する。
+DockerのビルドキャッシュとLean、Frama-C公式イメージの展開に空き容量を確保する。
 既存cloneを使う場合は同じ参照をfetchする。以下は新しい作業ディレクトリを使う例。
 
 ```bash
@@ -77,21 +77,34 @@ python3 evidence/cycle32/v/pilot/pilot.py run \
   --image pank-cycle32-pilot:prepared \
   --preparation preparation --seal pank-cycle32-pilot-sealed.json \
   --authorization authorization.json --wallet "$HOME/pank-ledger.jsonl" \
-  --state paid-run --publish-from evidence
+  --state paid-run
 ```
 
-著者側の4段階、公開・封印の機能採点、ログと再現パッケージの保存、Evidenceの専用ブランチへのpushを一度に行う。
-出力は `paid-run/pilot-result.tar.gz`。独立採点者にはそれぞれ
+著者側の4段階、公開・封印の機能採点、ログと再現パッケージの保存を一度に行う。
+終了したら `paid-run/pilot-result.tar.gz` を主催者へ添付で渡す。独立採点者にはそれぞれ
 `paid-run/code-first.tar.gz`、`paid-run/evidence-first.tar.gz` を使う。
 候補の変更・ツール終了・送受信・費用を保存する。中断からは同じコマンド、同じstateと財布で続行する。
 未確定のAPI送信がある場合や承認期限を過ぎた場合は、候補とログを残す。未確認リクエストを自動再送しない。
 著者の停止申請又は予約枠不足で次段階へ進み、ツール枠の消費はツールだけを止める。公開チェック通過を告げて
 強制終了させない。封印の得点は全著者段階が固定されたあとにのみ確定する。
 
-GitHubにpushできなかった場合、完成した同じアーカイブは手元に残る。同じコマンドで再度pushまで試せる。
-ファイル内容と資格情報らしい文字列を照合し、認証情報や通算台帳全体はパッケージに入れない。
-公開ブランチへは完了したこの実験の再現資料だけを保存する。準備中の失敗例や未確認期間の記録も、
-公開可能なものは準備記録に併記する。
+過去の `--publish-from evidence` 付き実行がGitHub認証で止まった場合も、`paid-run/pilot-result.tar.gz` は
+pushより前に生成される。作成済みのファイルをそのまま添付すれば受け渡せる。
+採点や梱包からの再開が必要な場合は、その実行時に固定したチェックアウトを使い、`--publish-from evidence` を
+外して同じ作業ディレクトリと台帳で再開する。
+
+## 受領側での公開
+
+主催者が受領したアーカイブを元の承認書と照合し、Evidenceの専用ブランチに保存する。
+この操作では主催者のGitHub資格情報を使う。
+
+```bash
+python3 evidence/cycle32/v/pilot/replay.py pilot-result.tar.gz \
+  --authorization authorization.json --publish-from evidence
+```
+
+保存前に収納ファイルの指紋と封印を検証し、資格情報らしい文字列を確認する。
+準備中の失敗例や未確認期間の記録は、公開可能なものを準備記録に併記する。
 
 ## 鍵なしの復元
 
