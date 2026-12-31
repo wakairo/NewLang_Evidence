@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第31回 #2652 固定HEADの独立審査
+
+**要修正。** `9406b6d07eab8873f231646c1707148bc6c278eb`／tree `a45188cd374591c1715a809cbcefd188af9dd550`、基線 `677dd17f97d34cbd6e2dc51e4d7571594906e103`／tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`。自然PR仮合成 `7ac5d7ccd1af31748a9da19ecc8b85e6c4a31ac2` と同tree。既存 `taken-conditional-trial` は両版のCHECK・名前付きC17が0。候補の未使用 `nl_release_one` により厳格Clang 19.1.7はASanあり・なしで基線0、候補1。最初の実装差分 `e7541ef8943a39575336622c92dbd4cafadfa837` でも再現し、自然PR ASan a1はClang 23.1.3で同じ失敗。 [#2557報告](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8242219493) · [ASan a1](https://github.com/wakairo/NewLang_Compiler/actions/runs/52887448777/job/163731008534)
+
+公開104本の版内は候補74/74で両入口・厳格GCC nativeを通過（基線の両入口61/74）。F対照で左・右の元と解放順、短絡、MATCHの保持と終端、e01のその周回のReturnと全失敗のVacant Break、e03の同一元ptr運搬を照合。Fの到達31本の通常・確保失敗はGCC・Clang・ASan＋UBSan各100/100。公開規範負例17/17とFの3負例は目的拒否と出力保全。既存下限3054本は完全一致した。右項の確保結果でptr ownerを選ぶ派生は両版 `P13-JOIN-PRECISION`。DeferredとE2構文外、全CTest・LLVM・非公開Rを版内成功集計から分けた。別F CloudのGCC 14.2／CMake 3.31.10 Release frontend-onlyで測定し、証跡の別取得からClangの回帰とF対照を再現した。 [原ログ・復元手順](https://github.com/wakairo/NewLang_Evidence/tree/f27f58167eafe85805a4d685bd2348f88dbed885)
+
 ## 第30回 #2651 最終HEADの独立審査
 
 **指定F範囲で採用可。** 固定HEAD `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`／tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`、基線 `e165edcdaee105632f821ff88d74baec78dddc5b`／tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c`。自然PR仮合成 `1926b15c68530afe8ccb77da2563173af6a28889` と同tree。h07/m3/m4/h09/A2/B4/a10、単一owner終端とCopy直和、入れ子MATCHの3退出を確認。A2/B4の8負例とFのsubspan境界は `SPAN-ELEMENT-BOUNDS`、3退出で元ownerを残した対照は `P5-SCOPE-OBLIGATION`。公開台帳と派生42本は両入口28受理・14拒否。GCC O0/O2・Clang O2・ASan＋UBSan O2は各49/49、退出派生はGCC/Clangで18/18。既存 `taken-conditional-trial` は厳格Clangで確保0回、既存下限3047本と追加7本の測定も一致した。 [#2557判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8220091751)
