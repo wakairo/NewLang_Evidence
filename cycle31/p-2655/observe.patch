@@ -1,0 +1,72 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index eae229d..ef4498e 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2231,12 +2231,23 @@ static bool copy_call_custody_outcome(const NLCheckedFragment *f,
+                 c->values[previous - 1].sum_payload == selected.sum_payload &&
+                 copy_call_same_owner(post, original.sum_payload, c,
+                                      selected.sum_payload);
++            if (getenv("P2655_C17_PATH_DIR"))
++                fprintf(stderr, "path arm=%zu original-tag=%zu owner-tag=%zu empty-tag=%zu wrapper-old=%zu wrapper-result=%zu original-payload=%zu result-payload=%zu authenticated=%d\n",
++                        choice->variant, original.variant, owned, other,
++                        previous, selected_id, original.sum_payload,
++                        selected.sum_payload, *widened);
+             return *widened;
+         }
+         if (!nl_custody_conditional_sum(post, result, &original_owned,
+                                         &original_other) ||
+             owned != original_owned || other != original_other)
+             return false;
++        if (getenv("P2655_C17_PATH_DIR"))
++            fprintf(stderr, "path arm=%zu original-tags=%zu/%zu owner-tag=%zu empty-tag=%zu original-payload=%zu result-payload=%zu same-owner=%d\n",
++                    choice->variant, original_owned, original_other, owned,
++                    other, original.sum_payload, selected.sum_payload,
++                    copy_call_same_owner(post, original.sum_payload, c,
++                                         selected.sum_payload));
+         return copy_call_same_owner(post, original.sum_payload, c,
+                                     selected.sum_payload) &&
+                nl_custody_same_copy_payload(
+diff --git a/src/main.c b/src/main.c
+index df2080a..87aebcf 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -6919,6 +6919,39 @@ static int emit_custody_paths(FILE *output, const NLCheckedFragment *entry,
+             emitted = copy_call_emit(stage, &plan, plan.entry_function);
+             nl_h_custody_release(world);
+             emitted = fclose(stage) == 0 && emitted;
++            const char *observed = getenv("P2655_C17_PATH_DIR");
++            if (emitted && observed) {
++                if (i == 1 && getenv("P2655_MUTATE_SEALED")) {
++                    const char *const helper = "static uint8_t nl_fn_10_7(";
++                    char *declaration = strstr(text, helper);
++                    char *definition = declaration
++                                           ? strstr(declaration + 1, helper)
++                                           : NULL;
++                    char *line = definition
++                                     ? strstr(definition,
++                                              "        nl_match_value_1_3 = nl_local_")
++                                     : NULL;
++                    char *value = line ? strchr(line, '=') + 2 : NULL;
++                    char *end = value ? strchr(value, '\n') : NULL;
++                    if (!end || end - value < 2)
++                        emitted = false;
++                    else {
++                        memset(value, ' ', (size_t)(end - value));
++                        memcpy(value, "0;", 2);
++                    }
++                }
++                char name[1024];
++                const int len =
++                    snprintf(name, sizeof(name), "%s/path-%zu.c", observed, i);
++                FILE *saved =
++                    len > 0 && (size_t)len < sizeof(name) ? fopen(name, "wb") : NULL;
++                if (!saved)
++                    emitted = false;
++                else {
++                    const bool written = fwrite(text, 1, size, saved) == size;
++                    emitted = fclose(saved) == 0 && written && emitted;
++                }
++            }
+         }
+         if (!emitted)
+             result = report_error("V0-C-OUTPUT", "failed to stage Checked-C",
