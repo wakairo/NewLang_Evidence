@@ -1,8 +1,10 @@
 #!/bin/sh
 set -eu
 why3 config detect
-for solver in Z3; do
-  why3 prove -P "$solver" /calibration/ownership.mlw > /tmp/why3
-  cat /tmp/why3
-  grep -q 'Valid' /tmp/why3
-done
+if why3 prove -P 'Z3,4.8.12,noBV' /calibration/ownership.mlw > /tmp/why3 2>&1; then
+    cat /tmp/why3
+else
+    cat /tmp/why3
+    exit 1
+fi
+grep -q 'Valid' /tmp/why3
