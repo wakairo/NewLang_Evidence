@@ -504,3 +504,7 @@
 固定HEAD `79541b5cbd96fc00486ea168d9438142c9bd06c9`、実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、tree `f2c2673a3668f1a3439213428634b4323179c8fb`。`ci-full` 付与後の自然 `pull_request/reopened`、Compiler validation `52889315092` と Production `52889314964` の最新attemptが必須8/8・実16/16で成功した。実checkoutは `5423ab0e51cc399dcfa726f8e82c604b9d3fcf37` × 11、原ログ上の11枠はFull・prefix `[]`。GitHubのPR仮合成 `82fd54b2faae4c2cffebad8fdecbcad88e8609a7` と実checkoutの親順とtreeを照合し、5集約で配下の成功と分割計画の一致を確認した。先行 `52888869683` / `52888869621` は標準PR範囲。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e38558af03c813a0813140153e3de0f05dd8f305/archive/cycle31-t/pr-2652-79541b5c)
 
 `p2557_holding.integration` は ASan a3, Clang, GCC, GCC Release, Production f1, UBSan u1 で成功。GCCとASan a1は各3,054件の追跡 `.nl` を照合した。2026-12-31 03:22:28 UTC 完了、経過1,913秒、15,038 runner秒。新規HTTPS cloneで5点125,634 bytesを復元し、全ハッシュ、checkout、必須確認、集約を再照合した。 [復元記録](archive/cycle31-t/pr-2652-79541b5c-restore.json)
+
+## 第31回 #2656 先行HEADのClang整形失敗
+
+先行HEAD `4375d52ab04bcd88f852394fa8805aa05f64c6b1`、実main基点 `9f28497f`、実checkout `b9028c7f`、tree `4714ca3b`。自然再開 Compiler validation `52893847539` attempt 1 のClang `163752149462` は原ログでFull・prefix `[]`。2026-12-31 03:44:11 UTCに `src/semantic_check.c:145:15` の整形診断で失敗し、Configure/build/CTestは未実行。修正候補artifact `18301067518` のuploadは成功した。固定証拠5点68,395 bytesを新規HTTPS cloneから復元した。 [先行REDの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/58bc80d45dcc58f3aa62f5d9af8240aba5de8151/archive/cycle31-t/pr-2656-4375d52a-clang-red) · [復元記録](archive/cycle31-t/pr-2656-4375d52a-clang-red-restore.json)
