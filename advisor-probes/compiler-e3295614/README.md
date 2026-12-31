@@ -1,0 +1,12 @@
+# Advisor probes at NewLang_Compiler main e3295614 (after cycle 31, "Minus 0.7 complete")
+
+Evaluation of 2026-12-31 UTC. Baseline: main 677dd17f. Release build, GCC 14, frontend only. Not reviewed by Track F, no ruling by Track M. `own` = `ptr` + `Allocation` + `LifetimeDomain`, `heap` = `HeapArray`. The scripts hold absolute paths of the container and reuse `tools/` of compiler-677dd17f. In `results.txt`, `a -> b` is `--check` on old and new main; `c17` is `--emit-c17-to` on the new main; `ok` is one run with ASan + UBSan and an injected allocation failure.
+
+- **Earlier findings**: every form of compiler-677dd17f that Track M ruled in scope now passes both entries and runs.
+- **Condition decided at compile time** (`known-condition`, 31 valid, 7 wrong): of the 28 valid ones that pass with `heap`, `own` passes `--check` 22 -> 26 and C17 2 -> 26. All wrong ones are refused. `a03` uses grouping parentheses, which Pank does not have.
+- **Condition known only at run time** (`runtime-condition`: `alloc_*`, `field_*`, `export_*` ending in `helper_tail` or `inline_let`, and `probe_*`): 14 programs, `heap` 14, `own` 0 on both mains. 10 are refused by `--check`, 4 (`probe_*_callee`) are accepted by `--check` and refused by C17. If each arm closes both owners itself, `own` passes. My earlier probes and the axes given to Track R ("known bool or comparison") did not cover this.
+- **Spelling** (`one-condition-six-spellings`): inside a helper `p && probe()` passes (#2654). `probe()`, `probe() && p`, `let q = probe(); p && q`, passing `probe()` from the caller, and `p && probe()` inline are refused.
+- **`--check` accepts, C17 refuses** (`choice-called-from-loop`): a function that opens two owners, picks one and closes it is called from a loop (`s1`-`s5`, `t1`), with a run-time argument (`t3`), or from a recursive function (`t2`, may be outside the floor). Same on the old main.
+- **Also refused with `own`** (`loop-and-mixed-origin`): choosing between a parameter and an owner opened in the function, then returning it (`e1`, `e2`); choosing inside a loop body (`d1`, `d2`, `d4`). `e3` and `e7` create a new owner and may be Deferred.
+- **Limit**: 4 choices in a row pass, 5 give `CONTROL-PATH-LIMIT` (`heap`: 12 pass).
+- **Old inputs**: 3,895 files, 0 lost, 29 gained. **Random changes**: 3,400, 333 accepted and run, no report, no leak; 2 `P3-INTERNAL` (same on the old main), 2 timeouts not examined.
