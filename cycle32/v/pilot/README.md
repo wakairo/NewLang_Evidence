@@ -10,14 +10,15 @@ C・Pankとも1組、計4段階。機能採点は初版85点、変更後100点�
 - [採点器](grade.py) と [オラクル](oracle.py) は、機能点、依存欠落、直接不一致、ビルドでの観測不能を記録。
   安全性拒否が正当だったかは [独立採点](AUDIT.md) で診断と根拠を照合する。
 - [Dockerfile](Dockerfile) はUbuntuの固定スナップショット、GCC 14、固定Pank、CBMC、Frama-C WP/Eva、
-  Why3/Z3、Lean 4を記録。Alt-Ergoは選定したUbuntu 24.04のアーカイブにamd64パッケージがなく、
+  Why3/Z3、Lean 4を記録。Frama-CのWPとEvaは、Ubuntu配布版のWPが欠けていたため固定OCIの公式33.0で確認する。
+  C・Pankには同じ二つの固定環境を提供する。Alt-Ergoは選定したUbuntu 24.04のアーカイブにamd64パッケージがなく、
   今回はWhy3のソルバーをZ3に固定する。VeriFastは今回の固定イメージの対象外。
   NewLang_FormalProofは固定ソースを参照用に同梱する。全MathlibビルドやHeapArrayの完全モデルを前提にしない。
 
 ## WSL Ubuntu 24.04での準備
 
 Linux側のホームディレクトリを使う。ホストでGit、Python 3.12以上、curl、Docker（BuildKit対応）と
-GitHubへpushできる資格情報を利用できることを確認する。DockerのビルドキャッシュとLeanの展開に空き容量を確保する。
+GitHubへpushできる資格情報を利用できることを確認する。DockerのビルドキャッシュとLean、Frama-C公式イメージの展開に空き容量を確保する。
 既存cloneを使う場合は同じ参照をfetchする。以下は新しい作業ディレクトリを使う例。
 
 ```bash

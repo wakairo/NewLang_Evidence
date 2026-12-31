@@ -95,9 +95,18 @@ def kit_identity(image, prepare, seal_path):
     listed = subprocess.check_output(["git", "ls-files", "-z", "."], cwd=ROOT).split(b"\0")
     files = {os.fsdecode(name): sha((ROOT / os.fsdecode(name)).read_bytes())
              for name in listed if name and not name.startswith(b"preparation/")}
-    return {"compiler": FIXED_SOURCE, "kit_sha256": sha(encode(files)),
+    identity = {"compiler": FIXED_SOURCE, "kit_sha256": sha(encode(files)),
             "seal_sha256": sha(seal_path.read_bytes()), "image": image_identity(image),
             "preparation_sha256": sha((prepare / "manifest.json").read_bytes())}
+    prepared = load(prepare / "manifest.json")
+    recorded = prepared.get("frama_image")
+    if recorded:
+        available = image_identity(recorded["config"])
+        if available["layers"] != recorded["layers"]:
+            raise PilotError("The prepared Frama-C image layers do not match.")
+        identity["frama_image"] = recorded
+        identity["frama_reference"] = prepared["frama_reference"]
+    return identity
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -310,7 +319,9 @@ class Runner:
         if receipt.exists():
             return tool_summary(load(receipt))
         name = "pank-pilot-" + sha(str(here).encode())[:22]
-        plan = {"argv": argv, "budget_wall_s": wall, "image": self.image, "time": now()}
+        formal = self.identity.get("frama_image") if argv[0] == "frama-c" else None
+        image = formal["config"] if formal else self.image
+        plan = {"argv": argv, "budget_wall_s": wall, "image": image, "time": now()}
         if (here / "start.json").exists():
             # Command is keyless but time already spent is unknown. Charge its bound.
             subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
@@ -343,20 +354,38 @@ class Runner:
                 command = [
                     "docker", "run", "--rm", "--pull=never", "--name", name, "--network", "none",
                     "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-                    "--user", "65534:65534", "--pids-limit", "64", "--memory", "4g", "--cpus", "2",
-                    "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g", "--env", "HOME=/tmp",
+                    "--pids-limit", "64", "--memory", "4g", "--cpus", "2",
+                    "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g",
+                    "--env", "XDG_CACHE_HOME=/tmp",
                 ]
                 for env in ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "http_proxy",
                             "https_proxy", "all_proxy", "no_proxy"):
                     command.extend(["--env", env + "="])
                 command.extend(["--mount", f"type=bind,src={stage / 'candidate'},dst=/candidate,readonly",
-                                "--mount", f"type=bind,src={stage / 'author-tool.py'},dst=/author-tool.py,readonly",
-                                "--mount", f"type=bind,src={abi},dst=/abi,readonly",
-                                self.image, "python3", "/author-tool.py", str(wall), *argv])
+                                "--mount", f"type=bind,src={abi},dst=/abi,readonly"])
+                if formal:
+                    shell = ('cp -R /candidate /tmp/author; cd /tmp/author; '
+                             'exec timeout "$1" "${@:2}"')
+                    command.extend([image, "/bin/bash", "-ec", shell, "tool", str(wall), *argv])
+                else:
+                    command.extend(["--user", "65534:65534", "--env", "HOME=/tmp",
+                                    "--mount",
+                                    f"type=bind,src={stage / 'author-tool.py'},dst=/author-tool.py,readonly",
+                                    image, "python3", "/author-tool.py", str(wall), *argv])
                 save(here / "container.json", {"args": command, "time": now()})
                 try:
-                    run = subprocess.run(command, timeout=wall + 35, capture_output=True, check=True)
-                    result = json.loads(run.stdout)
+                    elapsed = time.monotonic()
+                    run = subprocess.run(command, timeout=wall + 35, capture_output=True, check=not formal)
+                    if formal and run.returncode not in (125, 126, 127):
+                        elapsed = time.monotonic() - elapsed
+                        result = {"exit": run.returncode, "wall_s": min(elapsed, wall),
+                                  "cpu_s": min(elapsed, wall) * 2, "time_conservative": True,
+                                  "stdout": run.stdout.decode(errors="replace"),
+                                  "stderr": run.stderr.decode(errors="replace")}
+                    elif formal:
+                        raise subprocess.CalledProcessError(run.returncode, run.args, stderr=run.stderr)
+                    else:
+                        result = json.loads(run.stdout)
                 except (subprocess.SubprocessError, ValueError) as error:
                     subprocess.run(["docker", "rm", "-f", name], stdout=subprocess.DEVNULL,
                                    stderr=subprocess.DEVNULL, check=False)

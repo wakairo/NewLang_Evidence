@@ -12,15 +12,15 @@ capture() {
     fi
 }
 all_proved() {
-    python3 - "$1" <<'PY'
-from pathlib import Path
-import re
-import sys
-
-output = Path(sys.argv[1]).read_text()
-summary = re.search(r"Proved goals:\s*(\d+)\s*/\s*(\d+)", output)
-sys.exit(not (summary and int(summary[2]) > 0 and summary[1] == summary[2]))
-PY
+    awk '
+      /Proved goals:/ {
+        n = $0
+        sub(/.*Proved goals:[[:space:]]*/, "", n)
+        split(n, part, "/")
+        compared = (part[1] + 0 == part[2] + 0 && part[2] + 0 > 0)
+      }
+      END {exit !compared}
+    ' "$1"
 }
 capture /tmp/wp-ok /calibration/bounds.c
 all_proved /tmp/wp-ok
