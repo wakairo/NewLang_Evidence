@@ -23,3 +23,9 @@
 - A16・A17は採用済み本文の追加。errata の元の適合分母（A10〜A17除外）とは区別し、実mainで約束した追加機能の既知不具合として記録する。
 
 [§§18.1d–18.2](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L4580-L4614) · [§26.26a](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L7244-L7274) · [§34.2](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L8858-L8865) · [§§34.8–9](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L8956-L8968)
+
+### 独立Fの通常producerの明示Return
+
+`producer-explicit-return.nl` は関数本体の通常列で古い二つのformalを順に閉じ、唯一の退出で `return open_letter(u8(7));` とする。これはe7の通常tailと同じく現行範囲内。§18.3の旧formalの責務、§18.5と§27.9のwhole valueの移転と一回の評価、§18.8のcallee-local依存の非逃避、§§18.1d・34.8の既存producer・通常の非循環直接呼出しを各々確認する。旧値に戻す処置や、liveな二つの実元からの選択を行わない。
+
+`producer-arm-only.nl` は旧元を渡す腕と、腕内で新しく作った別元を渡す腕を持つ。その構造は§18.1e末段の明文Deferredに当たる。明示Returnの両入口 `CUSTODY-RETURN-ORIGIN` は今回の実装が通常tailに限られていることの記録とする。今回の候補と基点は同じ。 [独立Fの所見](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8248982418) · [明示Return原本](https://github.com/wakairo/NewLang_Evidence/blob/a73a85171ac9dd129ae2497482441fd9887a3741/inputs/producer-explicit-return.nl) · [腕内producer原本](https://github.com/wakairo/NewLang_Evidence/blob/a73a85171ac9dd129ae2497482441fd9887a3741/inputs/producer-arm-only.nl) · [§§18.3–5](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L4641-L4692) · [§27.9](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L8048-L8070)
