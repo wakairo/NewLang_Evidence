@@ -12,7 +12,7 @@ RUN --mount=type=secret,id=apt_ca,mode=0444 \
     && sed -i '/^URIs:/c\URIs: https://snapshot.ubuntu.com/ubuntu/20261231T000000Z/' /etc/apt/sources.list.d/ubuntu.sources \
     && apt-get -o Acquire::Check-Valid-Until=false update \
     && apt-get install -y --no-install-recommends \
-        ca-certificates cmake make gcc-14 libc6-dev python3 time frama-c-base why3 z3 zstd \
+        ca-certificates cmake make gcc-14 libc6-dev python3 time why3 z3 zstd \
     && dpkg-query -W > /usr/local/share/pilot-packages.tsv \
     && rm -rf /var/lib/apt/lists/* /etc/apt/apt.conf.d/99-pilot-ca
 

@@ -12,6 +12,7 @@ from records import PilotError, now, put, save, sha
 
 ROOT = Path(__file__).resolve().parent
 FORMAL = "4a293a94e3d2028b92902f87e0d197b66467ac23"
+FRAMA = "framac/frama-c@sha256:c20cef2539b163c4bcb005b26342249bdcc0e9adaf0f53580872fe105a35242a"
 DOWNLOADS = {
     "cbmc.deb": ("https://github.com/diffblue/cbmc/releases/download/cbmc-6.11.0/"
                  "ubuntu-24.04-cbmc-6.11.0-Linux.deb",
@@ -71,13 +72,16 @@ def pull_inputs(args, logs, private_cache):
     return inputs
 
 
-def check_tools(image, output, stage):
+def check_tools(image, frama, output, stage):
     flags = ["docker", "run", "--rm", "--pull=never", "--network", "none", "--read-only",
              "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "64",
              "--cpus", "2", "--memory", "4g", "--user", "65534:65534",
-             "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m", "--env", "HOME=/tmp",
-             "--mount", f"type=bind,src={stage},dst=/calibration,readonly",
-             image]
+             "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=512m",
+             "--mount", f"type=bind,src={stage},dst=/calibration,readonly"]
+    primary = flags + ["--env", "HOME=/tmp", image]
+    formal = ([item for index, item in enumerate(flags)
+               if item != "--user" and (index == 0 or flags[index - 1] != "--user")]
+              + ["--env", "XDG_CACHE_HOME=/tmp", frama]) if frama else primary
     checks = [
         ("packages", ["cat", "/usr/local/share/pilot-packages.tsv"], 0),
         ("gcc", ["gcc-14", "--version"], 0),
@@ -90,7 +94,8 @@ def check_tools(image, output, stage):
         ("cbmc", ["sh", "/calibration/cbmc.sh"], 0),
         ("eva", ["sh", "/calibration/eva.sh"], 0),
     ]
-    return {label: call(flags + command, output, label, expected=expected, timeout=180)
+    return {label: call((formal if label in {"frama-c", "wp", "eva"} else primary) + command,
+                        output, label, expected=expected, timeout=180)
             for label, command, expected in checks}
 
 
@@ -134,6 +139,12 @@ def main():
             if not call(args_list, logs, "docker-build", timeout=3600):
                 raise PilotError(f"The pinned Docker image did not build. See {logs / 'docker-build.stderr'}.")
         identified = image_identity(args.image)
+        frama = None
+        if not args.reuse_image:
+            if not call(["docker", "pull", "--platform", "linux/amd64", FRAMA],
+                        logs, "docker-frama-pull", timeout=1200):
+                raise PilotError("Could not prepare the fixed official Frama-C image.")
+            frama = image_identity(FRAMA)
         with TemporaryDirectory(prefix="pank-pilot-calibration-") as stage:
             public = Path(stage) / "calibration"
             shutil.copytree(ROOT / "calibration", public)
@@ -141,12 +152,15 @@ def main():
             for file in public.iterdir():
                 if file.is_file():
                     file.chmod(0o444)
-            checks = check_tools(identified["config"], logs, public)
+            checks = check_tools(identified["config"], frama["config"] if frama else None,
+                                 logs, public)
         content = {file.relative_to(dest).as_posix(): sha(file.read_bytes())
                    for file in sorted(dest.rglob("*")) if file.is_file()}
         save(dest / "manifest.json", {"schema": 1, "files": content, "checks": checks,
              "compiler": FIXED_SOURCE, "compiler_tree": COMPILER_TREE, "formal_proof": FORMAL,
-             "image": identified, "paid_readiness": not args.reuse_image and all(checks.values()),
+              "image": identified, "frama_image": frama,
+             "frama_reference": FRAMA if frama else None,
+             "paid_readiness": bool(frama) and all(checks.values()),
              "time": now()})
         print(dest / "manifest.json")
         if not all(checks.values()):
