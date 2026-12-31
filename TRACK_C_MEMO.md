@@ -5,7 +5,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 ## 第32回（進行中）
 
 - 実main `e32956140c001e4dcfa0234479d8ddaab4a70ba9` を基線とし、実行時条件で選んだ `ptr` の由来と他方の終端を合流後も保持する不具合を本線に固定。Mの行別裁定をEvidenceに保全。リリース説明へ既知事項を反映し、完成判定文書はPR #2658。 [指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8247788210) · [本線 #2657](https://github.com/wakairo/NewLang_Compiler/issues/2657) · [M裁定](https://github.com/wakairo/NewLang_Evidence/blob/9f9ab0a0723df0635bda0a399fcb0dac59a6e336/cycle32_m/VERDICT.md) · [リリース](https://github.com/wakairo/NewLang_Compiler/releases/tag/compiler-minus-0.7) · [文書PR](https://github.com/wakairo/NewLang_Compiler/pull/2658)
-- 独立Rは別環境で起動済み。試験軸の点検と新作の事前固定を依頼。比較試験は設計文書1本と独立レビュー。副線の保証状態と関数要約は同じ由来を扱う。 [R起動](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8247873622) · [着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8247898269)
+- 独立Rは別環境で起動済み。中継・後続利用、退出辺・後退辺、場所の同一性と貸出し、値を運ぶ形の追加軸を報告済み。新作を事前固定する。比較試験は設計文書1本とB・Cの公平性レビューをEvidenceに保全し #2568 へ掲載。API費0。試験作成・実行は別途承認。副線1で前提／証拠失効・解析不足等を独立軸にし、実行可能C ABI対照48/48。副線2は同じ由来で保存量と検査時間を測定、外部書込みでの旧版再利用は4通り中2誤り。raw所有者の本番要約単独判定0件。 [Rの追加軸](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8247903741) · [比較設計](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8247976531) · [副線1](https://github.com/wakairo/NewLang_Evidence/blob/2a338a9e657484fc668f68671d7ec0e97637cdca/cycle32/b/assurance-state/README.md) · [副線2](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8248040755) [R起動](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8247873622) · [着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8247898269)
 
 ## 第31回（完了・実main CI確認済み）
 
