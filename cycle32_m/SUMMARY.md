@@ -73,3 +73,14 @@ GCC 14 Release frontend。公開ソースと固定版同梱のp2596回帰を使�
 最初の消費者は `let k = if …; close(k)` のような正規の直接呼出しに絞る。両枝で正本のpost-worldと実結果を用い、同じcalleeの通常検査を走らせ、選択された元の端末をそれぞれ照合する。消費後もlive loan・arm固有の値や元が外へ残らず、周辺フレームが `nl_sem_same_continuation` で一致する時に限り二枝を閉じる。異なるCopy戻り値は既存の型・範囲の合流を適用する。C17が呼び出す実体は、両方の証拠に適合する一つの通常calleeであることを照合する。独立した次の選択は閉じた共通フレームから始まり、先に閉じた選択との直積が不要になる。ループでも同じ証拠は各周内に閉じ、後退辺へ運ぶのは合流済みフレームと適格なCopy値に限る。
 
 この境界の判定に、IFと消費者の間で行われた任意の変更の証明はない。二つの旧post-worldを無条件に復元すると、書込み、借用、確保・他所有者の終端、条件に使ったplaceの版が失われる。透明な移転を越えて使うには、その変更を両枝へ対応づけ、別名、場所、値の版、効果の完全性を確認する。二つの未消費の選択が同時にliveで、その対応が互いに依存する場合もこの縮約は使えない。まず両腕で同じ助言回帰の実値・確保成否・終了順、次に連続して閉じる独立した複数選択を確かめる。異なる元を合流させる関数の本体なし要約や認めていない資源操作は、この限定案の採用範囲に含めない。
+
+## #2660の実装レビュー：選択するヘルパーと端末を別の関数で呼ぶ場合
+
+対象はDraft #2660の `08b1df483c20cba2f804e1a32edbb559fc9eb011` と公開 `d4_loop_choice_via_helper`、`s5_loop_helper_choice`。どちらも `ch(a,b,p) -> Cabinet` が選んだ実元を返し、その後に別の関数 `close_letter` が受け取る。裁定は変更しない。 [Draft #2660](https://github.com/wakairo/NewLang_Compiler/pull/2660) · [公開原本](https://github.com/wakairo/NewLang_Evidence/tree/acbe556e92a86a170172242c49b6c2cc7a7bcfcc/advisor-probes/compiler-e3295614)
+
+- `custody_call_exits` のoutcome側は、正常tailを単一の `check->context / root.results[0]` として確認し、別worldの扱いは明示Return用。 `join_if_function_exits` から使う既存custody joinは一つの所有者と所有者なしの結果を扱う。同じ実tagに二つの異なる正常出口の実元を載せる能力はない。加えて、calleeの `source_if` は関数出口を処理する前に結果の証拠を必要とするため、出口だけの変更では届かない。 [正常tailとReturnの検査](https://github.com/wakairo/NewLang_Compiler/blob/08b1df483c20cba2f804e1a32edbb559fc9eb011/src/semantic_check.c#L2043-L2089) · [関数出口の処理](https://github.com/wakairo/NewLang_Compiler/blob/08b1df483c20cba2f804e1a32edbb559fc9eb011/src/semantic_check.c#L9865-L9929) · [既存custody join](https://github.com/wakairo/NewLang_Compiler/blob/08b1df483c20cba2f804e1a32edbb559fc9eb011/src/semantic_check.c#L15440-L15677)
+- 限定した増分は、非循環の実際のcalleeの正本tail IFだけを対象に、**二つの正常callee出口をCHECKで別々に検証**する。各worldでcalleeのlocalの終了と `nl_sem_function_exit` に相当する貸出し・scopeの退出を確かめる。同じcallsiteと順序付きactual／formalを基準に、返す実packageを一つだけ移し、選ばなかった実元が終了したことを各出口で確かめる。空variantも実結果として運ぶ。正本の腕のコンテキストと、この出口処理を終えたコンテキストを区別する。
+- `nl_h_custody_seal_result` は一つのPENDING BODY辺とcall viewと一つのpublished worldの封印。配下の腕の真正性は保持できるが、それだけで親callに関数の二つの正常結果を発行しない。calleeの正本BODYと各実出口を結ぶ別の証拠が要る。単一worldのsealや片方の結果を、二つの実元の証拠として流用しない。 [現行seal](https://github.com/wakairo/NewLang_Compiler/blob/08b1df483c20cba2f804e1a32edbb559fc9eb011/src/h_origin_internal.c#L395-L460)
+- 呼出し側の最小境界は、間に効果を挟まない直後の `close_letter`。CHECKは各正常callee出口の実結果を実actualとして、端末の通常検査と全責務の終了を個別に照合し、消費後にだけ共通frameとCopy結果を合流させる。**生成CのABIは、`ch` 一回 → `ch` が返した同じ実値 → `close_letter` 一回**。条件、実引数、確保、終了の実行回数と順序を保つ。既存のローカル `TerminalConsumer` をchooserの本体へ押し込むとABIが変わる。現在のC17計画は一つの正本BODYと同一contextを要求するため、二つの検査証拠に適合する一つの実行本体を発行・検証する接点も追加が必要。 [C17の実呼出し照合](https://github.com/wakairo/NewLang_Compiler/blob/08b1df483c20cba2f804e1a32edbb559fc9eb011/src/c17_copy_call_internal.h#L1970-L2004)
+
+実装上の境界を示した調査記録。関数を越える二腕の証拠を、このDraftで検証済みとしては数えない。
