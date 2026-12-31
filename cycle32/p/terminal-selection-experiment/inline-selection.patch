@@ -1,0 +1,62 @@
+From f4ca782c80f304f6e3054ca1bc4a49d9c652cbef Mon Sep 17 00:00:00 2001
+From: J W <a_kg@ninegw.sakura.ne.jp>
+Date: Thu, 31 Dec 2026 17:03:01 +0900
+Subject: [PATCH] Explore distributing an immediate terminal into owner arms
+
+---
+ src/semantic_check.c | 32 ++++++++++++++++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index fd51584..6fca897 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -4454,6 +4454,30 @@ static NLFunctionEntry called_function(const Check *check, size_t function_id)
+ }
+ 
+ static bool without_numbers(const Check *check);
++
++/* The immediate terminal receives the selected arm's whole result. Keep its
++ * check within that arm, before checking the common scalar continuation.
++ * The original block is still the argument, with its own scope and exits. */
++static NLCheckedNodeId terminal_selection(Check *check,
++                                          const NLSyntaxView *call,
++                                          const NLSyntaxNode *choice)
++{
++    const NLSyntaxNode *arms[] = {choice->view.data.conditional.then_block,
++                                  choice->view.data.conditional.else_block};
++    NLSyntaxNode calls[2], blocks[2];
++    for (size_t i = 0; i < 2; ++i) {
++        calls[i] = (NLSyntaxNode){.view = *call};
++        calls[i].view.data.call.arguments = arms[i];
++        blocks[i] = (NLSyntaxNode){
++            .view = {.kind = NL_SYNTAX_BLOCK, .span = arms[i]->view.span}};
++        blocks[i].view.data.block.tail = &calls[i];
++    }
++    NLSyntaxNode fused = *choice;
++    fused.view.data.conditional.then_block = &blocks[0];
++    fused.view.data.conditional.else_block = &blocks[1];
++    return expression(check, &fused);
++}
++
+ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+                                      NLTypeId expected_parameter,
+                                      size_t function_id)
+@@ -4538,6 +4562,14 @@ static NLCheckedNodeId call_resolved(Check *check, const NLSyntaxView *syntax,
+              "summary");
+         return 0;
+     }
++    const NLSyntaxNode *const sole = syntax->data.call.arguments;
++    if (!check->paths && !check->parted && custody_terminal &&
++        function.count == 1 && sole && sole->view.kind == NL_SYNTAX_IF &&
++        function.body && function.kind == NL_CHECKED_REGISTERED_CALL &&
++        function.body != c->functions[function_id - 1].summary &&
++        nl_custody_sum_type(c, function.parameters[0]) &&
++        nl_ordinary_scalar_loan_type(c, function.result))
++        return terminal_selection(check, syntax, sole);
+     const NLCheckedNodeId id =
+         add(check, (NLCheckedNodeView){.kind = function.kind,
+                                        .span = syntax->span,
+-- 
+2.56.1
+
