@@ -508,3 +508,7 @@
 ## 第31回 #2656 先行HEADのClang整形失敗
 
 先行HEAD `4375d52ab04bcd88f852394fa8805aa05f64c6b1`、実main基点 `9f28497f`、実checkout `b9028c7f`、tree `4714ca3b`。自然再開 Compiler validation `52893847539` attempt 1 のClang `163752149462` は原ログでFull・prefix `[]`。2026-12-31 03:44:11 UTCに `src/semantic_check.c:145:15` の整形診断で失敗し、Configure/build/CTestは未実行。修正候補artifact `18301067518` のuploadは成功した。固定証拠5点68,395 bytesを新規HTTPS cloneから復元した。 [先行REDの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/58bc80d45dcc58f3aa62f5d9af8240aba5de8151/archive/cycle31-t/pr-2656-4375d52a-clang-red) · [復元記録](archive/cycle31-t/pr-2656-4375d52a-clang-red-restore.json)
+
+## 第31回 #2656 先行HEADのProductionテスト期待値の失敗
+
+同じ先行HEAD `4375d52a` の自然再開Production `52893847572` attempt 1、f2 `163752149020`。元ログの実checkout `b9028c7f`、Full、prefix `[]`。選択CTestは739成功・1失敗。`p2557_after_calls.integration` の `two bools that are exchanged` で期待値3に対しCHECKが0を返し、`UNENTERED-ARM` を報告した。Mは `z=false` の元入力を正例、`z=c` を目的の負例と裁定した。こちらは先行Clangの整形失敗と別の実行結果。新規HTTPS cloneで証拠5点70,312 bytesを復元した。 [先行Productionの固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e507565e3a06e7c55f8fb920b131b821ee352e2d/archive/cycle31-t/pr-2656-4375d52a-production-red) · [復元記録](archive/cycle31-t/pr-2656-4375d52a-production-red-restore.json)
