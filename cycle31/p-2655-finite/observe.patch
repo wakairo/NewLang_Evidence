@@ -1,0 +1,71 @@
+--- a/src/main.c
++++ b/src/main.c
+@@ -6919,6 +6919,39 @@
+             emitted = copy_call_emit(stage, &plan, plan.entry_function);
+             nl_h_custody_release(world);
+             emitted = fclose(stage) == 0 && emitted;
++            const char *observed = getenv("P2655_C17_PATH_DIR");
++            if (emitted && observed) {
++                if (i == 1 && getenv("P2655_MUTATE_SEALED")) {
++                    const char *const helper = "static uint8_t nl_fn_10_7(";
++                    char *declaration = strstr(text, helper);
++                    char *definition = declaration
++                                           ? strstr(declaration + 1, helper)
++                                           : NULL;
++                    char *line = definition
++                                     ? strstr(definition,
++                                              "        nl_match_value_1_3 = nl_local_")
++                                     : NULL;
++                    char *value = line ? strchr(line, '=') + 2 : NULL;
++                    char *end = value ? strchr(value, '\n') : NULL;
++                    if (!end || end - value < 2)
++                        emitted = false;
++                    else {
++                        memset(value, ' ', (size_t)(end - value));
++                        memcpy(value, "0;", 2);
++                    }
++                }
++                char name[1024];
++                const int len =
++                    snprintf(name, sizeof(name), "%s/path-%zu.c", observed, i);
++                FILE *saved =
++                    len > 0 && (size_t)len < sizeof(name) ? fopen(name, "wb") : NULL;
++                if (!saved)
++                    emitted = false;
++                else {
++                    const bool written = fwrite(text, 1, size, saved) == size;
++                    emitted = fclose(saved) == 0 && written && emitted;
++                }
++            }
+         }
+         if (!emitted)
+             result = report_error("V0-C-OUTPUT", "failed to stage Checked-C",
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2238,11 +2238,13 @@
+         const NLCheckedIfArmParts *peer = &parts->arms[2 - choice->variant];
+         const NLSemanticContext *peer_world = peer->fragment->context;
+         NLSemanticValueView peer_value = {0};
++        NLValueId old_wrapper = selected_id;
+         const uint64_t peer_only = others & ~original_tags;
+         if (peer_only) {
+             const NLCheckedNodeView *replay =
+                 nl_checked_node_view(f, choice->tail);
+             const NLValueId previous = replay ? replay->results[0].value : 0;
++            old_wrapper = previous;
+             const NLValueId alternative = peer->root->results[0].value;
+             uint64_t peer_tags, previous_tags;
+             /* The peer supplies only additional tags. Its payload cannot
+@@ -2275,6 +2277,12 @@
+                 return false;
+         }
+         *widened = peer_only != 0;
++        if (getenv("P2655_C17_PATH_DIR"))
++            fprintf(stderr, "path arm=%zu owner-tag=%zu reached-tags=0x%jx admitted-tags=0x%jx peer-only=0x%jx previous-wrapper=%zu result-wrapper=%zu reached-payload=%zu result-payload=%zu renewed=%d\n",
++                    choice->variant, owned, (uintmax_t)original_tags,
++                    (uintmax_t)others, (uintmax_t)peer_only, old_wrapper,
++                    selected_id, original.sum_payload, selected.sum_payload,
++                    *widened);
+         return true;
+     }
+     if (!nl_ordinary_sum_package(c, choice->type, selected_id) ||
