@@ -19,6 +19,18 @@
 
 新規19本の助言raw観測はHeapArray受理18（うち版外d06/d07）、そのうちptr 10。ownerの正例候補以外は各側7本で、うちy05は型位置・目的負例が重なる。104本文に裁定保留は無い。合成例の健全性・定められていない内部計算量や一般の深さ上限はこの有限裁定から結論しない。
 
-長さ対照は通常下限の正例15本、範囲違反の規範負例5本、Deferred 1本（g11、Copy直和の積field）、E2の構文外3本（k01–03）。正例15本のうちg16は元から現spanのlenを確認する対照。g06は現在の二つの到達長がどちらも十分、w03は第二成功new len2が実際に可能。k01–03の算術はlet等で分けた時に別の試験、原本の受理を下限の算術観測に含めない。 [§3.2c](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L383-L415) · [§25.9](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L6334-L6362) · [E2](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_Minus_0_7_Errata.md)
+長さ対照はMinus 0.7の下限の正例15本、範囲違反の規範負例5本、Deferred 1本（g11、Copy直和の積field）、採用済みの追加A12の正例3本（k01–03）。g16は既存の現spanのlenを確認する対照。g06は現在の二つの到達長がどちらも十分、w03は第二成功new len2が実際に可能。先行表のk01–03の「構文外」は、E2で測る旧版の分母に限る。現§5.2は乗算を加算より先に結びつけ、固定試料の受理はA12の意図に合う。k01／k02の添字は最大15、k03は同じ上限を得て実span長も確認する。現行で受理された追加3本はMinus 0.7完成の分母へ加えない。 [§3.2c](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L383-L415) · [現§5.2](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L1245) · [§25.9](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L6334-L6362) · [E2](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_Minus_0_7_Errata.md#L14) · [A12と版の分母](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_Minus_0_7_Errata.md#L43-L52)
 
 この集合は開発用の公開対照。次の独立試験に渡す資料は [形態軸と件数](R-AXES.md)。
+
+## 第29回の隔離7系統の追記
+
+#2652の固定観測は6/7。残るHeapArray系統は「Copy条件が直接選んだfieldを通した長さ」で、通常CHECKと名前付きC17はともに `SPAN-ELEMENT-BOUNDS`。事前に固定した7系統の分母と、当該系統の未観測の実行経路はそのまま記録する。今回受領したのはこの抽象条件と診断であり、独立入力の構造や失われた具体事実は判定していない。 [第29回の事前条件](../cycle29_m/R-CONDITIONS.md) · [固定候補の記録](https://github.com/wakairo/NewLang_Compiler/pull/2652)
+
+| 公開対照 | どの事実が長さを支えるか |
+| --- | --- |
+| A2 | 既知の実Copy引数により、元からある適格な直接fieldの一方のownerを選ぶ。選んだ現在ownerを新たに借り、長い側だけで成立する添字を読む。 |
+| B4 | 確保成否で返るownerが違う。同じwhole結果から得たCopyの成功flagで、実新ownerの長さが得られる出口を絞る。 |
+| 第31回のg系 | g04は同じflagを別のCopy束縛へ渡す。g07はwhole分解の前に、同じ実結果のCopy fieldを読む。g08は既知非循環relay、g06は再取得後の全到達長が十分という比較。g16は現spanのlenを直接確かめる。これらの通過は旧隔離試験の当該一行の合格観測に代えない。 |
+
+**規範境界。** 適格な固定fieldからの全体移転又は字句貸出しで、同じ評価済みCopy条件、実field／実ownerと長さ、今回のspanを同じ到達辺に結び付ける。この有限関係だけで対象添字がすべての到達辺で範囲内なら、同じ意味的単位の通常コンパイルにおける下限に入る。§34.8/E8は既知非循環の直接呼出しに本体又は同等の根拠を許す。判断に必要なfield型、actualの対応、現ownerと失効の有無が抽象報告から得られない部分は個別原本の未判定として残す。型や別の結果のCopy値だけで現在の長さを得たり、選択されていないfield位置や古い貸出しを使ったりする形は、この下限から正例と導けない。 `SPAN-ELEMENT-BOUNDS` は両入口で境界が証明できなかった観測であり、単独では拒否の妥当性を示さない。 [公開A2/B4の裁定](https://github.com/wakairo/NewLang_Evidence/blob/9b8037435f46e76c42dfb61a6a8acc29c562afbf/cycle28_m/SUMMARY-FLOOR.md) · [§3.2c](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L383-L415) · [§13.5c](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L2990-L3013) · [§25.9](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L6334-L6362) · [§34.8/E8](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8956-L8962)
