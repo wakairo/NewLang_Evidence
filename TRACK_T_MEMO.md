@@ -528,3 +528,9 @@
 ## 第31回 #2656 採用前の任意Trial ASan
 
 採用前の固定HEAD `70a2ebe6`、実checkout `218b06da`。任意workflow `52896693227` attempt 1 の Trial ASan `163761458495` はFull、prefix `[]`。原ログ上の選択CTestは04:11:49 UTCに750/750成功。その後04:12:25 UTCに取消行があり、選択stepとjobの公式結論は `cancelled`、jobの終了は04:12:29 UTC。必須ASan4枠はいずれも `52896693289` で成功している。 [任意Trial ASanの元ジョブ](https://github.com/wakairo/NewLang_Compiler/actions/runs/52896693227/job/163761458495)
+
+## 第31回 #2656 採用後の実main Full
+
+実main `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。親は `9f28497f0b37a52d7af1ddf74085bb57521ac3e1` と `70a2ebe68041662039d129723578845e6eb7a626` の順。 tree `1eddf197ccd5606e2e5b7d301abcba629b2b5a85`。mainへの自然 `push`、Compiler validation `52901543420` と Production `52901543373` の最新attemptが必須8/8・実16/16で成功した。実checkoutは `e32956140c001e4dcfa0234479d8ddaab4a70ba9` × 11、原ログ上の11枠はFull・prefix `[]`。GitHubの対象commit `e32956140c001e4dcfa0234479d8ddaab4a70ba9` と実checkoutの親順とtreeを照合し、5集約で配下の成功と分割計画の一致を確認した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/f01c5e04f43a382ad962ef2b181d4885ac6e9546/archive/cycle31-t/main-2656-e3295614)
+
+`p2557_holding.integration` は ASan a3, Clang, GCC, GCC Release, Production f1, UBSan u1 で成功。`p2557_after_calls.integration` は ASan a2, Clang, GCC, GCC Release, Production f2, UBSan u2 で成功。GCCとASan a1は各3,055件の追跡 `.nl` を照合した。2026-12-31 05:04:00 UTC 完了、経過2,106秒、16,715 runner秒。新規HTTPS cloneで6点131,409 bytesを復元し、全ハッシュ、checkout、必須確認、集約を再照合した。 [復元記録](archive/cycle31-t/main-2656-e3295614-restore.json)
