@@ -2,6 +2,11 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第32回の同等保証比較（設計・オーナー裁定待ち）
+
+- オーナー提言 §2に沿い、設計Markdown 1本をEvidenceの `archive/cycle32-v` に固定。動的なキー表・値表の原子的な世代切替を題材案とし、変更後に直前世代を次の成功まで保持する。A1–A5の共通義務とPank通常CHECKの局所根拠、Cで使える証明、著者が出す残義務、二独立採点、停止の二条件、同水準の費用、WSLの一操作と復元を定義。 [設計書とB/Cの独立確認](https://github.com/wakairo/NewLang_Evidence/blob/974353aff8f326988aef45fdb395882391724ff1/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md)
+- 実機で固定Pank版と題材の組合せは未確認。Cの一括確保を許すか、修復版と題材、次工程の承認と有償上限・期限はオーナー裁定。実行案は各言語3組×2段階、上限合計12 USD、オーナーの操作見積もり50〜70分。今後の実施用コード、Docker構築、課金API送信は本回0件。
+
 ## 第31回の同等保証比較（2026-12-31 JST、実結果）
 
 - **C側の独立採点はA1〜A5が6/6。** 固定Dockerで6候補×公開・封印の12採点を再実行し、候補SHAと各段階の結果が一致。各候補は公開・封印それぞれ768/768。CBMCは長さ16/16とそれ以外の0〜32の全組を確認し、実書込み範囲・局所配列の読取り前初期化・参照が呼出し外へ残らないことはソースでも確認した。 [Vの採点と再現](https://github.com/wakairo/NewLang_Evidence/blob/38abc04e93090d6413b989a269a7c535126a38e9/cycle31/c/experiments/assurance-comparison/results/C-AUDIT.md)
