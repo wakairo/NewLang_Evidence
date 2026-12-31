@@ -1,5 +1,13 @@
 # Track P メモ
 
+## 第31回の実装と #2653 の追跡（2026-12-31 JST）
+
+Compiler実main `677dd17f97d34cbd6e2dc51e4d7571594906e103` を基点に、通常CHECKとC17の判定をそろえ、各辺の実元に照らして所有者合流と残責務を照合した。Pの固定候補は `b04f0b5aa622fcfc25c392cccef7d38630874eef`、tree `e9ba6a9d8d07302d93d98f8ad13e4c8c490cd51b`。所有者を作るループでは、成功時にその回の実元をReturnし、確保失敗Continueと通常Breakには持ち出す所有者がないことを別の退出ごとに確認した。公開104入力は通常CHECKとC17で79受理・25拒否が一致し、受理79件はstrict C17/native成功。 [第31回の指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) [統合PR #2652](https://github.com/wakairo/NewLang_Compiler/pull/2652)
+
+- **#2653の別枝候補。** #2652の固定版 `79541b5cbd96fc00486ea168d9438142c9bd06c9` を直接の親に、ローカルで `a54624f91e739a17f2e5b36ad2008c7c7ce16068` / tree `66ac3136c6a642d590a185a19c6bf624a67a0197` を固定。関数の所有積から直接貸した配列の長さが、実呼び出しの既知Boolで先に一つに固定され、もう一方の腕を検査するときに元の選択との関係を失っていた。長さが共通のときは従来どおり元を保ち、異なるときは合流した長さがどの腕から来たかを残す。問い合わせ側と同じCopyのリテラルは、同じ経路の反対腕を除くために用いる。 [公開追跡 #2653](https://github.com/wakairo/NewLang_Compiler/issues/2653)
+- **固定候補の照合。** 公開正例、直接flag版、直接lenガード版を通常CHECK・C17・strict nativeで確認。正例は両条件と最初の4確保の各失敗を注入し、解放先と回数を照合。反転Bool、無関係なBool、長短それぞれの境界外を両入口で拒否し、記名出力を保全。到達不能と分かる腕の不正な添字型も `SPAN-INDEX-TYPE` で拒否した。全追跡3,055件、GCC 14のholding通常・UBSan、および公開104件の先行判定・native一致を確認。
+- **別件の観測。** `own-v5-probe-true` はこの候補でも `P13-JOIN-PRECISION`。短絡右項での独立な確保と終了を含むwhole選択の扱いはCへ報告。#2653候補の公開・独立審査・採否はCが扱う。 [公開の対照入力](https://github.com/wakairo/NewLang_Evidence/blob/f27f58167eafe85805a4d685bd2348f88dbed885/inputs/own-v5-probe-true.nl)
+
 ## 第30回の状態（2026-12-30 JST）
 
 Compiler実main `e165edcdaee105632f821ff88d74baec78dddc5b`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c` を基点に、P最終候補 `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2` を固定。Release frontend SHA-256は `0352aeb3d522406a3111f5b647adafd693579c4d19253aaa25d4d4c98cb5605b`。公開採否、独立F・R、自然PR Full、実main FullはCの記録で確認する。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) [Compiler #2651](https://github.com/wakairo/NewLang_Compiler/pull/2651)
