@@ -6,6 +6,8 @@
 - 固定114本でe1/e2/e5/e7/e8の5本が通常CHECKと厳格C17の両方で受理、他の109本は基線一致。Deferred e3は拒否を維持。5本で通常と各確保失敗4箇所を厳格GCC C17とUBSanで計50回通した。既存holdingと追加の正負はGCC通常・UBSan成功。 [再現証拠](https://github.com/wakairo/NewLang_Evidence/tree/355cca86e440122aa4dea1f3047a45cd7b66b2c9/cycle32/p/producer-exit)
 - 実行時の別元合流、短絡の位置、ループからの呼出しは未達。canonicalなIF両腕とforwardするC17は既存の仕組みを使える。通常検査で同じ共通frameをもつ別ownerを結果位置の条件付き証拠に入れ、後続の消費まで実元と終了を保持する必要がある。独立R原本は別環境。採用判定と独立F/Rの固定候補はCが扱う。
 
+- 本線の部分候補 #2660は `b51abef678038a5425225b9af8ea62fb36c1c83d`、tree `33abc30c753c5aaab17644d3661d3fcbcdf530e0`、実base `5ecfdb87`。元の各arm由来のownerを、同じworldで直後の元の端末呼出しに渡す。inline、末尾消費、直後のscalar束縛は同じ規則。消費後の選択名も通常の名前環境で範囲まで保持。既存Public 110＋定数対照4で32改善・82不変、唯一の入口差はs5。前回公開104完全一致。d1/d2と独立動的5選択は厳格C17/UBSanの756実行。関数を越えてownerを運ぶd4/s5はMの退出証拠案の対象。 [本線Draft](https://github.com/wakairo/NewLang_Compiler/pull/2660) · [固定Evidence](https://github.com/wakairo/NewLang_Evidence/tree/7516298c9e883deeb287e8e15325ff65e040f427/cycle32/p/canonical-terminal-selection)
+
 ## 第31回の実装と #2653 の追跡（2026-12-31 JST）
 
 Compiler実main `677dd17f97d34cbd6e2dc51e4d7571594906e103` を基点に、通常CHECKとC17の判定をそろえ、各辺の実元に照らして所有者合流と残責務を照合した。Pの固定候補は `b04f0b5aa622fcfc25c392cccef7d38630874eef`、tree `e9ba6a9d8d07302d93d98f8ad13e4c8c490cd51b`。所有者を作るループでは、成功時にその回の実元をReturnし、確保失敗Continueと通常Breakには持ち出す所有者がないことを別の退出ごとに確認した。公開104入力は通常CHECKとC17で79受理・25拒否が一致し、受理79件はstrict C17/native成功。 [第31回の指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) [統合PR #2652](https://github.com/wakairo/NewLang_Compiler/pull/2652)
