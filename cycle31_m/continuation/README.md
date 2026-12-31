@@ -24,3 +24,11 @@
 | probeのHeapArray | `A1:1 A2:1 N3:2x1 F1 F2` | 6 |
 
 表の値は条文と初期化値からの期待。nativeログは確保・解放順を集計する。両方のLetterが失敗する場合もprobeを実行せず値0。第一のLetterとprobeが失敗し第二が成功する場合は第二だけを終了し値6。複数同時失敗の2ケースはこの計測の分母に入れない。
+
+## #2655追補　二つの別の空タグ
+
+[固定P入力](https://github.com/wakairo/NewLang_Evidence/blob/36ea0d2c7c59ec3455da17e9185bc31198e7ab20/cycle31/p-2655/inputs/distinct-empty-tags.nl) も **Minus 0.7の通常入口の下限内**。中間候補 `2828c70e61a0b930c3cf9180978dbd3b8b7587ee` で両入口が `P13-JOIN-PRECISION`、名前付き出力は保全というPの固定観測を、版の未達に分類する。Mはこの候補を再実行していない。 [Pの固定観測](https://github.com/wakairo/NewLang_Evidence/blob/36ea0d2c7c59ec3455da17e9185bc31198e7ab20/cycle31/p-2655/observed/entry-boundaries.tsv)
+
+`Cabinet { Vacant, Denied, Sealed(Claim) }` は§26.1の有限な名義直和。 `open_letter` と `open_denied` は各実成功の別個のClaimを `Sealed` へ包み、失敗時にはそれぞれ `Vacant` と `Denied` を返す。 `f` は既存wholeを両方受け、選択のtailで一方をそのまま移し、他方を網羅的な `close_letter` で終了する。有限の通常呼出しで、現在タグと実元は各到達辺に対応する。 [§26.1](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L6546-L6569) · [§18.1e](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L4594-L4606) · [§34.2](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8858-L8864) · [§34.4](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8880-L8885) · [§34.8/E8](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8956-L8962)
+
+空タグは両方とも領域解放を持たず、variantの識別では別々に扱う。 `probe` が成功なら第一を選び、第一の確保が失敗していれば `Vacant` の値0。 `probe` が失敗なら第二を選び、第二の確保も失敗していれば `Denied` の値1。成功したLetterを選んだ場合は実値がそれぞれ5、6。 `main` の `assert(n <= u8(6))` はこの四値を区別しない。修復の判定で空タグ1も確かめるには、第二のLetterとprobeの同時失敗で値と出力を照合する。実Allocationの責務は `Sealed` の各実元だけに対応する。

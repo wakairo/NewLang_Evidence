@@ -13,6 +13,8 @@
 
 - **#2654の後続呼出し。** F公開例の修復後も、短絡で選んだ実packageを有限の直接callへ渡すP対照はCHECK 0・名前付きC17 4、既存出力保全。§7.4、§18.1e、§§26.1–3・26.12・26.24–26、§§34.2–3・34.8/E8の通常入口の下限に入る。各腕で直接終了する対照は通常と各確保失敗の四つをGCC strictで確認。 [追加裁定・固定対照](cycle31_m/continuation/README.md)
 
+- **#2655の二つの空タグ。** 別の空タグを異なる実辺から持ち運ぶP対照は、§§26.1、34.4の有限な名義直和と§§18.1e、34.2、34.8/E8の通常呼出し下限内。P中間候補の両入口P13を版の残る未達に数える。 [追補裁定](cycle31_m/continuation/README.md#2655追補二つの別の空タグ)
+
 ## 第30回の引き継ぎ
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、正本blob 272bd6917caa484ad6313731e410f0375fecb49f。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326)
