@@ -4,6 +4,16 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第32回 #2657 事前審査と固定部分候補
+
+事前審査では、到達辺と結果place、実root・世代・Domain・Allocation・依存と他方の終端を同じ事実で保持する条件を固定した。通常producer e7、明文Deferredの腕内新規e3、後退辺、要約のactual置換と失効、C17が消費するIF腕/BODY/退出射影を確認。 [事前報告](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8248969042)
+
+**#2659の通常producerは局所適用可。#2660は記載の端末消費範囲で通過。** 部分HEAD `433eedfc28f57312f1c04fab7fe5f99aa011eb0f`／tree `549a852f09fcd6c4023b6f6477e75f0c3042746f`、Draft HEAD `b51abef678038a5425225b9af8ea62fb36c1c83d`／tree `33abc30c753c5aaab17644d3661d3fcbcdf530e0`、base `5ecfdb879a070ce7799e14fcbf82bf260c344960`。Draft仮合成 `45dd267dc1bec5c8a0235fdccebe792030af6fc1` は同tree。独立F CloudのGCC14.2・CMake3.31.10 Release frontend-onlyで3版をビルド。公開114本は部分5改善・109同一、Draft32改善・82同一。 [候補報告](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8248982418)
+
+旧formalを全終了した後の同じ通常列のproducerと実結果、root・世代・region・Domain・Allocationの真正な関係をコードで照合し、3独立正常tailは各16経路、GCC/Clang/ASan＋UBSan各48/48。Draftでは実腕を端末に一度渡して消費後にCopy結果をjoin。独立15本6受理・9拒否、各68/68。早期Return・Continueと短絡の公開114実行、名前24実行、d1/d2と独立runtime5選択756実行が期待どおり。旧公開104本・3055下限も一致し、関連GCC CTest 4/4、Clang ASan holdingとASanコンパイラで出口・重点18入口を確認した。
+
+本線のd4は両入口P13、s5はCHECK0・C17P13。新producerの明示ReturnもCUSTODY-RETURN-ORIGINが残る。Domain違いのF派生はP5責務診断が先行し、Domain目的診断の証拠には含めない。一般のcallee正常出口をscope/loan終了後のcaller結果placeへ結びつける保証が次の境界。今回の有限集合で新たな誤受理は再現せず、非公開R・全CTest・LLVMは実測範囲外。証跡の別取得で独立対照と公開nativeを再現した。 [固定原ログ・復元手順](https://github.com/wakairo/NewLang_Evidence/tree/a73a85171ac9dd129ae2497482441fd9887a3741)
+
 ## 第31回 #2656 最終HEADの独立F審査
 
 **指定F範囲で採用可。** `70a2ebe68041662039d129723578845e6eb7a626`／tree `1eddf197ccd5606e2e5b7d301abcba629b2b5a85`、自然仮合成 `218b06da80230b9f51f5f8fd534b83c480508e6c` と同tree。直親 `5526400711aba422fbb3b2fbe3ca6f7d421cc391` との差分は `tests/p2557/after_calls.py` のみ。既知falseを入れるswapは両入口0／`UNENTERED-ARM` で実呼出しも結果0、未知Boolは両入口 `SPAN-ELEMENT-BOUNDS` と既存・未作成出力の保全。従来の独立F CloudのGCC Release／Clang ASanで `after_calls` 各79/79。自然Production f2も740/740。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8243809599) · [自然Production f2](https://github.com/wakairo/NewLang_Compiler/actions/runs/52896693218/job/163761458520)
