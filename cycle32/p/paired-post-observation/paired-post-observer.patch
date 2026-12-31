@@ -1,0 +1,267 @@
+From 67ad214cd582683faa8f15bcecbb3266c9b7b632 Mon Sep 17 00:00:00 2001
+From: J W <a_kg@ninegw.sakura.ne.jp>
+Date: Thu, 31 Dec 2026 17:36:13 +0900
+Subject: [PATCH] Observe the paired worlds of pending owner results
+
+---
+ src/h_origin_internal.c | 104 ++++++++++++++++++++++++++++++++++++++++
+ src/h_origin_internal.h |  15 ++++++
+ src/semantic_check.c    |  73 +++++++++++++++++++++++++++-
+ 3 files changed, 191 insertions(+), 1 deletion(-)
+
+diff --git a/src/h_origin_internal.c b/src/h_origin_internal.c
+index 6153f30..8dd9712 100644
+--- a/src/h_origin_internal.c
++++ b/src/h_origin_internal.c
+@@ -81,6 +81,8 @@ typedef struct CustodyParent {
+     NLCheckedNodeId issued_root;
+     NLCheckedNodeId owner_if;
+     NLSymbolId exact_formal_base; /* checked at BODY entry before any Change */
++    const NLCheckedFragment *pending_caller;
++    NLCheckedNodeId pending_call;
+     bool nodes_sealed;
+     /* same result receipt, CHECK-issued bytes */
+     IssuedState *issued_world, *issued_state;
+@@ -916,6 +918,108 @@ static CustodyEdge *custody_arm(const CustodyParent *p, NLCheckedNodeId id,
+     return NULL;
+ }
+ 
++void nl_h_custody_note_pending_body(NLCheckedFragment *caller,
++                                    NLCheckedFragment *body,
++                                    NLCheckedNodeId call)
++{
++    const struct NLHOriginOwner *o = caller->h_origin;
++    CustodyParent *const p = custody_parent(o, body);
++    if (p && !p->pending_call && !o->published && custody_parent(o, caller) &&
++        body->value_caller == caller) {
++        p->pending_caller = caller;
++        p->pending_call = call;
++    }
++}
++
++/* Verify the pending graph relationship without issuing or committing a
++ * caller result. There is deliberately no shared result value to inspect. */
++bool nl_h_custody_pending_paired_post(const NLCustodyPairedPost *receipt,
++                                      const char **failure)
++{
++    const NLCheckedFragment *caller = receipt->caller, *body = receipt->body;
++    const struct NLHOriginOwner *o = caller ? caller->h_origin : NULL;
++    const CustodyParent *call_parent = custody_parent(o, caller);
++    const CustodyParent *callee = custody_parent(o, body);
++    const char *discarded;
++    if (!failure)
++        failure = &discarded;
++    *failure = "pending-body";
++    if (!o || o->published || !call_parent || !callee ||
++        body->value_caller != caller || callee->pending_caller != caller ||
++        callee->pending_call != receipt->call || !callee->exact_formal_base ||
++        !custody_storage_matches(o, call_parent) ||
++        !custody_storage_matches(o, callee))
++        return false;
++    const NLCheckedNodeView *call = nl_checked_node_view(caller, receipt->call);
++    const NLSemanticContext *c = body->context;
++    *failure = "call";
++    if (!call || call->kind != NL_CHECKED_REGISTERED_CALL ||
++        !call->body_backed || !call->function ||
++        call->function > c->function_count)
++        return false;
++    const NLFunctionEntry *definition = &c->functions[call->function - 1];
++    *failure = "definition";
++    if (body->body_owner != definition->body ||
++        call->argument_count != definition->count)
++        return false;
++    NLCheckedNodeId arg = call->first_argument;
++    for (size_t i = 0; i < definition->count; ++i) {
++        const NLCheckedNodeView *actual = nl_checked_node_view(caller, arg);
++        NLSemanticBindingView formal;
++        const NLTypeId type = definition->parameters[i];
++        *failure = "actual-node";
++        if (!actual)
++            return false;
++        *failure = "actual-arity";
++        if (actual->result_count != 1)
++            return false;
++        *failure = "actual-type";
++        if (actual->type != type)
++            return false;
++        *failure = "formal-binding";
++        if (!nl_semantic_binding_view(c, callee->exact_formal_base + i,
++                                      &formal))
++            return false;
++        *failure = "formal-type";
++        if (formal.type != type)
++            return false;
++        *failure = "owner-identity";
++        if (!c->types[type - 1].view.is_copy &&
++            actual->results[0].value != formal.value)
++            return false;
++        arg = actual->next_argument;
++    }
++    *failure = "actual-count";
++    if (arg)
++        return false;
++    for (size_t i = 0; i < 2; ++i) {
++        const NLCheckedFragment *arm = receipt->edges[i].arm;
++        const NLCheckedResult result = receipt->edges[i].result;
++        const CustodyEdge *edge = custody_arm(callee, receipt->choice, arm);
++        const NLSemanticContext *after =
++            nl_control_state_context(receipt->edges[i].after_exit);
++        *failure = "normal-arm";
++        if (!edge || !after || arm->if_parent != body ||
++            arm->if_parent_node != receipt->choice || arm->if_arm_index != i ||
++            edge->world != arm->context ||
++            nl_checked_if_arm(body, receipt->choice, i) != arm)
++            return false;
++        const NLCheckedNodeView *root = nl_checked_node_view(arm, arm->root);
++        NLSemanticValueView before, exited;
++        *failure = "normal-result";
++        if (!root || root->kind != NL_CHECKED_IF_ARM || root->terminates ||
++            root->result_count != 1 || result.type != definition->result ||
++            root->results[0].type != result.type ||
++            root->results[0].value != result.value ||
++            !nl_semantic_value_view(arm->context, result.value, &before) ||
++            !nl_semantic_value_view(after, result.value, &exited) ||
++            before.type != result.type || !nl_node_value_same(before, exited))
++            return false;
++    }
++    *failure = "-";
++    return true;
++}
++
+ NLCheckStatus nl_h_custody_merge_arm_exits(NLCheckedFragment *owner,
+                                            NLCheckedNodeId id,
+                                            const NLCheckedFragment *arm)
+diff --git a/src/h_origin_internal.h b/src/h_origin_internal.h
+index 9227588..b29379d 100644
+--- a/src/h_origin_internal.h
++++ b/src/h_origin_internal.h
+@@ -105,6 +105,21 @@ nl_h_custody_if_body(const NLCheckedFragment *arm,
+ bool nl_h_custody_normal_if_edge(const NLCheckedFragment *, NLCheckedNodeId,
+                                  size_t, const NLCheckedFragment *,
+                                  const NLSemanticContext *, NLCheckedResult);
++/* Research only. These snapshots belong to a pending normal call result
++ * position, not to a synthesized caller-world value. */
++typedef struct {
++    const NLCheckedFragment *caller, *body;
++    NLCheckedNodeId call, choice;
++    struct {
++        const NLCheckedFragment *arm;
++        NLCheckedResult result;
++        NLControlState *after_exit;
++    } edges[2];
++} NLCustodyPairedPost;
++void nl_h_custody_note_pending_body(NLCheckedFragment *, NLCheckedFragment *,
++                                    NLCheckedNodeId);
++bool nl_h_custody_pending_paired_post(const NLCustodyPairedPost *,
++                                      const char **failure);
+ /* CHECK appends the canonical arm's exits and records their parent positions.
+  * Consumers check the same projection without independently counting exits
+  * in the enclosing function to decide what belongs to this arm. */
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 69a15dd..ff172af 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -11442,6 +11442,9 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+     if (!host(&body, nl_h_custody_attach(caller->artifact, body.artifact),
+               call_span))
+         goto failure;
++    if (getenv("NEWLANG_P2657_EXIT_OBSERVE"))
++        nl_h_custody_note_pending_body(caller->artifact, body.artifact,
++                                       call_id);
+     if (!host(&body, nl_body_retain(function->body), (NLSourceSpan){0}))
+         goto failure;
+     body.artifact->body_owner = function->body;
+@@ -14456,6 +14459,7 @@ static NLCheckedNodeId finish_selected_owner(Check *branch,
+ /* Research trace only. Inspect what the callee can prove at each normal
+  * exit, then discard the snapshots. This is not a published result seal. */
+ static void observe_custody_call_exits(Check *check, const NLSyntaxView *syntax,
++                                       NLCheckedNodeId choice,
+                                        NLCheckedFragment *const arms[2],
+                                        const NLCheckedResult results[2])
+ {
+@@ -14502,6 +14506,73 @@ static void observe_custody_call_exits(Check *check, const NLSyntaxView *syntax,
+         (!returned[1].root || custody_resources_closed(worlds[0], returned[1]));
+     if (!peers_closed)
+         goto done;
++    if (!check->definition && check->caller && check->body_call &&
++        original[0] && original[1]) {
++        NLCustodyPairedPost receipt = {.caller = check->caller->artifact,
++                                       .body = check->artifact,
++                                       .call = check->body_call,
++                                       .choice = choice};
++        bool captured = true;
++        for (size_t i = 0; i < 2; ++i) {
++            receipt.edges[i].arm = arms[i];
++            receipt.edges[i].result = results[i];
++            captured &= nl_control_state_capture(
++                            NULL, worlds[i], &receipt.edges[i].after_exit) ==
++                        NL_CHECK_OK;
++        }
++        if (captured) {
++            NLCustodyPairedPost wrong = receipt;
++            wrong.edges[1].arm = wrong.edges[0].arm;
++            NLCustodyPairedPost wrong_call = receipt;
++            wrong_call.call = 0;
++            NLCustodyPairedPost wrong_state = receipt;
++            wrong_state.edges[1].after_exit = wrong_state.edges[0].after_exit;
++            const char *failure;
++            const bool verified =
++                nl_h_custody_pending_paired_post(&receipt, &failure);
++            fprintf(
++                stderr,
++                "P2657-pending-pos verified=%d wrong-call=%d reused-arm=%d "
++                "reused-state=%d failure=%s\n",
++                verified, nl_h_custody_pending_paired_post(&wrong_call, NULL),
++                nl_h_custody_pending_paired_post(&wrong, NULL),
++                nl_h_custody_pending_paired_post(&wrong_state, NULL), failure);
++            if (!verified) {
++                const NLFunctionEntry *function =
++                    &entry->functions[check->body_function - 1];
++                const NLCheckedNodeView *call =
++                    nl_checked_node_view(receipt.caller, receipt.call);
++                NLCheckedNodeId argument = call->first_argument;
++                size_t formals = 0, identity = 0;
++                for (size_t i = 0; i < function->count; ++i) {
++                    const NLCheckedNodeView *actual =
++                        nl_checked_node_view(receipt.caller, argument);
++                    NLSemanticBindingView formal;
++                    const NLTypeId type = function->parameters[i];
++                    if (!actual ||
++                        !nl_semantic_binding_view(
++                            entry, check->function_binding_floor + i + 1,
++                            &formal))
++                        break;
++                    ++formals;
++                    identity += actual->result_count == 1 &&
++                                actual->type == type && formal.type == type &&
++                                (entry->types[type - 1].view.is_copy ||
++                                 actual->results[0].value == formal.value);
++                    argument = actual->next_argument;
++                }
++                fprintf(stderr,
++                        "P2657-formal-worlds same=%d retained=%zu working=%zu "
++                        "floor=%zu working-exact=%zu/%zu expected=%zu\n",
++                        receipt.body->context == entry,
++                        receipt.body->context->binding_count,
++                        entry->binding_count, check->function_binding_floor,
++                        identity, formals, function->count);
++            }
++        }
++        for (size_t i = 0; i < 2; ++i)
++            nl_control_state_destroy(receipt.edges[i].after_exit);
++    }
+     for (size_t i = 0; i < 2; ++i) {
+         if (returned[i].root) {
+             nl_raw_forget_root(worlds[i], returned[i].root);
+@@ -14817,7 +14888,7 @@ static NLCheckedNodeId source_if_with_consumer(Check *check,
+     if (!same_outer_availability(check, post, 2, syntax->span))
+         return 0;
+     if (!returning && counts[0] == 1)
+-        observe_custody_call_exits(check, syntax, evidence, results);
++        observe_custody_call_exits(check, syntax, id, evidence, results);
+     if (!returning && !check->loop && !check->iterating && counts[0] == 1 &&
+         nl_custody_sum_type(c, types[0])) {
+         NLSemanticValueView condition_value;
+-- 
+2.56.1
+
