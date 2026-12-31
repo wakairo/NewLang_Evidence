@@ -1,0 +1,1 @@
+fn main() -> unit { match try_heap_array<u8>(usize(16)) { None => { unit }, Some(a) => { let x = loan_read(a) { |r| let s = array_span(r); loop (i = usize(0), t = u8(0)) { if (i < usize(4)) { let v = read(element(s, i * usize(4) + usize(3))); continue(i + usize(1), v); } else { break t; } } }; release_heap(a) }, } }
