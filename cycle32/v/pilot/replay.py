@@ -33,6 +33,8 @@ def main():
                 if file_digest(extracted / name) != digest:
                     raise PilotError(f"Reference digest mismatch for {name}.")
             state = extracted / "run"
+            if file_digest(state / "released-seal.json") != load(state / "run.json")["frozen"]["seal_sha256"]:
+                raise PilotError("The released seal did not match its commitment.")
             result = load(state / "report.json")
             print(json.dumps({"files_verified": len(manifest), "original_mode": result["mode"],
                               "author_cost_usd": result["cost_usd"]}))

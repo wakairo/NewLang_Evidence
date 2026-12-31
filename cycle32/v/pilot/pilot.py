@@ -530,7 +530,7 @@ class Runner:
         save(stop, final)
         return final
 
-    def run(self):
+    def run(self, seal_bytes):
         finals = []
         by_arm = {}
         for phase in (1, 2):
@@ -538,7 +538,7 @@ class Runner:
                 result = self.run_phase(arm, phase, by_arm.get(arm, {}))
                 finals.append(result)
                 by_arm[arm] = result["snapshot"]
-        return finish(self.state, self.preparation, self.image, self.seal, finals, self.mock)
+        return finish(self.state, self.preparation, self.image, seal_bytes, finals, self.mock)
 
 
 def main():
@@ -587,7 +587,7 @@ def main():
             raise PilotError("Use the existing project wallet.")
         with lock(state / "runner.lock"), lock(wallet_path) as wallet:
             runner = Runner(state, prepare, identity, config, seal, Wallet(wallet), mock)
-            artifact = runner.run()
+            artifact = runner.run(args.seal.read_bytes())
             if args.publish_from:
                 from report import publish
                 publish(state, args.publish_from, config["id"], artifact)

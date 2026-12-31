@@ -163,6 +163,8 @@ def invoke(command: list[str], directory: Path, log: Path, timeout: float,
         except OSError as exc:
             completed.unavailable = exc.strerror
             err.write(f"{exc}\n".encode())
+    if isolated_container and completed.code in (125, 126, 127):
+        completed.unavailable = f"container or tool unavailable (exit {completed.code})"
     if isolated_container and (completed.timeout or completed.unavailable):
         try:
             subprocess.run(["docker", "rm", "--force", isolated_container],
@@ -403,7 +405,8 @@ def build(worker: Worker, language: str, tools: argparse.Namespace,
         if not all(step.ok() for step in steps.values()):
             return steps, binaries
         candidate_inputs = [f"{c_library}.c"]
-        if (staged / "pilot_candidate_extern.c").exists():
+        shim = staged / "pilot_candidate_extern.c"
+        if shim.is_file() and shim.stat().st_size:
             candidate_inputs.append(f"{c_library}_extern.c")
     else:
         candidate_inputs = [source_path]
@@ -584,6 +587,8 @@ def grade(config: argparse.Namespace) -> None:
                 results.append({"id": name, "needs": case.get("needs", []), "blocked_by": blocked,
                                 "status": status, "runs": runs})
 
+    unavailable = any(step.unavailable for step in steps.values()) or any(
+        run["status"] == "environment_unavailable" for case in results for run in case["runs"].values())
     points = sum(x["status"] == "pass" for x in results)
     report = {
         "schema": "pank-pilot-machine-report-1",
@@ -592,6 +597,7 @@ def grade(config: argparse.Namespace) -> None:
         "build": {name: asdict(step) for name, step in steps.items()},
         "normal_build_available": "normal" in binaries,
         "sanitized_build_available": "sanitized" in binaries,
+        "grader_environment_unavailable": unavailable,
         "build_needs_independent_classification": len(binaries) != len(BUILD_MODES),
         "functional_points": points, "functional_total": len(cases),
         "g0_functional_checks_passed": points == len(cases),
