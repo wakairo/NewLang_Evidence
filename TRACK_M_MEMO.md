@@ -13,6 +13,8 @@
 
 - **#2660の呼出し境界。** d4/s5ではCHECKでchooserの二つの正常出口を別々に確認し、各貸出終了と実元の移転を親callへ伝える。C17の実行は `ch` 一回、返した同じ実値を `close_letter` へ一回。単一worldのsealでは二つの実元を発行できない。 [追加レビュー](https://github.com/wakairo/NewLang_Evidence/blob/26329a7cf798796f1bde2c7a79e1932edfc4860a/cycle32_m/SUMMARY.md#2660の実装レビュー選択するヘルパーと端末を別の関数で呼ぶ場合)
 
+- **独立F/Rの規範追補。** 旧formalを閉じた後の通常producerの明示Returnはe7と同じ版内。Rの完成スカラー `u16` を指すptrを持つ `Option` の値返却・値matchと利用者宣言の具体直和は、元仕様§§26.1–3の範囲内。§26.14a/A11の直和へのref formalのDeferredと区別した。 [明示Return](https://github.com/wakairo/NewLang_Evidence/blob/547272562a0350d981a5a726056b8aeeb7f57efd/cycle32_m/VERDICT.md#独立fの通常producerの明示return) · [ptrの直和](https://github.com/wakairo/NewLang_Evidence/blob/df19eeec23ce7bb846d9900b634754b423484537/cycle32_m/VERDICT.md#独立rの完成スカラーへのptrをpayloadとする直和)
+
 ## 第31回の引き継ぎ
 
 実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、正本blob `272bd6917caa484ad6313731e410f0375fecb49f`。公開の所有者対照80本文と長さ24本文の全行を裁定。版内の対応28組でptr16/28、HeapArray28/28（固定助言の両入口観測）。n1/n2/v9の入口差、e01の成功即Return、e03のptrの同じ元のwhole carryは下限内。異なるlive元の競合を明示Return/MATCHで選ぶptr形、非Copy所有者積のfield内包、HeapArray owner直和のloop parameterは各条文で範囲外。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [規範裁定](cycle31_m/VERDICT.md) · [全104行](cycle31_m/PUBLIC.tsv)
