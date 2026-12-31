@@ -3,6 +3,12 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第32回 · 一つの所有者の事実を保証状態・通常検査・要約で照合
+
+- 固定実main `e3295614` を新規にビルド。公開6本の実測はptr外部u8の合流結果を `let` で使う形3/3（P13）、各腕で閉じる形0/0、ptrループ内呼出し0/3（P13）。値は通常CHECK/C17の終了値。HeapArray対照3本は0/0。拒否時は既存出力保持・新規出力なし。3本の外部入力対照で条件両辺×二確保の成否4配分×厳格C17とASan/UBSanの実行48/48、値と実解放順が一致。拒否した候補のnativeは観測不能。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/blob/2a338a9e657484fc668f68671d7ec0e97637cdca/cycle32/b/assurance-state/README.md)
+- 一つの到達辺で条件・実元と現世代・結果投影・他方の終了・残る状態を対応させる。確保失敗に所有責務を与えない。状態は命題・前提・旧証拠・解析・観測の独立した欄を持ち、旧証拠の失効と精度不足を両方記録できる。現行 `--audit-summaries` は公開5本で `answered=0`。外部証拠には実版・仕様・ABI・適用範囲と別の照合手段が要る。この調査で通常コンパイラの実装は変更していない。
+- Vの第32回比較設計を独立レビュー。両言語の自然な構造と二停止条件・二独立採点・著者提出物のみを採点する扱いを確認。実書込みはACSL `assigns` の終了状態だけから認めず各store・calleeの対応を求める。両側で論理確保と実割当てを照合する。採用版で二世代の所有状態を正規入口から検査することは、実施前の条件。
+
 ## 第31回 · 選択した所有者の証拠を通常CHECK・C17・要約で使う案
 
 - **実main `677dd17f` の公開対照。** 選択を `let` で受けて閉じる n1/n2 と、実行時条件の v9 は通常CHECK 0、名前付きC17 3（`P13-JOIN-PRECISION`）。関数内で二つ開いて選択を戻す n3 は両方3、着目するIFをヘルパーに置いた n4 は両方0。n5の `f` は未呼出しなのでC17本体の対照から外す。n1–n5のHeapArray版は両方0。公開例を開発用対照とし、暫定の範囲判断はMの裁定に従う。 [オーナー指示 §§1・4](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [原本と派生](https://github.com/wakairo/NewLang_Evidence/tree/0de5b3211d337cfe7bde315388e2d8793c223b55/advisor-probes/compiler-677dd17f) · [公開結果](https://github.com/wakairo/NewLang_Evidence/blob/0de5b3211d337cfe7bde315388e2d8793c223b55/advisor-probes/compiler-677dd17f/results.txt)
