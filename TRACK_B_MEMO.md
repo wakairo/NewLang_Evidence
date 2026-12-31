@@ -3,6 +3,17 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 第31回 · 選択した所有者の証拠を通常CHECK・C17・要約で使う案
+
+- **実main `677dd17f` の公開対照。** 選択を `let` で受けて閉じる n1/n2 と、実行時条件の v9 は通常CHECK 0、名前付きC17 3（`P13-JOIN-PRECISION`）。関数内で二つ開いて選択を戻す n3 は両方3、着目するIFをヘルパーに置いた n4 は両方0。n5の `f` は未呼出しなのでC17本体の対照から外す。n1–n5のHeapArray版は両方0。公開例を開発用対照とし、暫定の範囲判断はMの裁定に従う。 [オーナー指示 §§1・4](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [原本と派生](${evidence}) · [公開結果](${matrix})
+- **合流で落ちる証拠。** 二つとも確保できた場合、真辺は元Aを結果へ移してBを閉じ、偽辺は元Bを結果へ移してAを閉じる。成功しなかった確保には終了責務がない。通常IFの汎用合流は非Copy結果に同じ分岐前の値IDを求める。`choose_owner` による再検査は各辺に後続を適用できるが、個々の試行を破棄して一つの道筋のartifactを再作成する。再度の所有者選択は `CONTROL-PATH-LIMIT`。通常CHECKとC17は意味検査入口を共有し、C17では封印済みの辺と結果を検証する。`P13` は意味検査の診断。公開診断がどの再読取り・要約迂回から選ばれたかはソース照合の範囲外。 [通常合流](${compiler}/semantic_check.c#L14479-L14575) · [再試行](${compiler}/semantic_check.c#L22992-L23019) · [CLIの読取り](${compiler}/main.c#L7084-L7139) · [診断選択](${compiler}/main.c#L7458-L7535)
+- **n4の対照。** 通常の `custody_outcome_signature` では元を追跡でき、二つの所有者を返し得るIFの各辺について、結果に残る元と他方の終了を検査する。実呼出しで確定したBoolと同じ辺を再生し、C17側は選択値、タグ、payloadの元を再照合して両辺を検査する。本体が元を受け取るこの経路は、二字段の根を要求する旧 `nl_owner_choice_signature` と区別する。 [署名と通常の選択](${compiler}/semantic_check.c#L1576-L1593) · [辺の選別](${compiler}/semantic_check.c#L14423-L14476) · [元と終了](${compiler}/semantic_check.c#L1906-L1953) · [C17の証拠](${compiler}/c17_copy_call_internal.h#L2113-L2167) · [旧経路の適用条件](${compiler}/allocated_node.c#L165-L207)
+- **最小の規則と確認。** 認証済みの正常辺ごとに、評価済み条件、結果の投影先と元の現行世代、移した権利、閉じた責務、残るframeを一組で運ぶ。後続の `let`、呼出し、MATCHにも同じ経路の証拠を渡し、Returnは関数退出へ渡す。全到達辺でcloseまたは移送が一度であることを確かめ、残るframeと証拠が一致した辺をまとめる。CHECKとC17で同じ事実を検証する。直接、ヘルパー、入れ子と短絡、MATCH内外を公開対照で比較し、厳格C17の正常実行では二確保の各成功・失敗組の確保・解放対応を数える。仕様負対照はCHECK／名前付きC17の拒否と既存出力保全を照合する。MのDeferredは個別に記録し、採否は固定候補に対する独立試験で判断する。
+- **副線2。** 現行の `Relation` は区間・同値・順序・tagを収集する。条件付きの元、世代、長さの欄がない。IFと同じ証拠を公開可能な引数・結果の投影へ写し、世代を呼出し側で照合する。効果の完全性も検証し、情報の欠けた要約は証明に使わない。別processの本体なし通常CHECKとC17、入れ子の呼出しと再帰が確認点。条件1・2・4・8で独立な条件と同じ所有者に絡む条件を分け、保存バイト数と情報不足で証明できない呼出し数を測る。第30回のfixture専用射影には通常コンパイラの別process読込みの実証がない。 [Relation](${compiler}/function_summary_internal.h#L21-L31) · [抽出](${compiler}/function_summary_internal.h#L475-L517) · [既存射影の境界](https://github.com/wakairo/NewLang_Evidence/blob/77f7c921d7a1a951d3115329e7d8c82d4bfdaa78/cycle30_m/projection/compiler-bridge/README.md)
+- **比較試験のC側。** 同じ対象入力・ABI・失敗条件・保証を両側で固定し、実装前に正の参照で証明手段を確かめる。各前提を共通契約または呼出し元から導出し、証明不能な前提追加は要件未達として記録する。静的証明・境界の全列挙・動的試験は、各結果が保証できる範囲を明記する。
+
+今回のBは公開入力・結果と固定ソースの読取り。コンパイラの変更や再実行はしていない。
+
 ## 第30回 · 通常Boolの合流で所有者と長さを結ぶ案
 
 - 固定 main `e165edcd` の公開A2・B4を読取り。A2は `keep(Two{a,b},false)` の戻り、B4は `grow` の通常MATCHの `Grown{data,ok}` が対象。`join_bounds` は長さを区間の包に広げ、積の字段を別々に合流する。`keep_common_length` は分岐前の同由来の長さだけを残す。B4の `try_heap_array` はSomeのpayloadへ `length_value` を積む。`function_match` → `checked_match` → `join_normal_arms` と進み、`join_copy_packages` と `unknown_product_member + join_bounds` の両経路がある。既存のframe照合を通した後、`keep_common_length` に隣接する結果合流が両経路を覆う。 [長さの合流](https://github.com/wakairo/NewLang_Compiler/blob/e165edcdaee105632f821ff88d74baec78dddc5b/src/semantic_check.c#L12280-L12324) · [通常MATCHの結果合流](https://github.com/wakairo/NewLang_Compiler/blob/e165edcdaee105632f821ff88d74baec78dddc5b/src/semantic_check.c#L19070-L19109)
