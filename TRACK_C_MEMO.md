@@ -2,6 +2,11 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第32回（進行中）
+
+- 実main `e32956140c001e4dcfa0234479d8ddaab4a70ba9` を基線とし、実行時条件で選んだ `ptr` の由来と他方の終端を合流後も保持する不具合を本線に固定。Mの行別裁定をEvidenceに保全。リリース説明へ既知事項を反映し、完成判定文書はPR #2658。 [指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8247788210) · [本線 #2657](https://github.com/wakairo/NewLang_Compiler/issues/2657) · [M裁定](https://github.com/wakairo/NewLang_Evidence/blob/9f9ab0a0723df0635bda0a399fcb0dac59a6e336/cycle32_m/VERDICT.md) · [リリース](https://github.com/wakairo/NewLang_Compiler/releases/tag/compiler-minus-0.7) · [文書PR](https://github.com/wakairo/NewLang_Compiler/pull/2658)
+- 独立Rは別環境で起動済み。試験軸の点検と新作の事前固定を依頼。比較試験は設計文書1本と独立レビュー。副線の保証状態と関数要約は同じ由来を扱う。 [R起動](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8247873622) · [着手記録](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8247898269)
+
 ## 第31回（完了・実main CI確認済み）
 
 - Pank Minus 0.7は事前固定した仕様の下限と台帳の範囲で完了。版内の未修復・未裁定errata・重大な保証根拠不足は各0。Deferredと旧 #2201 原本12件の履歴上の `NOT_RUN` は完了判定に明記。比較の採点と記録も終えて第31回を締めた。 [完了判定](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8244880418) · [第31回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8245055418)
