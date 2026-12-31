@@ -1,0 +1,2 @@
+struct Grown { data: HeapArray<u8>, ok: bool }
+fn main() -> unit { match try_heap_array<u8>(usize(4)) { None => { unit }, Some(a) => { let Grown { data, ok } = match try_heap_array<u8>(usize(8)) { None => { Grown { data: a, ok: false } }, Some(f) => { release_heap(a); Grown { data: f, ok: true } }, }; let x = loan_read(data) { |r| let s = array_span(r); if (ok) { read(element(s, usize(6))) } else { u8(0) } }; release_heap(data) }, } }
