@@ -1,7 +1,11 @@
 #include <stdint.h>
 
-/*@ requires \valid(p);
-  @ assigns *p;
-  @ ensures *p == v;
+/*@ assigns \nothing;
+  @ ensures \result == v;
   @*/
-void last(uint32_t *p, uint32_t v) { p[0] = v; }
+uint32_t last(uint32_t v)
+{
+    uint32_t local[2] = {0, 0};
+    local[1] = v;
+    return local[1];
+}

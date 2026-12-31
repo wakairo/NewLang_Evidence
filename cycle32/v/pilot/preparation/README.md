@@ -14,6 +14,11 @@ Dockerfile、較正片、実行と復元手順は親ディレクトリにある�
   Why3が同名のZ3の複数構成を拒んだため、版と構成を固定した。WPとWhy3の診断はCIの保存ブランチにある。
   [Z3の確認とWPの版差](https://github.com/wakairo/NewLang_Evidence/tree/e92c8dbd521c858f5ce8fb721dc6e8527bee4fdd/cycle32/v/pilot/preparation/ci-52944255630) · [初回CI](https://github.com/wakairo/NewLang_Evidence/actions/runs/52943213128) ·
   [較正の原ログ](https://github.com/wakairo/NewLang_Evidence/tree/4fecd468d443d74d280bdec9b6e01862486dd965/cycle32/v/pilot/preparation/ci-52943746750)
+- Ubuntu 24.04配布のManganeseには、WPのモデルファイルとQedはあるがWPプラグイン本体がなかった。
+  公式Frama-C 33.0の固定OCIをC・Pankに共通提供した。公式イメージでEva、WP起動、Why3/Z3の陽性と
+  陰性を確認した。外から渡すポインタへの0番・1番の書込みではQedがRTEの1件を閉じられなかったため、
+  較正の陽性を自動記憶域の2要素への書込み・読取りと外部frameに固定した。
+  [公式イメージの確認・較正の原ログ](https://github.com/wakairo/NewLang_Evidence/tree/cd4ee3cce72659e5fca9e07ef00cbcce9000235c/cycle32/v/pilot/preparation/ci-52945730960)
 - [OWNER-SEAL.sha256](OWNER-SEAL.sha256) は有償候補に使う封印の事前指紋。模擬試行には公開可能な別の封印を使用。
   オーナーと主催者が有償用の原本を手元に持ち、実際の初版の著者が全て固定されるまでF5を事前に公開しない。
 - 共有Dockerデーモンではストレージ不足が起きた。旧サイクルの再生成可能なコンパイル済みバイナリと

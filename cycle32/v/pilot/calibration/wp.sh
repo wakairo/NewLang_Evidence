@@ -3,7 +3,8 @@ set -eu
 capture() {
     file=$1
     input=$2
-    if frama-c -wp -wp-rte -wp-prover qed "$input" \
+    prover=$3
+    if frama-c -wp -wp-rte -wp-prover "$prover" "$input" \
         > "$file" 2>&1; then
         cat "$file"
     else
@@ -22,8 +23,14 @@ all_proved() {
       END {exit !compared}
     ' "$1"
 }
-capture /tmp/wp-ok /calibration/bounds.c
-all_proved /tmp/wp-ok
-capture /tmp/wp-bad /calibration/bounds-invalid.c
+prover=qed
+if ! capture /tmp/wp-ok /calibration/bounds.c "$prover" || ! all_proved /tmp/wp-ok; then
+    export WHY3CONFIG=/tmp/pilot-why3.conf
+    why3 config detect || :
+    prover=qed,z3
+    capture /tmp/wp-ok-smt /calibration/bounds.c "$prover"
+    all_proved /tmp/wp-ok-smt
+fi
+capture /tmp/wp-bad /calibration/bounds-invalid.c "$prover"
 if all_proved /tmp/wp-bad; then exit 1; fi
 grep -Eq 'Proved goals:|Goal .* (Failed|Unknown|Unproved)' /tmp/wp-bad
