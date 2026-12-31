@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第32回 #2661 通常の明示Returnの独立F審査
+
+**指定範囲で採用可。** 固定HEAD `153e374e3817baf7fd973155c5ed95f81e603bf3`／tree `0bee9c65e8e351f95386f3d0c9a66a3dceb85c17`、基点は #2659 の `433eedfc28f57312f1c04fab7fe5f99aa011eb0f`。唯一の正本退出の型・値・post-stateを通常列末尾の明示Returnに結び、登録済みの実producerのBODY結果を対応させる。旧formal全終了と、新root・世代・Domain・元Allocationの照合は既存条件を通る。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249182089) · [#2657のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249339531)
+
+独立F CloudのGCC 14.2 Release frontend-onlyで比較。固定15本で元の明示Returnの1本だけが両入口 `CUSTODY-RETURN-ORIGIN` からrc 0になった。Cライブラリと通常C17実行ファイルで、入力1・7×確保3回の全成否を厳格GCC、Clang、GCC ASan+UBSanとも各16/16。旧formal残留、腕内別元e3、追加6派生の拒否と出力保全が一致。公開固定114本もCHECK・C生成・診断・保全に差なし。束縛を挟む明示Return、複数退出等への一般化、#2660との組合せ、main向け必須CIは判定範囲外。異なるDomain派生はscope診断が先行した。 [固定原ログ・復元手順](https://github.com/wakairo/NewLang_Evidence/tree/a6e257ade8e7dc98f0495143f0681377d0de1392)
+
 ## 第32回 #2657 事前審査と固定部分候補
 
 事前審査では、到達辺と結果place、実root・世代・Domain・Allocation・依存と他方の終端を同じ事実で保持する条件を固定した。通常producer e7、明文Deferredの腕内新規e3、後退辺、要約のactual置換と失効、C17が消費するIF腕/BODY/退出射影を確認。 [事前報告](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8248969042)
