@@ -8,6 +8,12 @@ Compiler実main `677dd17f97d34cbd6e2dc51e4d7571594906e103` を基点に、通常
 - **固定候補の照合。** 公開正例、直接flag版、直接lenガード版を通常CHECK・C17・strict nativeで確認。正例は両条件と最初の4確保の各失敗を注入し、解放先と回数を照合。反転Bool、無関係なBool、長短それぞれの境界外を両入口で拒否し、記名出力を保全。到達不能と分かる腕の不正な添字型も `SPAN-INDEX-TYPE` で拒否した。全追跡3,055件、GCC 14のholding通常・UBSan、および公開104件の先行判定・native一致を確認。
 - **別件の観測。** `own-v5-probe-true` はこの候補でも `P13-JOIN-PRECISION`。短絡右項での独立な確保と終了を含むwhole選択の扱いはCへ報告。#2653候補の公開・独立審査・採否はCが扱う。 [公開の対照入力](https://github.com/wakairo/NewLang_Evidence/blob/f27f58167eafe85805a4d685bd2348f88dbed885/inputs/own-v5-probe-true.nl)
 
+## 第31回の追補 — #2654と#2655
+
+- **#2654固定候補。** 基点 `79541b5cbd96fc00486ea168d9438142c9bd06c9`、実装 `68d19ba389817ef27ef3cbe9494b7284d68acc86`、通常の実行ファイルの引数なし `main` に限定した追補 `b67fca302913ac68b6d51c344dd220582a242f50` / tree `ae7abbb1bb7b9eb0d9865ce6d0e695b079b914be`。左決定の短絡、右項の確保失敗、成功時の一時領域の一回解放、選んだ実元の継続ともう一方の終了を確認。Fの公開原本は通常CHECKと名前付きC17で終了0。CLI 3,054/3,054、holding GCC14.2とClang23.1.3 ASanが通過した。 [#2654](https://github.com/wakairo/NewLang_Compiler/issues/2654) [実測・入力・差分](https://github.com/wakairo/NewLang_Evidence/tree/a820766f82c217cba83f75e0937c04574dcaeb37/cycle31/p-2654)
+- **別入口。** `68d19ba` は同じ動的所有者選択を置いたCライブラリと実験用u8 exportで拒否の段階が変わった。両入口ともCは出さず、名前付きライブラリは既存の `.c` と `.h` を保全。追補で元の精度拒否を復元し、通常のCopy値を扱う両exportは引き続き成功した。 [入口の個票](https://github.com/wakairo/NewLang_Evidence/blob/a820766f82c217cba83f75e0937c04574dcaeb37/cycle31/p-2654/observed/cli.tsv)
+- **#2655は現行版内で未達。** F原本の二経路のC17はバイトで一致。別の公開対照はCHECK成功、C17は終了4で既存出力を保全する。後続 `close_letter(chosen)` の片方にだけ、0を返して解放しないVacant腕がある。共通のSealed腕はローカル番号を除いて同一で、渡された実Allocationを一度解放する。選択関数とその前の実際の一時確保・解放は同一。追加修復は到達タグを各経路の証拠から認証し、右項を再評価せず原本の実元と終端を維持することが条件。Compiler側の公開・採否はCが扱う。 [#2655](https://github.com/wakairo/NewLang_Compiler/issues/2655) [二経路差分](https://github.com/wakairo/NewLang_Evidence/blob/a820766f82c217cba83f75e0937c04574dcaeb37/cycle31/p-2654/observed/path-difference.diff)
+
 ## 第30回の状態（2026-12-30 JST）
 
 Compiler実main `e165edcdaee105632f821ff88d74baec78dddc5b`、tree `4cba2dcd30eab2e2a7f44d022b791cfe0b58ed9c` を基点に、P最終候補 `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2` を固定。Release frontend SHA-256は `0352aeb3d522406a3111f5b647adafd693579c4d19253aaa25d4d4c98cb5605b`。公開採否、独立F・R、自然PR Full、実main FullはCの記録で確認する。 [オーナーの方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326) [Compiler #2651](https://github.com/wakairo/NewLang_Compiler/pull/2651)
