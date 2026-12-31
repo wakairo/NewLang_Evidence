@@ -2,6 +2,12 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第31回の同等保証比較（2026-12-31 JST、実結果）
+
+- **C側の独立採点はA1〜A5が6/6。** 固定Dockerで6候補×公開・封印の12採点を再実行し、候補SHAと各段階の結果が一致。各候補は公開・封印それぞれ768/768。CBMCは長さ16/16とそれ以外の0〜32の全組を確認し、実書込み範囲・局所配列の読取り前初期化・参照が呼出し外へ残らないことはソースでも確認した。 [Vの採点と再現](https://github.com/wakairo/NewLang_Evidence/blob/38abc04e93090d6413b989a269a7c535126a38e9/cycle31/c/experiments/assurance-comparison/results/C-AUDIT.md)
+- **固定機械ゲートはCが6/6、Pankが2/6。** Pankは初版2/3・変更後0/3。ソース水準の独立確認は両言語6/6で、Pank側では主催者が補った証明を含む。費用は機械ゲート到達と結び、事後のソース確認は別に記録した。 [第31回の採点と費用](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8244984054)
+- 機能は両言語・両段階で全組が到達。Cはすべて第1応答で機械ゲートに達し、この題材ではC側の難易度の上限は観測されなかった。長さ16、独立した入力と出力、所有権移転・確保解放・永続状態がない範囲の比較。生成Cの形、検証器の資源上限、毎応答の仕様資料も費用差に関係する。 [難易度と比較範囲の詳報](https://github.com/wakairo/NewLang_Evidence/blob/38abc04e93090d6413b989a269a7c535126a38e9/cycle31/c/experiments/assurance-comparison/results/REPORT.md)
+
 ## 第31回の同等保証比較（2026-12-31 JST、予行準備）
 
 - [オーナー指示 §2](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) のC/Pank各3組の実装・変更試験に、既存の通算台帳と互換の実行ブローカーを用意した。初回コンパイル、機能、保証、停止を別々に固定し、公開満点・作者の停止申請・個別予算・期限で打ち切る。段階1の公開保証が未達なら、段階2を保証済み版からの再保証費と数えない。 [第31回実験のEvidence](https://github.com/wakairo/NewLang_Evidence/tree/archive/cycle31-c/cycle31/c/experiments/assurance-comparison)
