@@ -29,3 +29,14 @@
 `producer-explicit-return.nl` は関数本体の通常列で古い二つのformalを順に閉じ、唯一の退出で `return open_letter(u8(7));` とする。これはe7の通常tailと同じく現行範囲内。§18.3の旧formalの責務、§18.5と§27.9のwhole valueの移転と一回の評価、§18.8のcallee-local依存の非逃避、§§18.1d・34.8の既存producer・通常の非循環直接呼出しを各々確認する。旧値に戻す処置や、liveな二つの実元からの選択を行わない。
 
 `producer-arm-only.nl` は旧元を渡す腕と、腕内で新しく作った別元を渡す腕を持つ。その構造は§18.1e末段の明文Deferredに当たる。明示Returnの両入口 `CUSTODY-RETURN-ORIGIN` は今回の実装が通常tailに限られていることの記録とする。今回の候補と基点は同じ。 [独立Fの所見](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8248982418) · [明示Return原本](https://github.com/wakairo/NewLang_Evidence/blob/a73a85171ac9dd129ae2497482441fd9887a3741/inputs/producer-explicit-return.nl) · [腕内producer原本](https://github.com/wakairo/NewLang_Evidence/blob/a73a85171ac9dd129ae2497482441fd9887a3741/inputs/producer-arm-only.nl) · [§§18.3–5](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L4641-L4692) · [§27.9](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L8048-L8070)
+
+### 独立Rの完成スカラーへのptrをpayloadとする直和
+
+Rが公開した構成に限って裁定した。非公開原本や追加の詳細は求めていない。 [独立Rの公開集計](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8249282007)
+
+| 公開構成 | 裁定 |
+| --- | --- |
+| 普通の非genericなPank関数が値として返す `Option<ptr<u16>>` と値match | 範囲内。§26.2は既存のOptionを一般直和機構上の名義型とする。§26.3の適格な実ptrを持つ `Some` と空の `None`、§§18.1・18.5の同一単位内の通常の値返却、§§26.10–12の値matchを適用する。§16.3が許す未完成の自己headerは別の例。完成した `u16` はその例外を要しない。 `Some` 内で再貸出しには、同じ実root、現在のincarnation、対応する実Domainとアクセスを§10.1で確認する。 `REC-SELF-TARGET` はこの公開構成での実装上の拒否。 |
+| 利用者が宣言した具体的な直和の `ptr<u16>` payload | 範囲内。§26.1が「完成した referent を指す既に適格な `ptr<T>`」を明示している。型とlayoutが完結し、型の構成から権限を発行しない。 `SUM-PAYLOAD-PROFILE` は型入口での実装上の拒否。初回24件とも追加4件とも別枠。 |
+
+元の版タグの§§26.1–3にこの規則があり、固定errataでは変わらない。§26.14a/A11でDeferredとなる位置は、`ptr` を運ぶ直和への `ref` を非generic関数のformalにする場合。公開構成の値返却と値matchはこの位置に当たらない。C境界での直和の公開、未完成型・相互再帰の新たなptr型、元の権限のない再貸出しも本裁定には含まない。観測時の分母と #2657 の部分採用条件はそのまま記録する。 [元の版タグ§§26.1–3](https://github.com/wakairo/NewLang_Compiler/blob/06551992b3b22aa69e22d0e0a208da1550b597a3/docs/reference/NewLang_v0_spec.md#L6296-L6452) · [固定版§10.1](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L1601) · [固定版§26.14a](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L7031-L7052)
