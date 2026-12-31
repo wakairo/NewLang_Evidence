@@ -1,0 +1,103 @@
+From 9e943e6b0ad554d7197488aef189a1c03c598078 Mon Sep 17 00:00:00 2001
+From: J W <a_kg@ninegw.sakura.ne.jp>
+Date: Thu, 31 Dec 2026 17:26:33 +0900
+Subject: [PATCH] Observe original callee arm results after function exit
+
+---
+ src/semantic_check.c | 73 ++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 73 insertions(+)
+
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index da9f8d4..69a15dd 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -14453,6 +14453,77 @@ static NLCheckedNodeId finish_selected_owner(Check *branch,
+                                            .returned = branch->returned});
+ }
+ 
++/* Research trace only. Inspect what the callee can prove at each normal
++ * exit, then discard the snapshots. This is not a published result seal. */
++static void observe_custody_call_exits(Check *check, const NLSyntaxView *syntax,
++                                       NLCheckedFragment *const arms[2],
++                                       const NLCheckedResult results[2])
++{
++    const NLSemanticContext *entry = check->context;
++    const char *watch = getenv("NEWLANG_P2657_EXIT_OBSERVE");
++    if (!watch || !check->function_block || !check->body_function ||
++        strcmp(watch, entry->functions[check->body_function - 1].name) ||
++        syntax != nl_syntax_node_view(check->function_block->data.block.tail) ||
++        !nl_custody_sum_type(entry, check->function_result))
++        return;
++    NLSemanticContext *worlds[2] = {NULL, NULL};
++    CustodyExit returned[2] = {{0}};
++    bool closed[2] = {false, false}, original[2] = {false, false};
++    bool peers_closed = false, projected_same = false;
++    for (size_t i = 0; i < 2; ++i) {
++        if (results[i].type != check->function_result ||
++            nl_sem_clone(arms[i]->context, &worlds[i]) != NL_CHECK_OK)
++            goto done;
++        Check exit = *check;
++        exit.artifact = arms[i];
++        exit.context = worlds[i];
++        if (!end_bindings(&exit, check->function_binding_floor, syntax->span))
++            goto done;
++        closed[i] =
++            nl_sem_function_exit(exit.context, check->function_scope_floor,
++                                 check->function_place_floor) == NL_CHECK_OK;
++        if (!closed[i] ||
++            !custody_terminal_actual(&exit, results[i].type, results[i].value,
++                                     UINT64_MAX, syntax->span, &returned[i]))
++            goto done;
++        if (!returned[i].root) {
++            original[i] = true;
++        } else {
++            const NLValueId owner =
++                worlds[i]->values[results[i].value - 1].sum_payload;
++            original[i] = owner && custody_incoming_owner(
++                                       entry, worlds[i]->values[owner - 1].type,
++                                       returned[i]);
++        }
++    }
++    peers_closed =
++        (!returned[0].root ||
++         custody_resources_closed(worlds[1], returned[0])) &&
++        (!returned[1].root || custody_resources_closed(worlds[0], returned[1]));
++    if (!peers_closed)
++        goto done;
++    for (size_t i = 0; i < 2; ++i) {
++        if (returned[i].root) {
++            nl_raw_forget_root(worlds[i], returned[i].root);
++            worlds[i]->domains[returned[i].domain - 1].live = false;
++        }
++        nl_sem_end_value(worlds[i], results[i].value);
++        if (nl_raw_validate(worlds[i]) != NL_CHECK_OK)
++            goto done;
++    }
++    (void)nl_sem_same_continuation(entry, worlds[0], 0, worlds[1], 0,
++                                   &projected_same);
++done:
++    fprintf(stderr,
++            "P2657-exits fn=%s definition=%d span=%zu closed=%d,%d "
++            "original=%d,%d actual=%zu,%zu peers=%d frames=%d\n",
++            watch, check->definition, syntax->span.start_byte, closed[0],
++            closed[1], original[0], original[1], returned[0].root,
++            returned[1].root, peers_closed, projected_same);
++    nl_semantic_destroy(worlds[0]);
++    nl_semantic_destroy(worlds[1]);
++}
++
+ static NLCheckedNodeId source_if_with_consumer(Check *check,
+                                                const NLSyntaxView *syntax,
+                                                const TerminalConsumer *terminal)
+@@ -14745,6 +14816,8 @@ static NLCheckedNodeId source_if_with_consumer(Check *check,
+     }
+     if (!same_outer_availability(check, post, 2, syntax->span))
+         return 0;
++    if (!returning && counts[0] == 1)
++        observe_custody_call_exits(check, syntax, evidence, results);
+     if (!returning && !check->loop && !check->iterating && counts[0] == 1 &&
+         nl_custody_sum_type(c, types[0])) {
+         NLSemanticValueView condition_value;
+-- 
+2.56.1
+
