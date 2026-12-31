@@ -1,5 +1,11 @@
 # Track P メモ
 
+## 第32回の状態（#2657部分候補）
+
+- 基線は `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。所有引数を終了して別の実producerを返すe7を、関数正常出口で受理する部分候補 `7ef06944891ae0a125a6722e647585b17fc42e1f` / tree `fbef9472ef1ea40f08cec9ac9b17d141b2670e36` をDraftに公開。通常列にある実callの結果、現root・世代・AllocationとDomain、既存責務の終了を照合する。 [Draft #2659](https://github.com/wakairo/NewLang_Compiler/pull/2659) · [本線 #2657](https://github.com/wakairo/NewLang_Compiler/issues/2657)
+- 固定114本でe1/e2/e5/e7/e8の5本が通常CHECKと厳格C17の両方で受理、他の109本は基線一致。Deferred e3は拒否を維持。5本で通常と各確保失敗4箇所を厳格GCC C17とUBSanで計50回通した。既存holdingと追加の正負はGCC通常・UBSan成功。 [再現証拠](https://github.com/wakairo/NewLang_Evidence/tree/355cca86e440122aa4dea1f3047a45cd7b66b2c9/cycle32/p/producer-exit)
+- 実行時の別元合流、短絡の位置、ループからの呼出しは未達。canonicalなIF両腕とforwardするC17は既存の仕組みを使える。通常検査で同じ共通frameをもつ別ownerを結果位置の条件付き証拠に入れ、後続の消費まで実元と終了を保持する必要がある。独立R原本は別環境。採用判定と独立F/Rの固定候補はCが扱う。
+
 ## 第31回の実装と #2653 の追跡（2026-12-31 JST）
 
 Compiler実main `677dd17f97d34cbd6e2dc51e4d7571594906e103` を基点に、通常CHECKとC17の判定をそろえ、各辺の実元に照らして所有者合流と残責務を照合した。Pの固定候補は `b04f0b5aa622fcfc25c392cccef7d38630874eef`、tree `e9ba6a9d8d07302d93d98f8ad13e4c8c490cd51b`。所有者を作るループでは、成功時にその回の実元をReturnし、確保失敗Continueと通常Breakには持ち出す所有者がないことを別の退出ごとに確認した。公開104入力は通常CHECKとC17で79受理・25拒否が一致し、受理79件はstrict C17/native成功。 [第31回の指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) [統合PR #2652](https://github.com/wakairo/NewLang_Compiler/pull/2652)
