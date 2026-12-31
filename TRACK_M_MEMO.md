@@ -11,6 +11,8 @@
 - **通常要約への統合状況。** 固定 `677dd17f` の旧名／改名各2とrelayの通常CHECK/C17は全5本受理。要約監査の対象比較0/12回答、relations空、本文なし対照は両入口 `P3-UNKNOWN-CALLEE`。旧計装は識別子依存、現 `Relation` はowner世代・長さの条件付き対応を持たない。 [通常要約の固定観測](cycle31_m/baseline-audit/results.json) · [§28.8](https://github.com/wakairo/NewLang_Compiler/blob/677dd17f97d34cbd6e2dc51e4d7571594906e103/docs/reference/NewLang_v0_spec.md#L8401-L8403)
 - **旧7系統の追加裁定とA12の訂正。** #2652の隔離観測は6/7。残るHeapArrayはCopy選択と実fieldの現在lenの対応による系統。有限の既知callと適格な実fieldで同じ到達辺の対応を証明できる形は§34.8/E8の下限。原本の具体構造と未実行経路は未判定のまま。k01–03は旧E2の適合分母外、現§5.2/A12では受理が意図どおり。 [追加裁定](cycle31_m/VERDICT.md#第29回の隔離7系統の追記) · [訂正した公開裁定表](cycle31_m/PUBLIC.tsv)
 
+- **#2654の後続呼出し。** F公開例の修復後も、短絡で選んだ実packageを有限の直接callへ渡すP対照はCHECK 0・名前付きC17 4、既存出力保全。§7.4、§18.1e、§§26.1–3・26.12・26.24–26、§§34.2–3・34.8/E8の通常入口の下限に入る。各腕で直接終了する対照は通常と各確保失敗の四つをGCC strictで確認。 [追加裁定・固定対照](cycle31_m/continuation/README.md)
+
 ## 第30回の引き継ぎ
 
 実main e165edcdaee105632f821ff88d74baec78dddc5b、正本blob 272bd6917caa484ad6313731e410f0375fecb49f。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8218907326)
