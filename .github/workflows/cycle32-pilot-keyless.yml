@@ -1,0 +1,50 @@
+name: Cycle 32 pilot keyless reproduction
+on:
+  push:
+    branches: [validate/cycle32-pilot]
+permissions:
+  contents: read
+jobs:
+  prepare-and-replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Fetch fixed inputs
+        run: |
+          set -euo pipefail
+          git init "$RUNNER_TEMP/compiler"
+          git -C "$RUNNER_TEMP/compiler" fetch --depth=1 https://github.com/wakairo/NewLang_Compiler.git tag compiler-minus-0.7
+          git init "$RUNNER_TEMP/formal"
+          git -C "$RUNNER_TEMP/formal" fetch --depth=1 https://github.com/wakairo/NewLang_FormalProof.git 4a293a94e3d2028b92902f87e0d197b66467ac23
+      - name: Build and check the offline environment
+        working-directory: cycle32/v/pilot
+        run: |
+          set -euo pipefail
+          python3 -m unittest -v test_pilot.py
+          python3 prepare.py --compiler "$RUNNER_TEMP/compiler" --formal "$RUNNER_TEMP/formal" \
+            --cache "$RUNNER_TEMP/tools" --out "$RUNNER_TEMP/preparation"
+          cat "$RUNNER_TEMP"/preparation/logs/*.status.json
+          python3 -c 'import json,sys; record=json.load(open(sys.argv[1])); print(record["checks"]); assert record["paid_readiness"]' "$RUNNER_TEMP/preparation/manifest.json"
+      - name: Replay two languages, two phases, and the same command after completion
+        working-directory: cycle32/v/pilot
+        run: |
+          set -euo pipefail
+          printf '%s\n' '{"seed":43,"change":"Synthetic change for keyless reproduction only."}' > "$RUNNER_TEMP/mock-seal.json"
+          for run in 1 2; do
+            python3 pilot.py mock --image pank-cycle32-pilot:prepared --preparation "$RUNNER_TEMP/preparation" \
+              --seal "$RUNNER_TEMP/mock-seal.json" --state "$RUNNER_TEMP/mock"
+          done
+          python3 replay.py "$RUNNER_TEMP/mock/pilot-result.tar.gz" --image pank-cycle32-pilot:prepared
+      - name: Archive preparation and mock evidence
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: cycle32-pilot-keyless-evidence
+          path: |
+            ${{ runner.temp }}/preparation
+            ${{ runner.temp }}/mock/pilot-result.tar.gz
+            ${{ runner.temp }}/mock/complete.json
+          if-no-files-found: warn
