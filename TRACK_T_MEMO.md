@@ -524,3 +524,7 @@
 固定HEAD `70a2ebe68041662039d129723578845e6eb7a626`、実main `9f28497f0b37a52d7af1ddf74085bb57521ac3e1`。 tree `1eddf197ccd5606e2e5b7d301abcba629b2b5a85`。`ci-full` 付与後の自然 `pull_request/synchronize`、Compiler validation `52896693289` と Production `52896693218` の最新attemptが必須8/8・実16/16で成功した。実checkoutは `218b06da80230b9f51f5f8fd534b83c480508e6c` × 11、原ログ上の11枠はFull・prefix `[]`。GitHubの対象commit `218b06da80230b9f51f5f8fd534b83c480508e6c` と実checkoutの親順とtreeを照合し、5集約で配下の成功と分割計画の一致を確認した。先行 52893612301 / 52893612297 / 52893847539 / 52893847572 / 52896203809 / 52896203788 は別記録。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/1c2de32d6a08d319eb64c6fd89770d8477dd49d4/archive/cycle31-t/pr-2656-70a2ebe6)
 
 `p2557_holding.integration` は ASan a3, Clang, GCC, GCC Release, Production f1, UBSan u1 で成功。`p2557_after_calls.integration` はASan a2、Clang、GCC、GCC Release、Production f2、UBSan u2で成功。GCCとASan a1は各3,055件の追跡 `.nl` を照合した。2026-12-31 04:27:12 UTC 完了、経過2,241秒、15,527 runner秒。新規HTTPS cloneで6点135,074 bytesを復元し、全ハッシュ、checkout、必須確認、集約を再照合した。 [復元記録](archive/cycle31-t/pr-2656-70a2ebe6-restore.json)
+
+## 第31回 #2656 採用前の任意Trial ASan
+
+採用前の固定HEAD `70a2ebe6`、実checkout `218b06da`。任意workflow `52896693227` attempt 1 の Trial ASan `163761458495` はFull、prefix `[]`。原ログ上の選択CTestは04:11:49 UTCに750/750成功。その後04:12:25 UTCに取消行があり、選択stepとjobの公式結論は `cancelled`、jobの終了は04:12:29 UTC。必須ASan4枠はいずれも `52896693289` で成功している。 [任意Trial ASanの元ジョブ](https://github.com/wakairo/NewLang_Compiler/actions/runs/52896693227/job/163761458495)
