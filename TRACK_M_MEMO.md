@@ -11,6 +11,8 @@
 
 - **#2657の合流設計レビュー。** 二つの正常腕と各実resultを保持し、透明な移転後の直接端末を実元ごとに照合。両腕の消費後のフレームが同じ時に閉じて、次の独立選択の直積を避ける。書込み・貸出し・条件版変更や依存する複数の未消費値に旧worldを再利用しない。 [実装境界](https://github.com/wakairo/NewLang_Evidence/blob/2ffb4a111fe0500118b966a83b485b4d252d1f5a/cycle32_m/SUMMARY.md#2657の実装レビュー二つの正常腕が別の既存ownerを返すif)
 
+- **#2660の呼出し境界。** d4/s5ではCHECKでchooserの二つの正常出口を別々に確認し、各貸出終了と実元の移転を親callへ伝える。C17の実行は `ch` 一回、返した同じ実値を `close_letter` へ一回。単一worldのsealでは二つの実元を発行できない。 [追加レビュー](https://github.com/wakairo/NewLang_Evidence/blob/26329a7cf798796f1bde2c7a79e1932edfc4860a/cycle32_m/SUMMARY.md#2660の実装レビュー選択するヘルパーと端末を別の関数で呼ぶ場合)
+
 ## 第31回の引き継ぎ
 
 実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、正本blob `272bd6917caa484ad6313731e410f0375fecb49f`。公開の所有者対照80本文と長さ24本文の全行を裁定。版内の対応28組でptr16/28、HeapArray28/28（固定助言の両入口観測）。n1/n2/v9の入口差、e01の成功即Return、e03のptrの同じ元のwhole carryは下限内。異なるlive元の競合を明示Return/MATCHで選ぶptr形、非Copy所有者積のfield内包、HeapArray owner直和のloop parameterは各条文で範囲外。 [オーナー指示](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8241379955) · [規範裁定](cycle31_m/VERDICT.md) · [全104行](cycle31_m/PUBLIC.tsv)
