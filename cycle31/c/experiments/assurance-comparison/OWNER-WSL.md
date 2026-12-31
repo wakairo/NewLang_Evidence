@@ -31,3 +31,13 @@ python3 "$PANK_FIXTURE/broker.py" --mock --fixture "$PANK_FIXTURE" --image "$PAN
 ```
 
 12段階の確認、最後の封印採点、梱包が一度で進む。中断後は同じコマンドで再開できる。 `report.json` の4公開ゲートと封印結果を確認する。採点イメージを再構築してIDが変わった場合は、そのイメージを使った新しい予行の記録を残す。承認済みの有償実行では、確認済みのローカルイメージID、費用・期限と各固定ハッシュを承認書に紐付ける。
+
+## 採点環境で中断したとき
+
+`Grader infrastructure failed` と出たときは、試験の状態ディレクトリにある `worker.log` を確認する。有償実行時の例は以下。
+
+```bash
+find "$HOME/pank-cycle31/paid-state" -type f -name worker.log -print -exec tail -n 15 {} \;
+```
+
+Dockerのエラーを解消したら、同じ状態ディレクトリ、台帳、画像IDを指定して同じコマンドを再実行する。保存済み応答の要求ID・ハッシュと台帳を照合し、失敗した候補の採点から再開する。既に保存した応答をAPIへ再要求しない。最後の採点と集計が終わると結果アーカイブが生成される。
