@@ -4,6 +4,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第31回 #2656 最終HEADの独立F審査
+
+**指定F範囲で採用可。** `70a2ebe68041662039d129723578845e6eb7a626`／tree `1eddf197ccd5606e2e5b7d301abcba629b2b5a85`、自然仮合成 `218b06da80230b9f51f5f8fd534b83c480508e6c` と同tree。直親 `5526400711aba422fbb3b2fbe3ca6f7d421cc391` との差分は `tests/p2557/after_calls.py` のみ。既知falseを入れるswapは両入口0／`UNENTERED-ARM` で実呼出しも結果0、未知Boolは両入口 `SPAN-ELEMENT-BOUNDS` と既存・未作成出力の保全。従来の独立F CloudのGCC Release／Clang ASanで `after_calls` 各79/79。自然Production f2も740/740。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8243809599) · [自然Production f2](https://github.com/wakairo/NewLang_Compiler/actions/runs/52896693218/job/163761458520)
+
+**#2655の公開M・P原本は旧C17拒否から両入口0・厳格実行各8/8へ。** Vacant・Denied・Sealedを分け、3確保の全成否で値0/1/5/6と解放順が一致。右項到達時の一時確保は1回。選択前後のpayload、root、incarnation、Allocation region、Domainは各腕で一致。旧2原本と有限タグ2本の2案は公開Cとバイト一致。計装専用の同タグ別処理でC17 4と出力保全を確認。#2653・#2654、Cライブラリ・実験u8の判定を維持し、34対照の実行はGCC/Clang/ASan＋UBSan各99/99。前回公開104本と通常CLI下限3055本に差なし。別取得の証跡から再現した。 [原ログ・復元手順](https://github.com/wakairo/NewLang_Evidence/tree/c3e1413d852f7269b3cb1c28c7b7fc55aca5777a)
+
 ## 第31回 #2656 固定HEADの独立F審査
 
 **#2653・#2654は指定範囲で採用可。#2655は版内C17未達を維持。** HEAD `4375d52ab04bcd88f852394fa8805aa05f64c6b1`／tree `4714ca3b5564bbac2d34ec1eaa50e566d021f841`、実base `9f28497f0b37a52d7af1ddf74085bb57521ac3e1`。指定仮合成 `b9028c7f5df96c13418441f3426b62c6907328f9` とPR表示の `43207cb097b6566903beed1ce83a61e562c04bd3` も同tree。既知Copy条件で選んだ長さ13/4の直接フィールドを両入口で確認し、未知Bool派生は基線でも6経路通過。短絡右項が必要な場合だけ一時領域を確保・終了し、両実ownerを一回ずつ終了。相手の終了漏れ、別条件・境界の誤り、未到達のbool添字を拒否し、出力を保全した。 [#2557のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8243238023)
