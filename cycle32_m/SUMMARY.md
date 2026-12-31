@@ -54,3 +54,22 @@ GCC 14 Release frontend。公開ソースと固定版同梱のp2596回帰を使�
 今回のデータからは、rawの条件付き取得・終了を要約だけで判定する本番経路を採用できる段階に達していない。実装の最小境界は、現在通常CHECKで成立済みの、非循環の具体的なchooser。実引数は適格な既存owner2つとCopy条件、作用は一つの選択と別元終了だけに限定する。各辺のpost-stateを通常判定と同じデータにする。body-onlyとsummary-onlyで同じ試料に対するaccept/refuse/unknownを固定し、特にbody拒否・summary受理0を確認する。次いで、producerのfresh origin、失敗側の実タグ、loop局所終了、実効果の分かる外部境界を一つずつ切り分ける。 [§28.8](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/docs/reference/NewLang_v0_spec.md#L8375-L8406)
 
 本体を渡さない通常入力の好例・悪例を比較する入口と、bodyのない型・証拠の取込みは今回の固定版にない。所要時間の低下や、本文を切り離した新規受理は本番の結果として報告しない。
+
+## #2657の実装レビュー：二つの正常腕が別の既存ownerを返すIF
+
+固定版の実装を読み、通常CHECKと生成Cの接点を次のように切り分けた。以下は実装案であり、コンパイラ変更を含まない。
+
+| 既存処理 | 再利用できる境界 |
+| --- | --- |
+| `owner_choice_frame` | entryの複製上で選んだraw grantを移し、相手の `OneBacking` を前スロットで閉じた状態を比較する。live rootの `ptr`・Domainの端末操作には使えない。各腕で `custody_terminal_actual`、 `custody_incoming_owner` と非選択側の `custody_sum_ended/custody_resources_closed` を個別に確認する。 |
+| `nl_sem_same_continuation` | entryにあるplace・Domain・BackingRegionを同一のIDとして比較する。まだ別のownerを持つ二つのworldは一致しない。比較専用cloneから、その腕の実結果が運ぶroot・Allocation・Domain・occurrenceの組だけを射影除去し、 `nl_raw_validate` と共通フレームの比較に使う。射影は実際のcleanupを意味しない。 |
+| `nl_h_custody_normal_if_edge` | 公開済みHで、IFノード・腕の番号・元post-world・結果を正本と照合する。CHECK構築中に必要な意味上の証明は、公開前の別手順で記録する。 |
+| `copy_call_selection` と `copy_call_emit_selection` | 計画側の既存パスは選んだ腕の `variant` とreplayを照合している。二枝の証拠を照合する分岐はここに置ける。生成側は既に条件を一度評価し、両正常腕の実値を同じ型付き `nl_if_value` に代入する。別のタグや合成アドレスの生成は要らない。 |
+
+[端末の照合](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/src/semantic_check.c#L1724-L1833) · [前スロットのフレーム](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/src/semantic_check.c#L13761-L13803) · [同じ継続の比較](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/src/same_continuation.c#L391-L482) · [Hの正常辺の照合](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/src/h_origin_internal.c#L880-L905) · [C17の合流](https://github.com/wakairo/NewLang_Compiler/blob/e32956140c001e4dcfa0234479d8ddaab4a70ba9/src/c17_copy_call_internal.h#L5286-L5322)
+
+最小形では、合流の結果を、同じ型の一つの不透明なnon-Copy値として発行する。保持するのは正本の選択位置と二つの `(腕、post-world、実結果)`。 `let` や全体移転でこの証拠を一度だけ渡す。共通フレームに偽のrootやAllocationを置かず、片腕の権限を他の腕に流用しない。既存の `payload_bounds` は同じ所有variantに二つの生きた元を持てない。古いポインタへの権限や、異なる腕から選んだptrとDomainの組も発行しない。
+
+最初の消費者は `let k = if …; close(k)` のような正規の直接呼出しに絞る。両枝で正本のpost-worldと実結果を用い、同じcalleeの通常検査を走らせ、選択された元の端末をそれぞれ照合する。消費後もlive loan・arm固有の値や元が外へ残らず、周辺フレームが `nl_sem_same_continuation` で一致する時に限り二枝を閉じる。異なるCopy戻り値は既存の型・範囲の合流を適用する。C17が呼び出す実体は、両方の証拠に適合する一つの通常calleeであることを照合する。独立した次の選択は閉じた共通フレームから始まり、先に閉じた選択との直積が不要になる。ループでも同じ証拠は各周内に閉じ、後退辺へ運ぶのは合流済みフレームと適格なCopy値に限る。
+
+この境界の判定に、IFと消費者の間で行われた任意の変更の証明はない。二つの旧post-worldを無条件に復元すると、書込み、借用、確保・他所有者の終端、条件に使ったplaceの版が失われる。透明な移転を越えて使うには、その変更を両枝へ対応づけ、別名、場所、値の版、効果の完全性を確認する。二つの未消費の選択が同時にliveで、その対応が互いに依存する場合もこの縮約は使えない。まず両腕で同じ助言回帰の実値・確保成否・終了順、次に連続して閉じる独立した複数選択を確かめる。異なる元を合流させる関数の本体なし要約や認めていない資源操作は、この限定案の採用範囲に含めない。
