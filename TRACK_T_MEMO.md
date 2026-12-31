@@ -498,3 +498,9 @@
 ## 第30回 #2651 3d4d65f5 固定候補の自然Full
 
 固定HEAD `3d4d65f584ccf6b8ac544f544421ad39faf4fd3b`、実main `e165edcdaee105632f821ff88d74baec78dddc5b`、tree `0f08e1c4a8bc2ce56892aa6b72dbb6820a3b33f2`。自然pull_request初回 `52742892766` / `52742892863` は最新必須8/8と実16/16が成功。実checkoutは `1926b15c68530afe8ccb77da2563173af6a28889` × 11、全11枠がFull、prefix `[]`。保持テストは6構成、GCCとASan a1のCLI台帳は各3,054件が一致。2026-12-30 12:25:09 UTC完了、経過2,494秒、16,155 runner秒。別のHTTPS cloneで5点124,381 bytesの全照合を完了した。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/313f5ec4968e298c1341c744a387e1577990b047/archive/cycle30-t/pr-2651-3d4d65f5) · [復元記録](archive/cycle30-t/pr-2651-3d4d65f5-restore.json)
+
+## 第31回 #2652 固定候補の自然Full
+
+固定HEAD `79541b5cbd96fc00486ea168d9438142c9bd06c9`、実main `677dd17f97d34cbd6e2dc51e4d7571594906e103`、tree `f2c2673a3668f1a3439213428634b4323179c8fb`。`ci-full` 付与後の自然 `pull_request/reopened`、Compiler validation `52889315092` と Production `52889314964` の最新attemptが必須8/8・実16/16で成功した。実checkoutは `5423ab0e51cc399dcfa726f8e82c604b9d3fcf37` × 11、原ログ上の11枠はFull・prefix `[]`。GitHubのPR仮合成 `82fd54b2faae4c2cffebad8fdecbcad88e8609a7` と実checkoutの親順とtreeを照合し、5集約で配下の成功と分割計画の一致を確認した。先行 `52888869683` / `52888869621` は標準PR範囲。 [固定証拠](https://github.com/wakairo/NewLang_Evidence/tree/e38558af03c813a0813140153e3de0f05dd8f305/archive/cycle31-t/pr-2652-79541b5c)
+
+`p2557_holding.integration` は ASan a3, Clang, GCC, GCC Release, Production f1, UBSan u1 で成功。GCCとASan a1は各3,054件の追跡 `.nl` を照合した。2026-12-31 03:22:28 UTC 完了、経過1,913秒、15,038 runner秒。新規HTTPS cloneで5点125,634 bytesを復元し、全ハッシュ、checkout、必須確認、集約を再照合した。 [復元記録](archive/cycle31-t/pr-2652-79541b5c-restore.json)
