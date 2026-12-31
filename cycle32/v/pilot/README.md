@@ -9,8 +9,8 @@ C・Pankとも1組、計4段階。機能採点は初版85点、変更後100点�
 - [出題仕様](TASK.md) はF1〜F4の著者向け正本。F5はオーナーに別途渡す封印ファイルの本文。
 - [採点器](grade.py) と [オラクル](oracle.py) は、機能点、依存欠落、直接不一致、ビルドでの観測不能を記録。
   安全性拒否が正当だったかは [独立採点](AUDIT.md) で診断と根拠を照合する。
-- [Dockerfile](Dockerfile) はUbuntuの固定スナップショット、GCC 14、固定Pank、CBMC、Frama-C WP/Eva、
-  Why3/Z3、Lean 4を記録。Frama-CのWPとEvaは、Ubuntu配布版のWPが欠けていたため固定OCIの公式33.0で確認する。
+- [Dockerfile](Dockerfile) はUbuntuの固定スナップショット、GCC 14、固定Pank、CBMC、Why3/Z3、Lean 4を記録。
+  [準備プログラム](prepare.py) は別のFrama-Cイメージも固定する。Frama-CのWPとEvaは、Ubuntu配布版のWPが欠けていたため固定OCIの公式33.0で確認する。
   C・Pankには同じ二つの固定環境を提供する。Alt-Ergoは選定したUbuntu 24.04のアーカイブにamd64パッケージがなく、
   今回はWhy3のソルバーをZ3に固定する。VeriFastは今回の固定イメージの対象外。
   NewLang_FormalProofは固定ソースを参照用に同梱する。全MathlibビルドやHeapArrayの完全モデルを前提にしない。

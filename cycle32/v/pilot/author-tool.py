@@ -28,8 +28,16 @@ def main():
     start = time.monotonic()
     with tempfile.TemporaryFile() as out, tempfile.TemporaryFile() as err:
         try:
-            status = subprocess.run(command, cwd="/tmp/author", stdout=out, stderr=err,
-                                    timeout=duration, check=False).returncode
+            status = 0
+            if command[0] == "why3" and command[1:2] != ["config"]:
+                status = subprocess.run(["why3", "config", "detect"], cwd="/tmp/author",
+                                        stdout=out, stderr=err, timeout=duration,
+                                        check=False).returncode
+            remaining = duration - (time.monotonic() - start)
+            if status == 0:
+                status = (subprocess.run(command, cwd="/tmp/author", stdout=out, stderr=err,
+                                         timeout=remaining, check=False).returncode
+                          if remaining > 0 else 124)
         except subprocess.TimeoutExpired:
             status = 124
         except FileNotFoundError:
