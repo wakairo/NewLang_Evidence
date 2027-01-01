@@ -23,6 +23,17 @@
 - 残りは [締めの数](https://github.com/wakairo/NewLang_Compiler/issues/2662#issuecomment-8274133595) 。本線の PR 2669 を合わせると、 `if` で選ぶ138組のうち125組が通る。残る13組は、本線の規則が `LifetimeDomain` だけ、 `Storage` だけの持ち主を受けないのが主な原因。
 - 道具は branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle33-types/` と `cycle33-kept/` 。
 
+## 第33回の要約 #2596、#2670の1（2027-01-01 JST）
+
+- **本体を開いた理由**を `--audit-summaries` が定義ごとに出す（[PR 2668](https://github.com/wakairo/NewLang_Compiler/pull/2668) 、 `decided` / `opened` / `asked` ）。本体を開く定義の66%は、情報の不足でなく、古い専用の読み方が原因。[理由の一覧](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8270581650) 。**第34回の先頭で丸ごと外す**（Cの裁定）。試しの差分は下の道具の `ordinary-only.patch` 。
+- **#2670 の1**（配列の長さが、合流とくり返しの後に古いまま残る誤受理）は [PR 2672](https://github.com/wakairo/NewLang_Compiler/pull/2672) でmainに入った。原因は、変わった場所の一覧と、くり返しを閉じる判定（ `package_includes` ）から長さが漏れていたこと。
+- **`choose` の要約**（引数のどれかを返す関数）は [PR 2674](https://github.com/wakairo/NewLang_Compiler/pull/2674) でmainに入った（ `a1e8538c` ）。 `struct` と、 `HeapArray` を持つ `sum` は本体なしで決まる。 `ptr` は今も本体を開く。
+  - しくみ：値に「どの引数の整数か長さの写しか」の印を付ける（ `NLScalarBounds.from` ）。合流は両方に有る時だけ残し、くり返しの先頭と答えの使い回しでは消す。閉じる判定でも比べる。変種そのものは要約から使わない。
+  - 試験で気付けない守りが2つある（ `relation_meet` の `from` 、 `symbolic_part` の来ない変種）。外さない。
+- **残り**：(1) `ptr` の形。本線 #2657 が入った後。(2) 「0か、引数の数か」を返す関数（ `close_letter` ）。写しではない道が混ざると、印が消える。(3) 「配列の長さと番号」の組。どの引数の物かは言えるが、同じ引数の組だとは言えないので、 `k < 長さ` が要る所で本体を開く。
+- **落とし穴**：1本ずつ起動する試験は、ASanで約5倍遅い。新しい試験は手元でASanの版でも測る（30秒以内が目安）。 `ci-full` は、札を付けた後のpushだけに効くので、1つ目のcommitでPRを作り、札を付けてから残りをpushする。
+- 道具： [`cycle33_summary/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle33_summary)
+
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - #2660の直後の端末消費と#2659の通常producerは実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` に限定採用済み。以前の固定候補と公開114件中32改善・82一致、756実行の証拠は下の実装履歴からたどれる。 [限定採用](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069)
