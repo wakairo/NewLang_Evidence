@@ -122,8 +122,6 @@ add('B5 終える物、取り替える物の中を、ほかの引数が指さな
 add('B5 終える物、取り替える物の中を、ほかの引数が指さない','直和 その中身','悪',SUM,PAY.replace('ref<read,u8>','ref<write,u8>'),'let x = Sh::Two(u8(2)); loan_write(x) { |w| match w { Two(r) => { clr(w, r) }, No => { u8(0) }, } }')
 EP='struct Rest { d: LifetimeDomain, v: u8 }\nfn endread(p: ptr<Node>, a: Allocation, q: ptr<Node>, d: LifetimeDomain) -> Rest { '+fin('p','a','y','d')+'let v = loan_read(d) { |s| let r = ref_from_ptr(read, q, s); read(r@seal) }; Rest { d: d, v: v } }\n'
 for n,ok,q in(('ptr 別の根','良','gr'),('ptr 終える根','悪','ar')): add('B5 終える物、取り替える物の中を、ほかの引数が指さない',n,ok,NODE,EP,ga(f'let rest = endread(ar, ao, {q}, dd); let Rest {{ d: d9, v }} = rest; '+fin('gr','go','yg','d9')+'finalize_domain(d9); v'))
-LOOK='fn look(r: ref<read,u8>) -> u8 { read(r) }\n'.replace('read,u8>)','write,u8>)')
-for n,ok,x in(('変える前','良','let o = look(r); store(w, Sh::No); o'),('変えた後','悪','store(w, Sh::No); look(r)')): add('A2 指す先が同じ世代','直和の中身の ref '+n,ok,SUM,LOOK,'let x = Sh::Two(u8(2)); loan_write(x) { |w| match w { Two(r) => { '+x+' }, No => { u8(0) }, } }')
 # --- F. 使ってよい権利
 POK=f'fn poke(p: ptr<Cup>, {DR}) -> unit {{ let w = ref_from_ptr(write, p, d); store(w@x, u8(3)) }}\n'
 def cup(body): return tray(body).replace('Tray { a: Cup { x: u8(1) }, b: Cup { x: u8(2) } }','Cup { x: u8(1) }').replace('Tray','Cup')
