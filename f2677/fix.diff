@@ -1,0 +1,50 @@
+--- a/assurance.py	2027-01-01 13:02:38.000000000 +0000
++++ b/assurance.py	2027-01-01 13:09:22.513154282 +0000
+@@ -14,6 +14,7 @@
+ HUMAN = ("external", "author", "unverified")
+ TRUSTED = ["the compiler, the C compiler, the C library and the machine are right",
+            "the stack and the time suffice; memory that is not there is told by None", "C calls through the generated header"]
++WORDS = set("read write bool isize uintptr ref span ptr Option None Some Array HeapArray HeapPrefix Allocation Storage LifetimeDomain DomainParam nonnull cstr unchecked extern export c struct sum".split())
+ def sha(x): return hashlib.sha256(x if isinstance(x, bytes) else json.dumps(x, sort_keys=True).encode()).hexdigest()
+ def fail(text): sys.exit("assurance: " + text)
+ 
+@@ -68,6 +69,7 @@
+         """The tokens of n. A local is its number in the order in which the locals appear, unless the word can mean more."""
+         d = s.f[n]; w = d["words"]; after = d["open"]
+         more = s.fixed | {x for i, x in enumerate(w) if i + 1 < len(w) and (w[i + 1] in ("(", "<", "{", "::") or w[i + 1] == ":" and i > after) or i and w[i - 1] in ("::", "@")}
++        more |= WORDS | set(w[:w.index("fn")])                      # a word of the language, or the name that C knows
+         local = (set(d["parameters"]) | set(d["locals"])) - more; number, out = {}, []
+         for i, x in enumerate(w[:end]):
+             if x in local: out.append(["local", number.setdefault(x, len(number))])
+@@ -107,9 +109,13 @@
+             if how[c] == "body": how.update({x: "body" if not s.f[x]["foreign"] else "declaration" for x in s.down[c] if x not in how or how[x] == "summary"})
+         own = s.canon(n, name=lambda c: ["calls", seen[c]] if c in seen else c)
+         return sha([own, s.type_text(s.f[n]["words"]), sorted((c, seen[c]) for c in seen if c in s.down[n] and n in s.down[c])]), how
++    def before(s, n):
++        """All that can run in the same run as n."""
++        return s.f if any(d["exported"] for d in s.f.values()) else {x for g in [n, *s.up[n]] for x in (g, *s.down[g])}
+     def around(s, n):
+         """The text of all that can run before or under n."""
+-        return sha(sorted({s.deep(g) for g in [n, *s.up[n]]}))
++        out = any(d["exported"] for d in s.f.values())              # C may call the entries in any order, and keeps what they wrote
++        return sha(sorted({s.deep(g) for g in (s.f if out else [n, *s.up[n]])}))
+ 
+ def record(cc, path, contracts, files):
+     u = Unit(cc, path, contracts); compiler = sha(open(cc, "rb").read())
+@@ -134,7 +140,7 @@
+     for n, d in u.f.items():
+         if d["foreign"]: continue
+         rests, how = u.static(n); below = {n, *how, *u.down[n]}
+-        needs = sorted(everywhere + [a for c in below for a in asserts[c]]); domain = dict(signature=" ".join(d["words"][:d["open"]]), premises=u.told(n)["premises"] if u.told(n) else "unknown", holds=u.told(n)["holds"] if u.told(n) else "unknown")   # what the audit tells of a function that no call can go by is not used
++        needs = sorted(everywhere + [a for c in (u.before(n) if contracts == "assume" else below) for a in asserts[c]]); domain = dict(signature=" ".join(d["words"][:d["open"]]), premises=u.told(n)["premises"] if u.told(n) else "unknown", holds=u.told(n)["holds"] if u.told(n) else "unknown")   # what the audit tells of a function that no call can go by is not used
+         types = [t for t, _ in u.type_text(d["words"])]; depends = dict(functions=how, types=types, outside=bool(outside))
+         given = dict(premises=needs, depends=depends)
+         for o in d["rows"]:
+@@ -180,6 +186,7 @@
+     for r in order:
+         o = old.get((was.get(r["function"]), r["index"], r["guarantee"], r["ground"])); same = o is not None and o["rests_on"] == r["rests_on"]; human = r["ground"] in HUMAN or r["ground"] == "runtime"
+         if r.get("outside") and not (O["outside"] and N["outside"]): r["after"], r["because"] = "unknown", ["what C promises is not given for both versions"]
++        elif (r["operation"] == "assert" or r["operation"].startswith("unchecked ")) and any(f["foreign"] or f["exported"] for f in fn.values()) and not (O["outside"] and N["outside"]): r["after"], r["because"] = "unknown", ["what C promises is not given for both versions"]
+         elif same: r["after"], r["because"] = "continues", []
+         elif not human: r["after"], r["because"] = "reestablished", why(r)
+         else: r["after"], r["because"] = ("expired" if r["function"] in was else "unknown"), why(r) or ["it was not there, or nobody has looked at it"]
