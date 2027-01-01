@@ -1,0 +1,46 @@
+#!/usr/bin/python3 -I
+"""The Pank specification, by section or by words.
+  spec                 the list of sections
+  spec 18.1            one section
+  spec -s WORDS        every section that has all the words, with the lines"""
+import re, sys
+
+lines = open("/ref/SPEC.md", encoding="utf-8").read().splitlines()
+heads, fence = [], False
+for n, l in enumerate(lines):
+    fence ^= l.startswith("```")
+    m = re.match(r"(#+)\s+(.*)", l)
+    if m and not fence:
+        heads.append((n, len(m[1]), m[2]))
+
+
+def end(i):
+    return next((n for n, d, _ in heads[i + 1:] if d <= heads[i][1]), len(lines))
+
+
+def show(text):
+    print(text if len(text) < 24000 else text[:24000] + "\n[cut: ask for a smaller section, or read /ref/SPEC.md with sed]")
+
+
+a = sys.argv[1:]
+if not a:
+    show("\n".join("  " * (d - 1) + t for _, d, t in heads if d <= 2))
+elif a[0] == "-s":
+    words = [w.lower() for w in a[1:]]
+    out = []
+    for i, (n, _, t) in enumerate(heads):
+        body = range(n, heads[i + 1][0] if i + 1 < len(heads) else len(lines))
+        low = "\n".join(lines[k] for k in body).lower()
+        if all(w in low for w in words):
+            out.append(f"== {t}")
+            out += [f"{k + 1}: {lines[k][:200]}" for k in body if any(w in lines[k].lower() for w in words)][:6]
+    show("\n".join(out) or "nothing found")
+else:
+    hit = [i for i, (_, _, t) in enumerate(heads) if re.match(rf"(?:§\s*)?{re.escape(a[0].lstrip('§'))}(?![\w.]*\w)", t)]
+    if not hit:
+        print("no such section. `spec` lists them")
+    for i in hit[:1]:
+        show("\n".join(lines[heads[i][0]:end(i)]))
+        deeper = [t for n, _, t in heads[i + 1:] if n < end(i)]
+        if deeper:
+            print("\n[parts: " + " | ".join(deeper)[:1500] + "]")
