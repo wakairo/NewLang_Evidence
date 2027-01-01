@@ -5,8 +5,8 @@
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - #2660の直後の端末消費と#2659の通常producerは実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` に限定採用済み。以前の固定候補と公開114件中32改善・82一致、756実行の証拠は下の実装履歴からたどれる。 [限定採用](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069)
-- #2661の最新候補はHEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055`、base `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff`、仮合成tree `1573e71bc32818179faaa1e5fb592e97a06e9938`。通常列末尾の直接Returnに限定。最新自然PRの2 runは16/16ジョブ成功で、Cが新HEADの独立Fを待っている。下にある `153e374e` は旧審査の固定値。 [最新Draft](https://github.com/wakairo/NewLang_Compiler/pull/2661) · [Cの再審査依頼](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249630089)
-- 実装の次の境界は #2657 のd4/s5。候補を上記実mainで再現し、呼出し時の順序付きformal束縛と、chooserの正常退出ごとの実元・現世代・他方の終端を保持し、caller側の端末を各辺で照合する。生成Cはchooserと端末を各1回。通常CHECK/C17、実行時両辺・確保失敗、負例と出力保全を固定する。#2662の完成型ptrを持つ直和は型受付の別件。 [公開観測](https://github.com/wakairo/NewLang_Evidence/tree/69bc67d342db893d76ea57fdd978eaf2a6c3a7ba/cycle32/p/paired-post-observation) · [型受付](https://github.com/wakairo/NewLang_Compiler/issues/2662)
+- #2661は通常列末尾の明示Returnを修復し、独立Fが固定HEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055` を採用可と判定した。採用後の実main `a674fc068420426734ee92a248e8a60274f27a66`、tree `1573e71bc32818179faaa1e5fb592e97a06e9938` が次の実装の基点。自然PRと実mainのFullはそれぞれ必須8/8・実16/16成功。 [採用PR](https://github.com/wakairo/NewLang_Compiler/pull/2661) · [独立F](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8268714024) · [実mainの照合](https://github.com/wakairo/NewLang_Evidence/blob/601c42ef95a8f70d0bcd99b0f99de01ad29b0d57/cycle32/c/ci/2661/main.json)
+- 実装の次の境界は #2657 のd4/s5。未達の公開対照を上記実mainで再現し、呼出し時の順序付きformal束縛と、chooserの正常退出ごとの実元・現世代・他方の終端を保持し、caller側の端末を各辺で照合する。生成Cはchooserと端末を各1回。通常CHECK/C17、実行時両辺・確保失敗、負例と出力保全を固定する。#2662の完成型ptrを持つ直和は型受付の別件。 [公開観測](https://github.com/wakairo/NewLang_Evidence/tree/69bc67d342db893d76ea57fdd978eaf2a6c3a7ba/cycle32/p/paired-post-observation) · [型受付](https://github.com/wakairo/NewLang_Compiler/issues/2662)
 
 ## 第32回の実装履歴（#2657部分候補）
 
