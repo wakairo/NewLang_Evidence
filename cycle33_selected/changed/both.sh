@@ -1,0 +1,1 @@
+for f in *.nl; do b=; for k in ${K:-main cand}; do case $f in *-lib.nl) o=--emit-c-library;; *) o=--emit-c17-to;; esac; build/$k/newlangc --check $f >/tmp/q 2>&1; a=$?; rm -f /tmp/o*; build/$k/newlangc $o /tmp/o $f >/tmp/q2 2>&1; b="$b $a$?$(grep -o '\[[A-Z0-9-]*\]' /tmp/q2|head -1)"; done; echo "$(basename $f .nl) $b"; done
