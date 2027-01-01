@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""A record of what holds in an accepted Pank program and on what grounds, and what a change does to it (#2677).
+
+usage: assurance.py record NEWLANGC SOURCE.nl [--contracts check|assume] [--contract FILE]... > RECORD.json
+       assurance.py diff OLD.json NEWLANGC NEW.nl [--contracts ...] [--contract FILE]... [--proofs PROOFS.json] [--json]
+       assurance.py pin RECORD.json FUNCTION GUARANTEE      the lines that a proof names, for PROOFS.json
+
+It reads the output of `newlangc --assurance`, and nothing else of the source. A diff makes the new record itself, so that no
+record of another source can stand for it. FILE says what C promises and wants; only its bytes are compared.
+
+Every row has `rests_on`, a digest of all that it depends on. It continues only if that digest is the same and everything that
+a person answers for in its premises continues as well. Places are for the reader and are never compared."""
+import argparse, hashlib, json, subprocess, sys
+HUMAN = ("external", "author", "unverified")
+TRUSTED = ["the compiler, the C compiler, the C library and the machine are right",
+           "the stack and the time suffice; memory that is not there is told by None", "C calls through the generated header"]
+def sha(x): return hashlib.sha256(x if isinstance(x, bytes) else json.dumps(x, sort_keys=True).encode()).hexdigest()
+def fail(text): sys.exit("assurance: " + text)
+
+class Unit:
+    """What the compiler told of one source, and the digests of its parts."""
+    def __init__(s, cc, path, contracts):
+        s.raw = open(path, "rb").read()
+        r = subprocess.run([cc, "--contracts=" + contracts, "--assurance", path], capture_output=True, text=True)
+        lines = [json.loads(l) for l in r.stdout.splitlines()]
+        s.accepted = r.returncode == 0 and bool(lines) and "assured" in lines[-1]
+        s.said = [l.replace(path + ":", "") for l in r.stderr.splitlines() if "error" in l]
+        if open(path, "rb").read() != s.raw: fail("the source changed while it was read")
+        if not s.accepted: return
+        if lines[-1]["contracts"] != contracts: fail("the compiler checked another setting")
+        s.version = lines[-1]["assured"]
+        tokens = next(l["tokens"] for l in lines if "tokens" in l); D = [l for l in lines if "declares" in l]
+        s.types = {d["name"]: d for d in D if d["declares"] == "type"}; s.f = {d["name"]: d for d in D if d["declares"] == "function"}
+        for d in D: d["tokens"] = [t for t in tokens if d["byte"] <= t[0] < d["end"]]; d["rows"] = []; d["words"] = [t[1] for t in d["tokens"]]
+        if sum(len(d["tokens"]) for d in D) != len(tokens): fail("a part of the source belongs to no declaration")
+        s.summary = {l["function"]: l for l in lines if "function" in l}; s.by = {l["definition"]: l for l in lines if "definition" in l}
+        s.whole = any("route of its own" in (l["opened"] or "") or "every body" in (l["opened"] or "") for l in s.by.values())
+        # A shape tells the type behind a type name, and the fields and variants are words that no local may hide.
+        s.fixed = set(s.types) | set(s.f) | {w for d in s.types.values() for w in d["words"]}
+        for o in (l for l in lines if "operation" in l):
+            d = next((d for d in s.f.values() if d["byte"] <= o["byte"] < d["end"]), None)
+            if d is None: fail("an operation belongs to no function")
+            o["index"] = next(i for i, t in enumerate(d["tokens"]) if t[0] >= o["byte"])
+            if not any(x["index"] == o["index"] and x["operation"] == o["operation"] for x in d["rows"]): d["rows"].append(o)
+        s.calls = {n: [] for n in s.f}
+        for n, d in s.f.items():
+            d["rows"].sort(key=lambda o: o["index"]); w = d["words"]; d["open"] = s.opening(d)
+            s.calls[n] = list(dict.fromkeys(x for x in w[d["open"]:] if x in s.f))
+        s.down = {n: s.reach(n, s.calls) for n in s.f}; up = {n: [c for c in s.f if n in s.calls[c]] for n in s.f}; s.up = {n: s.reach(n, up) for n in s.f}
+        s.memo = {}
+    def opening(s, d):
+        """Where the body begins: after the result type. A foreign function has none."""
+        return next((i for i, w in enumerate(d["words"]) if w == "{"), len(d["words"]))
+    def reach(s, n, edges):
+        out, todo = [], [n]
+        while todo:
+            for c in edges[todo.pop(0)]:
+                if c not in out: out.append(c); todo.append(c)
+        return out                                                  # it holds n itself only if n can reach itself
+    def type_text(s, words):
+        """The declarations of all types that the words name, and that those name."""
+        out, todo = {}, [w for w in words if w in s.types]
+        while todo:
+            t = todo.pop()
+            if t not in out: out[t] = s.types[t]["words"]; todo += [w for w in out[t] if w in s.types]
+        return sorted(out.items())
+    def canon(s, n, end=None, name=lambda f: f):
+        """The tokens of n. A local is its number in the order in which the locals appear, unless the word can mean more."""
+        d = s.f[n]; w = d["words"]; after = d["open"]
+        more = s.fixed | {x for i, x in enumerate(w) if i + 1 < len(w) and (w[i + 1] in ("(", "<", "{", "::") or w[i + 1] == ":" and i > after) or i and w[i - 1] in ("::", "@")}
+        local = (set(d["parameters"]) | set(d["locals"])) - more; number, out = {}, []
+        for i, x in enumerate(w[:end]):
+            if x in local: out.append(["local", number.setdefault(x, len(number))])
+            elif x == n and i < after: out.append(x if d["exported"] or d["foreign"] else ["this"])
+            else: out.append(name(x) if x in s.f else x)
+        return out
+    def deep(s, n):
+        """The text of n and of all that it can call, and the types of them."""
+        if ("deep", n) in s.memo: return s.memo["deep", n]
+        if n in s.down[n] or any(c in s.down[c] for c in s.down[n]):     # a cycle is taken as a whole, by name
+            out = [n, sorted((c, s.canon(c), s.type_text(s.f[c]["words"])) for c in {n, *s.down[n]})]
+        else: out = [s.canon(n, name=lambda c: ["calls", s.deep(c)]), s.type_text(s.f[n]["words"])]
+        s.memo["deep", n] = sha(out); return s.memo["deep", n]
+    def told(s, n):
+        """The summary of n without the names of its parameters, or None where no call can go by it."""
+        m = s.summary.get(n)
+        if not m or m["unused"] or not m["collected"] or not m["effects_known"]: return None
+        at = {p: i for i, p in enumerate(s.f[n]["parameters"])}
+        def place(x):
+            if isinstance(x, dict): return {k: place(v) for k, v in x.items()}
+            if isinstance(x, list): return [place(v) for v in x]
+            return ["parameter", at[x]] if isinstance(x, str) and x in at else x
+        return place({k: v for k, v in m.items() if k not in ("function", "definition", "at")})
+    def face(s, n):
+        """What a caller of n goes by, and whether that is its summary."""
+        t = s.told(n); w = s.f[n]["words"]
+        if s.f[n]["foreign"]: return sha(["C", s.canon(n), s.type_text(w)]), "declaration"
+        if t is None: return s.deep(n), "body"
+        end = s.f[n]["open"]; return sha([s.canon(n, end), s.type_text(w[:end]), t]), "summary"
+    def static(s, n):
+        """(digest of what the check of n goes by, {callee: how})"""
+        if s.whole: return sha(sorted(s.deep(c) for c in s.f)), {c: "body" for c in s.f if c != n}
+        open_ = s.by.get(n, {}).get("decided") not in ("summaries", "no calls"); how = {}; seen = {}
+        for c in s.calls[n]:
+            seen[c], how[c] = (s.deep(c), "body") if open_ and not s.f[c]["foreign"] else s.face(c)
+        for c in list(how):
+            if how[c] == "body": how.update({x: "body" if not s.f[x]["foreign"] else "declaration" for x in s.down[c] if x not in how or how[x] == "summary"})
+        own = s.canon(n, name=lambda c: ["calls", seen[c]] if c in seen else c)
+        return sha([own, s.type_text(s.f[n]["words"]), sorted((c, seen[c]) for c in seen if c in s.down[n] and n in s.down[c])]), how
+    def around(s, n):
+        """The text of all that can run before or under n."""
+        return sha(sorted({s.deep(g) for g in [n, *s.up[n]]}))
+
+def record(cc, path, contracts, files):
+    u = Unit(cc, path, contracts); compiler = sha(open(cc, "rb").read())
+    outside = [[f.rsplit("/", 1)[-1], sha(open(f, "rb").read())] for f in files]
+    R = dict(format=1, source=sha(u.raw), compiler=compiler, contracts=contracts, outside=outside, accepted=u.accepted, trusted=TRUSTED, functions={}, rows=[])
+    if not u.accepted: R["refused"] = u.said; R["record"] = sha(R); return R
+    R["version"] = u.version; world = [compiler, contracts]; rows = R["rows"]; promises = [h for _, h in outside]
+    def add(n, operation, guarantee, ground, rests, index, at, **more):
+        row = dict(id=f"{n}/{index}/{operation}", function=n, operation=operation, at=at, index=index, guarantee=guarantee, ground=ground, rests_on=sha([guarantee, operation if operation not in u.f else "call", index, ground, world, rests]), **more)
+        rows.append(row); return row["id"]
+    R["types"] = {t: sha(d["words"]) for t, d in u.types.items()}
+    weak = "runtime" if contracts == "check" else "author"; everywhere = []; asserts = {n: [] for n in u.f}
+    lent = lambda d: any(w in ("ref", "span", "Option") for w in d["words"][:d["open"]])
+    for n, d in u.f.items():
+        R["functions"][n] = dict(text=sha(u.canon(n, name=lambda c: c)), deep=u.deep(n), around=u.around(n), at=d["at"], calls=u.calls[n], called_by=[c for c in u.f if n in u.calls[c]], exported=d["exported"], foreign=d["foreign"])
+        human = [u.around(n), promises]
+        if d["foreign"]: everywhere.append(add(n, "extern", "boundary", "author", [u.canon(n), u.type_text(d["words"]), promises], 0, d["at"], claim="the function of C keeps its declaration, for every call that the declaration allows", outside=True))
+        if d["exported"] and lent(d): everywhere.append(add(n, "export", "boundary", "external", [u.canon(n, d["open"]), u.type_text(d["words"][:d["open"]]), promises], 0, d["at"], claim="C gives storage that is alive, initialized, long enough and not used by others during the call", outside=True))
+        for o in d["rows"]:
+            if o["unchecked"]: everywhere.append(add(n, "unchecked " + o["operation"], "access", "author", human, o["index"], o["at"], claim="the author vouches that the target is alive and right"))
+            if o["operation"] == "assert": asserts[n].append(add(n, "assert", "stop", weak, human, o["index"], o["at"], claim="it never fails" + ("; if it does, the program stops here" if contracts == "check" else "; if it does, nothing holds any more")))
+    for n, d in u.f.items():
+        if d["foreign"]: continue
+        rests, how = u.static(n); below = {n, *how, *u.down[n]}
+        needs = sorted(everywhere + [a for c in below for a in asserts[c]]); domain = dict(signature=" ".join(d["words"][:d["open"]]), premises=u.told(n)["premises"] if u.told(n) else "unknown", holds=u.told(n)["holds"] if u.told(n) else "unknown")   # what the audit tells of a function that no call can go by is not used
+        types = [t for t, _ in u.type_text(d["words"])]; depends = dict(functions=how, types=types, outside=bool(outside))
+        given = dict(premises=needs, depends=depends)
+        for o in d["rows"]:
+            if o["operation"] == "loop": add(n, "loop", "stop", "unverified", [u.deep(n), promises], o["index"], o["at"], claim="it ends, for every input that the signature allows", premises=[x for x in needs], depends=dict(functions={c: "body" for c in u.down[n]}, types=types, outside=bool(outside)))
+            elif not o["unchecked"] and o["operation"] != "assert": add(n, o["operation"], o["guarantee"], "static", rests, o["index"], o["at"], claim="a call gives what the function wants" if o["operation"] in u.f else None, **given)
+        add(n, "every value", "access", "static", rests, -1, d["at"], claim="it is used only while it is there", **given)
+        add(n, "every owner", "release", "static", rests, -2, d["at"], claim="it is ended or handed on once, on every way out", **given)
+        under = dict(premises=needs, depends=dict(functions={c: "body" for c in u.down[n]}, types=types, outside=bool(outside)))
+        if n in u.down[n]: add(n, "recursion", "stop", "unverified", [u.deep(n), promises], -3, d["at"], claim="it ends, for every input that the signature allows", **under)
+        add(n, "result", "answer", "unverified", [u.deep(n), promises], -4, d["at"], claim="it does what is wanted, for every input that the signature allows", **under)
+    for r in rows:
+        r.setdefault("premises", [])
+        if r.get("outside"): r["depends"] = dict(functions={}, types=[t for t, _ in u.type_text(u.f[r["function"]]["words"])], outside=bool(outside)); continue
+        r.setdefault("depends", dict(functions={c: "body" for c in {*u.up[r["function"]], *(x for g in [r["function"], *u.up[r["function"]]] for x in u.down[g])}}, types=sorted(u.types), outside=bool(outside)))
+    for r in rows: r["depends"]["functions"] = dict(sorted(r["depends"]["functions"].items()))
+    R["limits"] = ["a premise is named for every row that it could bear on, also where the proof does not need it", "`unverified` means that nobody has shown it"]
+    R["record"] = sha(R); return R
+
+def load(path):
+    R = json.load(open(path)); d = R.pop("record", None)
+    if R.get("format") != 1 or d != sha(R): fail("the old record was changed, or has another form")
+    R["record"] = d; return R
+
+def diff(O, N):
+    """Gives every row of N an `after`: continues, reestablished, expired or unknown, and `because`."""
+    fo, fn = O["functions"], N["functions"]; was = {n: n for n in fn if n in fo}; spare = {}
+    for n in fo:
+        if n not in fn: spare.setdefault(fo[n]["deep"], []).append(n)
+    for n in fn:                                                    # the same text under another name
+        m = spare.get(fn[n]["deep"], [])
+        if n not in was and len(m) == 1: was[n] = m[0]
+    world = [x for x, a in (("the compiler", "compiler"), ("--contracts", "contracts"), ("what C promises", "outside")) if (sorted(h for _, h in O[a]) != sorted(h for _, h in N[a]) if a == "outside" else O[a] != N[a])]
+    changed = [n for n in fn if n not in was or fn[n]["text"] != fo[was[n]]["text"] and was[n] == n]; gone = [n for n in fo if n not in was.values()]
+    types = sorted(t for t in {*O.get("types", {}), *N.get("types", {})} if O.get("types", {}).get(t) != N.get("types", {}).get(t))
+    out = dict(old=O["record"], new=N["record"], accepted=N["accepted"], world=world, changed=changed, renamed={n: m for n, m in was.items() if n != m}, gone=gone, types=types, rows=N["rows"], lost=[])
+    if not N["accepted"]: out["refused"] = N["refused"]; out["lost"] = [dict(r, after="unknown", because=["the new version is refused"]) for r in O["rows"]]; return out
+    old = {(r["function"], r["index"], r["guarantee"], r["ground"]): r for r in O["rows"]}; now = {r["id"]: r for r in N["rows"]}
+    def why(r):
+        n = r["function"]; d = r["depends"]["functions"]
+        near = [f"{c}: its text changed" for c in changed if c == n] or [f"{c}: {'below' if c in fn[n]['calls'] else 'above' if c in fn[n]['called_by'] else 'further off'}, and its text changed" for c in changed if c in d]
+        return near + [f"{t}: this type changed" for t in types if t in r["depends"]["types"]] + world + ([f"{c}: it is gone" for c in gone] if not near else [])
+    order = sorted(N["rows"], key=lambda r: bool(r["premises"]))
+    for r in order:
+        o = old.get((was.get(r["function"]), r["index"], r["guarantee"], r["ground"])); same = o is not None and o["rests_on"] == r["rests_on"]; human = r["ground"] in HUMAN or r["ground"] == "runtime"
+        if r.get("outside") and not (O["outside"] and N["outside"]): r["after"], r["because"] = "unknown", ["what C promises is not given for both versions"]
+        elif same: r["after"], r["because"] = "continues", []
+        elif not human: r["after"], r["because"] = "reestablished", why(r)
+        else: r["after"], r["because"] = ("expired" if r["function"] in was else "unknown"), why(r) or ["it was not there, or nobody has looked at it"]
+        # An assert that is evaluated holds wherever the program goes on. What a person answers for does not.
+        bad = [p for p in r["premises"] if now[p]["ground"] in HUMAN and now[p]["after"] != "continues"]
+        if bad: r["after"] = "unknown" if r["after"] == "unknown" or all(now[p]["after"] == "unknown" for p in bad) and r["after"] != "expired" else "expired"; r["waits_for"] = bad
+    kept = {(was.get(r["function"]), r["index"], r["guarantee"], r["ground"]) for r in N["rows"]}
+    out["lost"] = [dict(r, after="expired", because=["it is not in the new version"]) for k, r in old.items() if k not in kept or was.get(k[0]) is None and k[0] not in was.values()]
+    return out
+
+def proofs(D, N, path):
+    """A proof from elsewhere holds on only if every line that it names still has the digest that it was made for."""
+    now = {r["id"]: r for r in N["rows"]}; out = []
+    for p in json.load(open(path)):
+        late = [x["id"] for x in p["of"] if N["accepted"] is not True or x["id"] not in now or now[x["id"]]["rests_on"] != x["rests_on"]]
+        waits = [x["id"] for x in p["of"] if x["id"] in now and now[x["id"]].get("waits_for")]
+        out.append(dict(name=p["name"], after="expired" if late or waits or not p["of"] else "continues", late=late, waits=waits))
+    return out
+
+def show(D, N):
+    P = lambda *x: print(*x); rows = D["rows"]; now = {r["id"]: r for r in rows}
+    count = {k: sum(r["after"] == k for r in rows) for k in ("continues", "reestablished", "expired", "unknown")} if D["accepted"] else None
+    P("読む所"); k = 0
+    if not D["accepted"]:
+        P("  1. 新しい版は断られました。どの根拠についても、続くとは言えません。"); [P("     " + l) for l in D["refused"]]; return
+    for w in D["world"]: k += 1; P(f"  {k}. 変わった物：{w}")
+    for t in D["types"]: k += 1; P(f"  {k}. 変わった型：{t}")
+    for n in D["changed"]: k += 1; P(f"  {k}. 変わった関数：{n} ({N['functions'][n]['at']})")
+    roots = [r for r in rows if r["after"] in ("expired", "unknown") and r["ground"] != "static"]
+    dist = lambda r: 0 if r["function"] in D["changed"] else 1 if any(c in D["changed"] for c in N["functions"][r["function"]]["calls"] + N["functions"][r["function"]]["called_by"]) else 2
+    for r in sorted(roots, key=lambda r: (r["guarantee"] == "answer", dist(r), r["function"], r["index"])):
+        k += 1; w = sum(r["id"] in x.get("waits_for", []) for x in rows); P(f"  {k}. [{r['after']}] {r['function']} {r['at']} {r['operation']}：{r['claim']}"); P(f"       理由：{'; '.join(r['because']) or '; '.join('待つ ' + x for x in r.get('waits_for', []))}" + (f"。これを待つ行 {w}" if w else ""))
+    if not k: P("  なし")
+    P("\n数  " + "、".join(f"{a} {b}" for a, b in count.items()) + f"、無くなった行 {len(D['lost'])}")
+    for p in D.get("proofs", []): P(f"証明 {p['name']}：{p['after']}" + (f"（{', '.join(p['late'] + p['waits'])}）" if p["late"] or p["waits"] else ""))
+    P("信用しているだけの物：" + "; ".join(N["trusted"]))
+
+def main():
+    a = argparse.ArgumentParser(); a.add_argument("what", choices=["record", "diff", "pin"]); a.add_argument("x", nargs="+")
+    a.add_argument("--contracts", choices=["check", "assume"], default="check"); a.add_argument("--contract", action="append", default=[]); a.add_argument("--proofs"); a.add_argument("--json", action="store_true"); g = a.parse_args()
+    if g.what == "record": print(json.dumps(record(*g.x, g.contracts, g.contract), indent=1, ensure_ascii=False)); return
+    if g.what == "pin": R = load(g.x[0]); print(json.dumps([dict(id=r["id"], rests_on=r["rests_on"]) for r in R["rows"] if r["function"] == g.x[1] and r["guarantee"] == g.x[2]], indent=1)); return
+    O = load(g.x[0])
+    if not O["accepted"]: fail("the old version was refused: it has no grounds")
+    N = record(g.x[1], g.x[2], g.contracts, g.contract); D = diff(O, N)
+    if g.proofs: D["proofs"] = proofs(D, N, g.proofs)
+    print(json.dumps(D, indent=1, ensure_ascii=False)) if g.json else show(D, N)
+if __name__ == "__main__": main()
