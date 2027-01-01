@@ -1,4 +1,4 @@
-From 35807627ba9d0c260feba7fe4ecd0ee545033587 Mon Sep 17 00:00:00 2001
+From 3e7a08f1f91232aec54a67a391ba27fc9fd222c5 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 13:51:49 +0000
 Subject: [PATCH] Tell that a result is an index of a span argument, or not
@@ -19,9 +19,9 @@ Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
  src/integer_guard.c             |  23 +++-
  src/integer_guard_internal.h    |   5 +
  src/semantic_check.c            |  19 ++-
- src/told_call_internal.h        |  97 +++++++++++++-
- tests/p2596/lengths.py          | 222 ++++++++++++++++++++++++++++++++
- 8 files changed, 510 insertions(+), 48 deletions(-)
+ src/told_call_internal.h        | 110 +++++++++++++++-
+ tests/p2596/lengths.py          | 226 ++++++++++++++++++++++++++++++++
+ 8 files changed, 527 insertions(+), 48 deletions(-)
  create mode 100644 tests/p2596/lengths.py
 
 diff --git a/CMakeLists.txt b/CMakeLists.txt
@@ -490,7 +490,7 @@ index 5d46f301..3f4f7081 100644
      body.iterating = true;
      body.normal_integer_guard = NULL; /* a body never completes normally */
 diff --git a/src/told_call_internal.h b/src/told_call_internal.h
-index eaeef3b8..70c75ba2 100644
+index eaeef3b8..527ca6ce 100644
 --- a/src/told_call_internal.h
 +++ b/src/told_call_internal.h
 @@ -3,6 +3,7 @@
@@ -512,7 +512,7 @@ index eaeef3b8..70c75ba2 100644
  } BodyText;
  
  static void body_write(BodyText *out, const char *format, ...)
-@@ -37,7 +39,90 @@ static void body_write(BodyText *out, const char *format, ...)
+@@ -37,7 +39,101 @@ static void body_write(BodyText *out, const char *format, ...)
          vsnprintf(out->text + out->size, sizeof(out->text) - out->size, format,
                    arguments);
      va_end(arguments);
@@ -538,6 +538,17 @@ index eaeef3b8..70c75ba2 100644
 +        if (!isalnum((unsigned char)name[i]) && name[i] != '_')
 +            return false;
 +    return name && *name && strlen(name) < room && strcpy(out, name);
++}
++
++/* Whether the source has a function with the name of one that a told length
++ * needs. The body would call that one. */
++static bool length_named(const NLSemanticContext *c)
++{
++    for (size_t i = 0; i < c->function_count; ++i)
++        if (strcmp(c->functions[i].name, "len") == 0 ||
++            strcmp(c->functions[i].name, "assert") == 0)
++            return true;
++    return false;
 +}
 +
 +/* What the definition showed of a number. The other arm is never entered: a
@@ -604,7 +615,7 @@ index eaeef3b8..70c75ba2 100644
  }
  
  /* The lesser or the greater one of the result and a parameter tells their
-@@ -85,8 +170,14 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+@@ -85,8 +181,16 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
              body_order(&out, "<=", r->at_most, &known);
              body_order(&out, ">=", r->at_least, &known);
          }
@@ -612,8 +623,10 @@ index eaeef3b8..70c75ba2 100644
 +        char name[32], told[32];
 +        size_t next = 0;
 +        (void)snprintf(name, sizeof(name), "r%zu", known);
-+        if (!parts_told(&out, c, f->result, &s->relations, known))
-+            body_write(&out, "%s}", length_told(&out, r, name, &next, told));
++        const bool other = length_named(c);
++        if (other || !parts_told(&out, c, f->result, &s->relations, known))
++            body_write(&out, "%s}",
++                       length_told(&out, other ? NULL : r, name, &next, told));
      }
 +    if (out.full)
 +        return true;
@@ -622,10 +635,10 @@ index eaeef3b8..70c75ba2 100644
          return false;
 diff --git a/tests/p2596/lengths.py b/tests/p2596/lengths.py
 new file mode 100644
-index 00000000..5263078d
+index 00000000..10348a2c
 --- /dev/null
 +++ b/tests/p2596/lengths.py
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,226 @@
 +"""The order of a result and the length of a span argument, and what a caller proves from that without the body (#2596).
 +
 +usage: lengths.py NEWLANGC CC SANITIZER
@@ -700,6 +713,10 @@ index 00000000..5263078d
 +fn use(b: byte) -> u8 { let k = keep(b); u8(k) }
 +fn main() -> unit { unit }
 +"""
++# These names are free for a function, and then the told body does not use them. The rest is still told.
++OWN = [NUMBER.replace("fn two(", own + "fn two(").replace("@body@", body).replace("@use@", use) for own, body, use in (
++    ("fn assert(b: u8) -> u8 { b }\n", "if (n < len(s)) { n } else { len(s) }", "let k = n - r; u8(0)"),
++    ("fn len(x: u8) -> u8 { x }\n", "usize(0)", "let k = usize(5) - r; u8(0)"))]
 +# A name of one letter is a function like any other one.
 +NAMED = HEAD + """fn c(n: usize) -> usize { n }
 +fn use(s: span<read,u8>, n: usize) -> u8 { if (n < len(s)) { let r = c(n); read(element(s, r)) } else { u8(0) } }
@@ -719,7 +736,7 @@ index 00000000..5263078d
 +
 +
 +def callers(source):
-+    for text, body, use, decided in [*CASES, (BYTE, "", "", "summaries"), (NAMED, "", "", "summaries")]:
++    for text, body, use, decided in [*CASES, *((text, "", "", "summaries") for text in OWN), (BYTE, "", "", "summaries"), (NAMED, "", "", "summaries")]:
 +        source.write_text(text.replace("@body@", body).replace("@use@", use))
 +        code = run(newlangc, "--check", source).returncode
 +        assert code == (0 if decided else 3), (body, use, code)
