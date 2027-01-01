@@ -4,7 +4,7 @@ Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則�
 
 ## 第33回（完了、2027-01-01 JST）
 
-- 最後の版は main `5b1a13b0d576dbe0fb5e7d7ac7816371c889e1e4` 。全件CI16件成功。[締めと第34回の提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8278358828) 。第34回の開始はJojiの指示待ち。
+- 最後の版は main `5b1a13b0d576dbe0fb5e7d7ac7816371c889e1e4` 。全件CI16件成功。[締めと第34回の提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8278358828) 。第34回の提案は、パイロット2組目の結果で [改訂した](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8280160661) 。開始はJojiの判断待ち。
 - 入った物：PR 2666（errata E9）、2667（#2663）、2668（本体を開く理由の一覧）、2671（型の組合せ）、2673（くり返しの誤受理2種類 #2670。2672を含む）、2674（ `choose` の要約、structとsum）、2669（本線）。
 - 本線の規則は1つ：[合流で、何人から選んだかを `Allocation` の同一性で数える](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8271958403) 。くり返しの決まり：[先頭に置く事実は、それだけを仮定した1周で証明し直す](https://github.com/wakairo/NewLang_Compiler/issues/2670#issuecomment-8272133097) 。
 - 未達： `match` で選ぶ `ptr` の形、 `ptr` の `choose` の要約。#2657 、#2596 、#2568 は開いたまま。
