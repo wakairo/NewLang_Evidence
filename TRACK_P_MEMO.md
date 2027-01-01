@@ -13,12 +13,15 @@
 - **FとTが見つけた穴**：受けた所有者の中身を変えて返す形は、どの固定の集合にも無かった。変更の前後では、Tの `table.py`（軸を全部掛けた9,057本）と `changed.py`、Fの `lost69.py` も流す。
 - **道具と結果**：[`cycle33_selected/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-ie821s/cycle33_selected)
 
-## 第33回の型と診断 #2662、#2663（2027-01-01 JST）
+## 第33回の型と診断 #2662、#2663、#2670の2（2027-01-01 JST）
 
 - #2663 は [PR 2667](https://github.com/wakairo/NewLang_Compiler/pull/2667) でmainに入った（ `7cba92a7` ）。
-- #2662 の候補は [PR 2671](https://github.com/wakairo/NewLang_Compiler/pull/2671) 。規則は2つ。直和、 `Option` 、 `Result` は普通の根を指すどの `ptr` も運べる。名前のある直和はどの完成した持ち主の `struct` も運べる。Mの表との違いは13から0。数と残りは [報告](https://github.com/wakairo/NewLang_Compiler/issues/2662#issuecomment-8271434053) 。
+- #2662 は [PR 2671](https://github.com/wakairo/NewLang_Compiler/pull/2671) でmainに入った（ `1eeda388` ）。規則は2つ。直和、 `Option` 、 `Result` は普通の根を指すどの `ptr` も運べる。名前のある直和はどの完成した持ち主の `struct` も運べる。Mの表との違いは13から0。数と残りは [報告](https://github.com/wakairo/NewLang_Compiler/issues/2662#issuecomment-8271434053) 。
 - **型の登録は、本体を見る前、かつ型の宣言が全部完成した後。** 腕の中で初めて登録すると、受理したのに組めないCになる。完成の前に登録すると、宣言の順で答えが変わる。
-- 道具は branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle33-types/` 。
+- #2670 の2（くり返しが前の中身のままだと思い込む誤受理）と、入れ子の `match` （P6-NESTED-MATCH）は [PR 2673](https://github.com/wakairo/NewLang_Compiler/pull/2673) でmainに入った（ `62e6b4e3` 。PR 2672 の中身も一緒）。くり返しの先頭に残す事実は、閉じる所で全部のContinueについて確かめ直す。比べる単位は欄の無い場所ごと（まるごと比べると、要素への書戻しで正しい物を失う）。 [原因と直し](https://github.com/wakairo/NewLang_Compiler/issues/2670#issuecomment-8272381639)
+- 別の値を置いてから元へ戻す形は、 `assert` かくり返しの仮引数が要る。
+- 残りは [締めの数](https://github.com/wakairo/NewLang_Compiler/issues/2662#issuecomment-8274133595) 。本線の PR 2669 を合わせると、 `if` で選ぶ138組のうち125組が通る。残る13組は、本線の規則が `LifetimeDomain` だけ、 `Storage` だけの持ち主を受けないのが主な原因。
+- 道具は branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle33-types/` と `cycle33-kept/` 。
 
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
