@@ -22,3 +22,5 @@
 `lift.patch`：Pの候補 `4935b13b` で線を外す手元の差分（測るためだけ。C側の確かめを1つ止めているので、mainに入れない）。
 - `remade-slot-no-c.nl`：`4935b13b` で、検査は通るがCを作れない。
 - `option-ptr-in-arm-bad-c.nl`：main `a674fc06` で受理され、組めないCが出る（`Option<ptr<…>>` の型の宣言が無い）。
+
+`sel69.py`：PR 2669 の新しい道（1人のまま戻す、直和で運ぶ、match の合流、余分な欄、重ねた選択、リンク）の負例と対照。`match-changed-no-c.nl`：main では通り、`f395ef15` でCが作れなくなる形。
