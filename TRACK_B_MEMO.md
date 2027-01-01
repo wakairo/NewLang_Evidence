@@ -3,6 +3,14 @@
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
 
+## 2027-01-01 JST 第33回：最後の版（main `5b1a13b0`）の表（#2568 issuecomment-8275697853）
+
+- `HeapArray` は `struct` も `sum` も、本線、要約、保証状態の3つで同じ事実を使える。`ptr` は本線だけ。要約と保証状態は第34回。
+- 道具は Evidence `cea7f885` の `cycle33/b/choose/`。`variants.py NEWLANGC OUTDIR [struct|sum|ptr]`。手で書いた記録の試作は消した（`8d86ff8a` にある）。
+- 第34回で `ptr` の要約が入ったら、`variants.py … ptr` を流し、`changes-ptr.txt` と比べる。
+- 未達を1つ見つけた：`ptr` を持つ `sum` と、`ref` か `span` を一緒に受け取る関数は、`P8-SIGNATURE-PRECISION` で断られる。
+- `grounds.py` の失効は多めに出る（呼ぶ側が使わない範囲が消えても「変わった」と出す）。Fの審査はまだ。
+
 ## 2027-01-01 JST 第33回：要約の出力だけから根拠の続きを出す（#2568 issuecomment-8271312765）
 
 - 道具は `cycle33/b/choose/grounds.py`（`8d86ff8a`）。PR 2668 の `01e8092b` と要約の差分（#2596 issuecomment-8271220097）で、`HeapArray` の変更11通りを流した。Fの審査はまだ。
