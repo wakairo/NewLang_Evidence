@@ -59,12 +59,14 @@ def stops(body, a):
 
 
 m2 = T / "m2"
-codes = [run.main(["--out", str(m2)], stops, mock.config(REAL)) for _ in range(3)]
+# 単価の高いモデルでは、失った3回だけで予算が尽きうる。ここで見るのは続き方なので、上限だけを広げる
+WIDE = mock.config(REAL) | {"stage_usd": 2 * REAL["stage_usd"]}
+codes = [run.main(["--out", str(m2)], stops, WIDE) for _ in range(3)]
 s1, s2 = ({a: json.loads((m / a / "state.json").read_text())["stages"] for a in ("c", "pank")} for m in (m1, m2))
 ok("2回止まり、3回目で終わる", codes == [1, 1, 0])
 ok("宣言と道具の呼出しは、止まらなかった時と同じ", all(len(s1[a]["1"]["declared"]) == len(s2[a]["1"]["declared"]) and s1[a]["1"]["calls"] == s2[a]["1"]["calls"] for a in s1))
 ok("答えを受け取れなかった3回は、掛かったと数える", sum(s2[a]["1"]["usd"] - s1[a]["1"]["usd"] for a in s1) > .3)
-ok("それでも上限を超えない", all(x["usd"] <= REAL["stage_usd"] for a in s2.values() for x in a.values()))
+ok("それでも上限を超えない", all(x["usd"] <= WIDE["stage_usd"] for a in s2.values() for x in a.values()))
 
 print("3. 本物の設定での、例と秘密")
 a = author()
