@@ -14,5 +14,4 @@
 | `rewrite-set.txt` | Tの書換えの集合（`archive/cycle33-sets`）の結果 |
 | `f2665.txt` | Fの負例の集合（`f2665/`）の結果 |
 | `corpus-vs-aabdec00.txt`、`probes-vs-aabdec00.txt` | 既存の3,037本と、助言役とP・Fの試し293本の前後 |
-| `axes.py 前 後 [間引き]` | 人数、中身、部品の出所、運び方、合流、条件、組む所を全部掛けた3,660本。`f2665/`（Fの道具）の中で流す。`axes.txt` は `aabdec00` と `564d4f6f` の結果（`two` の63本は、条件が定数の時だけmainで通っていたDeferredの形） |
-| `candidate-on-62e6b4e3.patch` | main `62e6b4e3` に当てると、くり返しの形まで直した候補と、`choose` の要約（PR 2674 の `b48cdc2d`）を合わせた木（tree `e935ef85`）になる。PRへpushする前に審査するため。mainに入った後は消してよい |
+| `axes.py 前 後 [間引き]` | 人数、中身、部品の出所、運び方、合流、条件、組む所を全部掛けた3,660本。`f2665/`（Fの道具）の中で流す。`axes.txt` は `aabdec00` と `23cb470d` の結果（`two` の63本は、条件が定数の時だけmainで通っていたDeferredの形） |
