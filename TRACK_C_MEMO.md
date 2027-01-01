@@ -2,11 +2,22 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 第33回（進行中、2027-01-01 JST〜）
+## 第33回（完了、2027-01-01 JST）
 
-- 開発主体が元のプロジェクトへ戻った。[方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269748344) 、[開始の裁定と担当](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8270053828) 。開始の版は `a674fc06`。
-- 場所：本線 #2657、要約 #2596、パイロットと保証状態 #2568、型の組合せ #2662、診断 #2663、T・Fの線 #2665、独立R #2664。
-- 判定は、通った本数でなく、意味を変えない書換えで結果が変わらないこと。通る形を1つ足すだけの部分採用はしない。
+- 最後の版は main `5b1a13b0d576dbe0fb5e7d7ac7816371c889e1e4` 。全件CI16件成功。[締めと第34回の提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8278358828) 。第34回の開始はJojiの指示待ち。
+- 入った物：PR 2666（errata E9）、2667（#2663）、2668（本体を開く理由の一覧）、2671（型の組合せ）、2673（くり返しの誤受理2種類 #2670。2672を含む）、2674（ `choose` の要約、structとsum）、2669（本線）。
+- 本線の規則は1つ：[合流で、何人から選んだかを `Allocation` の同一性で数える](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8271958403) 。くり返しの決まり：[先頭に置く事実は、それだけを仮定した1周で証明し直す](https://github.com/wakairo/NewLang_Compiler/issues/2670#issuecomment-8272133097) 。
+- 未達： `match` で選ぶ `ptr` の形、 `ptr` の `choose` の要約。#2657 、#2596 、#2568 は開いたまま。
+- パイロットの裁定は [#2568](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8278358481) 。機能は両言語とも満点で天井。次は保証の側を測る。
+
+### 第33回で分かったこと
+
+- **失う受理は、形を足しても見つからない。軸を足すと見つかる。** Cの審査も、最初の1回は見落とした。1形ずつ直すのをやめ、規則を1つにし、全部の軸を掛けた表で判定してから収まった。
+- 差分を読むだけでなく、 `--check` とCの生成の両方を比べる。食い違いは、最後の小さい変更で出た。
+- 直しを重ねる時は、先に「次にもう1つ出たら外す」と戻す条件を書く。判断が速くなった。
+- 新しい試験は、ASanで1本45秒以下にしてから出す。上限90秒を3回超え、CIをやり直した。
+- 独立Rの題は、開始の版でも測る。問いの軸の6題は開始の版でも通り、進歩の証拠にならなかった。
+- 候補を同じ日に何本も入れる時は、審査を並べ、pushと取込みを1回にまとめる。古いheadのCIは、持ち主がすぐ取り消す。
 
 ## 第32回の引き継ぎ（部分採用・実main Full確認済み）
 
