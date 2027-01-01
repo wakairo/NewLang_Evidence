@@ -1,5 +1,5 @@
 """型の組合せ（#2662）: 中身の型 × 包み方 × 運び方。
-使い方: types.py NEWLANGC [出力先]
+使い方: combos.py NEWLANGC [出力先]
 表の「許す」を仕様から先に決め（TABLE）、各組の最小のプログラムを作り、
 --check とCの生成の答えを並べる。A 許す、D Deferred、R 断る、N 文が決めていない（合否に数えない）。"""
 import subprocess,re,sys,os
