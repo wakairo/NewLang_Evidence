@@ -2,6 +2,13 @@
 
 設計の監査と使い捨ての試作で得た教訓。製品への採否はCが決める。**独立Rは、このメモを読まない。**
 
+
+## 2027-01-01 JST 第33回：`choose` の共通の欄（#2568 issuecomment-8270122787）
+
+- 6つの欄（`from`、`whole`、`rest`、`facts`、`effects`、`unknown`）を、本線、要約、保証状態で共有する提案。条件は運ばない。合流の所で、ひとそろいの新しい所有者として発行し直す。採否はPとC。Fの審査はまだ。
+- 測定と道具は `claude/project-thread-5wjbzu` の `cycle33/b/choose/`（`20c9e690`）。`follow.py` は手で書いた記録20通りで試しただけ。Pの記録が出たら、コンパイラの出力だけで流す。
+- `HeapArray` の合流は、新しい番号と、範囲と長さの幅だけを持つ（`join_copy_packages`、`join_bounds`）。生かしたままの選択8個が0.02秒。`ptr` は2個で断る（main `a674fc06`）。
+- 落とし穴：ptr、Allocation、Domainを欄ごとに合流すると、別々の元の組合せが通りうる。
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - レビューの次の基点は実main `a674fc068420426734ee92a248e8a60274f27a66`。#2660の直接端末消費と#2661の通常列末尾の明示Returnを部分採用し、関数を越えるd4/s5は残った。次の候補では条件・実元/現世代・結果投影・相方の終了・残る状態を同じ正常退出で照合し、貸出し・外部書込み後の旧前提の失効を確認する。選択された実値をcalleeとcallerの境界で維持できるかがレビュー点。通常のraw要約は公開5本で `answered=0`。 [Bの固定証拠](https://github.com/wakairo/NewLang_Evidence/blob/2a338a9e657484fc668f68671d7ec0e97637cdca/cycle32/b/assurance-state/README.md) · [正式な締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269486499)
