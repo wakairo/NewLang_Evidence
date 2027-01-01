@@ -2,6 +2,15 @@
 
 仕様（Pank Minus 0.7）の条文と設計の履歴から、「今の仕様で決まるか」を答えた記録。新しい規則は足していない。**独立Rは、このメモを読まない。** 引用する行番号は当時の版のものなので、節番号で探し直す。
 
+## 第33回の引き継ぎ（2027-01-01、main `a674fc06`）
+
+- **型の組合せ（#2662 issuecomment-8270128288、Cが正本に採用）。** 190組。許すのに断られるのは13組。道具は `cycle33_m/combos.py`。後から1つ足した：`HeapArray` と `LifetimeDomain`（`Allocation`）を並べた `struct` も§16.3.7が許すのに断られる。
+- **errata E9、DI-066（PR 2666）。** `HeapArray` を持つ積と、自分へのlinkを持つ積を、別の積の field に置ける。Tの実行で漏れと誤受理が0になるまで入れない。出たら取り下げる。
+- **Cの裁定待ち（#2662 issuecomment-8270278847）。** mainは受理し仕様に無い形2つ：`r@h` で内側の積を借りる、入れ子の積を `Option` に入れる。勧めは次のerrataで足す。
+- **本体を開く理由の三分類（#2596 issuecomment-8270278460）。** 監査の `answered` は答えの使い回しで、`skipped:null` は比べ終えた印。「理由なし2,860件」は本体を要した数ではない。直接数えると、受理1,652本で要約1,163、本体38。済まないのは4種類（計算の答え、同じ場所の引数、linkをたどる `ptr`、条件と結果の対応）。§28.9により、要約が足りないことを理由に断らない。反例探しはF。
+- `choose` の要約には「中身を変えていない」の印が要る。持ち主を値で受けるので、今の効果の欄に出ない。
+- 落とし穴：道具を `types.py` と名付けない（Pythonの標準の部品を隠し、同じ場所の道具が全部動かなくなる）。
+
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - 第32回は部分採用として正式に締めた。#2660の直接端末消費と、#2661の通常列末尾の明示Returnを採用。明示Returnはe7と同じ版内と裁定し、実main `a674fc068420426734ee92a248e8a60274f27a66` で採用後のFullを確認済み。規範裁定の仕様基線は公開済み `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。 [正式な締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269486499) · [明示Return裁定](https://github.com/wakairo/NewLang_Evidence/blob/547272562a0350d981a5a726056b8aeeb7f57efd/cycle32_m/VERDICT.md#独立fの通常producerの明示return) · [採用PR](https://github.com/wakairo/NewLang_Compiler/pull/2661)
