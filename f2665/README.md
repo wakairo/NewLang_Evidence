@@ -15,3 +15,10 @@
 `TOLD_ARM=1` を付けると、選ぶ関数を1つの腕だけにする。合流が無いので、今のmainでも印の正しさを見られる（対照は全部通り、負例は全部 `SPAN-ELEMENT-BOUNDS`）。
 
 `audit_same.py 基準 候補 間引き [only]`：`--audit-summaries` の終了と中身を2つの版で比べる（PR 2668）。`-DNEWLANG_SUMMARY_RETURN=always` の組み立てでも流す。
+
+## §18.1eの線を外した時の反例（`lift33.py`、次の回の候補）
+
+`python3 lift33.py newlangc…`：腕の中で作った物、変えた物、組み直した物、return、match、リンク、部品の取り違えの負例38本と対照19本。
+`lift.patch`：Pの候補 `4935b13b` で線を外す手元の差分（測るためだけ。C側の確かめを1つ止めているので、mainに入れない）。
+- `remade-slot-no-c.nl`：`4935b13b` で、検査は通るがCを作れない。
+- `option-ptr-in-arm-bad-c.nl`：main `a674fc06` で受理され、組めないCが出る（`Option<ptr<…>>` の型の宣言が無い）。
