@@ -7,6 +7,7 @@
 | `rewrite.py OUT` | 集合を作る。正しい物、誤り、選択を重ねる物。`results/LIST.tsv` と同じになる |
 | `measure.py COMPILER SET OUT.tsv` | 3つの入口（`--check`、ライブラリのC、`main` のあるC）に通し、Cを動かす。4コアで約1分半。gcc 14 をPATHの先頭に置く |
 | `measure.py --report OUT.tsv [BASE.tsv]` | #2665 の線の数を出す |
+| `types_run.py COMPILER results/mtypes-used.py OUT` | #2662 の型の組合せ190（表と例はMの物）に、値の確かめと、動かす所、`if` を通して運ぶ形を足した物 |
 | `results/a674fc06/` | 開始の版の結果 |
 
 - 元の形は8つ（条件の書き方5つ、確保の結果で選ぶ、選んだ物を次の選択に使う、腕の中で直に解放する）。書換えは17種類で、1つずつと、2つの組。
