@@ -2,13 +2,19 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
-## 第32回の同等保証比較（同じ難度で予行・本試験、承認待ち）
+## 開発主体の移動に伴う引き継ぎ（第32回）
+
+- WSL有償パイロット `cycle32-owner-pilot-01` は実行・原本保全・後処理まで完了。二言語×二段階、19応答、実費0.29123450 USD。4段階とも自発停止。C 21/85・33/100、Pank初版は構文拒否で85件観測不能・変更後1/100。独立採点の照合は27/28行一致、全範囲の保証0/16。共通G0が成立せず、同等保証の到達・確認費を算出できなかった。 [採点・原本](https://github.com/wakairo/NewLang_Evidence/blob/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/REPORT.md)
+- 次の試行も高難度契約を維持する案。本試験は保留。採点器の `1c.5` の操作終端誤帰属を直し、同一の簡単なABI・ビルド検査を早期に両言語の著者へ返す。低得点・自発停止・構文拒否・採点側要因を区別し、診断を受けた後の再試行と、未達で停止する理由を記録する。次は新規候補・新規入力で別の試行として計画し、有償実行は承認された条件で行う。 [事前設計](https://github.com/wakairo/NewLang_Evidence/blob/f01bc9a3a7a7d1ff88f4342ccd3e9a7216b0071e/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md) · [追試](https://github.com/wakairo/NewLang_Evidence/tree/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/audit)
+- 再現の起点は固定キット `f01bc9a`、コンパイラ `e3295614`、結果ディレクトリの付属アーカイブ・SHA・独立採点。Dockerfileと依存・準備ログを残している。WSLはAPIキー設定後に一コマンドで梱包まで行い、結果のGitHub公開は主催者が受領後に行う。パイロットの候補・封印事例は次の作者の配布物から外す。 [固定キットと再現](https://github.com/wakairo/NewLang_Evidence/blob/f01bc9a3a7a7d1ff88f4342ccd3e9a7216b0071e/cycle32/v/pilot/README.md)
+
+## 第32回の同等保証比較（設計と鍵なし準備）
 
 - 有償パイロットと本試験を、新作の世代付き区間復旧台帳・同一難度・全機能に統一。初版のF1–F4は同時提示、F5だけ初版後に開示。各言語1反復と3反復、独立作者・封印例、別承認。鍵なしの世代付き索引の骨組み、両言語のG別小証明、採点者較正は技術確認で、課金試行の要求を緩和しない。 [改訂設計](https://github.com/wakairo/NewLang_Evidence/blob/55d3547a1fe5bc1909dfd6daefedc3d7b45472f1/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md)
 - F1–F5の診断17項目に100個の1点チェックを固定（初版85点、変更100点）。実機能と依存が同じ範囲だけでG別到達・確認費を比較し、未実装の局所保証を完成扱いしない。低得点、天井、証明不能・ツール・資源、観測基準未達の扱いを開始前固定し、必要な場合だけ両言語共通の一箇所調整と再パイロット。ID領収の寿命、模擬ストレージと途中確保の責任、u64端点を明確化。Track Bが改訂を独立レビュー。
 - G1/G2/G3・利用者確認費を主要指標とし、G4の終了性、機械だけと読解込み、原因IDと影響、証拠先読みとCODE FIRST、製品監査と実験付加費を区別する。途中の候補・証拠を自動保存する設計。実費・予約・価格と証明の作業量を観測して本試験予算を別承認する。最大2 USDはパイロットの仮見積もり。GHCRの匿名復元・非公開入力を含めない規則を維持。設計書確定時点の実装・Docker・課金送信は0件。
 
-- パイロット実装では同難度を維持し、Vが全100チェックの意味オラクルと公開・封印の入力生成を担当した。初版85、変更後100。公開と別seedの370ケースを別の小さい参照モデルで照合。マーカー前の取得、復旧途中のOOM、再送の領収、区間境界、F5の旧世代を独立した観測に含めた。鍵なしの互換実行はC/Pank計4段階を最後まで保存し、同じコマンドで同一アーカイブを確認。有償未実施。 [パイロット実装](https://github.com/wakairo/NewLang_Evidence/tree/13670564929104d8c85c694b83cad7ea1412e03a/cycle32/v/pilot) · [準備証跡](https://github.com/wakairo/NewLang_Evidence/tree/archive/cycle32-v/cycle32/v/pilot/preparation)
+- パイロット実装では同難度を維持し、Vが全100チェックの意味オラクルと公開・封印の入力生成を担当した。初版85、変更後100。公開と別seedの370ケースを別の小さい参照モデルで照合。マーカー前の取得、復旧途中のOOM、再送の領収、区間境界、F5の旧世代を独立した観測に含めた。鍵なしの互換実行はC/Pank計4段階を最後まで保存し、同じコマンドで同一アーカイブを確認。この実装確認時点では有償未実施。 [パイロット実装](https://github.com/wakairo/NewLang_Evidence/tree/13670564929104d8c85c694b83cad7ea1412e03a/cycle32/v/pilot) · [準備証跡](https://github.com/wakairo/NewLang_Evidence/tree/archive/cycle32-v/cycle32/v/pilot/preparation)
 
 ## 第31回の同等保証比較（2026-12-31 JST、実結果）
 
