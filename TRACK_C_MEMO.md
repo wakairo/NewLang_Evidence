@@ -2,6 +2,12 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第33回（進行中、2027-01-01 JST〜）
+
+- 開発主体が元のプロジェクトへ戻った。[方針](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269748344) 、[開始の裁定と担当](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8270053828) 。開始の版は `a674fc06`。
+- 場所：本線 #2657、要約 #2596、パイロットと保証状態 #2568、型の組合せ #2662、診断 #2663、T・Fの線 #2665、独立R #2664。
+- 判定は、通った本数でなく、意味を変えない書換えで結果が変わらないこと。通る形を1つ足すだけの部分採用はしない。
+
 ## 第32回の引き継ぎ（部分採用・実main Full確認済み）
 
 - **採用。** #2660は直接端末消費と#2659の通常producerを限定採用。#2661は通常処理列末尾の明示Returnの修復に限定して採用。独立Fは新HEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055` を承認し、自然PR Full必須8/8、実16/16、仮合成checkout 11/11を照合した。実main `a674fc068420426734ee92a248e8a60274f27a66` の親は `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` と当該HEAD、tree `1573e71bc32818179faaa1e5fb592e97a06e9938` は仮合成と一致。既存完成タグは `e3295614`。 [第32回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8268823057) · [同一HEADのF判定](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8268714024) · [採用前のCI証跡](https://github.com/wakairo/NewLang_Evidence/blob/c63783ce7ca356b2faf7547077cb4dad6bbc89e5/cycle32/c/ci/2661/pr.json)
