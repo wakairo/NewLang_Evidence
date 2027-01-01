@@ -1,8 +1,16 @@
 # Track F メモ
 
-Track F は、Track C が指定した固定の候補を、実装の担当と独立に審査する。根拠は仕様、公開の対照、自分の測定。**2026-12-29 JST、オーナーの指示で、開発主体の移動のためこのプロジェクトは止めた。** 上の3つの節が引き継ぎの本体で、「履歴」から下は回ごとの記録（中の「現在地」「次」「待ち」は、その時の物）。
+Track F は、Track C が指定した固定の候補を、実装の担当と独立に審査する。根拠は仕様、公開の対照、自分の測定。**2027-01-01 JST、オーナーの指示で、開発主体が元のプロジェクトへ戻った（第33回から）。** 新しい回を上に置く。「審査の決まりと、手順」「繰り返した失敗」は今も使う。「履歴」から下は古い回の記録（中の「現在地」「次」「待ち」は、その時の物）。
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
+
+## 第33回（#2665、2027-01-01 JST〜、途中）
+
+- 基点は main `a674fc06`。線は #2665。独立Rの #2664 は見ない。
+- **候補の前に負例を固定した：** [壊れうる所の表と、固定のSHA](URL)。道具は branch `claude/project-thread-rtu8lt` の `f2665/`（`run.py newlangc` で全部流れる）。mainは誤受理0。
+- 次：本線（#2657）の候補が来たら、`run.py`、わざと入れた欠陥、公開の2万本との比べ（`f2620/runboth.py`、`f2596w/bothways.py`）、合わせた版。締切は 1月2日 18:00 JST。
+- 次：要約（#2596）の「済む」とした理由の種類に、反例を探す。
+- 引き継ぎの道具 `handover/f/setup.sh` は、このmainでも動いた。
 
 ## 第32回 #2661 新HEADの独立F再審査
 
