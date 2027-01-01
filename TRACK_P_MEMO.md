@@ -12,6 +12,13 @@
 - **落とし穴**：(1) 腕の中で遅れて作られる形式上の裏付けがあるので、両側で終わった値は比べない。(2) 片方の腕だけが渡す時に新しい身元を出すと、前に写した `ptr` を失う。(3) 1人だけの時は、積の元の番号も戻す（入れ子の `if` が「変えた物」に見えてしまう）。(4) 終わった根の世代は、作り直しで進むことがある。Cの側は「同じ」でなく「同じか後」で照合する（Fが発見）。
 - **道具と結果**：[`cycle33_selected/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-ie821s/cycle33_selected)
 
+## 第33回の型と診断 #2662、#2663（2027-01-01 JST）
+
+- #2663 は [PR 2667](https://github.com/wakairo/NewLang_Compiler/pull/2667) でmainに入った（ `7cba92a7` ）。
+- #2662 の候補は [PR 2671](https://github.com/wakairo/NewLang_Compiler/pull/2671) 。規則は2つ。直和、 `Option` 、 `Result` は普通の根を指すどの `ptr` も運べる。名前のある直和はどの完成した持ち主の `struct` も運べる。Mの表との違いは13から0。数と残りは [報告](https://github.com/wakairo/NewLang_Compiler/issues/2662#issuecomment-8271434053) 。
+- **型の登録は、本体を見る前、かつ型の宣言が全部完成した後。** 腕の中で初めて登録すると、受理したのに組めないCになる。完成の前に登録すると、宣言の順で答えが変わる。
+- 道具は branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle33-types/` 。
+
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - #2660の直後の端末消費と#2659の通常producerは実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` に限定採用済み。以前の固定候補と公開114件中32改善・82一致、756実行の証拠は下の実装履歴からたどれる。 [限定採用](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069)
