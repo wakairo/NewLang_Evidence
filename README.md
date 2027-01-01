@@ -7,7 +7,7 @@
 - 前回固定15本で新基点から変化したのは元の明示Returnの1本。CHECK／記名Cライブラリ生成で基点rc 3 `CUSTODY-RETURN-ORIGIN` から候補rc 0へ。通常C17実行ファイル派生も同じ変化。GCC・Clang 19.1.7の厳格C17・GCC ASan+UBSanで、Cライブラリと実行ファイルのそれぞれ入力1・7と3確保の全8成否組合せを各16/16。旧成功分の解放、新しい確保、0または7の値、成功時の新確保分の解放を観測した。通常tail三形と、#2660の改善を既に含む新基点で通る対照も維持した。
 - 旧formal残留は `P5-SCOPE-OBLIGATION`、腕内別元e3は `CUSTODY-RETURN-ORIGIN`。明示の腕・複数退出・ループ、束縛済み値、ローカルブロックを含む追加6派生は全て先頭診断・既存出力・未作成出力の扱いが一致。
 - 公開固定114本は両版ともCHECK受理104、指定C17／Cライブラリ生成受理103。判定・診断・拒否時の出力保全が一致。生成C/H 114ファイル中92はバイト一致、22はライブラリ先頭のコンパイラ識別ハッシュだけが異なる。公開114本のnative全件、束縛済み値や複数退出への一般化は今回の範囲外。
-- 指定の自然CIはGitHubのrun/job情報で両runともattempt 1 success、PR HEAD完全SHA一致、計16/16 successを照合した。ジョブログ原本は取得できなかったため、ジョブ内のcheckoutとFullの実行範囲は独立未照合。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539315) · [Frontend reference](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539461)
+- 指定の自然CIはGitHubのrun/job情報で両runともattempt 1 success、PR HEAD完全SHA一致、計16/16 successを照合した。実行11枠のジョブログ原本で、仮合成の完全SHAをcheckoutし、Full・接頭辞指定なしで実行したことを照合した。実行枠の該当行を `results/ci-full-checkout.tsv` に保存した。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539315) · [Frontend reference](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539461)
 
 ## 復元
 
