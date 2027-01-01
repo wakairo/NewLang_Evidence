@@ -23,3 +23,5 @@ Fixed on 2027-01-01, before any candidate. gcc 14 first in PATH. `OLD` = main `5
 `asan.py ASAN-NEWLANGC [SHARE]`: the new sets through a compiler built with ASan and UBSan; the candidate `7af13199` read outside a buffer in 9 programs that every other set passed.
 `received.py NEW [OLD] [--run]`: a function that receives two `{ptr, Allocation}` whose LifetimeDomain lies outside and chooses inside. With the Domain by value one goes back (the promised case); `ref` and `two` give both back in order (a package of two roots, outside the least). It found 54 programs that `da1e9a7d` and `06c94376` accept but cannot turn into C.
 `results/aa4d6516/`: the main line of cycle 34 (PR 2683) in all sets; `c33-*` are the sets of cycle 33, `whole.*` the 43,224 programs (main: `results/5b1a13b0/whole.tsv.gz`).
+`heavy.py OLD NEW SETS CORPUS`: the programs `whole.py` leaves out; counts only.
+`results/480e3daa/`: the last candidate of PR 2683 in all sets (`9b8853e2` has the same source); `always-*` are of the build that uses summaries everywhere.
