@@ -1,11 +1,13 @@
 """late.py COMPILER [OLD] [--run]: facts that stop being true only after several turns (#2670, PR 2672). K+1 things stand in a row; each step moves every one a place forward, so the bad one comes to the front after K steps.
   fact   len: the length of a HeapArray (plain, in a struct, through a function with a ref)  range: a number below 8  rel: a number not above n  ptr: whose domain a ptr belongs to  kind: which variant a sum has
+         pair, pair-struct, flag, same, one: what stood there before the loop (lo <= hi of two places or of a struct; a bool that stands for p <= q; the number p itself, below 8 or not above q)
   merge  loop | params (a loop that carries the row itself) | nested (the steps in an inner loop) | if | match (K steps, each in an arm);  K 1 to 8
   wrong  the last one breaks the use at the front;  right: it does not. --check, and C as a library; --run builds what is accepted and runs it (ASan, UBSan, every allocation failing in turn)."""
 import sys,re,os,pathlib,subprocess,tempfile,collections,itertools,hashlib
 from concurrent.futures import ThreadPoolExecutor
 HEAD='''struct Page { no: u8 }
 struct Box { d: HeapArray<u8>, k: u8 }
+struct Pair { lo: u8, hi: u8 }
 sum Kind { Empty, Full(usize), }
 sum Side { Left, Right, }
 fn put(w: ref<write,Box>, e: HeapArray<u8>) -> HeapArray<u8> { replace(w@d, e) }
@@ -27,6 +29,14 @@ def row(f,bad,K):
         fr=lambda i,l:f'let e{i} = loan_exclusive_read({l}) {{ |x1| destroy(a{i}, x1) }}; let r{i} = erase_slot<Page>(e{i}); deallocate(m{i}, r{i}); '
         l1='lb' if bad else 'la'; fin='finalize_domain(la); finalize_domain(lb); '
         pre='let la = lifetime_domain(); let lb = lifetime_domain();\n'+al(0,'la',fin)+al(1,l1,fr(0,'la')+fin); V=['a0']*K+['a1']; use='loan_read(la) { |s| let w = ref_from_ptr(read, x0, s); read(w@no) }'; end=fr(1,l1)+fr(0,'la')+fin; post=' }, } }, }'
+    elif f in('pair','pair-struct','flag','same','one'):   # what stood in a place before the loop is known only as the same p and q
+        end=post=''; t8='let t8 = Array<u8,8> { u8(1), u8(2), u8(3), u8(4), u8(5), u8(6), u8(7), u8(8) };\n'; pre=t8+('if (p <= q) { unit } else { return u8(0); };\n' if f[:4]=='pair' or f=='one' else 'if (p < u8(8)) { unit } else { return u8(0); };\n' if f=='same' else '')
+        if f=='pair':
+            V=None; names=['l','h']; pre+=''.join(f'let l{i} = {"q" if bad and i==K else "p"}; let h{i} = {"p" if bad and i==K else "q"}; ' for i in range(K+1))+'\n'
+            st=' '.join(f'let t{v}{i} = {v}{i+1}; loan_write({v}{i}) {{ |w| store(w, t{v}{i}) }};' for i in range(K) for v in 'lh'); return pre,st,'h0 - l0',end,post
+        V={'pair-struct':['Pair { lo: p, hi: q }']*K+['Pair { lo: q, hi: p }' if bad else 'Pair { lo: p, hi: q }'],'flag':['f0']*K+['true' if bad else 'f0'],'same':['p']*K+['q' if bad else 'p'],'one':['p']*K+['u8(255)' if bad else 'p']}[f]
+        if f=='flag': pre+='let f0 = p <= q;\n'
+        use={'pair-struct':'x0@hi - x0@lo','flag':'if (x0) { q - p } else { u8(0) }','one':'q - x0','same':'loan_read(t8) { |r| read(element(array_span(r), usize(x0))) }'}[f]
     else:
         pre='let t8 = Array<u8,8> { u8(1), u8(2), u8(3), u8(4), u8(5), u8(6), u8(7), u8(8) };\n'; end=post=''; at='loan_read(t8) { |r| read(element(array_span(r), %s)) }'
         if f=='range': V=['usize(1)']*K+['usize(8)' if bad else 'usize(7)']; use=at%'x0'
@@ -34,8 +44,8 @@ def row(f,bad,K):
         if f=='kind': V=['Kind::Empty']*K+['Kind::Full(usize(8))' if bad else 'Kind::Full(usize(7))']; use='match x0 { Empty => { u8(1) }, Full(v) => { '+at%'v'+' }, }'
     return V,pre,use,end,post
 def make(f,m,K,bad):
-    r=row(f,bad,K); T={'range':'usize','rel':'usize','ptr':'ptr<Page>','kind':'Kind'}
-    if f[:3]=='len':
+    r=row(f,bad,K); T={'range':'usize','rel':'usize','ptr':'ptr<Page>','kind':'Kind','pair-struct':'Pair','flag':'bool','same':'u8','one':'u8'}
+    if f[:3]=='len' or f=='pair':
         if m=='params': return None
         pre,st,use,end,post=r
     else:
@@ -48,8 +58,8 @@ def make(f,m,K,bad):
         s=st if m=='loop' else f'loop (j = usize(0)) {{ if (j >= usize(1)) {{ break unit; }} else {{ unit }}; {st} continue(j + usize(1)); }};'
         core=f'let y = loop (i = usize(0), acc = u8(0)) {{ if (i >= n) {{ break acc; }} else {{ unit }}; let u = {use};\n    {s}\n    continue(i + usize(1), u); }};'
     else: core='let side = if (c) { Side::Left } else { Side::Right };\n'+''.join(f'if (c) {{ {st} }} else {{ unit }};\n' if m=='if' else f'match side {{ Left => {{ {st} }}, Right => {{ unit }}, }};\n' for _ in range(K))+f'let y = {use};'
-    return HEAD+f'export(c) fn go(c: bool, n: usize) -> u8 {{ {pre}{core}\n{end}y{post} }}\n'
-FACT=('len-plain','len-struct','len-fn','range','rel','ptr','kind'); MERGE=('loop','params','nested','if','match')
+    return HEAD+f'export(c) fn go(c: bool, n: usize, p: u8, q: u8) -> u8 {{ {pre}{core}\n{end}y{post} }}\n'
+FACT=('len-plain','len-struct','len-fn','range','rel','ptr','kind','pair','pair-struct','flag','same','one'); MERGE=('loop','params','nested','if','match')
 def every():
     for f,m,K,b in itertools.product(FACT,MERGE,range(1,9),(0,1)):
         t=make(f,m,K,b)
@@ -61,7 +71,7 @@ CM='''#include <stdio.h>
 static long count,frees,bad,fail; void *__real_malloc(size_t); void *__real_calloc(size_t,size_t); void *__real_aligned_alloc(size_t,size_t); void __real_free(void*);
 #define G if(++count==fail){bad++;return NULL;}
 void *__wrap_malloc(size_t n){G return __real_malloc(n);} void *__wrap_calloc(size_t n,size_t m){G return __real_calloc(n,m);} void *__wrap_aligned_alloc(size_t a,size_t n){G return __real_aligned_alloc(a,n);} void __wrap_free(void*p){if(p)frees++;__real_free(p);}
-int main(void){for(int c=0;c<2;c++)for(size_t n=0;n<12;n++)for(fail=0;fail<12;fail++){count=frees=bad=0;(void)go(c,n);if(count-bad!=frees){printf("leak c %d n %zu fail %ld\\n",c,n,fail);return 1;}}return 0;}
+int main(void){for(int c=0;c<2;c++)for(size_t n=0;n<12;n++)for(fail=0;fail<12;fail++){count=frees=bad=0;(void)go(c,n,c*3+n%4,n%7+2);if(count-bad!=frees){printf("leak c %d n %zu fail %ld\\n",c,n,fail);return 1;}}return 0;}
 '''
 def one(j):
     c,k,t,run=j
