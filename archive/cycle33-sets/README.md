@@ -10,6 +10,7 @@
 | `types_run.py COMPILER results/mtypes-used.py OUT` | #2662 の型の組合せ190（表と例はMの物）に、値の確かめと、動かす所、`if` を通して運ぶ形を足した物 |
 | `nested.py COMPILER OUT SEED COUNT` | 積の中の積（errata E9、PR 2666）。正解つきの乱数と、リンクの形。700本で約1分 |
 | `changed.py` | 2つ目の集合（2,676本）。持ち主を受けて、中身を変える、読む、組み直す、作り直す、終える、をして返す形。1つの版に約1分。一覧は `results/changed-LIST.tsv` |
+| `first_use.py` | #2662：型19、包み方7を、初めて使う場所7つに置く。終え忘れなどの誤りと、直和で運ぶ `ptr` も。約10秒 |
 | `judge.sh` | 候補1つを、#2665 の線の全部に通す。 `QUICK=1` なら約2分 |
 | `lines.py` | 時間とメモリの線。超えた物は、1本ずつ3回測り直す。公開の114本も見る |
 | `results/a674fc06/` | 開始の版の結果 |
