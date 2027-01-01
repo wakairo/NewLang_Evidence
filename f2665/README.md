@@ -24,3 +24,5 @@
 - `option-ptr-in-arm-bad-c.nl`：main `a674fc06` で受理され、組めないCが出る（`Option<ptr<…>>` の型の宣言が無い）。
 
 `sel69.py`：PR 2669 の新しい道（1人のまま戻す、直和で運ぶ、match の合流、余分な欄、重ねた選択、リンク）の負例と対照。`match-changed-no-c.nl`：main では通り、`f395ef15` でCが作れなくなる形。
+
+`origin.py newlangc`：要約の「引数のどれかの写し」の印を、生成したCの答えと比べる。`origin_call.py newlangc…`：その印から呼ぶ側が作る事実の負例33本と対照17本。くり返しの先頭で印を消す守りを外すと、`ずらす` の形で誤受理になる。
