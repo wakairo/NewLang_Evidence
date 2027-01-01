@@ -1,0 +1,1 @@
+Two reviews of `cycle32-owner-pilot-01` that the owner shared on 2027-01-01 as reference material. Kept byte for byte. They are advice, not rulings: where they differ from the owner's proposal on NewLang_Compiler #2136, the proposal wins. In particular, the owner does not want the separate test of proof-writing ability.
