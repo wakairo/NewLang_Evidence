@@ -2,12 +2,14 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
-## 第32回の引き継ぎ（部分採用で締め・実main CI追跡中）
+## 第32回の引き継ぎ（部分採用・実main Full確認済み）
 
 - **採用。** #2660は直接端末消費と#2659の通常producerを限定採用。#2661は通常処理列末尾の明示Returnの修復に限定して採用。独立Fは新HEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055` を承認し、自然PR Full必須8/8、実16/16、仮合成checkout 11/11を照合した。実main `a674fc068420426734ee92a248e8a60274f27a66` の親は `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` と当該HEAD、tree `1573e71bc32818179faaa1e5fb592e97a06e9938` は仮合成と一致。既存完成タグは `e3295614`。 [第32回の締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8268823057) · [同一HEADのF判定](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8268714024) · [採用前のCI証跡](https://github.com/wakairo/NewLang_Evidence/blob/c63783ce7ca356b2faf7547077cb4dad6bbc89e5/cycle32/c/ci/2661/pr.json)
-- **実mainの結果。** 実main自然pushの2本は `53060611808` と `53060611790`。採用が済み、実main Fullの完了前に第32回を締めた。成功後は原ログで必須8件・実16ジョブ・同mainの11 checkoutとFull・接頭辞なしを確認して記録。失敗・取消・時間切れ時は、根拠を記録して第32回を開き直す。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/53060611808) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/53060611790) · [起動時の照合](https://github.com/wakairo/NewLang_Evidence/blob/c63783ce7ca356b2faf7547077cb4dad6bbc89e5/cycle32/c/ci/2661/main-start.json)
+- **実mainの結果と正式な締め。** 第32回は部分採用として正式に締めた。実main `a674fc068420426734ee92a248e8a60274f27a66` への自然pushの2 runは最新attempt 1で必須8/8・実16/16成功。元ログでは実checkout 11/11が同じmain/tree、Full、`NEWLANG_TEST_PREFIXES=[]`。5集約で配下の成功と分割計画の一致を確認した。実main監視は終了。 [正式な締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269486499) · [照合証跡](https://github.com/wakairo/NewLang_Evidence/blob/601c42ef95a8f70d0bcd99b0f99de01ad29b0d57/cycle32/c/ci/2661/main.json) · [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/53060611808) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/53060611790)
 - **引き継ぐ残件。** #2657のd4/s5は関数を越えて運ぶ実元と相方の終了を、両正常出口から呼出し側まで保つ実装が残る。二つの観測用パッチは固定 `b51abef6` に順に適用可能。#2662は型受付の別件。Rの24主題と追加通常入口4主題は#2660に対する集計で、原本は独立R環境に保全。#2661の差分は独立Fの同一HEADの限定審査で採用した。 [d4/s5の観測・再開点](https://github.com/wakairo/NewLang_Evidence/blob/69bc67d342db893d76ea57fdd978eaf2a6c3a7ba/cycle32/p/paired-post-observation/README.md) · [R初回](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8249143757) · [R追加](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8249282007) · [型受付](https://github.com/wakairo/NewLang_Compiler/issues/2662)
 - **比較試験。** 有償パイロットの受領・公開・採点は完了。C 21/85・33/100、Pank初版85件観測不能・変更1/100。F1の観測境界の不具合を追試で確認。独立保証採点は27/28行一致、全範囲0/16。共通範囲が成立せず、本試験移行は保留。難度を維持し、操作終了の観測と著者の早期ビルド診断を改善する再パイロット案を次の裁定に渡す。著者実費0.29123450 USD。 [採点・再現](https://github.com/wakairo/NewLang_Evidence/blob/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/REPORT.md) · [実験台帳 #2568](https://github.com/wakairo/NewLang_Compiler/issues/2568)
+
+- **別件の診断。** #2663は `m8` 同士の順序比較を仕様どおり拒否した際、補足が片辺の変換を案内する不具合。第32回の採用対象と区別して引き継ぐ。 [再現と期待する診断](https://github.com/wakairo/NewLang_Compiler/issues/2663)
 
 ## 第32回の作業履歴
 
