@@ -2,7 +2,7 @@
 """Which grounds of a chosen owner go on after a change, and which are gone. Reads only records that a compiler writes.
 usage: follow.py BEFORE.jsonl AFTER.jsonl FUNCTION VALUE
 
-One JSON object in each line. Each has "unknown": null, or why a field is missing.
+One JSON object in each line. Each outcome has "unknown": null, or why it is not complete; then none of it counts.
   {"outcome": "join"|"return", "in": F, "at": "L:C", "value": V, "from": {VARIANT: [NAME|"new"]}, "whole": bool, "domain": "own"|NAME,
    "rest": {NAME: "once"}, "unchanged": [NAME], "facts": {PLACE: [LOW, HIGH]}, "effects": {"all": bool, "writes": [PLACE]}}
   {"call": G, "in": F, "at": "L:C", "value": V, "actuals": {PARAMETER: NAME}, "given": {PARAMETER: {PLACE: [LOW, HIGH]}}}
@@ -27,7 +27,9 @@ def claims(R,fn,val):
         o=one(R,**{"in":c["call"],"outcome":"return"}) if c else None
     keys=("whole","rest","from","facts","writes")
     if not o: return {k:(None,"-","no record") for k in keys}
-    at=f"{o['in']} {o['at']}"+(f", called at {c['at']}" if c else ""); why=o.get("unknown") or "the field is missing"
+    if "unknown" not in o or o["unknown"]:                    # an owner with links, for one: no other field counts then
+        return {k:(None,"-",o.get("unknown") or "the record does not say that it is complete") for k in keys}
+    at=f"{o['in']} {o['at']}"+(f", called at {c['at']}" if c else ""); why="the field is missing"
     name=(lambda n:n if n=="new" else c["actuals"].get(n)) if c else (lambda n:n)
     out={}; frm=o.get("from")
     if frm is not None:

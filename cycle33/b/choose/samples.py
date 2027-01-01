@@ -32,6 +32,8 @@ CASES=[("extracted",         [ret,call],                                        
  ("one is not told of",      [but(ret,rest={"a":"once"}),call],                     ok,G,ok,ok,ok),
  ("one ends twice",          [but(ret,rest={"a":"once","b":"twice"}),call],         ok,G,ok,ok,ok),
  ("a reason is given",       [but(less(ret,"from","whole","rest","facts","effects"),unknown="in a cycle of calls"),call],U,U,U,U,U),
+ ("a reason, fields too",  [but(ret,unknown="an owner with links"),call],           U,U,U,U,U),
+ ("no word on unknown",    [less(ret,"unknown"),call],                            U,U,U,U,U),
  ("no record of the callee", [call],                                               U,U,U,U,U),
  ("two records for a place", [ret,ret,call],                                       U,U,U,U,U),
  ("nothing",                 [],                                                   U,U,U,U,U)]
