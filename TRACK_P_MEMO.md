@@ -2,6 +2,16 @@
 
 **独立Rは、このメモを読まない。**
 
+## 第34回の型と診断 #2676（2027-01-01 JST）
+
+- [PR 2682](https://github.com/wakairo/NewLang_Compiler/pull/2682) 。Bの #2677 （ `--assurance` と `--c-map` ）も、別のcommitで入っている。採否は、そのPRで確かめる。 [原因と直し](https://github.com/wakairo/NewLang_Compiler/issues/2676#issuecomment-8281862411) 、 [数](https://github.com/wakairo/NewLang_Compiler/issues/2676#issuecomment-8282957509) 。
+- **受け取った `ptr` と `LifetimeDomain` の組**は、学んだら仮定に入れ、定義を最初から検査し直す（ `check_definition_governed` ）。使った所で学ぶだけだと、腕やくり返しの合流で食い違う。呼ぶ所は前から組を確かめる。
+- **検査は通るのにCが止まる形**の原因は `nl_integer_guard_parent` だった。持ち主の直和の `match` を越えると、外の `if` の事実を忘れていた。
+- **内部エラー**の原因は、詰め直した後に残る前の中身の記録（ `definition_allocation` ）。
+- **長い試験の分割**は `newlang_add_parts` （ `CMakeLists.txt` ）と `tests/support/parts.py` 。環境変数は `ENVIRONMENT_MODIFICATION` で渡す。 `ENVIRONMENT` は後で上書きされる。
+- 残り：組の数だけ検査し直す（5組で0.48秒）。 `ptr` を受け取る再帰。分けていない `_oom` の4本（ `p1123` 、 `p1133` 、 `p1188` 、 `p1193` ）。
+- 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle34-received/` 。
+
 ## 第33回の本線 #2657（選ばれた所有者、2027-01-01 JST）
 
 - **規則**：`if` が選んだ所有者は、合流の後、1つの値。何人から選んだかは `Allocation` の同一性で数える。1人なら、渡す腕の数や中身の変化によらず、その人のまま（中身は渡した腕の全部で合流）。2人以上なら、根、`Allocation`、`LifetimeDomain` をひとそろいで発行し、中身は渡した腕の全部で言えることだけを残す。次の文の形、名前、関数の境を見ない。[確認点](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270794129)
