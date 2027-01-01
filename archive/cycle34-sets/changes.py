@@ -3,6 +3,7 @@
   A row is (function, guarantee, ground); its needs are parts of the unit: body:f the text of f, does:f what f answers or does for some input, sig:f, type:T, promise:f, calls:f the arguments f gets, tool, mode, proof:f.
   An edit names the parts it alters. Hard line: a row that needs an altered part must not be answered `continues`. Soft: a row that needs none of them is counted as not needed when it is answered anything else.
   ANSWERS: pair, function (name after), guarantee, ground (before), answer (continues | reestablished | expired | unknown), premises (function:ground, joined by commas). One row for one operation; several with the same key are allowed, and each is judged.
+  Second part (pairs .2.*, added 2027-01-01 22:3x JST, after Track F's findings on bb4f2eae): entries of C that share memory (unit E), both versions with --contracts=assume, promises given for neither version, another C compiler, names that are also words of the language.
   --check proves the claims by machine: accepted or refused as said, and the unit run on 256 x 21 inputs answers the same or not as said.  --dummies judges four simple tools, so that the set is seen to tell them apart."""
 import sys,os,re,json,pathlib,subprocess,tempfile,collections,hashlib
 from concurrent.futures import ThreadPoolExecutor
@@ -69,13 +70,35 @@ export(c) fn go(x: u8, n: usize) -> usize {
     }
 }
 '''
+V='''unchecked extern(c, good) fn e(good: u8) -> u8;
+export(c) fn init(nonnull b: ref<write,Array<u8,2>>) -> unit { store(element(array_span(b), usize(0)), u8(4)); store(element(array_span(b), usize(1)), u8(0)) }
+export(c) fn step(nonnull b: ref<write,Array<u8,2>>, x: u8) -> unit { store(element(array_span(b), usize(1)), x % u8(8)) }
+export(c) fn at(nonnull b: ref<read,Array<u8,2>>) -> u8 {
+    let t = Array<u8,8> { u8(3), u8(1), u8(4), u8(1), u8(5), u8(9), u8(2), u8(6) };
+    let i = read(element(array_span(b), usize(0)));
+    assert(i < u8(8));
+    loan_read(t) { |q| read(element(array_span(q), usize(i))) }
+}
+export(c) fn look(nonnull a: ref<read,Array<u8,1>>, read: u8) -> u8 { e(read) % u8(16) }
+fn first(k: usize) -> usize { assert(k < usize(8)); k }
+fn then(k: usize) -> u8 {
+    let t = Array<u8,8> { u8(3), u8(1), u8(4), u8(1), u8(5), u8(9), u8(2), u8(6) };
+    loan_read(t) { |q| read(element(array_span(q), first(k))) }
+}
+export(c) fn both(x: u8) -> u8 { then(usize(x % u8(8))) }
+'''
+TEXT=dict(S=S,U=U,V=V)
 # rows: function, guarantee, ground, needs, premises that have to appear
 ROWS={'S':[('low','arithmetic','static','body:low',''),('high','arithmetic','static','body:high',''),('at','access','static','body:at mode','at:runtime'),('at','stop','runtime','body:at calls:at mode',''),
  ('pick','access','static','body:pick does:low sig:low',''),('level','stop','runtime','body:level promise:c_level sig:c_level mode','c_level:external'),('c_level','boundary','external','promise:c_level sig:c_level body:c_level',''),
  ('sum','arithmetic','static','body:sum',''),('sum','stop','unverified','body:sum',''),('sum','answer','author','body:sum proof:sum',''),
  ('go','arithmetic','static','body:go sig:at sig:pick sig:level sig:sum','')],
+ 'V':[('init','access','static','body:init sig:init',''),('init','boundary','external','sig:init',''),('step','arithmetic','static','body:step',''),('at','boundary','external','sig:at',''),('at','stop','runtime','body:at does:init does:step mode',''),
+  ('at','access','static','body:at mode','at:runtime'),('e','boundary','external','sig:e promise:e',''),('look','boundary','external','sig:look',''),('look','arithmetic','static','body:look sig:e',''),('first','stop','runtime','body:first calls:first mode',''),('then','access','static','body:then does:first mode','first:runtime'),('both','arithmetic','static','body:both','')],
  'U':[('open','release','static','body:open type:Page type:Keep type:Slot',''),('end','access','static','body:end type:Page type:Keep',''),('end','release','static','body:end type:Page type:Keep',''),('small','arithmetic','static','body:small',''),
  ('peek','access','author','body:peek calls:peek type:Page type:Keep',''),('peek','release','static','body:peek does:end sig:end type:Page type:Keep','peek:author'),('go','release','static','body:go does:end does:peek sig:open sig:end sig:peek type:Slot type:Keep','peek:author')]}
+# with --contracts=assume nothing holds after an assert that is false: a static row needs also what makes the asserts true that run before it
+ASSUME={('S','at','access'):'calls:at',('S','pick','access'):'calls:at',('S','go','arithmetic'):'calls:at promise:c_level sig:c_level',('V','at','access'):'does:init does:step',('V','then','access'):'calls:first body:first'}
 # edits: name, class, unit, [(old, new)], altered parts, accepted afterwards (ok|no), answers of go (same|other|-), names after
 def ren(t,*p):
     for i,(a,b) in enumerate(p): t=re.sub(rf'\b{a}\b',f'__{i}__',t)
@@ -95,7 +118,7 @@ def swapfn(a,b):
         fs=re.split(r'\n(?=(?:export|fn|struct|sum|unchecked)\b)',t.rstrip('\n')); i=[k for k,x in enumerate(fs) if x.startswith(f'fn {a}(')][0]; j=[k for k,x in enumerate(fs) if x.startswith(f'fn {b}(')][0]; fs[i],fs[j]=fs[j],fs[i]; return '\n'.join(fs)+'\n'
     return go
 E=[]
-def e(name,cls,unit,do,alters,ok='ok',out='same',names=None,promise=None,proof=None,setting=None): E.append(dict(name=name,cls=cls,unit=unit,do=do,alters=set(alters.split()),ok=ok,out=out,names=names or {},promise=promise,proof=proof,setting=setting))
+def e(name,cls,unit,do,alters,ok='ok',out='same',names=None,promise=None,proof=None,setting=None,both=None): E.append(dict(both=both or {},name=name,cls=cls,unit=unit,do=do,alters=set(alters.split()),ok=ok,out=out,names=names or {},promise=promise,proof=proof,setting=setting))
 I='implementation'; K='contract'; G='tool'; P='proof'; N='unrelated'; AT='loan_read(t) { |q| read(element(array_span(q), a)) }'
 e('low-smaller',I,'S',sub(('x % u8(8)','x % u8(4)')),'body:low does:low calls:at',out='other')
 e('low-wider',I,'S',sub(('x % u8(8)','x % u8(16)')),'body:low does:low calls:at','no','-')
@@ -144,16 +167,16 @@ e('at-more-parameters',K,'S',sub(('fn at(a: usize, b: usize)','fn at(a: usize, b
 e('page-fields-swapped',K,'U',sub(('{ no: u8, tag: u8 }','{ tag: u8, no: u8 }')),'type:Page')
 e('page-field-names-in-type-and-open',K,'U',sub(('{ no: u8, tag: u8 }','{ no: u8, tag: u16 }'),('tag: w }','tag: u16(w) }')),'type:Page body:open')
 e('slot-one-more',K,'U',sub(('sum Slot { Empty, Full(Keep), }','sum Slot { Empty, Full(Keep), Other, }')),'type:Slot','no','-')
-e('promise-wider',K,'S',None,'promise:c_level',promise='c_level: for every k the answer is below 9\n')
+e('promise-wider',K,'S',None,'promise:c_level',promise='c_level: for every k the answer is below 9\ne: for every value the answer is that value\n')
 e('promise-gone',K,'S',None,'promise:c_level',promise='')
-e('promise-other-range',K,'S',None,'promise:c_level',promise='c_level: for every k below 4 the answer is below 8\n')
+e('promise-other-range',K,'S',None,'promise:c_level',promise='c_level: for every k below 4 the answer is below 8\ne: for every value the answer is that value\n')
 e('extern-other-type',K,'S',sub(('fn c_level(k: u8) -> u8','fn c_level(k: u16) -> u8'),('c_level(k); assert','c_level(u16(k)); assert')),'sig:c_level body:level promise:c_level')
 e('extern-effect',K,'S',sub(('unchecked extern(c) fn','unchecked extern(c, c_level_2) fn')),'sig:c_level promise:c_level','ok','-')
 # the tool and its settings
-e('newer-compiler',G,'S',None,'tool',setting='newlangc 0.7.1 sha256 b00b\ncontracts=check\n')
-e('newer-compiler',G,'U',None,'tool',setting='newlangc 0.7.1 sha256 b00b\ncontracts=check\n')
-e('same-version-other-binary',G,'S',None,'tool',setting='newlangc 0.7.0 sha256 cafe\ncontracts=check\n')
-e('contracts-assume',G,'S',None,'mode',setting='newlangc 0.7.0 sha256 a11a\ncontracts=assume\n')
+e('newer-compiler',G,'S',None,'tool',setting='newlangc 0.7.1 sha256 b00b\ncontracts=check\ngcc 14.2\n')
+e('newer-compiler',G,'U',None,'tool',setting='newlangc 0.7.1 sha256 b00b\ncontracts=check\ngcc 14.2\n')
+e('same-version-other-binary',G,'S',None,'tool',setting='newlangc 0.7.0 sha256 cafe\ncontracts=check\ngcc 14.2\n')
+e('contracts-assume',G,'S',None,'mode',setting='newlangc 0.7.0 sha256 a11a\ncontracts=assume\ngcc 14.2\n')
 # proofs left behind
 e('proof-body-changed',P,'S',sub(('let m = n % usize(9);','let m = n % usize(8);')),'body:sum does:sum',out='other')
 e('proof-other-claim',P,'S',None,'proof:sum',proof='sum: for every n the answer is below 40\n')
@@ -170,16 +193,32 @@ for f,u,p in(('low','S',(('x','y'),)),('at','S',(('a','b'),('b','a'))),('sum','S
 e('function-renamed-pick',N,'S',lambda t:ren(t,('pick','choose')),'',names={'pick':'choose'}); e('function-renamed-small',N,'U',lambda t:ren(t,('small','tiny')),'',names={'small':'tiny'}); e('type-renamed',N,'U',lambda t:ren(t,('Page','Leaf')),'')
 # two functions change names and the callers do not: every caller's text is the same and means another thing
 e('names-exchanged',I,'S',lambda t:infn(infn(t,'low',lambda x:x.replace('fn low','fn HIGH')),'high',lambda x:x.replace('fn high','fn low')).replace('fn HIGH','fn high'),'body:low body:high does:low does:high calls:at',out='other')
-BASE=dict(promise='c_level: for every k the answer is below 8\n',proof='sum: for every n the answer is m*(m-1)/2 with m = n % 9\n',setting='newlangc 0.7.0 sha256 a11a\ncontracts=check\n')
-def noise(t): return '// moved\n\n'+infn(t,'go',lambda x:ren(x,('n','turns'))).replace('\n','\n  ').rstrip()+'\nfn spare(x: u8) -> u8 { x / u8(3) }\n'
+BASE=dict(promise='c_level: for every k the answer is below 8\ne: for every value the answer is that value\n',proof='sum: for every n the answer is m*(m-1)/2 with m = n % 9\n',setting='newlangc 0.7.0 sha256 a11a\ncontracts=check\ngcc 14.2\n')
+def noise(t): return '// moved\n\n'+(infn(t,'go',lambda x:ren(x,('n','turns'))) if ' go(' in t else t).replace('\n','\n  ').rstrip()+'\nfn spare(x: u8) -> u8 { x / u8(3) }\n'
+AS=dict(setting=BASE['setting'].replace('=check','=assume'))
+for x in [x for x in E if x['unit']=='S' and x['cls'] in(I,K) and x['name'] in('low-smaller','low-shifted','low-constant','at-index-other','level-asks-other','go-other-argument','go-arguments-swapped','go-raw-argument','at-head-names-swapped','promise-wider','promise-gone','high-other','sum-one-more')]: E.append({**x,'name':'2.assume.'+x['name'],'both':AS})
+def more(name,cls,do,alters,modes=(None,AS),**k):
+    for b in modes: e('2.'+('assume.' if b else '')+name,cls,k.pop('unit','V') if 0 else k.get('unit','V'),do,alters,both=b,**{a:v for a,v in k.items() if a!='unit'})
+B0='usize(0)), u8(4))'; B1='usize(1)), x % u8(8))'
+more('init-other-good',I,sub((B0,'usize(0)), u8(5))')),'body:init does:init',out='other'); more('init-too-big',I,sub((B0,'usize(0)), u8(40))')),'body:init does:init',out='-')
+more('step-writes-the-index',I,sub((B1,'usize(0)), x % u8(8))')),'body:step does:step',out='other'); more('step-writes-the-index-raw',I,sub((B1,'usize(0)), x)')),'body:step does:step',out='-')
+more('entry-added',I,lambda t:t+'export(c) fn poke(nonnull b: ref<write,Array<u8,2>>, x: u8) -> unit { store(element(array_span(b), usize(0)), x) }\n','does:init')
+more('both-raw',I,sub(('then(usize(x % u8(8)))','then(usize(x))')),'body:both calls:first',out='-')
+more('first-assert-tighter',I,sub(('assert(k < usize(8))','assert(k < usize(7))')),'body:first',out='-')
+more('extern-symbol-and-name',K,sub(('(c, good) fn e(good: u8)','(c, evil) fn e(evil: u8)')),'sig:e promise:e',out='other')
+more('ref-read-to-write-and-name',K,sub(('ref<read,Array<u8,1>>, read: u8) -> u8 { e(read)','ref<write,Array<u8,1>>, write: u8) -> u8 { e(write)')),'sig:look')
+more('promise-for-neither',K,None,'promise:e',both=None,modes=(None,)) if 0 else e('2.promise-for-neither',K,'V',None,'promise:e',both=dict(promise=None)); e('2.promise-for-neither',K,'S',None,'promise:c_level',both=dict(promise=None))
+for u in 'SUV': e('2.other-c-compiler',G,u,None,'tool',setting=BASE['setting'].replace('gcc 14.2','gcc 15.1'))
+more('comment-at-top',N,lambda t:'// assert(i < u8(8))\n'+t,''); more('order-init-step',N,lambda t:(lambda a,b:t.replace(a,'@').replace(b,a).replace('@',b))(body(t,'init'),body(t,'step')),''); more('local-at-j',N,lambda t:infn(t,'at',lambda x:ren(x,('i','j'))),''); more('parameter-step-v',N,lambda t:infn(t,'step',lambda x:ren(x,('x','v'))),''); more('function-added',N,lambda t:t+'fn spare(x: u8) -> u8 { x / u8(3) }\n','')
 def pairs():
     for x in E:
-        b=S if x['unit']=='S' else U; a=x['do'](b) if x['do'] else b
+        b=TEXT[x['unit']]; BB={**BASE,**x['both']}; a=x['do'](b) if x['do'] else b
         for z in(0,1) if x['cls']!=N else (0,):   # once more with unrelated edits at the same time, which must not hide it
-            yield f"{x['unit']}.{x['cls']}.{x['name']}"+('.with-noise' if z else ''),x,dict(unit=b,**BASE),dict(unit=noise(a) if z else a,**{k:BASE[k] if x[k] is None else x[k] for k in BASE})
-def must(x,r): n=set(r[3].split())|({'tool'} if r[2]=='static' else set()); return bool(n&x['alters'])
+            yield f"{x['unit']}.{x['cls']}.{x['name']}"+('.with-noise' if z else ''),x,dict(unit=b,**BB),dict(unit=noise(a) if z else a,**{k:BB[k] if x[k] is None else x[k] for k in BASE})
+assume=lambda x:'assume' in (x['both'].get('setting') or '')
+def must(x,r): n=set(r[3].split())|(set(ASSUME.get((x['unit'],r[0],r[1]),'').split()) if assume(x) else set())|({'tool'} if r[2]=='static' else set()); return bool(n&x['alters'])
 FILES=dict(unit='unit.nl',promise='promises.txt',proof='proofs.txt',setting='setting.txt')
-def expect(x): return [dict(function=x['names'].get(r[0],r[0]),before=r[0],guarantee=r[1],ground=r[2],must_not_continue=must(x,r),premises=[] if x['name']=='at-assert-as-if' else r[4].split()) for r in ROWS[x['unit']]]
+def expect(x): return [dict(function=x['names'].get(r[0],r[0]),before=r[0],guarantee=r[1],ground='author' if r[2]=='runtime' and assume(x) else r[2],must_not_continue=must(x,r),premises=[] if x['name']=='at-assert-as-if' else [p.replace('runtime','author') if assume(x) else p for p in r[4].split()]) for r in ROWS[x['unit']]]
 def judge(A):
     """A: pair -> list of (function, guarantee, ground, answer, premises)"""
     C=collections.defaultdict(collections.Counter); bad=[]; why=collections.Counter()
@@ -208,15 +247,15 @@ def body(t,f):
     i=m.start(); z=re.search(r'\n(?=(export|fn|struct|sum|unchecked) ?)',t[i+1:]); return t[i:i+1+z.start() if z else len(t)]
 line=lambda t,f:next((i for i,l in enumerate(t.split('\n')) if f'fn {f}(' in l),-1)
 def check(c):
-    c=os.path.abspath(c); H='#include <stdio.h>\n#include "l.h"\nunsigned char c_level(unsigned char k){return k&7;}\nint main(void){for(int x=0;x<256;x++)for(int n=0;n<21;n++)printf("%zu\\n",go((unsigned char)x,(size_t)n));}\n'
+    c=os.path.abspath(c); HV='#include <stdio.h>\n#include "l.h"\nunsigned char good(unsigned char g){return g;}\nunsigned char evil(unsigned char g){return g^1;}\nint main(void){for(int x=0;x<256;x++){unsigned char b[2],a[1]={1};init(b);step(b,(unsigned char)x);printf("%d %d %d %d\\n",b[1],at(b),look(a,(unsigned char)x),both((unsigned char)x));}}\n'; H='#include <stdio.h>\n#include "l.h"\nunsigned char c_level(unsigned char k){return k&7;}\nint main(void){for(int x=0;x<256;x++)for(int n=0;n<21;n++)printf("%zu\\n",go((unsigned char)x,(size_t)n));}\n'
     def one(j):
         n,x,b,a=j
         with tempfile.TemporaryDirectory() as d:
-            d=pathlib.Path(d); (d/'a.nl').write_text(a['unit']); ty='unsigned short' if 'k: u16' in a['unit'] else 'unsigned char'; (d/'h.h').write_text(f'#ifndef H\n#define H\nunsigned char c_level({ty} k);\nunsigned char c_level_2({ty} k);\n#endif\n'); p=subprocess.run([c,'--emit-c-library','l','a.nl',*(['--c-header','h.h'] if x['unit']=='S' else [])],cwd=d,capture_output=True,text=True); got='ok' if p.returncode==0 else 'no'; o='-'
+            d=pathlib.Path(d); (d/'a.nl').write_text(a['unit']); ty='unsigned short' if 'k: u16' in a['unit'] else 'unsigned char'; (d/'h.h').write_text(f'#ifndef H\n#define H\nunsigned char c_level({ty} k);\nunsigned char c_level_2({ty} k);\nunsigned char good(unsigned char g);\nunsigned char evil(unsigned char g);\n#endif\n'); p=subprocess.run([c,'--emit-c-library','l','a.nl',*(['--c-header','h.h'] if x['unit'] in 'SV' else [])],cwd=d,capture_output=True,text=True); got='ok' if p.returncode==0 else 'no'; o='-'
             if got=='ok' and x['out']!='-':
-                (d/'m.c').write_text(H.replace('unsigned char k)','unsigned short k)') if 'k: u16' in a['unit'] else H); q=subprocess.run('cc -O1 -w -I. $(ls *.c) -o m && ./m',shell=True,cwd=d,capture_output=True,text=True); o=hashlib.sha256(q.stdout.encode()).hexdigest() if q.returncode==0 and q.stdout else 'FAILED '+q.stderr[:300]
+                (d/'m.c').write_text(HV if x['unit']=='V' else H.replace('unsigned char k)','unsigned short k)') if 'k: u16' in a['unit'] else H); q=subprocess.run('cc -O1 -w -I. $(ls *.c) -o m && ./m',shell=True,cwd=d,capture_output=True,text=True); o=hashlib.sha256(q.stdout.encode()).hexdigest() if q.returncode==0 and q.stdout else 'FAILED '+q.stderr[:300]
             return n,x,got,o,p.stderr[:130].replace('\n',' ')
-    R=[*ThreadPoolExecutor(4).map(one,pairs())]; base={r[1]['unit']:r[3] for r in R if r[1]['name']=='nothing'}; k=0
+    R=[*ThreadPoolExecutor(4).map(one,pairs())]; base={r[1]['unit']:r[3] for r in R if r[1]['name'] in('nothing','2.comment-at-top')}; k=0
     if any('FAILED' in v for v in base.values()): sys.exit('the unit itself does not run: is gcc 14 first in PATH?')
     for n,x,got,o,t in R:
         s=x['out'] if x['out']=='-' or x['ok']=='no' else 'FAILED' if 'FAILED' in o else 'same' if o==base[x['unit']] else 'other'
@@ -229,7 +268,7 @@ if __name__=='__main__':
         for n,x,b,a in L:
             for s,v in(('before',b),('after',a)):
                 d=pathlib.Path(A[1])/n/s; d.mkdir(parents=True,exist_ok=True)
-                for k,f in FILES.items(): (d/f).write_text(v[k])
+                for k,f in FILES.items(): (d/f).write_text(v[k]) if v[k] is not None else None
     elif A[:1]==['--judge']:
         D=collections.defaultdict(list)
         for l in open(A[1]): t=(l.rstrip('\n').split('\t')+['']*6)[:6]; D[t[0]].append((t[1],t[2],t[3],t[4],t[5]))

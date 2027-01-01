@@ -3,14 +3,15 @@ NEWLANGC has --assurance. The other compiler of the `tool` pairs is a copy with 
 import sys,os,json,shutil,subprocess,tempfile,pathlib
 from concurrent.futures import ThreadPoolExecutor
 import changes as X
+CC='--cc' in open(sys.argv[2]).read()   # the C compiler, if the tool takes it
 N,T=map(os.path.abspath,sys.argv[1:3]); D=pathlib.Path(tempfile.mkdtemp()); M=D/'newer'; shutil.copy(N,M); open(M,'ab').write(b'\0')
 def run(*a,d): return subprocess.run([sys.executable,T,*map(str,a)],cwd=d,capture_output=True,text=True)
 def one(j):
     n,x,b,a=j; d=D/n; d.mkdir(); out=[]
-    for s,v in(('b',b),('a',a)): (d/(s+'.nl')).write_text(v['unit']); (d/(s+'.h')).write_text(v['promise'])
-    args=['--contracts','assume'] if 'assume' in a['setting'] else []; new=M if x['alters']=={'tool'} else N
-    r=run('record',N,'b.nl','--contract','b.h',d=d); (d/'old.json').write_text(r.stdout); p=json.loads(run('pin','old.json','sum','answer',d=d).stdout) if x['unit']=='S' else []
-    (d/'p.json').write_text(json.dumps([dict(name='sum',of=p)] if p and a['proof'] else [])); r=run('diff','old.json',new,'a.nl','--contract','a.h','--json','--proofs','p.json',*args,d=d)
+    for s,v in(('b',b),('a',a)): (d/(s+'.nl')).write_text(v['unit']); v['promise'] is None or (d/(s+'.h')).write_text(v['promise'])
+    new=M if 'sha256 a11a' not in a['setting'] else N; mode=lambda v,q:(['--contracts','assume'] if 'assume' in v['setting'] else [])+(['--contract',q] if v['promise'] is not None else [])+(['--cc',v['setting'].split('\n')[2]] if CC else [])
+    r=run('record',N,'b.nl',*mode(b,'b.h'),d=d); (d/'old.json').write_text(r.stdout); p=json.loads(run('pin','old.json','sum','answer',d=d).stdout) if x['unit']=='S' else []
+    (d/'p.json').write_text(json.dumps([dict(name='sum',of=p)] if p and a['proof'] else [])); r=run('diff','old.json',new,'a.nl','--json','--proofs','p.json',*mode(a,'a.h'),d=d)
     if r.returncode: return [f'{n}\tFAILED\t{r.stderr[-300:]!r}\n']
     J=json.loads(r.stdout); R=J['rows']+J['lost']; by={q['id']:q for q in R}; ext=lambda q:q['operation']=='extern'
     for e in X.expect(x):
