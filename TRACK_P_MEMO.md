@@ -7,8 +7,9 @@
 - **規則**：`if` が選んだ所有者は、合流の後、1つの値。候補が1人ならその人のまま。2人以上なら、根、`Allocation`、`LifetimeDomain` をひとそろいで発行し、中身は渡した腕の全部で言えることだけを残す。次の文の形、名前、関数の境を見ない。[確認点](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270794129)
 - **場所**：Compilerのbranch `claude/project-thread-ie821s`。検査は `src/semantic_check.c` の `take_selected_owners`（腕から取り出す）と `issue_selected_owner`（戻す）、Cの生成は `copy_call_selected_custody`、発行は `nl_raw_issue_selected_root`。試験は `tests/p2657/selected.py`。
 - **下の第32回の節の「次の実装の境界」（d4とs5を、正常退出ごとの実元を保持して照合する案）は採らなかった。** 世界を道ごとに持つので、選択を重ねると倍になる。今の規則は世界を1つしか持たない。
-- **断るまま**：腕の中で作った、または変えた所有者を、別の所有者と選ぶ形（§18.1eのDeferred）。条件の値が分かる時だけ通っていた抜け道も閉じた。`match` で別の所有者どうしを選ぶ形も `ptr` では断る。Cに裁定を依頼中。
-- **落とし穴**：(1) 腕の中で遅れて作られる形式上の裏付けがあるので、両側で終わった値は比べない。(2) 片方の腕だけが渡す時に新しい身元を出すと、前に写した `ptr` を失う。(3) 1人だけの時は、積の元の番号も戻す（入れ子の `if` が「変えた物」に見えてしまう）。
+- **候補**：[PR #2669](https://github.com/wakairo/NewLang_Compiler/pull/2669) の `f395ef15`。採否はPRで見る。`match` が1人の所有者を返す合流も、同じ規則（渡す腕が1つの場合、`join_matched_owner`）にまとめた。
+- **断るまま**：腕の中で作った、または変えた所有者を、別の所有者と選ぶ形（§18.1eのDeferred）。条件の値が分かる時だけ通っていた抜け道も閉じた。診断は `OWNER-SELECT-DEFERRED`。`match` で別の所有者どうしを選ぶ形も `ptr` では断る。Cは両方とも断る方に裁定した。Deferredの線を外すかは次の回の候補。
+- **落とし穴**：(1) 腕の中で遅れて作られる形式上の裏付けがあるので、両側で終わった値は比べない。(2) 片方の腕だけが渡す時に新しい身元を出すと、前に写した `ptr` を失う。(3) 1人だけの時は、積の元の番号も戻す（入れ子の `if` が「変えた物」に見えてしまう）。(4) 終わった根の世代は、作り直しで進むことがある。Cの側は「同じ」でなく「同じか後」で照合する（Fが発見）。
 - **道具と結果**：[`cycle33_selected/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-ie821s/cycle33_selected)
 
 ## 開発主体の移動に伴う引き継ぎ（第32回）
