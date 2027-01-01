@@ -132,4 +132,4 @@ AIの判断だけで止まれるようにしないのは、前回の反省です
 
 ---
 
-実行の手順は [README](pilot/README.md) 、全部の設定は [config.json](pilot/config.json) です。使うPankの版は、2027-01-02 09:00 JST のmainで固定し、[COMMIT](pilot/pank/COMMIT) に書きます。前回からの違いは [PILOT-02-CHANGES.md](PILOT-02-CHANGES.md) 、背景の詳しい検討は [第32回の設計書](https://github.com/wakairo/NewLang_Evidence/blob/f01bc9a3a7a7d1ff88f4342ccd3e9a7216b0071e/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md) にあります。食い違う時は、この文書と変更点を優先します。
+実行の手順は [README](pilot/README.md) 、全部の設定は [config.json](pilot/config.json) です。使うPankの版は、コンパイラのcommit `5b1a13b0d576dbe0fb5e7d7ac7816371c889e1e4` で固定しました（2027-01-01、[COMMIT](pilot/pank/COMMIT) ）。前回からの違いは [PILOT-02-CHANGES.md](PILOT-02-CHANGES.md) 、背景の詳しい検討は [第32回の設計書](https://github.com/wakairo/NewLang_Evidence/blob/f01bc9a3a7a7d1ff88f4342ccd3e9a7216b0071e/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md) にあります。食い違う時は、この文書と変更点を優先します。
