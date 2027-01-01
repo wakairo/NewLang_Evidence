@@ -2,6 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第33回のパイロット2（2027-01-01〜、準備まで。有償の実行は0件）
+
+- 流せる状態の試験セットは [cycle33/v/pilot](https://github.com/wakairo/NewLang_Evidence/tree/6600173a014bb05996e914752407367195b1e2ac/cycle33/v/pilot) 。1コマンド、設定1つ、結果は `pilot-result.tar.gz`。1組は最大4.00ドル、全体8.97ドル、01-03 23:59 JSTまで、流すのはオーナー。Pankの版は 01-02 09:00 JST のmainで固定する。 [途中の報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8270546838)
+- 前回からの変更: 止まるのは達成の宣言と予算切れだけ、変更の段階の例と引き継ぎ、`1c.5` の誤判定の直し、手引き2頁と仕様の検索、道具の使用の自動の記録。 [変更点](https://github.com/wakairo/NewLang_Evidence/blob/6600173a014bb05996e914752407367195b1e2ac/cycle33/v/PILOT-02-CHANGES.md)
+- `a674fc06` のPankで課題の全機能を書き、100例が値を変えた4組で全部通った（非公開）。前回のPankの0点は、その版で書けない事が原因ではない。当たった制限は、持ち主を含むstructごとの入替えと、欄の欄。
+- 採点は `score.py`（機能）と、`REPORT.md` の表からの人の確かめ（保証）。
+
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - WSL有償パイロット `cycle32-owner-pilot-01` は実行・原本保全・後処理まで完了。二言語×二段階、19応答、実費0.29123450 USD。4段階とも自発停止。C 21/85・33/100、Pank初版は構文拒否で85件観測不能・変更後1/100。独立採点の照合は27/28行一致、全範囲の保証0/16。共通G0が成立せず、同等保証の到達・確認費を算出できなかった。 [採点・原本](https://github.com/wakairo/NewLang_Evidence/blob/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/REPORT.md)
