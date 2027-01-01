@@ -3,10 +3,11 @@
 usage: follow.py BEFORE.jsonl AFTER.jsonl FUNCTION VALUE
 
 One JSON object in each line. Each has "unknown": null, or why a field is missing.
-  {"outcome": "join"|"return", "in": F, "at": "L:C", "value": V, "from": {VARIANT: [NAME|"new"]}, "whole": bool,
-   "rest": {NAME: "once"}, "facts": {PLACE: [LOW, HIGH]}, "effects": {"all": bool, "writes": [PLACE]}}
+  {"outcome": "join"|"return", "in": F, "at": "L:C", "value": V, "from": {VARIANT: [NAME|"new"]}, "whole": bool, "domain": "own"|NAME,
+   "rest": {NAME: "once"}, "unchanged": [NAME], "facts": {PLACE: [LOW, HIGH]}, "effects": {"all": bool, "writes": [PLACE]}}
   {"call": G, "in": F, "at": "L:C", "value": V, "actuals": {PARAMETER: NAME}, "given": {PARAMETER: {PLACE: [LOW, HIGH]}}}
   {"refused": CODE}
+"unchanged" names what came in and was not written, so that the facts of the caller still hold of it.
 A field that is missing is never taken as shown. Nothing here tells which owner the program should choose."""
 import json,sys
 GONE,OPEN="gone","not known"
@@ -32,13 +33,13 @@ def claims(R,fn,val):
     if frm is not None:
         frm={v:sorted({name(n) or "?" for n in ns}) for v,ns in frm.items()}
         if any("?" in ns for ns in frm.values()): frm=None; why="an argument has no name in the caller"
-    out["from"]=(frm,at,why); out["whole"]=(True if o.get("whole") is True else None,at,why)
+    out["from"]=(frm,at,why); d=o.get("domain"); d=d if d in(None,"own") else name(d); out["whole"]=(d if o.get("whole") is True else None,at,why)
     rest=o.get("rest"); rest={name(n):x for n,x in rest.items()} if rest is not None else None
     out["rest"]=(rest if rest is not None and None not in rest and all(x=="once" for x in rest.values()) else None,at,why)
     F=o.get("facts"); F=dict(F) if F is not None else None
-    if c and o.get("from") is not None and "given" in c:      # a whole owner that is only moved keeps the facts of its caller
+    if c and o.get("from") is not None and "given" in c:      # an owner that is moved and not written keeps the facts of its caller
         src=[n for ns in o["from"].values() for n in ns]
-        if "new" not in src and src and all(n in c["given"] for n in src):
+        if "new" not in src and src and all(n in c["given"] and n in (o.get("unchanged") or ()) for n in src):
             G=[c["given"][n] for n in src]; F=F or {}
             for p in set.intersection(*(set(g) for g in G)):
                 h=hull([g[p] for g in G]); F[p]=[max(h[0],F[p][0]),min(h[1],F[p][1])] if p in F else h
@@ -51,7 +52,7 @@ def judge(k,a,b):
     if x is None: return OPEN,"it was not shown before"
     if y is None: return GONE if why=="the field is missing" else OPEN,why
     moved="" if w==v else f"the ground is now {v}"
-    if k=="whole": return "goes on",moved
+    if k=="whole": return ("goes on",moved) if x==y else (GONE,f"its Domain was {x}, now {y}")
     if k=="rest":
         lost=sorted(set(x)-set(y)); return (GONE,"not told: "+", ".join(lost)) if lost else ("goes on",moved)
     if k=="from":

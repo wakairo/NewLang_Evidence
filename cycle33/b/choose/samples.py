@@ -3,8 +3,8 @@
 import json,os,tempfile,copy
 import follow
 P="?Sealed@root*@seal"; E={"all":True,"writes":[]}; ab={"Sealed":["a","b"],"Vacant":["a","b"]}; once={"a":"once","b":"once"}
-join={"outcome":"join","in":"go","at":"31:9","value":"k","from":ab,"whole":True,"rest":once,"facts":{P:[5,6]},"effects":E,"unknown":None}
-ret={"outcome":"return","in":"choose","at":"30:1","from":ab,"whole":True,"rest":once,"facts":{},"effects":E,"unknown":None}
+join={"outcome":"join","in":"go","at":"31:9","value":"k","from":ab,"whole":True,"domain":"own","unchanged":["a","b"],"rest":once,"facts":{P:[5,6]},"effects":E,"unknown":None}
+ret={"outcome":"return","in":"choose","at":"30:1","from":ab,"whole":True,"domain":"own","unchanged":["a","b"],"rest":once,"facts":{},"effects":E,"unknown":None}
 call={"call":"choose","in":"go","at":"33:9","value":"k","actuals":{"a":"a","b":"b"},"given":{"a":{P:[5,5]},"b":{P:[6,6]}}}
 def but(r,**k): r=copy.deepcopy(r); r.update(k); return r
 def less(r,*k): return {a:b for a,b in r.items() if a not in k}
@@ -19,6 +19,12 @@ CASES=[("extracted",         [ret,call],                                        
  ("writes elsewhere",        [but(ret,effects={"all":True,"writes":["log[]"]}),call],ok,ok,ok,ok,G),
  ("arguments 5 and 200",     [ret,but(call,given={"a":{P:[5,5]},"b":{P:[200,200]}})],ok,ok,ok,G,ok),
  ("another owner goes in",   [ret,but(call,actuals={"a":"a","b":"c"})],             ok,G,G,ok,ok),
+ ("writes into a first",   [but(ret,unchanged=["b"]),call],                         ok,ok,ok,G,ok),
+ ("not told if written",   [less(ret,"unchanged"),call],                          ok,ok,ok,G,ok),
+ ("written, and told 200", [but(ret,unchanged=["b"],facts={P:[6,200]}),call],       ok,ok,ok,G,ok),
+ ("written, told 5 or 6",  [but(ret,unchanged=["b"],facts={P:[5,6]}),call],         ok,ok,ok,ok,ok),
+ ("an outer Domain",       [but(ret,domain="a"),call],                             G,ok,ok,ok,ok),
+ ("Domain is not told",    [less(ret,"domain"),call],                             G,ok,ok,ok,ok),
  ("no from",                 [less(ret,"from"),call],                              ok,ok,G,G,ok),
  ("no given facts",          [ret,less(call,"given")],                             ok,ok,ok,G,ok),
  ("effects not all",         [but(ret,effects={"all":False,"writes":[]}),call],     ok,ok,ok,ok,G),
