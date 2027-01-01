@@ -1,0 +1,897 @@
+diff --git a/src/function_body.c b/src/function_body.c
+index fc14df70..11bde2e0 100644
+--- a/src/function_body.c
++++ b/src/function_body.c
+@@ -121,7 +121,10 @@ NLCheckStatus nl_body_create_told(const char *text,
+     if (status != NL_CHECK_OK)
+         return status;
+     for (NLSyntaxNode *n = body->syntax->nodes; n; n = n->owned_next)
+-        if (n->view.kind == NL_SYNTAX_EXPR_CALL)
++        if (n->view.kind == NL_SYNTAX_EXPR_CALL &&
++            n->view.data.call.callee.end_byte -
++                    n->view.data.call.callee.start_byte ==
++                1) /* `c`, and not `len` or `assert` */
+             n->view.kind = NL_SYNTAX_FOREIGN_CALL;
+     *out = body;
+     return NL_CHECK_OK;
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index 088ec61b..5255a86f 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -26,6 +26,9 @@ typedef struct {
+     size_t same; /* the one-based parameter that it is a Copy of, or zero */
+     /* The parameters that it is not above, and not below: one bit for each. */
+     uint32_t at_most, at_least;
++    /* The spans among the parameters that it is not longer than, and those that
++     * it is an index of. */
++    uint32_t in_length, below_length;
+     /* The integers of the arguments that it is a Copy of one of, or none if
+      * that is not known, and the same for the length of a heap array. */
+     uint32_t from, length_from;
+@@ -41,6 +44,10 @@ typedef struct {
+     const char *unused; /* why no call can use it, or NULL */
+     bool collected;     /* the definition and all that it calls are checked */
+     bool returns;
++    /* It ends every owner that it takes, and has no other effect. */
++    bool ends;
++    /* Or it gives back this one-based owner as it was, and has no effect. */
++    size_t hands;
+     EffectSet effects;
+     Relations relations;
+     /* Does what the summary tells, for the calls that go by it. */
+@@ -96,6 +103,9 @@ typedef struct {
+     /* What holds of the result at every exit so far. */
+     Relations exits;
+     bool leaves;
++    /* What holds at every Break out of the loop that is the whole result. */
++    Relations breaks;
++    bool breaks_out;
+ } SummaryDraft;
+ 
+ struct NLSummaries {
+@@ -422,7 +432,8 @@ static void call_effects_again(Check *caller, const NLFunctionEntry *f,
+  * or length can still check the actual body. */
+ static bool summarized_value_type(const NLSemanticContext *c, NLTypeId type)
+ {
+-    if (lent_data(c, type, 0))
++    if (lent_data(c, type, 0) ||
++        c->types[type - 1].view.kind == NL_TYPE_BYTE)
+         return true;
+     if (!nl_ordinary_sum_type(c, type))
+         return false;
+@@ -437,6 +448,98 @@ static bool summarized_value_type(const NLSemanticContext *c, NLTypeId type)
+     return true;
+ }
+ 
++/* The members of one owner: which values of a package, or of the parameters, are
++ * its root, its allocation, its Domain and its storage. */
++typedef struct {
++    size_t root, allocation, domain, storage, others;
++    NLTypeId target;
++} OwnerParts;
++
++/* Finds the parts of one owner. False if there can be more than one, or a
++ * member is something that this does not know how to end. */
++static bool owner_parts(const NLSemanticContext *c, const NLTypeId *types,
++                        size_t count, OwnerParts *out)
++{
++    *out = (OwnerParts){0};
++    for (size_t i = 0; i < count; ++i) {
++        const NLSemanticTypeKind kind = c->types[types[i] - 1].view.kind;
++        size_t *const part = kind == NL_TYPE_PTR          ? &out->root
++                             : kind == NL_TYPE_ALLOCATION ? &out->allocation
++                             : kind == NL_TYPE_STORAGE    ? &out->storage
++                             : types[i] == nl_semantic_domain_type(c)
++                                 ? &out->domain
++                                 : NULL;
++        if (part == NULL) {
++            if (!summarized_value_type(c, types[i]) ||
++                c->types[types[i] - 1].view.owns_heap)
++                return false;
++            continue;
++        }
++        if (*part)
++            return false;
++        *part = i + 1;
++        if (kind == NL_TYPE_PTR)
++            out->target = c->types[types[i] - 1].view.target;
++    }
++    return out->allocation && (out->storage != 0) == !out->root &&
++           (out->root != 0) == (out->domain != 0);
++}
++
++/* Whether the function takes owners and gives back none, through no ref
++ * either. Each owner has one way to end, so the signature tells it: nothing
++ * else discharges an Allocation or a Domain (sections 14.5 and 14.6). */
++static bool ends_owners(const NLSemanticContext *c, const NLFunctionEntry *f)
++{
++    if (!summarized_value_type(c, f->result) ||
++        c->types[f->result - 1].view.owns_heap)
++        return false;
++    for (const NLSyntaxNode *n = f->body->syntax->nodes; n; n = n->owned_next)
++        if (n->unchecked_read)
++            return false;
++    OwnerParts parts;
++    bool found = false, loose = false;
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLTypeId type = f->parameters[i];
++        const NLTypeEntry *const t = &c->types[type - 1];
++        const NLTypeId *const types = t->field_types;
++        if (summarized_value_type(c, type) && !t->view.owns_heap)
++            continue;
++        if (owner_sum_type(c, type)) {
++            /* Only these definitions are checked for each variant. */
++            if (!custody_terminal_formals(c, f->parameters, f->count,
++                                          f->result))
++                return false;
++            for (size_t v = 0; v < t->view.variant_count; ++v) {
++                const NLTypeId held = t->variant_types[v];
++                if (held && held != nl_semantic_domain_type(c) &&
++                    !summarized_value_type(c, held) &&
++                    !(nl_owner_product_type(c, held) &&
++                      owner_parts(c, c->types[held - 1].field_types,
++                                  c->types[held - 1].view.field_count,
++                                  &parts)))
++                    return false;
++            }
++            found = true;
++        } else if (nl_owner_product_type(c, type)) {
++            if (!owner_parts(c, types, t->view.field_count, &parts))
++                return false;
++            found = true;
++        } else {
++            loose = true;
++        }
++    }
++    if (!loose)
++        return found;
++    /* The others are one owner together. */
++    NLTypeId types[NL_SEMANTIC_MAX_PARAMETERS];
++    size_t count = 0;
++    for (size_t i = 0; i < f->count; ++i)
++        if (!nl_owner_product_type(c, f->parameters[i]) &&
++            !owner_sum_type(c, f->parameters[i]))
++            types[count++] = f->parameters[i];
++    return owner_parts(c, types, count, &parts);
++}
++
+ /* Why the signature does not tell all premises, or NULL. */
+ static const char *summary_unused(const NLSemanticContext *c,
+                                   const NLFunctionEntry *f)
+@@ -445,6 +548,8 @@ static const char *summary_unused(const NLSemanticContext *c,
+         return "in a cycle of calls";
+     if (f->body->foreign)
+         return "a function of C";
++    if (ends_owners(c, f))
++        return NULL;
+     for (size_t i = 0; i < f->count; ++i) {
+         const NLTypeId type = f->parameters[i];
+         const NLTypeId carrier = nl_span_option_type(c, type)
+@@ -480,7 +585,8 @@ static const char *summary_unused(const NLSemanticContext *c,
+ static bool relation_told(const Relation *r)
+ {
+     return r->ranged || r->same || r->variant || r->absent || r->at_most ||
+-           r->at_least || r->from || r->length_from;
++           r->at_least || r->in_length || r->below_length || r->from ||
++           r->length_from;
+ }
+ 
+ /* Lists what is known of the parts of a result. */
+@@ -591,6 +697,8 @@ static Relation relation_meet(Relation r, const Relation *o)
+         r.length_from && o->length_from ? r.length_from | o->length_from : 0;
+     r.at_most &= o->at_most;
+     r.at_least &= o->at_least;
++    r.in_length &= o->in_length;
++    r.below_length &= o->below_length;
+     r.absent = variants_absent(r.variant, r.absent) &
+                variants_absent(o->variant, o->absent);
+     r.variant = r.variant == o->variant ? r.variant : 0;
+@@ -775,6 +883,7 @@ static void summary_end(const NLSemanticContext *c, SummaryDraft *draft)
+         c->summaries->draft = NULL;
+     free(draft->lent.places);
+     free(draft->exits.parts);
++    free(draft->breaks.parts);
+ }
+ 
+ /* Whether the first of two unsigned numbers is not above the second. */
+@@ -805,6 +914,19 @@ static bool number_at_most(const Check *check, NLCheckedNodeId low,
+     return holds;
+ }
+ 
++/* Whether a number is not above the length of a span, or is below it. */
++static bool number_in_length(const Check *check, NLCheckedNodeId number,
++                             NLCheckedNodeId span, bool below, bool ends)
++{
++    Check probe = *check;
++    probe.reads_only = !ends;
++    bool holds = false;
++    if (!nl_integer_in_length(probe.artifact, probe.context, number, span,
++                              below, ends, checked_path(&probe), &holds))
++        check->context->summaries->failed = true;
++    return holds;
++}
++
+ /* The parameters that a number is not above, and not below. */
+ static void number_order(const Check *check, SummaryDraft *draft,
+                          NLCheckedResult number, bool ends, Relation *out)
+@@ -834,12 +956,24 @@ static void number_order(const Check *check, SummaryDraft *draft,
+     first->proof_room = &draft->room;
+     for (size_t i = 0; i < f->count && i < 32 && draft->room; ++i) {
+         operand.results[0].value = draft->values[i];
+-        if (!draft->values[i] || f->parameters[i] != number.type)
++        operand.type = operand.results[0].type = f->parameters[i];
++        const bool span =
++            check->context->types[f->parameters[i] - 1].view.kind ==
++                NL_TYPE_SPAN &&
++            check->context->types[number.type - 1].view.kind == NL_TYPE_USIZE;
++        if (!draft->values[i] || !(span || f->parameters[i] == number.type))
+             continue;
+         status = nl_checked_add(check->artifact, operand, &other);
+         *failed |= status == NL_CHECK_OUT_OF_MEMORY;
+         if (status != NL_CHECK_OK)
+             break;
++        if (span) {
++            const bool in = number_in_length(check, id, other, false, ends);
++            out->in_length |= (uint32_t)in << i;
++            if (in && number_in_length(check, id, other, true, ends))
++                out->below_length |= UINT32_C(1) << i;
++            continue;
++        }
+         const bool same = nl_integer_same_copy(check->artifact, check->context,
+                                                number.value, draft->values[i]);
+         if (same || number_at_most(check, id, other, ends))
+@@ -853,9 +987,77 @@ static void number_order(const Check *check, SummaryDraft *draft,
+     nl_checked_drop(check->artifact, count);
+ }
+ 
++/* The order of each number in a result, as far as one is there. */
++static void parts_order(const Check *check, SummaryDraft *draft, NLValueId id,
++                        bool ends, EffectPath *path, Relations *out)
++{
++    const NLSemanticContext *const c = check->context;
++    bool *const failed = &c->summaries->failed;
++    if (!id || nl_integer_unentered(c->values[id - 1]))
++        return;
++    const NLSemanticValueView v = c->values[id - 1];
++    const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++    if (nl_integer_kind(kind)) {
++        Relation found = {.path = *path};
++        number_order(check, draft, (NLCheckedResult){v.type, id}, ends, &found);
++        if (!relation_told(&found))
++            return;
++        Relation *known = (Relation *)relation_at(out, path);
++        if (!known) {
++            if (!grow(&out->parts, &out->count, sizeof(found), failed))
++                return;
++            known = &out->parts[out->count - 1];
++            *known = (Relation){.path = *path};
++        }
++        known->at_most = found.at_most;
++        known->at_least = found.at_least;
++        known->in_length = found.in_length;
++        known->below_length = found.below_length;
++        return;
++    }
++    const bool sum = kind == NL_TYPE_SUM;
++    if (path->depth || (!sum && !v.field_count))
++        return;
++    const size_t parts =
++        sum ? c->types[v.type - 1].view.variant_count : v.field_count;
++    for (size_t i = 0; i < parts; ++i) {
++        path->steps[path->depth++] = i;
++        parts_order(check, draft,
++                    !sum ? v.fields[i]
++                    : v.variant ? (v.variant == i + 1 ? v.sum_payload : 0)
++                                : nl_sem_payload_bounds(&v, i + 1),
++                    ends, path, out);
++        --path->depth;
++    }
++}
++
++/* Two ways to look at one result: what either of them tells holds. */
++static void relations_also(Relations *known, const Relations *more,
++                           bool *failed)
++{
++    for (size_t i = 0; i < more->count; ++i) {
++        const Relation *const at = &more->parts[i];
++        Relation *r = (Relation *)relation_at(known, &at->path);
++        if (!r && grow(&known->parts, &known->count, sizeof(*r), failed)) {
++            r = &known->parts[known->count - 1];
++            *r = (Relation){.path = at->path};
++        }
++        if (!r)
++            continue;
++        r->same = r->same ? r->same : at->same;
++        r->at_most |= at->at_most;
++        r->at_least |= at->at_least;
++        r->in_length |= at->in_length;
++        r->below_length |= at->below_length;
++        if (!relation_told(r)) /* it is the last one */
++            --known->count;
++    }
++}
++
+ /* Every Return and the end of the body tell what they give back. The order of
+  * two numbers can be known at an exit and not at the join behind it. */
+-static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends)
++static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
++                         bool breaks)
+ {
+     const NLSemanticContext *const c = check->context;
+     SummaryDraft *const draft =
+@@ -885,27 +1087,19 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends)
+     const NLFunctionEntry *const f = &c->functions[draft->function - 1];
+     relations_of(check, given.value, f->parameters, draft->values, f->count,
+                  &path, &found, failed);
+-    Relation whole = {0};
+-    if (given.value)
+-        number_order(check, draft, given, ends, &whole);
++    parts_order(check, draft, given.value, ends, &path, &found);
+     check->context->unentered = unentered;
+-    Relation *known = NULL;
+-    for (size_t i = 0; i < found.count && !known; ++i)
+-        known = found.parts[i].path.depth ? NULL : &found.parts[i];
+-    if (known) {
+-        known->at_most = whole.at_most;
+-        known->at_least = whole.at_least;
+-    } else if (relation_told(&whole) &&
+-               grow(&found.parts, &found.count, sizeof(whole), failed)) {
+-        found.parts[found.count - 1] = whole;
+-    }
+-    if (draft->leaves) {
+-        relations_meet(&draft->exits, &found, failed);
++    if (ends && draft->breaks_out)
++        relations_also(&found, &draft->breaks, failed);
++    Relations *const exits = breaks ? &draft->breaks : &draft->exits;
++    bool *const leaves = breaks ? &draft->breaks_out : &draft->leaves;
++    if (*leaves) {
++        relations_meet(exits, &found, failed);
+         free(found.parts);
+     } else {
+-        draft->exits = found;
++        *exits = found;
+     }
+-    draft->leaves = true;
++    *leaves = true;
+ }
+ 
+ /* The one value that a body returns, or zero. */
+@@ -936,22 +1130,8 @@ static void summary_add(Check *definition, size_t function,
+     EffectPath path = {0};
+     relations_of(definition, body_value(definition), f->parameters, values,
+                  f->count, &path, &found, &all->failed);
+-    for (size_t i = 0; draft->leaves && i < draft->exits.count; ++i) {
+-        const Relation *const at = &draft->exits.parts[i];
+-        Relation *known = (Relation *)relation_at(&found, &at->path);
+-        if (!known &&
+-            grow(&found.parts, &found.count, sizeof(*known), &all->failed)) {
+-            known = &found.parts[found.count - 1];
+-            *known = (Relation){.path = at->path};
+-        }
+-        if (!known)
+-            continue;
+-        known->same = known->same ? known->same : at->same;
+-        known->at_most |= at->at_most;
+-        known->at_least |= at->at_least;
+-        if (!relation_told(known)) /* it is the last one */
+-            --found.count;
+-    }
++    if (draft->leaves)
++        relations_also(&found, &draft->exits, &all->failed);
+     if (s->returns) {
+         relations_meet(&s->relations, &found, &all->failed);
+         free(found.parts);
+@@ -1141,11 +1321,32 @@ static void summary_write(FILE *out, const NLSemanticContext *c,
+             fprintf(out, ",\"absent_variants\":%" PRIu64, r->absent);
+         order_write(out, "at_most", names, r->at_most, r->same);
+         order_write(out, "at_least", names, r->at_least, r->same);
++        order_write(out, "at_most_length", names,
++                    r->in_length & ~r->below_length, 0);
++        order_write(out, "below_length", names, r->below_length, 0);
+         fputc('}', out);
+     }
+     fputs("]}\n", out);
+ }
+ 
++/* The owner that is the result, if the function does nothing else. */
++static size_t owner_handed(const NLSemanticContext *c, const NLFunctionEntry *f,
++                           const FunctionSummary *s)
++{
++    const Relation *const r = relation_at(&s->relations, &(EffectPath){0});
++    if (f->summary || f->body->foreign || !r || !r->same ||
++        s->effects.unknown || s->effects.count ||
++        c->types[f->result - 1].view.owns_heap)
++        return 0;
++    for (size_t i = 0; i < f->count; ++i)
++        if (i + 1 != r->same && !summarized_value_type(c, f->parameters[i]))
++            return 0;
++    for (const NLSyntaxNode *n = f->body->syntax->nodes; n; n = n->owned_next)
++        if (n->unchecked_read)
++            return 0;
++    return r->same;
++}
++
+ /* The definition is checked in every way. Before this, nothing is known. */
+ static void summary_complete(const NLSemanticContext *c, size_t function)
+ {
+@@ -1156,6 +1357,17 @@ static void summary_complete(const NLSemanticContext *c, size_t function)
+     if (!s)
+         return;
+     s->unused = summary_unused(c, f);
++    s->ends = !s->unused && ends_owners(c, f);
++    /* Some definitions have a check of their own, which tells nothing. */
++    if (s->ends && !s->returns)
++        s->unused = "never returns, or its check tells nothing";
++    s->hands = s->unused && s->returns ? owner_handed(c, f, s) : 0;
++    if (s->hands)
++        s->unused = NULL;
++    if (s->ends) {
++        s->effects.unknown = false;
++        s->effects.count = 0;
++    }
+     if (!s->unused && s->effects.unknown)
+         s->unused = "an effect has no name";
+     s->collected = true;
+@@ -1175,6 +1387,7 @@ typedef struct {
+     NLValueId values[NL_SEMANTIC_MAX_PARAMETERS];
+     NLValueId *before; /* what each place held */
+     size_t places, since;
++    bool ends; /* the owners that it is given */
+     size_t confirmed;
+     SummaryReasons wrong; /* the check of the body says something else */
+     SummaryReasons open;  /* the check of the body does not know */
+@@ -1433,6 +1646,9 @@ static void compare_storage(const Check *check, const NLFunctionEntry *f,
+             (p->fixed_field_count && p->current_value) ||
+             !effect_locate(c, i + 1, &root, &path))
+             continue;
++        /* What a root that the function ended held. */
++        if (call->ends && !c->places[root - 1].live)
++            continue;
+         bool noted = all->log.unknown > call->since;
+         for (const Effect *e = all->log.newest;
+              !noted && e && e->last > call->since; e = e->older)
+@@ -1529,6 +1745,7 @@ static void compare_effects(const Check *check, const NLFunctionEntry *f,
+                                type_along(c, c->places[e->root - 1].type,
+                                           from.depth ? &e->path : &lent->path));
+         }
++        told |= call->ends && !c->places[e->root - 1].live;
+         if (!told)
+             summary_wrong(c, call, f,
+                           "an effect that the summary does not have",
+@@ -1608,9 +1825,14 @@ static void compare_relations(const Check *check, const NLFunctionEntry *f,
+     for (size_t i = 0; i < known->count; ++i) {
+         const Relation *const r = &known->parts[i];
+         NLValueId id = result;
++        /* A part of a variant that the result may not have. An order that the
++         * values deny then says that it does not have it. */
++        bool perhaps = false;
+         for (size_t k = 0; id && k < r->path.depth; ++k) {
+             const NLSemanticValueView *const v = &c->values[id - 1];
+             const size_t step = r->path.steps[k];
++            perhaps |=
++                c->types[v->type - 1].view.kind == NL_TYPE_SUM && !v->variant;
+             id = c->types[v->type - 1].view.kind != NL_TYPE_SUM
+                      ? (step < v->field_count ? v->fields[step] : 0)
+                  : v->variant ? (v->variant == step + 1 ? v->sum_payload : 0)
+@@ -1657,14 +1879,31 @@ static void compare_relations(const Check *check, const NLFunctionEntry *f,
+             const bool copy =
+                 nl_integer_same_copy(check->artifact, c, id, bound);
+             if (most)
+-                relation_count(check, call, f, r, now.lower > entry.upper,
++                relation_count(check, call, f, r,
++                               !perhaps && now.lower > entry.upper,
+                                copy || now.upper <= entry.lower,
+                                "the order of a result and an argument");
+             if (least)
+-                relation_count(check, call, f, r, now.upper < entry.lower,
++                relation_count(check, call, f, r,
++                               !perhaps && now.upper < entry.lower,
+                                copy || now.lower >= entry.upper,
+                                "the order of a result and an argument");
+         }
++        for (size_t k = 0; k < f->count && k < 32; ++k) {
++            const NLValueId lent = call->values[k];
++            const bool below = r->below_length >> k & 1;
++            if (!lent || !(below || r->in_length >> k & 1))
++                continue;
++            const NLSemanticValueView span = c->values[lent - 1];
++            const NLIntegerRange now = known_range(c, id);
++            const size_t length = span.span_length;
++            relation_count(
++                check, call, f, r,
++                !perhaps && !span.span_open && now.lower + below > length,
++                !span.span_open && now.upper <= length &&
++                    now.upper + below <= length,
++                "the order of a result and the length of an argument");
++        }
+         if (r->variant || r->absent) {
+             const NLSemanticValueView v = c->values[id - 1];
+             const size_t count = c->types[v.type - 1].view.variant_count;
+@@ -1789,6 +2028,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+         call->function ? summary_of(all, call->function) : NULL;
+     const FunctionSummary *const never = s ? NULL : summary_of(all, n.function);
+     const char *const code = check->diagnostic.diagnostic.code;
++    call->ends = s && s->ends;
+     if (passed)
+         compare_storage(check, f, call, s ? &s->effects : NULL);
+     if (s && passed) {
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 841a0647..4eb3f270 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -5099,6 +5099,25 @@ NLValueId nl_integer_value_origin(const NLCheckedFragment *f,
+     return copy_origin(&f, world, node->results[0].value, node->type);
+ }
+ 
++bool nl_integer_in_length(const NLCheckedFragment *f,
++                          const NLSemanticContext *world,
++                          NLCheckedNodeId number, NLCheckedNodeId span,
++                          bool below, bool widely, NLIntegerPath path,
++                          bool *holds)
++{
++    const LinearGoal goal = {.fragment = f,
++                             .world = world,
++                             .added = number,
++                             .length = span,
++                             .constant = below};
++    NLCheckedFragment *const body = (NLCheckedFragment *)function_fragment(f);
++    const bool wide = body->wide;
++    body->wide |= widely;
++    const bool done = linear_proved(&goal, path, holds);
++    body->wide = wide;
++    return done;
++}
++
+ bool nl_integer_same_length(const NLCheckedFragment *f,
+                             const NLSemanticContext *world,
+                             NLCheckedNodeId left, NLCheckedNodeId right,
+diff --git a/src/integer_guard_internal.h b/src/integer_guard_internal.h
+index 3c50fb11..9831ee2f 100644
+--- a/src/integer_guard_internal.h
++++ b/src/integer_guard_internal.h
+@@ -273,6 +273,12 @@ bool nl_integer_replay_raw_range(const NLCheckedFragment *,
+ /* The value that a chain of Copies started from, or zero. */
+ NLValueId nl_integer_value_origin(const NLCheckedFragment *,
+                                   const NLSemanticContext *, NLCheckedNodeId);
++/* Prove that a number is not above the length of a span, or is below it. False
++ * signals workspace OOM. */
++bool nl_integer_in_length(const NLCheckedFragment *, const NLSemanticContext *,
++                          NLCheckedNodeId number, NLCheckedNodeId span,
++                          bool below, bool widely, NLIntegerPath,
++                          bool *holds);
+ /* Prove that two spans have one length. False signals workspace OOM. */
+ bool nl_integer_same_length(const NLCheckedFragment *,
+                             const NLSemanticContext *, NLCheckedNodeId left,
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 5d46f301..3f4f7081 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -38,6 +38,7 @@ typedef struct LoopControl {
+     NLControlTarget *target;
+     NLControlState *entry;
+     NLLoopHeader *header;
++    bool returns;            /* its result is that of the function */
+     bool unrepeated;         /* no header: a second iteration has no rule yet */
+     uint32_t rebuilt_owners; /* slots whose owner wrappers were rebuilt */
+     const NLCheckedFragment
+@@ -3719,7 +3720,7 @@ static bool cycle_arguments_covered(Check *, NLSourceSpan,
+ static bool foreign_arguments_apart(Check *, NLCheckedNodeId,
+                                     const NLFunctionEntry *,
+                                     const NLCheckedNodeId *);
+-static void summary_exit(Check *, NLCheckedNodeId, bool ends);
++static void summary_exit(Check *, NLCheckedNodeId, bool ends, bool breaks);
+ static bool names_foreign(const NLSemanticContext *, NLTypeId);
+ static NLCheckedNodeId array_intrinsic(Check *, const NLSyntaxView *,
+                                        NLCheckedKind);
+@@ -9271,7 +9272,7 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+              "return expression must exactly match the function result");
+         return 0;
+     }
+-    summary_exit(check, expression_id, false);
++    summary_exit(check, expression_id, false, false);
+     if (check->capture_copy_body &&
+         !host(check,
+               nl_copy_body_exit(check->artifact, check->context,
+@@ -9686,7 +9687,7 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+                sizeof(result.results));
+     }
+     if (!check->terminated && syntax == check->function_block)
+-        summary_exit(check, id, true);
++        summary_exit(check, id, true, false);
+     if (!check->terminated && check->capture_copy_body &&
+         check->artifact->body_owner != NULL &&
+         syntax == nl_syntax_node_view(nl_syntax_tree_root(
+@@ -16263,6 +16264,8 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
+         if (continuing)
+             operand = nl_syntax_next_argument(operand);
+     }
++    if (!continuing && loop->returns)
++        summary_exit(check, first, false, true);
+     const NLSemanticContext *entry = nl_control_state_context(loop->entry);
+     if (continuing)
+         for (size_t i = 0; i < loop->bindings; ++i)
+@@ -18065,6 +18068,15 @@ static NLValueId exit_owner_product(Check *check, NLValueId initial,
+     return result;
+ }
+ 
++/* Whether the loop is the last thing that the function does. */
++static bool loop_returns(const Check *check, const NLSyntaxView *loop)
++{
++    const NLSyntaxView *at = check->function_block;
++    while (at && at->kind == NL_SYNTAX_BLOCK && at->data.block.tail)
++        at = nl_syntax_node_view(at->data.block.tail);
++    return at == loop;
++}
++
+ static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
+ {
+     LoopRoutes *const routes = check->loop_routes;
+@@ -18216,6 +18228,7 @@ check_body:
+     Check body = *check;
+     body.context = (NLSemanticContext *)body_artifact->context;
+     body.artifact = body_artifact;
++    loop.returns = loop_returns(check, syntax);
+     body.loop = &loop;
+     body.iterating = true;
+     body.normal_integer_guard = NULL; /* a body never completes normally */
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index eaeef3b8..0fe26324 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -3,6 +3,7 @@
+ 
+ #include "function_summary_internal.h"
+ 
++#include <ctype.h>
+ #include <stdarg.h>
+ #include <stdio.h>
+ 
+@@ -25,7 +26,7 @@ static void summary_forget(FunctionSummary *s)
+ }
+ 
+ typedef struct {
+-    char text[NL_SEMANTIC_MAX_PARAMETERS * 128];
++    char text[1 << 16];
+     size_t size;
+ } BodyText;
+ 
+@@ -38,6 +39,89 @@ static void body_write(BodyText *out, const char *format, ...)
+                   arguments);
+     va_end(arguments);
+     out->size += (size_t)length;
++    if (out->size >= sizeof(out->text))
++        out->size = sizeof(out->text) - 1;
++}
++
++/* The name of a type in the source, if it has a short one. */
++static bool type_named(const NLSemanticContext *c, NLTypeId type, char *out,
++                       size_t room)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    if (t->option_target) {
++        const NLIntegerType *const held =
++            nl_integer_kind(c->types[t->option_target - 1].view.kind);
++        return held && snprintf(out, room, "Option<%s>", held->name) > 0;
++    }
++    const NLIntegerType *const integer = nl_integer_kind(t->view.kind);
++    if (integer || t->view.kind == NL_TYPE_BOOL)
++        return snprintf(out, room, "%s", integer ? integer->name : "bool") > 0;
++    const char *const name = t->name;
++    for (size_t i = 0; name && name[i]; ++i)
++        if (!isalnum((unsigned char)name[i]) && name[i] != '_')
++            return false;
++    return name && *name && strlen(name) < room && strcpy(out, name);
++}
++
++/* What the definition showed of a number. The other arm is never entered: a
++ * caller sees the facts of an arm that a value came out of, and not those of
++ * the statements before it. Gives the name of the number after that. */
++static const char *length_told(BodyText *out, const Relation *r,
++                               const char *name, size_t *next, char told[32])
++{
++    (void)snprintf(told, 32, "%s", name);
++    for (size_t i = 0; r && i < 32; ++i)
++        if (r->in_length >> i & 1) {
++            const char *const order = r->below_length >> i & 1 ? "<" : "<=";
++            const size_t last = (*next)++;
++            body_write(out, "let q%zu=if(%s%slen(p%zu)){%s}else{assert(false);%s};",
++                       last, told, order, i, told, told);
++            (void)snprintf(told, 32, "q%zu", last);
++        }
++    return told;
++}
++
++/* Gives back the same value, and tells of its parts. */
++static bool parts_told(BodyText *out, const NLSemanticContext *c, NLTypeId type,
++                       const Relations *all, size_t known)
++{
++    char name[128], told[32];
++    size_t next = 32; /* after those of the whole number */
++    bool any = false;
++    for (size_t i = 0; i < all->count; ++i)
++        any |= all->parts[i].path.depth == 1 && all->parts[i].in_length;
++    const NLTypeEntry *const t = &c->types[type - 1];
++    if (!any || !type_named(c, type, name, sizeof(name)) || !t->view.is_copy ||
++        !t->view.is_discardable)
++        return false;
++    if (t->view.kind != NL_TYPE_SUM) {
++        BodyText whole = {.size = 0};
++        body_write(&whole, "%s{", name);
++        for (size_t i = 0; i < t->view.field_count; ++i) {
++            const EffectPath path = {.depth = 1, .steps = {i}};
++            body_write(out, "let f%zu=r%zu@%s;", i, known, t->field_names[i]);
++            (void)snprintf(name, sizeof(name), "f%zu", i);
++            body_write(&whole, "%s%s:%s", i ? "," : "", t->field_names[i],
++                       length_told(out, relation_at(all, &path), name, &next,
++                                   told));
++        }
++        body_write(out, "%s}}", whole.text);
++        return true;
++    }
++    body_write(out, "match r%zu{", known);
++    for (size_t i = 0; i < t->view.variant_count; ++i) {
++        body_write(out, t->variant_types[i] ? "%s(v)=>{" : "%s=>{",
++                   t->variant_names[i]);
++        const EffectPath path = {.depth = 1, .steps = {i}};
++        if (t->variant_types[i])
++            body_write(out, "%s::%s(%s)},", name, t->variant_names[i],
++                       length_told(out, relation_at(all, &path), "v", &next,
++                                   told));
++        else
++            body_write(out, "%s::%s},", name, t->variant_names[i]);
++    }
++    body_write(out, "}}");
++    return true;
+ }
+ 
+ /* The lesser or the greater one of the result and a parameter tells their
+@@ -53,6 +137,90 @@ static void body_order(BodyText *out, const char *compare, uint32_t parameters,
+         }
+ }
+ 
++/* Ends one owner whose parts have these names. */
++static bool owner_end(BodyText *out, const NLSemanticContext *c,
++                      const OwnerParts *parts, size_t call,
++                      char names[][48])
++{
++    char target[128];
++    if (!parts->root) {
++        body_write(out, "deallocate(%s,%s);", names[parts->allocation - 1],
++                   names[parts->storage - 1]);
++        return true;
++    }
++    if (!type_named(c, parts->target, target, sizeof(target)))
++        return false;
++    body_write(out,
++               "let e%zu=loan_exclusive_read(%s){|x|destroy(%s,x)};"
++               "finalize_domain(%s);deallocate(%s,erase_slot<%s>(e%zu));",
++               call, names[parts->domain - 1], names[parts->root - 1],
++               names[parts->domain - 1], names[parts->allocation - 1], target,
++               call);
++    return true;
++}
++
++/* Ends an owner that a struct holds. */
++static bool product_end(BodyText *out, const NLSemanticContext *c,
++                        NLTypeId type, const char *value, size_t call)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    char name[128], members[NL_SEMANTIC_MAX_FIELDS][48];
++    OwnerParts parts;
++    if (t->one_backing_target)
++        (void)strcpy(name, "OneBacking");
++    else if (!type_named(c, type, name, sizeof(name)))
++        return false;
++    body_write(out, "let %s{", name);
++    for (size_t k = 0; k < t->view.field_count; ++k) {
++        (void)snprintf(members[k], sizeof(*members), "m%zu_%zu", call, k);
++        body_write(out, "%s%s:%s", k ? "," : "", t->field_names[k], members[k]);
++    }
++    body_write(out, "}=%s;", value);
++    return owner_parts(c, t->field_types, t->view.field_count, &parts) &&
++           owner_end(out, c, &parts, call, members);
++}
++
++/* Ends every owner that the function takes. */
++static bool owners_end(BodyText *out, const NLSemanticContext *c,
++                       const NLFunctionEntry *f)
++{
++    OwnerParts parts;
++    NLTypeId types[NL_SEMANTIC_MAX_PARAMETERS];
++    char names[NL_SEMANTIC_MAX_PARAMETERS][48], value[48];
++    size_t count = 0;
++    bool loose = false;
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLTypeId type = f->parameters[i];
++        const NLTypeEntry *const t = &c->types[type - 1];
++        (void)snprintf(value, sizeof(value), "p%zu", i);
++        if (nl_owner_product_type(c, type)) {
++            if (!product_end(out, c, type, value, i))
++                return false;
++        } else if (owner_sum_type(c, type)) {
++            body_write(out, "match p%zu{", i);
++            for (size_t v = 0; v < t->view.variant_count; ++v) {
++                const NLTypeId held = t->variant_types[v];
++                body_write(out, held ? "%s(k)=>{" : "%s=>{",
++                           t->variant_names[v]);
++                if (held == nl_semantic_domain_type(c))
++                    body_write(out, "finalize_domain(k);");
++                else if (held && !summarized_value_type(c, held) &&
++                         !product_end(out, c, held, "k",
++                                      NL_SEMANTIC_MAX_PARAMETERS + i * 64 + v))
++                    return false;
++                body_write(out, "unit},");
++            }
++            body_write(out, "};");
++        } else {
++            loose |= !summarized_value_type(c, type);
++            (void)strcpy(names[count], value);
++            types[count++] = type;
++        }
++    }
++    return !loose || (owner_parts(c, types, count, &parts) &&
++                      owner_end(out, c, &parts, f->count, names));
++}
++
+ /* Writes the body for the calls. A function with no return or with an effect
+  * that the summary cannot apply needs its own body. */
+ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+@@ -69,12 +237,20 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+     BodyText out = {.size = 0};
+     size_t known = 0;
+     const bool unit = f->result == nl_semantic_unit_type(c);
+-    body_write(&out, unit ? "{c(" : "{let r0=c(");
+     for (size_t i = 0; i < f->count; ++i) {
+         (void)snprintf(names[i], sizeof(names[i]), "p%zu", i);
+         parameters[i] = (NLFunctionParameter){names[i], f->parameters[i]};
+-        body_write(&out, "%s%s", i ? "," : "", names[i]);
+     }
++    body_write(&out, "{");
++    if (s->ends && !owners_end(&out, c, f))
++        return true;
++    if (s->hands) {
++        body_write(&out, "p%zu}", s->hands - 1);
++        goto create;
++    }
++    body_write(&out, unit ? "c(" : "let r0=c(");
++    for (size_t i = 0; !s->ends && i < f->count; ++i)
++        body_write(&out, "%s%s", i ? "," : "", names[i]);
+     body_write(&out, unit ? ")}" : ");");
+     const EffectPath whole = {0};
+     const Relation *const r = relation_at(&s->relations, &whole);
+@@ -85,8 +261,13 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+             body_order(&out, "<=", r->at_most, &known);
+             body_order(&out, ">=", r->at_least, &known);
+         }
+-        body_write(&out, "r%zu}", known);
++        char name[32], told[32];
++        size_t next = 0;
++        (void)snprintf(name, sizeof(name), "r%zu", known);
++        if (!parts_told(&out, c, f->result, &s->relations, known))
++            body_write(&out, "%s}", length_told(&out, r, name, &next, told));
+     }
++create:
+     if (nl_body_create_told(out.text, parameters, f->count, &s->body) !=
+         NL_CHECK_OK)
+         return false;
+@@ -176,6 +357,8 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+     const NLSemanticContext *const c = check->context;
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     const FunctionSummary *const s = summary_of(c->summaries, function);
++    if (s->ends)
++        return true;
+     Lent lent = lent_places(c, f->parameters, values, f->count);
+     const char *const refused = summary_refuses(check, f, s, &lent, span);
+     bool ok = !refused;
+@@ -229,7 +412,10 @@ static void told_ranges(Check *check, size_t function, const NLValueId *values,
+     const NLSemanticContext *const c = check->context;
+     ArgumentInteger origins[SUMMARY_ORIGINS];
+     const size_t count =
+-        argument_integers(c, &c->functions[function - 1], values, origins);
++        summary_of(c->summaries, function)->ends
++            ? 0
++            : argument_integers(c, &c->functions[function - 1], values,
++                                origins);
+     const Relations *const known =
+         &summary_of(c->summaries, function)->relations;
+     for (size_t i = 0; i < known->count; ++i) {
