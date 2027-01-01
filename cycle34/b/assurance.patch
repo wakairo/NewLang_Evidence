@@ -1,8 +1,8 @@
 From 14eae8b8408a7ac22b2479e4b1cf336dd6049782 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 13:02:37 +0000
-Subject: [PATCH] Tell what an accepted source has checked, for a record of it
- (#2677)
+Subject: [PATCH 1/2] Tell what an accepted source has checked, for a record of
+ it (#2677)
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_014VLHC1cALmDPHi8yjcVUPy
@@ -413,6 +413,451 @@ index 00000000..8108259d
 +    assert found.count(wanted) == (0 if wanted.endswith("-") else 1), (wanted, found)
 +refused = told(PROGRAM.replace("u8(50)", "u8(0)"))
 +assert not any(key in line for line in refused for key in ("tokens", "declares", "operation", "assured"))
++print("ok")
+-- 
+2.43.0
+
+
+From d93a9c677765d7a8c845f47259657b31dd9fbfb9 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 13:05:43 +0000
+Subject: [PATCH 2/2] Tell where the C of a library comes from (#2677)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1cALmDPHi8yjcVUPy
+---
+ CMakeLists.txt               |  3 ++
+ src/c17_copy_call_internal.h | 47 ++++++++++++++++---
+ src/c17_map_internal.h       | 89 ++++++++++++++++++++++++++++++++++++
+ src/main.c                   | 38 ++++++++++-----
+ tests/p2677/c_map.py         | 57 +++++++++++++++++++++++
+ 5 files changed, 216 insertions(+), 18 deletions(-)
+ create mode 100644 src/c17_map_internal.h
+ create mode 100644 tests/p2677/c_map.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 3cff237d..88e4a65a 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2781,6 +2781,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     add_test(NAME p2677_assurance.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2677/assurance.py"
+         "$<TARGET_FILE:newlangc>")
++    add_test(NAME p2677_c_map.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2677/c_map.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2596_audit.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/audit.py"
+         "$<TARGET_FILE:newlangc>")
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 17022682..3902ea13 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -2,6 +2,7 @@
+ #define NEWLANG_C17_COPY_CALL_INTERNAL_H
+ 
+ #include "c17_grant_internal.h"
++#include "c17_map_internal.h"
+ #include "fixed_field_internal.h"
+ #include "unchecked_ref_internal.h"
+ 
+@@ -4927,6 +4928,8 @@ static bool copy_call_emit_pattern(FILE *stream, const NLCheckedFragment *f,
+     for (NLCheckedNodeId r = item->first_argument; r;) {
+         const NLCheckedNodeView *receiver = nl_checked_node_view(f, r);
+         if (!v0_indent(stream, depth) ||
++            !c17_map_local(stream, f->context, receiver->symbol,
++                           copy_call_local(plan, receiver->symbol)) ||
+             !copy_call_emit_declaration(
+                 stream, f->context, receiver->type,
+                 copy_call_written(f, receiver->symbol)) ||
+@@ -5004,6 +5007,8 @@ static bool copy_call_emit_scalar_loop(FILE *stream, const NLCheckedFragment *f,
+         const NLTypeId type =
+             iteration->context->bindings[symbol - 1].view.type;
+         if (!v0_indent(stream, depth + 1) ||
++            !c17_map_local(stream, iteration->context, symbol,
++                           copy_call_local(plan, symbol)) ||
+             !copy_call_emit_declaration(stream, iteration->context, type,
+                                         copy_call_written(iteration, symbol)) ||
+             fprintf(stream, " nl_local_%zu = ", copy_call_local(plan, symbol)) <
+@@ -5092,6 +5097,8 @@ static bool copy_call_emit_take(FILE *stream, const NLCheckedFragment *f,
+         nl_checked_node_view(f, old->next_argument);
+     return copy_call_emit_expression(stream, f, pointer, depth, plan) &&
+            v0_indent(stream, depth) &&
++           c17_map_local(stream, f->context, old->symbol,
++                         copy_call_local(plan, old->symbol)) &&
+            copy_call_emit_declaration(stream, f->context, take->type,
+                                       copy_call_written(f, old->symbol)) &&
+            fprintf(stream, " nl_local_%zu = *(",
+@@ -5100,6 +5107,8 @@ static bool copy_call_emit_take(FILE *stream, const NLCheckedFragment *f,
+            fputs(" *)", stream) >= 0 &&
+            copy_call_emit_value(stream, f, pointer, depth, plan) &&
+            fputs(";\n", stream) >= 0 && v0_indent(stream, depth) &&
++           c17_map_local(stream, f->context, empty->symbol,
++                         copy_call_local(plan, empty->symbol)) &&
+            copy_call_emit_declaration(stream, f->context, empty->type, false) &&
+            fprintf(stream,
+                    " nl_local_%zu = ", copy_call_local(plan, empty->symbol)) >=
+@@ -5142,6 +5151,8 @@ static bool copy_call_emit_items(FILE *stream, const NLCheckedFragment *f,
+             return true;
+         if (item->kind == NL_CHECKED_BINDING && value->type != plan->unit) {
+             if (!v0_indent(stream, depth) ||
++                !c17_map_local(stream, f->context, item->symbol,
++                               copy_call_local(plan, item->symbol)) ||
+                 !copy_call_emit_declaration(
+                     stream, f->context, value->type,
+                     copy_call_written(f, item->symbol)) ||
+@@ -5293,6 +5304,8 @@ static bool copy_call_emit_match(FILE *stream, const NLCheckedFragment *f,
+                 borrowed ? arm->context->bindings[root->symbol - 1].view.type
+                          : type->variant_types[root->variant - 1];
+             if (!v0_indent(stream, inside) ||
++                !c17_map_local(stream, arm->context, root->symbol,
++                               copy_call_local(plan, root->symbol)) ||
+                 !copy_call_emit_declaration(
+                     stream, arm->context, bound,
+                     !borrowed && copy_call_written(arm, root->symbol)) ||
+@@ -5833,7 +5846,10 @@ static bool copy_call_emit_grant_match(FILE *stream, const NLCheckedFragment *f,
+         if (i) {
+             const NLTypeId bundle =
+                 arm->context->bindings[root->symbol - 1].view.type;
+-            if (!v0_indent(stream, inside) || fputs("const ", stream) < 0 ||
++            if (!v0_indent(stream, inside) ||
++                !c17_map_local(stream, arm->context, root->symbol,
++                               copy_call_local(plan, root->symbol)) ||
++                fputs("const ", stream) < 0 ||
+                 !copy_call_emit_type(stream, arm->context, bundle) ||
+                 fprintf(
+                     stream, " nl_local_%zu = {nl_grant_%zu, nl_grant_%zu};\n",
+@@ -5938,6 +5954,8 @@ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+         return false;
+     if (!domain &&
+         (!v0_indent(stream, depth + 1) ||
++         !c17_map_local(stream, f->context, loan->ref_symbol,
++                        copy_call_local(plan, loan->ref_symbol)) ||
+          (loan->access == NL_ACCESS_READ && fputs("const ", stream) < 0) ||
+          !copy_call_emit_type(stream, f->context, target) ||
+          fprintf(stream, " *const nl_local_%zu = ",
+@@ -5966,9 +5984,9 @@ static bool copy_call_emit_loan(FILE *stream, const NLCheckedFragment *f,
+     return v0_indent(stream, depth) && fputs("}\n", stream) >= 0;
+ }
+ 
+-static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+-                                      NLCheckedNodeId id, size_t depth,
+-                                      const CopyCallPlan *plan)
++static bool copy_call_emit_operation(FILE *stream, const NLCheckedFragment *f,
++                                     NLCheckedNodeId id, size_t depth,
++                                     const CopyCallPlan *plan)
+ {
+     const NLCheckedNodeView *node = nl_checked_node_view(f, id);
+     const NLCheckedKind kind = node->kind;
+@@ -6084,6 +6102,15 @@ static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
+     return true;
+ }
+ 
++static bool copy_call_emit_expression(FILE *stream, const NLCheckedFragment *f,
++                                      NLCheckedNodeId id, size_t depth,
++                                      const CopyCallPlan *plan)
++{
++    const long from = c17_map_at(stream);
++    return copy_call_emit_operation(stream, f, id, depth, plan) &&
++           c17_map_range(stream, from, nl_checked_node_view(f, id)->span);
++}
++
+ #include "c17_foreign_internal.h"
+ 
+ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+@@ -6093,6 +6120,9 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+         *plan->local_names = (CopyCallLocalNames){0};
+     const NLCheckedFragment *f = fn->body;
+     const NLFunctionEntry *decl = copy_call_declaration(fn);
++    const long from = c17_map_at(stream);
++    if (definition && !c17_map_function(decl, fn->id, fn->instance))
++        return false;
+     if (fputs("static ", stream) < 0 ||
+         (decl->result == plan->unit
+              ? fputs("void", stream) < 0
+@@ -6107,6 +6137,9 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+         return false;
+     for (size_t i = 0; i < decl->count; ++i)
+         if ((i && fputs(", ", stream) < 0) ||
++            (definition &&
++             !c17_map_name(stream, decl->body->parameter_names[i],
++                           copy_call_local(plan, fn->first_formal + i))) ||
+             !copy_call_emit_declaration(
+                 stream, f->context, decl->parameters[i],
+                 copy_call_written(f, fn->first_formal + i)) ||
+@@ -6137,7 +6170,8 @@ static bool copy_call_emit_function(FILE *stream, const CopyCallFunction *fn,
+     if (!root->terminates &&
+         !copy_call_emit_return(stream, f, root->tail, 1, plan))
+         return false;
+-    return fputs("}\n\n", stream) >= 0;
++    return fputs("}\n\n", stream) >= 0 &&
++           c17_map_range(stream, from, f->nodes[f->root - 1].span);
+ }
+ 
+ static bool copy_call_emit_sum_carrier(FILE *stream, const NLSemanticContext *c,
+@@ -6334,7 +6368,8 @@ static bool copy_call_emit(FILE *stream, const CopyCallPlan *plan,
+ {
+     const NLNominalUsizeTarget native = nl_native_usize_target();
+     const bool runtime_assert = plan->uses_assertion && !plan->assume_contracts;
+-    if (fputs(NL_C17_GCC_VERSION_GUARD, stream) < 0 ||
++    if (!c17_map_types(plan->functions[plan->count - 1].body->context) ||
++        fputs(NL_C17_GCC_VERSION_GUARD, stream) < 0 ||
+         !copy_call_emit_promises(stream, plan) ||
+         fputs("#include <stdint.h>\n\n" NL_C17_U8_TARGET_GUARD, stream) < 0 ||
+         ((runtime_assert || plan->calls_foreign || plan->recurses) &&
+diff --git a/src/c17_map_internal.h b/src/c17_map_internal.h
+new file mode 100644
+index 00000000..59bc8304
+--- /dev/null
++++ b/src/c17_map_internal.h
+@@ -0,0 +1,89 @@
++#ifndef NEWLANG_C17_MAP_INTERNAL_H
++#define NEWLANG_C17_MAP_INTERNAL_H
++
++#include "semantic_internal.h"
++
++/* ---- Where the C of a library comes from (#2677) ----
++ *
++ * A proof about the C names nl_fn_12 and nl_local_3. This tells, in a file of
++ * its own and with one JSON object in each line, which function, variable,
++ * field or piece of the source that is. The C is the same with and without it.
++ * A place in the C is a byte of OUTPUT.c, and one in the source a byte of it.
++ */
++typedef struct {
++    FILE *out;    /* borrowed, or NULL */
++    size_t start; /* of the body that is written, in the source */
++} C17Map;
++static C17Map c17_map;
++
++static long c17_map_at(FILE *stream)
++{
++    return c17_map.out ? ftell(stream) : 0;
++}
++
++static bool c17_map_range(FILE *stream, long from, NLSourceSpan span)
++{
++    const long to = c17_map_at(stream);
++    return !c17_map.out || to == from ||
++           (from >= 0 && to >= 0 &&
++            fprintf(c17_map.out, "{\"c\":[%ld,%ld],\"source\":[%zu,%zu]}\n",
++                    from, to, c17_map.start + span.start_byte,
++                    c17_map.start + span.end_byte) > 0);
++}
++
++static bool c17_map_function(const NLFunctionEntry *f, size_t id,
++                             size_t instance)
++{
++    c17_map.start = f->body ? f->body->start : 0;
++    return !c17_map.out ||
++           (fprintf(c17_map.out, "{\"function\":\"%s\",\"c_name\":\"nl_fn_%zu",
++                    f->name, id) > 0 &&
++            (!instance || fprintf(c17_map.out, "_%zu", instance) > 0) &&
++            fputs("\"}\n", c17_map.out) >= 0);
++}
++
++/* The next declaration in the C is that of this local. */
++static bool c17_map_name(FILE *stream, const char *name, size_t local)
++{
++    return !c17_map.out ||
++           fprintf(
++               c17_map.out,
++               "{\"local\":\"%s\",\"c_name\":\"nl_local_%zu\",\"at\":%ld}\n",
++               name, local, c17_map_at(stream)) > 0;
++}
++
++static bool c17_map_local(FILE *stream, const NLSemanticContext *c,
++                          NLSymbolId symbol, size_t local)
++{
++    return c17_map_name(stream, c->bindings[symbol - 1].name, local);
++}
++
++/* The C is written from the start, so the map is as well. */
++static bool c17_map_types(const NLSemanticContext *c)
++{
++    FILE *const out = c17_map.out;
++    if (!out)
++        return true;
++    if (fseek(out, 0, SEEK_SET) || ftruncate(fileno(out), 0))
++        return false;
++    for (size_t i = 0; i < c->type_count; ++i) {
++        const NLTypeEntry *const t = &c->types[i];
++        if (!t->name || t->foreign)
++            continue;
++        fprintf(out, "{\"type\":\"%s\",\"c_name\":\"nl_type_%zu\"", t->name,
++                i + 1);
++        if (t->variant_names) {
++            fputs(",\"variants\":[", out);
++            for (size_t j = 0; j < t->view.variant_count; ++j)
++                fprintf(out, "%s\"%s\"", j ? "," : "", t->variant_names[j]);
++        } else {
++            fputs(",\"fields\":[", out);
++            for (size_t j = 0; j < nl_type_label_count(t); ++j)
++                fprintf(out, "%s\"%s\"", j ? "," : "", t->field_names[j]);
++        }
++        fputs("]}\n", out);
++    }
++    return !ferror(out);
++}
++
++#endif
+diff --git a/src/main.c b/src/main.c
+index baec9448..920f2ad1 100644
+--- a/src/main.c
++++ b/src/main.c
+@@ -83,6 +83,8 @@ static const char help[] =
+     "  --c-header HEADER\n"
+     "             Include HEADER, which declares the extern(c) functions and\n"
+     "             types, in OUTPUT_extern.c. Repeat it for more, in order.\n"
++    "  --c-map    With --emit-c-library, also write OUTPUT_map.jsonl, which\n"
++    "             tells the source of each function, local and piece of C.\n"
+     "  --errors=one|some\n"
+     "             After a refusal, report only that one (the default), or\n"
+     "             look for some more. The result stays the same.\n"
+@@ -7868,14 +7870,15 @@ static bool library_name_safe(const char *name)
+ /* Writes OUTPUT.c and OUTPUT.h, and OUTPUT_extern.c for calls of C. */
+ static int emit_c_library(const char *output, const char *source,
+                           const char *const *headers, size_t header_count,
+-                          bool assume_contracts)
++                          bool assume_contracts, bool mapped)
+ {
+-    static const char *const suffixes[] = {".c", ".h", "_extern.c"};
+-    StagedOutput staged[3] = {{0}};
+-    const size_t files = header_count ? 3 : 2;
++    const char *const suffixes[] = {
++        ".c", ".h", header_count ? "_extern.c" : "_map.jsonl", "_map.jsonl"};
++    StagedOutput staged[4] = {{0}};
++    const size_t files = 2 + (header_count != 0) + (mapped != 0);
+     const char *const slash = strrchr(output, '/');
+     const size_t length = strlen(output);
+-    char *const path = malloc(length + sizeof("_extern.c"));
++    char *const path = malloc(length + sizeof("_map.jsonl"));
+     int result = 1;
+     bool ok = path != NULL && library_name_safe(slash ? slash + 1 : output);
+     for (size_t i = 0; ok && i < files; ++i) {
+@@ -7884,14 +7887,17 @@ static int emit_c_library(const char *output, const char *source,
+         ok = staged_open(&staged[i], path, source);
+     }
+     if (ok) {
+-        const ExportLibrary library = {.source = staged[0].stream,
+-                                       .header = staged[1].stream,
+-                                       .foreign = staged[2].stream,
+-                                       .name = slash ? slash + 1 : output,
+-                                       .headers = headers,
+-                                       .header_count = header_count};
++        const ExportLibrary library = {
++            .source = staged[0].stream,
++            .header = staged[1].stream,
++            .foreign = header_count ? staged[2].stream : NULL,
++            .name = slash ? slash + 1 : output,
++            .headers = headers,
++            .header_count = header_count};
++        c17_map.out = mapped ? staged[files - 1].stream : NULL;
+         result = compile_v0_to_with_contracts(source, false, NULL, NULL,
+                                               &library, assume_contracts, NULL);
++        c17_map.out = NULL;
+         bool closed = true;
+         for (size_t i = 0; i < files; ++i)
+             closed = staged_close(&staged[i]) && closed;
+@@ -7924,6 +7930,7 @@ int main(int argc, char **argv)
+     };
+     const char *headers[MAX_C_HEADERS];
+     size_t header_count = 0;
++    bool mapped = false;
+     int positional = 1;
+     for (int i = 1; i < argc; ++i) {
+         static const char option[] = "--contracts=";
+@@ -7936,6 +7943,10 @@ int main(int argc, char **argv)
+             headers[header_count++] = argv[i];
+             continue;
+         }
++        if (strcmp(argv[i], "--c-map") == 0) {
++            mapped = true;
++            continue;
++        }
+         if (strcmp(argv[i], "--errors=some") == 0 ||
+             strcmp(argv[i], "--errors=one") == 0) {
+             findings = argv[i][9] == 's' ? 5 : 1;
+@@ -7964,6 +7975,9 @@ int main(int argc, char **argv)
+         (argc != 4 || strcmp(arguments[1], "--emit-c-library") != 0))
+         return report_error("P0-CLI-C-HEADER",
+                             "--c-header needs --emit-c-library", headers[0], 2);
++    if (mapped && (argc != 4 || strcmp(arguments[1], "--emit-c-library") != 0))
++        return report_error("P0-CLI-C-MAP", "--c-map needs --emit-c-library",
++                            "--c-map", 2);
+     if (explicit_contracts && argc == 1)
+         return report_error("P0-CLI-ARGUMENT", "contracts mode needs a source",
+                             "use --help", 2);
+@@ -7999,7 +8013,7 @@ int main(int argc, char **argv)
+         arguments[2][0] != '-' && arguments[2][0] != '\0' &&
+         arguments[3][0] != '-')
+         return emit_c_library(arguments[2], arguments[3], headers, header_count,
+-                              assume_contracts);
++                              assume_contracts, mapped);
+     if (argc == 4 &&
+         strcmp(arguments[1], "--experimental-c17-u8-export") == 0 &&
+         arguments[3][0] != '-') {
+diff --git a/tests/p2677/c_map.py b/tests/p2677/c_map.py
+new file mode 100644
+index 00000000..b378fab0
+--- /dev/null
++++ b/tests/p2677/c_map.py
+@@ -0,0 +1,57 @@
++"""The map of --c-map names what the C of a library comes from, and the C is the same without it (#2677).
++
++usage: c_map.py NEWLANGC"""
++import json
++import re
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++newlangc = sys.argv[1]
++PROGRAM = """struct Claim { data: HeapArray<u8>, seal: u8 }
++sum Cabinet { Vacant, Sealed(Claim), }
++struct P { i: u8, j: u8 }
++fn shut(c: Cabinet) -> u8 { match c { Vacant => { u8(0) }, Sealed(claim) => { let Claim { data, seal: mark } = claim; release_heap(data); mark }, } }
++fn sum(p: P) -> u8 { let P { i, j } = p; if (i < u8(9)) { let small = i; small + u8(1) } else { let large = j; large / u8(2) } }
++fn count(n: u8) -> u8 { loop (k = u8(0), rest = n) { if (k < n) { continue(k + u8(1), rest); } else { break rest; } } }
++fn set(total: u8) -> u8 { let box = total; loan_write(box) { |slot| store(slot, u8(7)) }; box }
++export(c) fn go(x: u8) -> u8 {
++    let a = sum(P { i: x, j: count(x) });
++    match try_heap_array<u8>(usize(4)) { None => { set(a) }, Some(room) => { shut(Cabinet::Sealed(Claim { data: room, seal: a })) }, }
++}
++"""
++LOCALS = {"shut": "c claim data mark", "sum": "p i j small large", "count": "n k rest", "set": "total box slot", "go": "x a room"}
++
++with tempfile.TemporaryDirectory() as folder:
++    source = Path(folder, "a.nl")
++    source.write_text(PROGRAM)
++    texts = []
++    for options in ([], ["--c-map"]):
++        subprocess.run([newlangc, "--emit-c-library", Path(folder, "out"), source, *options], check=True)
++        texts.append([Path(folder, name).read_text() for name in ("out.c", "out.h")])
++        assert Path(folder, "out_map.jsonl").exists() == bool(options)
++    assert texts[0] == texts[1]
++    c = texts[0][0]
++    lines = [json.loads(line) for line in Path(folder, "out_map.jsonl").read_text().splitlines()]
++    misused = subprocess.run([newlangc, "--c-map", "--check", source], capture_output=True)
++    assert misused.returncode == 2, misused
++
++types = {line["type"]: line for line in lines if "type" in line}
++assert types["Claim"]["fields"] == ["data", "seal"] and types["Cabinet"]["variants"] == ["Vacant", "Sealed"]
++found, pieces, owner = {}, {}, None
++for line in lines:
++    if "function" in line:
++        owner = line["function"]
++        assert re.search(r"\b%s\([^;]*\)\n\{" % line["c_name"], c), line
++        found[owner] = []
++    elif "local" in line:
++        declared = re.split(r"[=;,){]", c[line["at"] :].lstrip(), maxsplit=1)[0]
++        assert declared.split()[-1].lstrip("*") == line["c_name"], (line, declared)
++        found[owner].append(line["local"])
++    elif "c" in line:
++        pieces[PROGRAM[slice(*line["source"])]] = c[slice(*line["c"])]
++assert {name: " ".join(names) for name, names in found.items()} == LOCALS, found
++assert "+" in pieces["small + u8(1)"] and "/" in pieces["large / u8(2)"]
++assert "nl_release_heap" in pieces["release_heap(data)"] and "= 7" in pieces["store(slot, u8(7))"]
 +print("ok")
 -- 
 2.43.0

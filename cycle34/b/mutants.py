@@ -15,7 +15,7 @@ M = {"all locals look alike": ('number.setdefault(x, len(number))', '0'),
 for k, (a, b) in M.items():
     d = f"{out}/mutant"; shutil.rmtree(d, ignore_errors=True); os.makedirs(d); s = open(f"{here}/assurance.py").read(); assert s.count(a) == 1, k
     open(f"{d}/assurance.py", "w").write(s.replace(a, b))
-    for f in ("check.py", "fixed.py"): shutil.copy(f"{here}/{f}", d)
+    for f in ("check.py", "check_text.py", "fixed.py"): shutil.copy(f"{here}/{f}", d)
     r = subprocess.run([sys.executable, f"{d}/check.py", cc, f"{d}/o", "3", "12", *sys.argv[3:]], capture_output=True, text=True); q = subprocess.run([sys.executable, f"{d}/fixed.py", cc, f"{d}/p"], capture_output=True, text=True)
     n = next((l for l in r.stdout.splitlines() if l.startswith("FALSE")), "check.py broke: " + r.stderr[-200:]); bad = [l for l in q.stdout.splitlines() if l.startswith("BAD")]
     print(("seen    " if n.split()[-1] != "0" or bad else "NOT SEEN"), k, "|", n, "| fixed:", len(bad))

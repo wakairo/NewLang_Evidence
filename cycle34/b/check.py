@@ -4,20 +4,8 @@ usage: check.py NEWLANGC OUTDIR SEED EDITS_PER_PROGRAM FILE.nl...
 What must not continue is worked out here from the raw text with a small reader of its own, not with the code under test."""
 import collections, json, os, random, re, shutil, subprocess, sys
 import assurance as A
+from check_text import bare, functions
 cc, out, seed, per = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4]); files = sys.argv[5:]; os.makedirs(out, exist_ok=True); R = random.Random(seed)
-bare = lambda t: re.sub(r"//[^\n]*", lambda m: " " * len(m[0]), t)
-def functions(t):
-    """name: (start, body start, end)"""
-    b = bare(t); F = {}
-    for m in re.finditer(r"\bfn\s+(\w+)\s*\(", b):
-        i = m.end(); d = 1
-        while d: d += {"(": 1, ")": -1}.get(b[i], 0); i += 1
-        j = re.compile(r"[{;]").search(b, i).start()
-        if b[j] == ";": F[m[1]] = (m.start(), j, j + 1); continue
-        k = j + 1; d = 1
-        while d: d += {"{": 1, "}": -1}.get(b[k], 0); k += 1
-        F[m[1]] = (m.start(), j, k)
-    return F
 def graph(t):
     F = functions(t); b = bare(t); C = {n: {c for c in F if re.search(r"\b%s\s*\(" % c, b[j:k])} for n, (i, j, k) in F.items()}
     down = {n: set(C[n]) for n in F}

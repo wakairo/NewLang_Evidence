@@ -10,7 +10,7 @@ record of another source can stand for it. FILE says what C promises and wants; 
 
 Every row has `rests_on`, a digest of all that it depends on. It continues only if that digest is the same and everything that
 a person answers for in its premises continues as well. Places are for the reader and are never compared."""
-import argparse, hashlib, json, subprocess, sys
+import argparse, bisect, hashlib, json, subprocess, sys, tempfile
 HUMAN = ("external", "author", "unverified")
 TRUSTED = ["the compiler, the C compiler, the C library and the machine are right",
            "the stack and the time suffice; memory that is not there is told by None", "C calls through the generated header"]
@@ -111,7 +111,27 @@ class Unit:
         """The text of all that can run before or under n."""
         return sha(sorted({s.deep(g) for g in [n, *s.up[n]]}))
 
-def record(cc, path, contracts, files):
+def generated(cc, path, contracts, headers):
+    """Where the C of the library comes from: {function: its C name, lines and locals}, and the lines for a byte of the source."""
+    with tempfile.TemporaryDirectory() as d:
+        r = subprocess.run([cc, "--contracts=" + contracts, "--emit-c-library", d + "/out", path, "--c-map", *(x for h in headers for x in ("--c-header", h))], capture_output=True, text=True)
+        if r.returncode: return dict(missing=(r.stderr.splitlines() or ["no C"])[0].replace(path, "the source")), lambda n, b: None
+        C = open(d + "/out.c", "rb").read(); M = [json.loads(l) for l in open(d + "/out_map.jsonl")]
+    ends = [i for i, x in enumerate(C) if x == 10]; line = lambda b: bisect.bisect_left(ends, b) + 1; F, here, spans, types = {}, None, {}, {}
+    for m in M:
+        if "type" in m: types[m["type"]] = {k: v for k, v in m.items() if k != "type"}
+        elif "function" in m: here = F.setdefault(m["function"], []); here.append(dict(c_name=m["c_name"], locals=[])); name = m["function"]
+        elif "local" in m: here[-1]["locals"].append([m["local"], m["c_name"], line(m["at"])])
+        else: here[-1]["lines"] = [line(m["c"][0]), line(m["c"][1] - 1)]; spans.setdefault(name, []).append((m["source"], [here[-1]["c_name"], *here[-1]["lines"]]))
+    def find(n, byte):
+        """The smallest piece of the C that comes from around this byte, in every C function that n became."""
+        best = {}
+        for (a, z), at in spans.get(n, []):
+            if a <= byte < z and (at[0] not in best or z - a < best[at[0]][0]): best[at[0]] = (z - a, at)
+        return [at for _, at in best.values()] or None
+    return dict(sha256=sha(C), functions=F, types=types), find
+
+def record(cc, path, contracts, files, c=None):
     u = Unit(cc, path, contracts); compiler = sha(open(cc, "rb").read())
     outside = [[f.rsplit("/", 1)[-1], sha(open(f, "rb").read())] for f in files]
     R = dict(format=1, source=sha(u.raw), compiler=compiler, contracts=contracts, outside=outside, accepted=u.accepted, trusted=TRUSTED, functions={}, rows=[])
@@ -150,6 +170,12 @@ def record(cc, path, contracts, files):
         if r.get("outside"): r["depends"] = dict(functions={}, types=[t for t, _ in u.type_text(u.f[r["function"]]["words"])], outside=bool(outside)); continue
         r.setdefault("depends", dict(functions={c: "body" for c in {*u.up[r["function"]], *(x for g in [r["function"], *u.up[r["function"]]] for x in u.down[g])}}, types=sorted(u.types), outside=bool(outside)))
     for r in rows: r["depends"]["functions"] = dict(sorted(r["depends"]["functions"].items()))
+    if c is not None:
+        R["c"], find = generated(cc, path, contracts, c); start = {(n, o["index"]): o["byte"] for n, d in u.f.items() for o in d["rows"]}
+        for r in rows:
+            b = start.get((r["function"], r["index"]))
+            if b is not None and (x := find(r["function"], b)): r["c"] = x
+            elif b is None and r["function"] in R["c"].get("functions", {}): r["c"] = [[f["c_name"], *f["lines"]] for f in R["c"]["functions"][r["function"]] if "lines" in f]
     R["limits"] = ["a premise is named for every row that it could bear on, also where the proof does not need it", "`unverified` means that nobody has shown it"]
     R["record"] = sha(R); return R
 
@@ -210,8 +236,14 @@ def show(D, N):
     for n in D["changed"]: k += 1; P(f"  {k}. 変わった関数：{n} ({N['functions'][n]['at']})")
     roots = [r for r in rows if r["after"] in ("expired", "unknown") and r["ground"] != "static"]
     dist = lambda r: 0 if r["function"] in D["changed"] else 1 if any(c in D["changed"] for c in N["functions"][r["function"]]["calls"] + N["functions"][r["function"]]["called_by"]) else 2
-    for r in sorted(roots, key=lambda r: (r["guarantee"] == "answer", dist(r), r["function"], r["index"])):
-        k += 1; w = sum(r["id"] in x.get("waits_for", []) for x in rows); P(f"  {k}. [{r['after']}] {r['function']} {r['at']} {r['operation']}：{r['claim']}"); P(f"       理由：{'; '.join(r['because']) or '; '.join('待つ ' + x for x in r.get('waits_for', []))}" + (f"。これを待つ行 {w}" if w else ""))
+    near = lambda r: (dist(r), r["function"], r["index"]); SAY = {"boundary": "Cとの約束", "access": "作者が引き受けた参照", "stop": "止まらない事、終わる事"}
+    for r in sorted((r for r in roots if r["guarantee"] != "answer"), key=near):
+        k += 1; w = sum(r["id"] in x.get("waits_for", []) for x in rows); why = "; ".join(r["because"] + ["waits for " + x for x in r.get("waits_for", [])])
+        P(f"  {k}. [{r['after']}] {SAY[r['guarantee']]}：{r['function']} {r['at']} {r['operation']}（{r['claim']}）"); P(f"       理由：{why}" + (f"。ほかの {w} 行が、これを待つ" if w else ""))
+    say = lambda R: "、".join(f"{r['function']} ({r['at']})" for r in R)
+    answers = sorted((r for r in roots if r["guarantee"] == "answer"), key=near)
+    for text, R in (("答えの正しさを読み直す関数。文が変わった物", [r for r in answers if r["function"] in D["changed"]]), ("同じく、自分の文は同じで、下の関数か約束が変わった物", [r for r in answers if r["function"] not in D["changed"]])):
+        if R: k += 1; P(f"  {k}. {text}：{say(R)}")
     if not k: P("  なし")
     P("\n数  " + "、".join(f"{a} {b}" for a, b in count.items()) + f"、無くなった行 {len(D['lost'])}")
     for p in D.get("proofs", []): P(f"証明 {p['name']}：{p['after']}" + (f"（{', '.join(p['late'] + p['waits'])}）" if p["late"] or p["waits"] else ""))
@@ -219,12 +251,12 @@ def show(D, N):
 
 def main():
     a = argparse.ArgumentParser(); a.add_argument("what", choices=["record", "diff", "pin"]); a.add_argument("x", nargs="+")
-    a.add_argument("--contracts", choices=["check", "assume"], default="check"); a.add_argument("--contract", action="append", default=[]); a.add_argument("--proofs"); a.add_argument("--json", action="store_true"); g = a.parse_args()
-    if g.what == "record": print(json.dumps(record(*g.x, g.contracts, g.contract), indent=1, ensure_ascii=False)); return
+    a.add_argument("--contracts", choices=["check", "assume"], default="check"); a.add_argument("--contract", action="append", default=[]); a.add_argument("--proofs"); a.add_argument("--json", action="store_true"); a.add_argument("--c", action="store_true", help="tell also where each row is in the generated C"); a.add_argument("--c-header", action="append", default=[]); g = a.parse_args()
+    if g.what == "record": print(json.dumps(record(*g.x, g.contracts, g.contract, g.c_header if g.c else None), indent=1, ensure_ascii=False)); return
     if g.what == "pin": R = load(g.x[0]); print(json.dumps([dict(id=r["id"], rests_on=r["rests_on"]) for r in R["rows"] if r["function"] == g.x[1] and r["guarantee"] == g.x[2]], indent=1)); return
     O = load(g.x[0])
     if not O["accepted"]: fail("the old version was refused: it has no grounds")
-    N = record(g.x[1], g.x[2], g.contracts, g.contract); D = diff(O, N)
+    N = record(g.x[1], g.x[2], g.contracts, g.contract, g.c_header if g.c else None); D = diff(O, N)
     if g.proofs: D["proofs"] = proofs(D, N, g.proofs)
     print(json.dumps(D, indent=1, ensure_ascii=False)) if g.json else show(D, N)
 if __name__ == "__main__": main()
