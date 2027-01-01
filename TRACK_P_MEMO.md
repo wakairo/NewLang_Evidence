@@ -5,9 +5,10 @@
 ## 第33回の本線 #2657（選ばれた所有者、2027-01-01 JST）
 
 - **規則**：`if` が選んだ所有者は、合流の後、1つの値。何人から選んだかは `Allocation` の同一性で数える。1人なら、渡す腕の数や中身の変化によらず、その人のまま（中身は渡した腕の全部で合流）。2人以上なら、根、`Allocation`、`LifetimeDomain` をひとそろいで発行し、中身は渡した腕の全部で言えることだけを残す。次の文の形、名前、関数の境を見ない。[確認点](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270794129)
-- **場所**：Compilerのbranch `claude/project-thread-ie821s`。検査は `src/semantic_check.c` の `take_selected_owners`（腕から取り出す）と `issue_selected_owner`（戻す）、Cの生成は `copy_call_selected_custody`、発行は `nl_raw_issue_selected_root`。試験は `tests/p2657/selected.py`。
+- **場所**：検査は `src/semantic_check.c` の `take_selected_owners`（腕から取り出す）と `issue_selected_owner`（戻す）、Cの生成は `copy_call_selected_custody`、発行は `nl_raw_issue_selected_root`。試験は `tests/p2657/selected.py`。
 - **下の第32回の節の「次の実装の境界」（d4とs5を、正常退出ごとの実元を保持して照合する案）は採らなかった。** 世界を道ごとに持つので、選択を重ねると倍になる。今の規則は世界を1つしか持たない。
-- **候補**：[PR #2669](https://github.com/wakairo/NewLang_Compiler/pull/2669) の `8fbee0a3`（main `a1e8538c` を取り込み済み）。採否はPRで見る。`match` が1人の所有者を返す合流も、同じ規則（渡す腕が1つの場合、`join_matched_owner`）にまとめた。
+- **結果**：[PR #2669](https://github.com/wakairo/NewLang_Compiler/pull/2669) の `8fbee0a3` が main `5b1a13b0` に入った（2027-01-01）。`match` が1人の所有者を返す合流も、同じ規則（渡す腕が1つの場合、`join_matched_owner`）にまとめた。
+- **残りと原因の見込み**：[締め](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8275650402)。印だけの `match`、確保の試しの両腕、引数で受けた直和を返す `match` は、どれも `match` の合流が `if` と別の道を通るためと見ている（未確認）。第34回は形を足さず、`match` も `take_selected_owners` に通す案を勧める。
 - **断るまま**：腕の中で作った、または変えた所有者を、別の所有者と選ぶ形（§18.1eのDeferred）。条件の値が分かる時だけ通っていた抜け道も閉じた。診断は `OWNER-SELECT-DEFERRED`。`match` で別の所有者どうしを選ぶ形も `ptr` では断る。Cは両方とも断る方に裁定した。Deferredの線を外すかは次の回の候補。
 - **落とし穴**：(1) 腕の中で遅れて作られる形式上の裏付けがあるので、両側で終わった値は比べない。(2) 片方の腕だけが渡す時に新しい身元を出すと、前に写した `ptr` を失う。(3) 1人だけの時は、積の元の番号も戻す（入れ子の `if` が「変えた物」に見えてしまう）。(4) 終わった根の世代は、作り直しで進むことがある。Cの側は「同じ」でなく「同じか後」で照合する（Fが発見）。
 - **FとTが見つけた穴**：受けた所有者の中身を変えて返す形は、どの固定の集合にも無かった。変更の前後では、Tの `table.py`（軸を全部掛けた9,057本）と `changed.py`、`carried.py`、Fの `lost69.py`、`loop69.py`、`giveback69.py`、`wide69.py`、Tの `beside.py`、自分の `given_axes.py`、`given_two.py`、`empty_sums.py` も流す。`--check` だけでなくCの生成まで比べる。持ち主無しの札を2つ持つ直和（`Gone(u8)` と `Lost`）も軸に入れる。全部の腕が前からある値を渡す時は、その値をそのまま返す（くり返しを閉じる判定が、直和の番号で比べるため）。
