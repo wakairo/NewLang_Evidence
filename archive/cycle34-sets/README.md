@@ -8,6 +8,7 @@ Fixed on 2027-01-01, before any candidate. gcc 14 first in PATH. `OLD` = main `5
 | `exits.py` | one way leaves (return, break, continue), the other goes on; six spellings of one meaning | right 4,754, control 2,377, wrong 312 |
 | `arms.py` | §18.1e: every edge hands on one complete package, whatever its arm did to it | right 2,781, wrong 952 |
 | `mix.py` | random programs: an owner goes through 1 to 4 choices, one after another; `PLAIN=1` takes the choices out and shows that the texts are right | any number |
+| `outer.py` | owners that are not alone: a Domain with other roots, a package of two roots, a link inside (§18.1e, §34.9) | right 224, wrong 53 |
 | `changes.py` | pairs before / after for the assurance record (#2677), with what must not "continue" | 244 pairs: 162 fixed before any candidate, 82 (names with `.2.`) added after Track F's findings on the first version |
 | `told.py` | definitions told by summaries alone, and bodies opened | any directory |
 | `auditsame.py` | what `--audit-summaries` says, two versions, for a change of the words only | any directory |
