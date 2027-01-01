@@ -4,5 +4,5 @@
 - `one.py NEWLANGC`：元が1人の時（片方の腕だけ、両方の腕）。選ぶ前に写した `ptr` がいつ使えるか。
 - `*-5b1a13b0.txt`：開始のmainでの結果。
 - `loop.py NEWLANGC`：くり返しの仮引数で持ち主を取り替えて運ぶ形。`ptr` と `HeapArray`。
-- `SUMMARY_TABLE.md`：要約の一覧の正本。`spec-a19.patch`：§18.1e、§34、errata、台帳の差分（未merge）。
+- `SUMMARY_TABLE.md`：要約の一覧の正本。仕様の差分は PR 2680。
 - `rows.py NEWLANGC`：要約の一覧（#2596）の行ごとの最小例。元の関数と、要約に書ける事だけを本体にした関数（知らない値はCの関数、示した事実は `assert`）を、同じ呼ぶ側で比べる。後者で正しい例が通り誤りが断られれば、その語で足りる。
