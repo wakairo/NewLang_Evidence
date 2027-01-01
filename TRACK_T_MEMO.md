@@ -4,7 +4,13 @@
 
 第24回は [固定PR CI](#第24回の固定pr-ci) を参照。第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) と [採用後CI](#第23回の採用後ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
 
-## まずここを読む：引き継ぎ（2026-12-29 JST、第21回の終わり）
+## 開発主体の移動に伴う引き継ぎ（第32回）
+
+- **#2660採用後。** 実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff`、tree `33abc30c753c5aaab17644d3661d3fcbcdf530e0`。自然pushの Compiler validation `52936430484` と Production `52936430545` の最新attempt 1はいずれも成功。採用前に固定した必須8件と実ジョブ16件の成功をGitHubで確認。元ログで実checkout 11/11、Full・接頭辞なしを照合した。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936430484) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936430545) · [採用前の照合](https://github.com/wakairo/NewLang_Evidence/blob/c23d5d294eea92d6ac4c4c988a9642f01fa965cd/cycle32/c/ci/2660/pr.json)
+- **#2661未採用。** HEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055`、baseは上記実main、仮合成 `d36dc3e8df409de69887ae85be9e82dca1ad9472`、tree `1573e71bc32818179faaa1e5fb592e97a06e9938`。自然PRの2 runの最新attempt 1はいずれも採用前に固定した必須8件と実ジョブ16件が成功。元ログで仮合成の実checkout 11/11、Full・接頭辞なしを照合した。 新HEADのF判定と採否はCが扱う。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539315) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936539461) · [Cの固定記録](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249630089)
+- Cの次の照会では、最新attempt・イベント・head、各実行11枠の `CI-EVIDENCE-ENVIRONMENT` の実checkout/tree、CTestのFullと `NEWLANG_TEST_PREFIXES=[]` を元ログで突き合わせる。採用時の同treeの自然pushを別に固定し、必須8件と実16ジョブの集約を照合する。移動先ではCの照会を受けて追跡を再開する。
+
+## 旧引き継ぎ（2026-12-29 JST、第21回の終わり）
 
 オーナーの指示（2026-12-29）で、開発主体が移る。前のプロジェクトでのTの作業は、ここで止めた。動かしている測定も、判定を待っている候補も無い。
 
