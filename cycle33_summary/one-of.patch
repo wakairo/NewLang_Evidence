@@ -1,0 +1,693 @@
+From 42ae085ecdbe16ee1cefb21ec04107b5abe743cf Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 02:03:50 +0000
+Subject: [PATCH] Tell which integers of the arguments a result is a Copy of
+
+A function that takes two owners and gives one back told its callers nothing of
+the one it gives, so a caller that needed its length or a field opened the body.
+The integers of the parameters carry a bit in the check that collects a summary.
+A join keeps the bits of both sides, and a new value has none. A caller gives the
+result what holds of all the integers that the summary names, which is what an if
+in its place would tell.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
+---
+ CMakeLists.txt                  |   3 +
+ include/newlang/semantic.h      |   5 +-
+ src/function_summary_internal.h | 123 ++++++++++++++++++-
+ src/integer_guard.c             |   8 +-
+ src/same_continuation.c         |   2 +-
+ src/semantic_check.c            |  10 +-
+ src/told_call_internal.h        |  47 +++++++-
+ tests/p2596/audit.py            |  30 ++++-
+ tests/p2596/origins.py          | 201 ++++++++++++++++++++++++++++++++
+ 9 files changed, 412 insertions(+), 17 deletions(-)
+ create mode 100644 tests/p2596/origins.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 02557320..54612f01 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2819,6 +2819,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/owner_result.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}"
+         ${owner_summary_variants})
++    add_test(NAME p2596_origins.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/origins.py"
++        "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
+     add_test(NAME p2596_entries.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/entries.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}")
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 4dc88c46..4adec872 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -151,7 +151,10 @@ typedef struct {
+     bool excludes_zero;
+     bool excludes_ones;
+     bool unentered; /* this call does not reach the evaluation */
+-    uint32_t reserved;
++    /* The integers of the arguments that this one can be a Copy of: one bit
++     * for each, and none if it can be something else. Only the check that
++     * collects the summary of a definition sets them, also without bounds. */
++    uint32_t from;
+     uint64_t lower;
+     uint64_t upper;
+ } NLScalarBounds;
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index b8eea584..72a672a7 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -26,6 +26,9 @@ typedef struct {
+     size_t same; /* the one-based parameter that it is a Copy of, or zero */
+     /* The parameters that it is not above, and not below: one bit for each. */
+     uint32_t at_most, at_least;
++    /* The integers of the arguments that it is a Copy of one of, or none if
++     * that is not known, and the same for the length of a heap array. */
++    uint32_t from, length_from;
+     size_t variant;  /* the one that the part has, or zero */
+     uint64_t absent; /* those that it never has */
+ } Relation;
+@@ -48,6 +51,7 @@ typedef struct {
+ 
+ enum {
+     SUMMARY_RELATIONS = 256, /* parts of one result */
++    SUMMARY_ORIGINS = 32,    /* integers of the arguments of one call */
+     SUMMARY_REASONS = 64
+ };
+ typedef struct {
+@@ -476,7 +480,7 @@ static const char *summary_unused(const NLSemanticContext *c,
+ static bool relation_told(const Relation *r)
+ {
+     return r->ranged || r->same || r->variant || r->absent || r->at_most ||
+-           r->at_least;
++           r->at_least || r->from || r->length_from;
+ }
+ 
+ /* Lists what is known of the parts of a result. */
+@@ -507,6 +511,9 @@ static void relations_of(const Check *check, NLValueId id,
+         if (!r.same && parameters[i] == v.type && values[i] &&
+             nl_integer_same_copy(check->artifact, c, id, values[i]))
+             r.same = i + 1;
++    r.from = integer ? v.scalar_bounds.from : 0;
++    if (nl_heap_array_type(c, v.type) && v.length_value)
++        r.length_from = c->values[v.length_value - 1].scalar_bounds.from;
+     if (kind == NL_TYPE_SUM) {
+         r.variant = v.variant;
+         r.absent = v.variant ? 0 : v.absent_variants;
+@@ -569,6 +576,9 @@ static Relation relation_meet(Relation r, const Relation *o)
+     r.range = nl_integer_range_hull(r.range, o->range);
+     if (r.same != o->same)
+         r.same = 0;
++    r.from = r.from && o->from ? r.from | o->from : 0;
++    r.length_from =
++        r.length_from && o->length_from ? r.length_from | o->length_from : 0;
+     r.at_most &= o->at_most;
+     r.at_least &= o->at_least;
+     r.absent = variants_absent(r.variant, r.absent) &
+@@ -617,6 +627,57 @@ static void summary_restart(const NLSemanticContext *c, size_t function)
+     *s = (FunctionSummary){0};
+ }
+ 
++/* An integer of an argument, or the length of a heap array in it. */
++typedef struct {
++    NLValueId value; /* zero if this package does not tell it */
++    size_t parameter;
++    EffectPath path;
++} ArgumentInteger;
++
++/* The type alone gives their order. */
++static size_t package_integers(const NLSemanticContext *c, NLTypeId type,
++                               NLValueId id, ArgumentInteger *at,
++                               ArgumentInteger *out, size_t count)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    const NLSemanticValueView none = {0}, *const v =
++                                              id ? &c->values[id - 1] : &none;
++    const bool heap = nl_heap_array_type(c, type);
++    if (count < SUMMARY_ORIGINS && (heap || nl_integer_kind(t->view.kind))) {
++        out[count] = *at;
++        out[count++].value = heap ? v->length_value : id;
++    }
++    const bool array = heap || nl_fixed_array_type(c, type);
++    const size_t parts = heap    ? 1
++                         : array ? t->view.element_count
++                         : nl_ordinary_copy_product_type(c, type)
++                             ? t->view.field_count
++                             : 0;
++    for (size_t i = 0;
++         i < parts && count < SUMMARY_ORIGINS && at->path.depth < EFFECT_DEPTH;
++         ++i) {
++        at->path.steps[at->path.depth++] = heap ? EFFECT_ELEMENT : i;
++        count = package_integers(c, array ? t->view.target : t->field_types[i],
++                                 v->field_count == parts ? v->fields[i] : 0, at,
++                                 out, count);
++        --at->path.depth;
++    }
++    return count;
++}
++
++static size_t argument_integers(const NLSemanticContext *c,
++                                const NLFunctionEntry *f,
++                                const NLValueId *values, ArgumentInteger *out)
++{
++    size_t count = 0;
++    for (size_t i = 0; i < f->count; ++i) {
++        ArgumentInteger at = {.parameter = i};
++        count =
++            package_integers(c, f->parameters[i], values[i], &at, out, count);
++    }
++    return count;
++}
++
+ static void summary_begin(const Check *definition, size_t function,
+                           const NLValueId *values, size_t places,
+                           SummaryDraft *draft)
+@@ -633,6 +694,12 @@ static void summary_begin(const Check *definition, size_t function,
+     /* No definition is refused for want of an answer, and none takes much
+      * longer for one. */
+     draft->room = 100000;
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    const size_t count = argument_integers(c, f, values, origins);
++    for (size_t i = 0; i < count; ++i)
++        if (origins[i].value)
++            c->values[origins[i].value - 1].scalar_bounds.from = UINT32_C(1)
++                                                                 << i;
+     c->summaries->draft = draft;
+ }
+ 
+@@ -901,6 +968,30 @@ static void reason_write(FILE *out, const char *name, const char *reason)
+         fprintf(out, ",\"%s\":null", name);
+ }
+ 
++static void origins_write(FILE *out, const NLSemanticContext *c,
++                          const NLFunctionEntry *f, const char *name,
++                          uint32_t from)
++{
++    const NLValueId values[NL_SEMANTIC_MAX_PARAMETERS] = {0};
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    const size_t count = argument_integers(c, f, values, origins);
++    if (!from)
++        return;
++    fprintf(out, ",\"%s\":[", name);
++    const char *next = "";
++    for (size_t i = 0; i < count; ++i) {
++        const ArgumentInteger *const o = &origins[i];
++        if (!(from >> i & 1))
++            continue;
++        fprintf(out, "%s{\"parameter\":\"%s\",", next,
++                f->body->parameter_names[o->parameter]);
++        place_write(out, c, f->parameters[o->parameter], &o->path);
++        fputc('}', out);
++        next = ",";
++    }
++    fputc(']', out);
++}
++
+ /* The parameters that bound a number, except the one that it is. */
+ static void order_write(FILE *out, const char *name, char *const *names,
+                         uint32_t parameters, size_t same)
+@@ -963,6 +1054,9 @@ static void summary_write(FILE *out, const NLSemanticContext *c,
+             fprintf(out, ",\"from\":%llu,\"to\":%llu",
+                     (unsigned long long)r->range.lower,
+                     (unsigned long long)r->range.upper);
++        if (!r->same)
++            origins_write(out, c, f, "one_of", r->from);
++        origins_write(out, c, f, "length_one_of", r->length_from);
+         if (r->same)
+             fprintf(out, ",\"entry_value_of\":\"%s\"", names[r->same - 1]);
+         if (r->variant)
+@@ -1405,6 +1499,29 @@ static void relation_count(const Check *check, SummaryCall *call,
+         summary_count(&call->open, what);
+ }
+ 
++/* The result has to be able to be one of the integers that it is a Copy of. */
++static void compare_origins(const Check *check, const NLFunctionEntry *f,
++                            SummaryCall *call, const Relation *r, NLValueId id,
++                            uint32_t from)
++{
++    const NLSemanticContext *const c = check->context;
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    const size_t count = argument_integers(c, f, call->values, origins);
++    if (!id || !from)
++        return;
++    const NLIntegerRange now = known_range(c, id);
++    bool meets = false, inside = false;
++    for (size_t i = 0; i < count; ++i) {
++        if (!(from >> i & 1) || !origins[i].value)
++            continue;
++        const NLIntegerRange one = known_range(c, origins[i].value);
++        meets |= !nl_integer_range_empty(nl_integer_range_intersect(now, one));
++        inside |= now.lower >= one.lower && now.upper <= one.upper;
++    }
++    relation_count(check, call, f, r, !meets, inside,
++                   "an integer of a result that is one of the arguments");
++}
++
+ static void compare_relations(const Check *check, const NLFunctionEntry *f,
+                               SummaryCall *call, const Relations *known,
+                               NLValueId result)
+@@ -1433,6 +1550,10 @@ static void compare_relations(const Check *check, const NLFunctionEntry *f,
+                                now.upper <= r->range.upper,
+                            "the range of a result");
+         }
++        compare_origins(check, f, call, r, id, r->from);
++        if (r->length_from)
++            compare_origins(check, f, call, r, c->values[id - 1].length_value,
++                            r->length_from);
+         const NLValueId given = r->same ? call->values[r->same - 1] : 0;
+         if (given) {
+             const NLIntegerRange now = known_range(c, id),
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 546d5e33..841a0647 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -2697,12 +2697,15 @@ NLScalarBounds nl_integer_join_bounds(const NLIntegerType *type,
+                                       NLSemanticValueView a,
+                                       NLSemanticValueView b)
+ {
+-    if (!a.scalar_bounds.present || !b.scalar_bounds.present)
+-        return (NLScalarBounds){0};
+     if (nl_integer_unentered(a))
+         return b.scalar_bounds;
+     if (nl_integer_unentered(b))
+         return a.scalar_bounds;
++    const uint32_t from = a.scalar_bounds.from && b.scalar_bounds.from
++                              ? a.scalar_bounds.from | b.scalar_bounds.from
++                              : 0;
++    if (!a.scalar_bounds.present || !b.scalar_bounds.present)
++        return (NLScalarBounds){.from = from};
+     const NLIntegerRange hull = nl_integer_range_hull(
+         (NLIntegerRange){a.scalar_bounds.lower, a.scalar_bounds.upper},
+         (NLIntegerRange){b.scalar_bounds.lower, b.scalar_bounds.upper});
+@@ -2713,6 +2716,7 @@ NLScalarBounds nl_integer_join_bounds(const NLIntegerType *type,
+                          nl_integer_carried_exclusion(type, b, 0),
+         .excludes_ones = nl_integer_carried_exclusion(type, a, ones) &&
+                          nl_integer_carried_exclusion(type, b, ones),
++        .from = from,
+         .lower = hull.lower,
+         .upper = hull.upper};
+ }
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 5be8e886..9cf9f65a 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -71,7 +71,7 @@ static bool same_bounds(NLScalarBounds a, NLScalarBounds b)
+ {
+     return a.present == b.present && a.excludes_zero == b.excludes_zero &&
+            a.excludes_ones == b.excludes_ones && a.unentered == b.unentered &&
+-           a.lower == b.lower && a.upper == b.upper;
++           a.from == b.from && a.lower == b.lower && a.upper == b.upper;
+ }
+ 
+ /* Bounds that leave one number say as much as the number itself. */
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 4812e36a..471a15e5 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -2768,7 +2768,9 @@ static void share_facts(NLSemanticValueView *value,
+     if (!other.present || other.unentered || bounds->unentered)
+         return;
+     if (!bounds->present) {
++        const uint32_t from = bounds->from;
+         *bounds = other;
++        bounds->from = from ? from : other.from;
+     } else {
+         bounds->lower =
+             bounds->lower > other.lower ? bounds->lower : other.lower;
+@@ -4483,7 +4485,7 @@ static bool affine_sum_relay_signature(const NLSemanticContext *c,
+ 
+ static NLFunctionBody *told_body(const NLSemanticContext *, size_t);
+ static bool told_effects(Check *, size_t, const NLValueId *, NLSourceSpan);
+-static void told_ranges(const Check *, size_t, NLValueId);
++static void told_ranges(const Check *, size_t, const NLValueId *, NLValueId);
+ 
+ /* The expression that enters the program always opens the body. */
+ static NLFunctionEntry called_function(const Check *check, size_t function_id)
+@@ -7605,7 +7607,7 @@ static NLCheckedNodeId foreign_call(Check *check, const NLSyntaxView *s)
+         if (!result)
+             return 0;
+         if (told)
+-            told_ranges(check, function, result);
++            told_ranges(check, function, values, result);
+         node.result_count = 1;
+         node.results[0] = (NLCheckedResult){type, result};
+     }
+@@ -7963,6 +7965,7 @@ static bool retain_integer_proof(Check *check, NLCheckedNodeId id)
+                                         .excludes_zero = zero,
+                                         .excludes_ones = ones,
+                                         .unentered = unentered,
++                                        .from = v->scalar_bounds.from,
+                                         .lower = range.lower,
+                                         .upper = range.upper};
+     return true;
+@@ -10854,6 +10857,8 @@ static size_t answer_part(CallAnswer *a, const NLSemanticContext *c,
+                  first = a->member_count;
+     a->parts[part - 1] =
+         (AnswerPart){.view = v, .first = first, .bounds = bounds};
++    /* The next call can have other arguments. */
++    a->parts[part - 1].view.scalar_bounds.from = 0;
+     for (size_t i = 0; i < v.field_count + 1 + bounds; ++i) {
+         if (!grow(&a->members, &a->member_count, sizeof(*a->members),
+                   a->out_of_memory))
+@@ -17623,6 +17628,7 @@ static void settle_package(NLSemanticContext *c, NLValueId id,
+         previous ? &last->values[previous - 1] : NULL;
+     value->scalar_known = false;
+     value->scalar_value = 0;
++    value->scalar_bounds.from = 0; /* an iteration can have another one */
+     const NLIntegerType *type = checked_integer(c, value->type);
+     if (type && value->scalar_bounds.present) {
+         NLScalarBounds *const bounds = &value->scalar_bounds;
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index 7b46a784..dde8d1ec 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -194,10 +194,41 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+     return ok;
+ }
+ 
++/* An integer that is a Copy of one of these has what holds of all of them,
++ * as at a join of arms that give them. */
++static void told_origins(const NLSemanticContext *c, NLValueId id,
++                         const ArgumentInteger *origins, size_t count,
++                         uint32_t from)
++{
++    if (!id || !from)
++        return;
++    NLSemanticValueView *const v = &c->values[id - 1];
++    NLSemanticValueView joined = {0};
++    for (size_t i = 0; i < SUMMARY_ORIGINS; ++i) {
++        if (!(from >> i & 1))
++            continue;
++        if (i >= count || !origins[i].value)
++            return;
++        const NLSemanticValueView *const o = &c->values[origins[i].value - 1];
++        if (o->type != v->type)
++            return;
++        if (!joined.type)
++            joined = *o;
++        else
++            joined.scalar_bounds = nl_integer_join_bounds(
++                nl_integer_kind(c->types[v->type - 1].view.kind), joined, *o);
++    }
++    v->scalar_bounds = joined.scalar_bounds;
++}
++
+ /* The ranges of the numbers in a result. What is known of a sum is not used. */
+-static void told_ranges(const Check *check, size_t function, NLValueId result)
++static void told_ranges(const Check *check, size_t function,
++                        const NLValueId *values, NLValueId result)
+ {
+     const NLSemanticContext *const c = check->context;
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    const size_t count =
++        argument_integers(c, &c->functions[function - 1], values, origins);
+     const Relations *const known =
+         &summary_of(c->summaries, function)->relations;
+     for (size_t i = 0; i < known->count; ++i) {
+@@ -210,13 +241,19 @@ static void told_ranges(const Check *check, size_t function, NLValueId result)
+                      ? v->fields[r->path.steps[k]]
+                      : 0;
+         }
+-        if (!id || !r->ranged)
++        if (!id)
+             continue;
+         NLSemanticValueView *const v = &c->values[id - 1];
++        told_origins(c, id, origins, count, r->from);
++        told_origins(c, v->length_value, origins, count, r->length_from);
++        if (!r->ranged)
++            continue;
+         if (nl_integer_kind(c->types[v->type - 1].view.kind)) {
+-            v->scalar_bounds = (NLScalarBounds){.present = true,
+-                                                .lower = r->range.lower,
+-                                                .upper = r->range.upper};
++            /* Nothing gets to a call whose arguments contradict the range. */
++            const NLIntegerRange range = nl_integer_carried_range(*v, r->range);
++            v->scalar_bounds.present = true;
++            v->scalar_bounds.lower = range.lower;
++            v->scalar_bounds.upper = range.upper;
+         } else if (r->range.lower == r->range.upper) {
+             v->scalar_known = true;
+             v->scalar_value = r->range.lower;
+diff --git a/tests/p2596/audit.py b/tests/p2596/audit.py
+index 0a9bdc60..4d229af7 100644
+--- a/tests/p2596/audit.py
++++ b/tests/p2596/audit.py
+@@ -56,13 +56,13 @@ SUMMARIES = [
+      "", "", [], [], [{"place": ".", "from": 0, "to": 10, "at_most": ["n"]}]),
+     # The least of two numbers in four ways. The way to write it does not decide what is told.
+     ("fn least(n: usize, m: usize) -> usize { if (n < m) { n } else { m } }",
+-     "", "", [], [], [{"place": ".", "at_most": ["n", "m"]}]),
++     "", "", [], [], [{"place": ".", "one_of": [{"parameter": "n", "place": "."}, {"parameter": "m", "place": "."}], "at_most": ["n", "m"]}]),
+     ("fn sooner(n: usize, m: usize) -> usize { if (n < m) { return n; } else { unit }; m }",
+-     "", "", [], [], [{"place": ".", "at_most": ["n", "m"]}]),
++     "", "", [], [], [{"place": ".", "one_of": [{"parameter": "n", "place": "."}, {"parameter": "m", "place": "."}], "at_most": ["n", "m"]}]),
+     ("fn named(n: usize, m: usize) -> usize { let k = if (n < m) { n } else { m }; return k; }",
+-     "", "", [], [], [{"place": ".", "at_most": ["n", "m"]}]),
++     "", "", [], [], [{"place": ".", "one_of": [{"parameter": "n", "place": "."}, {"parameter": "m", "place": "."}], "at_most": ["n", "m"]}]),
+     ("fn most(n: usize, m: usize) -> usize { if (n < m) { return m; } else { return n; } }",
+-     "", "", [], [], [{"place": ".", "at_least": ["n", "m"]}]),
++     "", "", [], [], [{"place": ".", "one_of": [{"parameter": "n", "place": "."}, {"parameter": "m", "place": "."}], "at_least": ["n", "m"]}]),
+     ("fn either(n: usize, m: usize) -> usize { if (m == usize(0)) { return n; } else { unit }; n }",
+      "", "", [], [], [{"place": ".", "entry_value_of": "n"}]),
+     ("fn found(n: usize, m: usize) -> usize { loop (i = usize(0)) { if (i < n) { if (i == m) { return i; } "
+@@ -77,7 +77,27 @@ SUMMARIES = [
+     ("fn entry(a: ref<write,usize>) -> usize { let o = read(a); store(a, usize(0)); o }", "a", "", [], ["a ."], []),
+     # The call moves an owner as it does without a summary, and nothing can still name what is in it.
+     ("fn drop(h: HeapArray<usize>) -> unit { release_heap(h) }", "", "", [], [], []),
+-    ("fn give(t: T) -> HeapArray<usize> { let T { data, used } = t; data }", "", "", [], [], []),
++    ("fn give(t: T) -> HeapArray<usize> { let T { data, used } = t; data }", "", "", [], [],
++     [{"place": ".", "length_one_of": [{"parameter": "t", "place": "data"}]}]),
++    # What it is one of, for each integer and for the length of each heap array. Not what the other one becomes.
++    ("fn choose(a: T, b: T, c: bool) -> T { if (c) { let T { data, used } = b; release_heap(data); a } "
++     "else { let T { data, used } = a; release_heap(data); b } }",
++     "", "", [], [], [{"place": "data", "length_one_of": [{"parameter": "a", "place": "data"}, {"parameter": "b", "place": "data"}]},
++                      {"place": "used", "one_of": [{"parameter": "a", "place": "used"}, {"parameter": "b", "place": "used"}]}]),
++    ("fn marked(a: T, n: usize) -> T { let T { data, used } = a; T { data: data, used: used / usize(2) } }",
++     "", "", [], [], [{"place": "data", "length_one_of": [{"parameter": "a", "place": "data"}]},
++                      {"place": "used", "from": 0, "to": 9223372036854775807}]),
++    # The same callee gives one of other integers in its second call, also where the bodies decide the definition.
++    ("fn either_of(a: usize, b: usize, c: bool) -> usize { if (c) { a } else { b } }",
++     "", "", [], [], [{"place": ".", "one_of": [{"parameter": "a", "place": "."}, {"parameter": "b", "place": "."}]}]),
++    ("fn quarter(n: usize) -> usize { n / usize(4) }",
++     "", "", [], [], [{"place": ".", "from": 0, "to": 4611686018427387903, "at_most": ["n"]}]),
++    ("fn twice(a: usize, b: usize, e: usize, c: bool) -> usize { let x = either_of(a, b, c); let y = either_of(b, e, c); "
++     "let z = { quarter(usize(31)) - usize(2) }; y }", "", "", [], [], []),
++    # An iteration can have another one.
++    ("fn carried(n: usize, m: usize, o: usize) -> usize { if (usize(50) < m) { return o; } else { unit }; "
++     "loop (x = m, i = usize(0)) { if (i < n) { continue(o, i + usize(1)); } else { break x; } } }",
++     "", "", [], [], []),
+     ("fn hold(h: ref<write,Handle>, a: ref<write,usize>) -> unit { store(a, usize(0)) }", "h a", "", ["h a"], ["a ."], []),
+ ]
+ WITHOUT = [
+diff --git a/tests/p2596/origins.py b/tests/p2596/origins.py
+new file mode 100644
+index 00000000..b9e17fb8
+--- /dev/null
++++ b/tests/p2596/origins.py
+@@ -0,0 +1,201 @@
++"""What a result is a Copy of, and what a caller proves from that without the body (#2596).
++
++usage: origins.py NEWLANGC CC SANITIZER
++"""
++import json
++import random
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++newlangc, cc, sanitizer = sys.argv[1:]
++PROGRAMS = 120
++PARTS = {("a", "."): "x[0]", ("b", "."): "x[1]", ("p", "i"): "x[2]", ("p", "j"): "x[3]"}
++
++CHOOSE = """struct Claim { data: HeapArray<u8>, tag: u8 }
++fn close(k: Claim) -> u8 { let Claim { data, tag } = k; release_heap(data); tag }
++fn choose(a: Claim, b: Claim, p: bool) -> Claim { @choose@ }
++export(c) fn go(p: bool) -> u8 {
++    match try_heap_array<u8>(usize(8)) { None => { u8(0) }, Some(x) => {
++        match try_heap_array<u8>(usize(4)) { None => { release_heap(x); u8(0) }, Some(y) => {
++            let k = choose(Claim { data: x, tag: u8(5) }, Claim { data: y, tag: u8(6) }, p);
++            let Claim { data: kept, tag } = k;
++            let seen = loan_read(kept) { |h| let s = array_span(h); @use@ };
++            release_heap(kept);
++            seen
++        }, }
++    }, }
++}
++fn main() -> unit { unit }
++"""
++PLAIN = "if (p) { let o = close(b); a } else { let o = close(a); b }"
++THIRD = "read(element(s, usize(3)))"
++TAG = "tag + u8(249)"
++OPENED = "let Claim { data, tag } = a; "
++OTHER = """match try_heap_array<u8>(usize(1)) { None => { let o = close(b); a }, Some(n) => {
++    let o = close(a); let q = close(b); Claim { data: n, tag: u8(9) } }, }"""
++CASES = [  # the body of `choose`, what the caller needs, and what decides the caller, or NULL if that is not true
++    (PLAIN, THIRD, "summaries"),
++    (PLAIN, TAG, "summaries"),
++    # The condition is no part of a summary. The body still proves it.
++    (PLAIN, "if (p) { read(element(s, usize(7))) } else { u8(0) }", "bodies"),
++    (PLAIN, "read(element(s, usize(4)))", None),
++    (PLAIN, "if (p) { u8(0) } else { read(element(s, usize(7))) }", None),
++    (PLAIN, "tag + u8(250)", None),
++    (OPENED + "let o = close(b); Claim { data: data, tag: u8(200) }", TAG, None),
++    (OPENED + "let o = close(b); Claim { data: data, tag: u8(200) }", THIRD, "summaries"),
++    (OPENED + "let o = close(b); Claim { data: data, tag: tag / u8(2) }", TAG, "bodies"),
++    (OTHER, THIRD, None),
++    (OTHER, TAG, None),
++]
++
++
++def run(*command):
++    return subprocess.run(list(map(str, command)), capture_output=True, text=True)
++
++
++def lines(source):
++    result = run(newlangc, "--audit-summaries", source)
++    return result.returncode, [json.loads(line) for line in result.stdout.splitlines()], result.stderr
++
++
++def choose(source):
++    for body, use, decided in CASES:
++        source.write_text(CHOOSE.replace("@choose@", body).replace("@use@", use))
++        code = run(newlangc, "--check", source).returncode
++        assert code == (0 if decided else 3), (body, use, code)
++        made = {line["definition"]: line for line in lines(source)[1] if "definition" in line}
++        assert not decided or made["go"]["decided"] == decided, (body, use, made)
++
++
++class Writer:
++    """One random program. Its functions get the same parameters and give a pair."""
++
++    def __init__(self, seed):
++        self.random, self.names, self.functions = random.Random(seed), 0, []
++        self.text = ("struct P { i: usize, j: usize }\nfn quarter(n: usize) -> usize { n / usize(4) }\n"
++                     "fn main() -> unit { unit }\n")
++        for k in range(self.random.randrange(1, 4)):
++            self.text += f"fn f{k}(a: usize, b: usize, p: P, c: bool, d: bool) -> P {{ {self.body()} }}\n"
++            self.functions.append(f"f{k}")
++            for part in "ij":
++                self.text += (f"export(c) fn w{k}{part}(a: usize, b: usize, i: usize, j: usize, c: bool, d: bool) -> usize "
++                              f"{{ let r = f{k}(a, b, P {{ i: i, j: j }}, c, d); r@{part} }}\n")
++
++    def name(self):
++        self.names += 1
++        return f"v{self.names}"
++
++    def pick(self, known):
++        return self.random.choice(known)
++
++    def pair(self, known):
++        return f"P {{ i: {self.pick(known)}, j: {self.pick(known)} }}"
++
++    def truth(self, known):
++        return self.pick([f"{self.pick(known)} < {self.pick(known)}", "c", "d", f"{self.pick(known)} == {self.pick(known)}"])
++
++    def value(self, known, depth=0):
++        way = self.random.random()
++        if way < 0.55 or depth > 2:
++            return self.pick(known)
++        if way < 0.62:
++            return f"usize({self.random.randrange(200)})"
++        if way < 0.72:
++            return f"{{ {self.value(known, depth + 1)} / usize({self.random.randrange(1, 4)}) }}"
++        if way < 0.9:
++            return f"if ({self.truth(known)}) {{ {self.value(known, depth + 1)} }} else {{ {self.value(known, depth + 1)} }}"
++        return (f"match if ({self.truth(known)}) {{ Option<usize>::Some({self.pick(known)}) }} else {{ Option<usize>::None }} "
++                f"{{ Some(z) => {{ z }}, None => {{ {self.pick(known)} }}, }}")
++
++    def body(self):
++        known = ["a", "b", "p@i", "p@j"]
++        # The summary of `quarter` does not prove this. So the body of every callee is opened.
++        out = "let more = { quarter(usize(31)) - usize(2) }; " if self.random.random() < 0.4 else ""
++        for _ in range(self.random.randrange(4)):
++            new, way = self.name(), self.random.random()
++            if way < 0.3:
++                out += f"let {new} = {self.value(known)}; "
++                known.append(new)
++            elif way < 0.45:
++                out += (f"let {new} = {self.pair(known)}; let {new}w = loan_write({new}@{self.pick('ij')}) "
++                        f"{{ |w| replace(w, {self.pick(known)}) }}; ")
++                known += [f"{new}@i", f"{new}@j", f"{new}w"]
++            elif way < 0.6:
++                if self.random.random() < 0.5:
++                    out += f"if (usize(150) < a || usize(150) < b) {{ return {self.pair(known)}; }} else {{ unit }}; "
++                step = self.value([f"{new}x", self.pick(known), *known[:2]])
++                out += (f"let {new} = loop ({new}x = {self.pick(known)}, n = usize(0)) {{ if (n < usize(2)) "
++                        f"{{ continue({step}, n + usize(1)); }} else {{ break {new}x; }} }}; ")
++                known.append(new)
++            elif way < 0.7:
++                out += f"if ({self.truth(known)}) {{ return {self.pair(known)}; }} else {{ unit }}; "
++            elif way < 0.95 and self.functions:
++                called, got = self.pick(self.functions), []
++                for call in range(self.random.choice((1, 2, 2))):
++                    out += (f"let {new}{call} = {called}({self.pick(known)}, {self.pick(known)}, {self.pair(known)}, "
++                            f"{self.pick('cd')}, {self.pick('cd')}); ")
++                    got += [f"{new}{call}@i", f"{new}{call}@j"]
++                known += got * 3
++            else:
++                out += (f"let {new}s = Array<usize,3> {{ {self.pick(known)}, {self.pick(known)}, {self.pick(known)} }}; "
++                        f"loan_write({new}s) {{ |w| store(element(array_span(w), usize(1)), {self.pick(known)}) }}; "
++                        f"let {new} = loan_read({new}s) {{ |w| read(element(array_span(w), "
++                        f"usize({self.random.randrange(3)}))) }}; ")
++                known.append(new)
++        return out + self.pair(known)
++
++
++def driver(claims):
++    """Runs every function with many arguments, and looks whether its result is one of those that the summary names."""
++    out = """#include <stdio.h>
++#include "library.h"
++int main(void)
++{
++    size_t x[4];
++    unsigned seed = 1;
++    for (int k = 0; k < 400; ++k) {
++        for (int i = 0; i < 4; ++i) {
++            seed = seed * 1103515245u + 12345u;
++            x[i] = ((seed >> 16) % 9) * (k % 3 ? 1 : 97) + (size_t)i * (k & 4 ? 10 : 0);
++        }
++        for (int q = 0; q < 4; ++q) {
++            size_t r;
++"""
++    for function, part, among in claims:
++        out += f"            r = w{function[1:]}{part}(x[0], x[1], x[2], x[3], q & 1, q >> 1);\n"
++        out += f"            if (!({' || '.join('r == ' + PARTS[one] for one in among)}))\n"
++        out += f'                return puts("{function}.{part}"), 1;\n'
++    return out + "        }\n    }\n    return 0;\n}\n"
++
++
++def generated(work):
++    told = 0
++    flags = ["-std=c17", "-O0", "-w"] + ([] if sanitizer == "none" else [f"-fsanitize={sanitizer}"])
++    for seed in range(PROGRAMS):
++        source = work / "source.nl"
++        source.write_text(Writer(seed).text)
++        code, records, error = lines(source)
++        assert code == 0, (seed, error, source.read_text())
++        claims = [(line["function"], relation["place"], [(one["parameter"], one["place"]) for one in relation["one_of"]])
++                  for line in records if line.get("function", "").startswith("f")
++                  for relation in line["relations"] if "one_of" in relation]
++        if not claims:
++            continue
++        told += len(claims)
++        made = run(newlangc, "--emit-c-library", work / "library", source)
++        assert made.returncode == 0, (seed, made.stderr)
++        (work / "driver.c").write_text(driver(claims))
++        built = run(cc, *flags, work / "library.c", work / "driver.c", "-o", work / "program")
++        assert built.returncode == 0, (seed, built.stderr)
++        ran = run(work / "program")
++        assert ran.returncode == 0, (seed, ran.stdout, ran.stderr, source.read_text())
++    assert told > 2 * PROGRAMS, told
++    return told
++
++
++with tempfile.TemporaryDirectory() as directory:
++    choose(Path(directory) / "source.nl")
++    count = generated(Path(directory))
++print(f"p2596: {len(CASES)} ways to choose, and {count} results are what the summaries tell")
+-- 
+2.43.0
+
