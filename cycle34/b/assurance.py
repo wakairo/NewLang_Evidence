@@ -78,7 +78,7 @@ class Unit:
         for i, x in enumerate(w[:end]):
             if x in local: out.append(["local", number.setdefault(x, len(number))])
             elif x == n and i < after: out.append(x if d["exported"] or d["foreign"] else ["this"])
-            else: out.append(name(x) if x in s.f else x)
+            else: out.append(name(x) if x in s.f and i >= after else x)
         return out
     def deep(s, n):
         """The text of n and of all that it can call, and the types of them."""

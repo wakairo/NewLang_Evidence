@@ -61,6 +61,8 @@ for f, g, w in (("told", "stop", "level/0/extern"), ("pick", "access", "level/0/
         if r["function"] == f and r["guarantee"] == g and w not in r["premises"]: n[1] += 1; print("BAD premise", r["id"], "does not name", w)
 T = put("one.c", "1"); n[0] += 1; D = A.diff(A.record(cc, put("old.nl", TWO), "check", [T], None, ["gcc", "14"]), A.record(cc, put("new.nl", TWO), "check", [T], None, ["gcc", "15"]))
 if any(r["after"] == "continues" for r in D["rows"]): n[1] += 1; print("BAD another C compiler")
+OWN = "unchecked extern(c) fn put(n: usize) -> unit;\nexport(c) fn c() -> unit { put(usize(4)) }\n"
+case("a function with the name c", OWN, OWN.replace("usize(4)", "usize(5)"), {("c", "answer"): "expired", ("put", "*"): "continues"})
 # proofs from elsewhere
 put("claim.txt", "it is x / 3"); F = [dict(path="claim.txt", sha256=A.sha(b"it is x / 3"))]; O = A.record(cc, put("old.nl", TWO), "check", []); pin = lambda f, g: [dict(id=r["id"], pin=r["pin"]) for r in O["rows"] if r["function"] == f and r["guarantee"] == g]
 p = put("proofs.json", json.dumps([dict(name="use", files=F, of=pin("use", "answer")), dict(name="two", files=F, of=pin("two", "answer")), dict(name="nothing", files=F, of=[]),
