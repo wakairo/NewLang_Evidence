@@ -10,3 +10,4 @@
 - `judge.py NEWLANGC...`：候補の判定。`forms.py` の例を流し、正しい例の値と、負例を本来の理由で断るかを分けて数える。くり返しの形は `loop.py`。
 - `ends.py NEWLANGC...`：持ち主を終わらせる関数の要約（Pの試作）への反例。`ends-dd747130.txt` は最初の試作、`ends-931c395d.txt` は直した試作の結果。
 - `deep.py NEWLANGC...`：元が1人の時と、重ねた選択。`judge-7af13199.txt`、`deep-7af13199.txt` は本線の最初の候補の結果。
+- `OLD_ROUTE_SPEC.md`：古い専用の道を外す時の、`array_element` と `main` の結果の仕様の文案（第35回用）。
