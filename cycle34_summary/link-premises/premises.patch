@@ -1,0 +1,755 @@
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 8825aa71..df2bf577 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -140,6 +140,7 @@ typedef struct {
+     uint16_t assumed; /* 1: an unproved promise chose this referent */
+     NLOccurrenceId
+         occurrence_dependency; /* refs only, separate from provenance */
++    size_t named; /* audit prototype: what the entry called it, or zero */
+ } NLReferenceFacts;
+ #define NL_SEMANTIC_MAX_VARIANTS 64 /* host budget, not language limit */
+ /* What was proved of an integer where it was evaluated. The endpoints are in
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index cd2a6085..6a379020 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -40,7 +40,41 @@ typedef struct {
+     size_t count;
+ } Relations;
+ 
++/* Audit prototype (#2596): a name for a value at the entry, and what the check
++ * of the definition took for granted about such values. */
++typedef enum {
++    NAMED_PARAMETER,
++    NAMED_FIELD,
++    NAMED_TARGET,
++    NAMED_VARIANT
++} How;
+ typedef struct {
++    How how;
++    size_t parent, step;
++    NLTypeId type;
++    NLValueId value;
++    NLPlaceId place;
++    NLDomainId domain;
++    NLBackingRegionId region; /* that the definition modeled for it */
++} Named;
++typedef enum {
++    PREMISE_LIVE,
++    PREMISE_BACKS,
++    PREMISE_SIZE,
++    PREMISE_ALONE /* the Domain governs nothing that is not ended here */
++} PremiseKind;
++typedef struct {
++    PremiseKind kind;
++    size_t a, b; /* names; zero where the entry has no name for it */
++    bool write, ends;
++    size_t size, alignment;
++} Premise;
++
++typedef struct {
++    Named *names;
++    size_t name_count;
++    Premise *premises;
++    size_t premise_count;
+     const char *unused; /* why no call can use it, or NULL */
+     bool collected;     /* the definition and all that it calls are checked */
+     bool returns;
+@@ -102,6 +136,7 @@ typedef struct {
+     /* What holds at every Break out of the loop that is the whole result. */
+     Relations breaks;
+     bool breaks_out;
++    size_t premises; /* of the cases that are proved */
+ } SummaryDraft;
+ 
+ struct NLSummaries {
+@@ -749,6 +784,430 @@ static size_t argument_integers(const NLSemanticContext *c,
+     return count;
+ }
+ 
++/* ---- What a definition takes for granted (audit prototype, #2596) ---- */
++
++static FunctionSummary *premises_of(const NLSemanticContext *c)
++{
++    return c->summaries && c->summaries->draft
++               ? summary_of(c->summaries, c->summaries->draft->function)
++               : NULL;
++}
++
++static size_t name_add(NLSemanticContext *c, FunctionSummary *s, Named n)
++{
++    bool *const failed = &c->summaries->failed;
++    if (n.value) {
++        const NLSemanticValueView v = c->values[n.value - 1];
++        const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++        n.type = v.type;
++        if (kind == NL_TYPE_PTR)
++            n.place = v.reference.place;
++        if (kind == NL_TYPE_REF && v.reference.place) {
++            const NLValueId held =
++                c->places[v.reference.place - 1].current_value;
++            if (held && c->values[held - 1].type == nl_semantic_domain_type(c))
++                n.domain = c->values[held - 1].domain;
++        }
++        if (v.type == nl_semantic_domain_type(c))
++            n.domain = v.domain;
++    }
++    for (size_t i = 0; i < s->name_count; ++i)
++        if (s->names[i].how == n.how && s->names[i].parent == n.parent &&
++            s->names[i].step == n.step) {
++            s->names[i] = n;
++            return i + 1;
++        }
++    if (!grow(&s->names, &s->name_count, sizeof(n), failed))
++        return 0;
++    s->names[s->name_count - 1] = n;
++    return s->name_count;
++}
++
++static void name_parts(NLSemanticContext *c, FunctionSummary *s, Named n,
++                       size_t depth)
++{
++    if (!n.value || depth > 8)
++        return;
++    const size_t name = name_add(c, s, n);
++    if (!name)
++        return;
++    const NLSemanticValueView v = c->values[n.value - 1];
++    const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++    if (kind == NL_TYPE_PTR || kind == NL_TYPE_SUM)
++        c->values[n.value - 1].reference.named = name;
++    if (kind == NL_TYPE_PTR && v.reference.place &&
++        v.reference.provenance == NL_PROVENANCE_VALID)
++        name_parts(
++            c, s,
++            (Named){.how = NAMED_TARGET,
++                    .parent = name,
++                    .value = c->places[v.reference.place - 1].current_value},
++            depth + 1);
++    if (kind == NL_TYPE_SUM && v.variant && v.sum_payload)
++        name_parts(c, s,
++                   (Named){.how = NAMED_VARIANT,
++                           .parent = name,
++                           .step = v.variant - 1,
++                           .value = v.sum_payload},
++                   depth + 1);
++    for (size_t i = 0; i < v.field_count; ++i)
++        name_parts(c, s,
++                   (Named){.how = NAMED_FIELD,
++                           .parent = name,
++                           .step = i,
++                           .value = v.fields[i]},
++                   depth + 1);
++}
++
++/* A variant of a named sum that nobody knows. */
++static size_t premise_variant(NLSemanticContext *c, size_t sum, size_t variant,
++                              NLTypeId type)
++{
++    FunctionSummary *const s = premises_of(c);
++    if (!s || sum > s->name_count)
++        return 0;
++    for (size_t i = 0; i < s->name_count; ++i)
++        if (s->names[i].how == NAMED_VARIANT && s->names[i].parent == sum &&
++            s->names[i].step == variant - 1)
++            return i + 1;
++    return name_add(c, s,
++                    (Named){.how = NAMED_VARIANT,
++                            .parent = sum,
++                            .step = variant - 1,
++                            .type = type});
++}
++
++static size_t name_of_domain(const FunctionSummary *s, NLDomainId domain)
++{
++    for (size_t i = 0; domain && i < s->name_count; ++i)
++        if (s->names[i].domain == domain)
++            return i + 1;
++    return 0;
++}
++
++static size_t name_of_value(const FunctionSummary *s, NLValueId value)
++{
++    for (size_t i = 0; value && i < s->name_count; ++i)
++        if (s->names[i].value == value)
++            return i + 1;
++    return 0;
++}
++
++static size_t name_of_root(const FunctionSummary *s, NLPlaceId place)
++{
++    for (size_t i = 0; place && i < s->name_count; ++i)
++        if (s->names[i].place == place)
++            return i + 1;
++    return 0;
++}
++
++static void premise_add(const NLSemanticContext *c, Premise p)
++{
++    FunctionSummary *const s = premises_of(c);
++    if (!s)
++        return;
++    for (size_t i = 0; i < s->premise_count; ++i) {
++        Premise *const o = &s->premises[i];
++        if (o->kind == p.kind && o->a == p.a && o->b == p.b &&
++            o->size == p.size) {
++            o->write |= p.write;
++            o->ends |= p.ends;
++            return;
++        }
++    }
++    if (grow(&s->premises, &s->premise_count, sizeof(p), &c->summaries->failed))
++        s->premises[s->premise_count - 1] = p;
++}
++
++static void premise_root(const NLSemanticContext *c, NLPlaceId place,
++                         NLDomainId domain, bool write, bool ends)
++{
++    FunctionSummary *const s = premises_of(c);
++    if (s)
++        premise_add(c, (Premise){.kind = PREMISE_LIVE,
++                                 .a = name_of_root(s, place),
++                                 .b = name_of_domain(s, domain),
++                                 .write = write,
++                                 .ends = ends});
++}
++
++/* The definition modeled this region for the root. */
++static void premise_region(const NLSemanticContext *c, NLPlaceId place)
++{
++    FunctionSummary *const s = premises_of(c);
++    const size_t name = s ? name_of_root(s, place) : 0;
++    if (name)
++        s->names[name - 1].region = c->places[place - 1].placement.region;
++}
++
++static void premise_alone(const NLSemanticContext *c, NLDomainId domain)
++{
++    const FunctionSummary *const s = premises_of(c);
++    if (s)
++        premise_add(c, (Premise){.kind = PREMISE_ALONE,
++                                 .a = name_of_domain(s, domain)});
++}
++
++/* `pointer` leads somewhere that only the caller knows. */
++static void premise_link(NLSemanticContext *c, NLValueId pointer,
++                         NLDomainId domain, bool write, NLValueId content)
++{
++    FunctionSummary *const s = premises_of(c);
++    if (!s)
++        return;
++    const size_t name = c->values[pointer - 1].reference.named;
++    premise_add(c, (Premise){.kind = PREMISE_LIVE,
++                             .a = name,
++                             .b = name_of_domain(s, domain),
++                             .write = write});
++    if (name)
++        name_parts(
++            c, s,
++            (Named){.how = NAMED_TARGET, .parent = name, .value = content}, 0);
++}
++
++static void premise_backs(const NLSemanticContext *c, NLValueId allocation,
++                          NLBackingRegionId region)
++{
++    const FunctionSummary *const s = premises_of(c);
++    if (!s)
++        return;
++    size_t backed = 0;
++    for (size_t i = 0; !backed && i < s->name_count; ++i)
++        if (s->names[i].region == region)
++            backed = i + 1;
++    premise_add(c, (Premise){.kind = PREMISE_BACKS,
++                             .a = name_of_value(s, allocation),
++                             .b = backed});
++}
++
++static void premise_size(const NLSemanticContext *c, NLValueId storage,
++                         size_t size, size_t alignment)
++{
++    FunctionSummary *const s = premises_of(c);
++    const size_t name = s ? name_of_value(s, storage) : 0;
++    if (name)
++        s->names[name - 1].region = c->values[storage - 1].occupancy.region;
++    if (s && size)
++        premise_add(c, (Premise){.kind = PREMISE_SIZE,
++                                 .a = name,
++                                 .size = size,
++                                 .alignment = alignment});
++}
++
++/* The value that a name has in the world of a call. `*gone` says that a link on
++ * the way leads to nothing that lives. */
++static NLValueId named_value(const NLSemanticContext *c,
++                             const FunctionSummary *s, const NLValueId *values,
++                             size_t name, bool *gone)
++{
++    if (!name)
++        return 0;
++    const Named n = s->names[name - 1];
++    if (n.how == NAMED_PARAMETER)
++        return values[n.step];
++    const NLValueId id = named_value(c, s, values, n.parent, gone);
++    if (!id)
++        return 0;
++    const NLSemanticValueView v = c->values[id - 1];
++    if (n.how == NAMED_FIELD)
++        return n.step < v.field_count ? v.fields[n.step] : 0;
++    if (n.how == NAMED_VARIANT)
++        return v.variant == n.step + 1 ? v.sum_payload
++               : v.variant             ? 0
++                                       : nl_sem_payload_bounds(&v, n.step + 1);
++    if (!v.reference.place)
++        return 0;
++    const NLSemanticPlaceView p = c->places[v.reference.place - 1];
++    if (!p.live || p.incarnation != v.reference.incarnation) {
++        *gone = true;
++        return 0;
++    }
++    return p.current_value;
++}
++
++/* A variant that this call does not have asks for nothing. */
++static bool name_absent(const NLSemanticContext *c, const FunctionSummary *s,
++                        const NLValueId *values, size_t name)
++{
++    bool gone = false;
++    for (; name; name = s->names[name - 1].parent) {
++        const Named n = s->names[name - 1];
++        if (n.how != NAMED_VARIANT)
++            continue;
++        const NLValueId id = named_value(c, s, values, n.parent, &gone);
++        if (id && c->values[id - 1].variant &&
++            c->values[id - 1].variant != n.step + 1)
++            return true;
++    }
++    return false;
++}
++
++static NLDomainId domain_in(const NLSemanticContext *c, NLValueId id)
++{
++    if (!id)
++        return 0;
++    const NLSemanticValueView v = c->values[id - 1];
++    if (c->types[v.type - 1].view.kind != NL_TYPE_REF)
++        return v.domain;
++    const NLValueId held =
++        v.reference.place ? c->places[v.reference.place - 1].current_value : 0;
++    return held ? c->values[held - 1].domain : 0;
++}
++
++/* NULL: it holds. */
++static const char *premise_broken(const NLSemanticContext *c,
++                                  const FunctionSummary *s,
++                                  const NLValueId *values, const Premise *p,
++                                  bool *open)
++{
++    bool gone = false;
++    const bool one = p->kind == PREMISE_SIZE || p->kind == PREMISE_ALONE;
++    if (!p->a || (!one && !p->b)) {
++        *open = true;
++        return NULL;
++    }
++    if (name_absent(c, s, values, p->a) || name_absent(c, s, values, p->b))
++        return NULL;
++    const NLValueId a = named_value(c, s, values, p->a, &gone),
++                    b = named_value(c, s, values, p->b, &gone);
++    if (gone)
++        return "a link on the way leads to nothing live";
++    if (!a || (!one && !b)) {
++        *open = true;
++        return NULL;
++    }
++    const NLSemanticValueView v = c->values[a - 1];
++    if (p->kind == PREMISE_ALONE) {
++        const NLDomainId domain = domain_in(c, a);
++        for (NLPlaceId at = 1; domain && at <= c->place_count; ++at) {
++            const NLSemanticPlaceView root = c->places[at - 1];
++            if (!root.live || !root.independent_root ||
++                root.governing_domain != domain)
++                continue;
++            bool ended = false;
++            for (size_t i = 0; !ended && i < s->premise_count; ++i) {
++                const NLValueId id =
++                    s->premises[i].ends
++                        ? named_value(c, s, values, s->premises[i].a, &gone)
++                        : 0;
++                ended = id && c->values[id - 1].reference.place == at;
++            }
++            if (!ended)
++                return "the Domain governs another live root";
++        }
++        *open = !domain;
++        return NULL;
++    }
++    if (p->kind == PREMISE_LIVE) {
++        if (!v.reference.place) {
++            *open = true;
++            return NULL;
++        }
++        const NLSemanticPlaceView at = c->places[v.reference.place - 1];
++        if (!at.live || at.incarnation != v.reference.incarnation)
++            return "the target is not live";
++        if (!at.governing_domain) { /* a formal that nobody used yet */
++            *open = true;
++            return NULL;
++        }
++        return at.governing_domain == domain_in(c, b)
++                   ? NULL
++                   : "another Domain governs the target";
++    }
++    if (p->kind == PREMISE_BACKS) {
++        const NLSemanticValueView w = c->values[b - 1];
++        const NLBackingRange range =
++            w.reference.place ? c->places[w.reference.place - 1].placement
++                              : w.occupancy;
++        if (!v.allocation_region || !range.region) {
++            *open = true;
++            return NULL;
++        }
++        return v.allocation_region == range.region
++                   ? NULL
++                   : "the Allocation has another backing";
++    }
++    if (!v.occupancy.region) {
++        *open = true;
++        return NULL;
++    }
++    return v.occupancy.length == p->size ? NULL
++                                         : "the Storage has another size";
++}
++
++/* What the definition says of the entry content of a root holds only if nothing
++ * was written there under another name. Returns the earlier of the two. */
++static const Premise *premise_meets(const NLSemanticContext *c,
++                                    const FunctionSummary *s,
++                                    const NLValueId *values, const Premise *p)
++{
++    bool gone = false;
++    if (p->kind != PREMISE_LIVE || !p->a)
++        return NULL;
++    const NLValueId a = named_value(c, s, values, p->a, &gone);
++    const NLPlaceId root = a ? c->values[a - 1].reference.place : 0;
++    for (const Premise *q = s->premises; root && q != p; ++q) {
++        if (q->kind != PREMISE_LIVE || !q->a || q->a == p->a ||
++            !(q->write || p->write))
++            continue;
++        const NLValueId b = named_value(c, s, values, q->a, &gone);
++        if (b && c->values[b - 1].reference.place == root)
++            return q;
++    }
++    return NULL;
++}
++
++static void name_write(FILE *out, const NLSemanticContext *c,
++                       const NLFunctionEntry *f, const FunctionSummary *s,
++                       size_t name)
++{
++    if (!name) {
++        fputs("(no name)", out);
++        return;
++    }
++    const Named n = s->names[name - 1];
++    if (n.how == NAMED_PARAMETER) {
++        fputs(f->body->parameter_names[n.step], out);
++        return;
++    }
++    if (n.how == NAMED_TARGET)
++        fputs("(*", out);
++    name_write(out, c, f, s, n.parent);
++    const NLTypeEntry *const t = &c->types[s->names[n.parent - 1].type - 1];
++    if (n.how == NAMED_TARGET)
++        fputc(')', out);
++    else if (n.how == NAMED_VARIANT)
++        fprintf(out, "?%s", t->variant_names[n.step]);
++    else if (t->view.kind == NL_TYPE_ARRAY)
++        fprintf(out, "[%zu]", n.step);
++    else
++        fprintf(out, ".%s", t->field_names[n.step]);
++}
++
++static void premise_write(FILE *out, const NLSemanticContext *c,
++                          const NLFunctionEntry *f, const FunctionSummary *s,
++                          const Premise *p)
++{
++    fputs("\"", out);
++    name_write(out, c, f, s, p->a);
++    if (p->kind == PREMISE_SIZE) {
++        fprintf(out, " has size %zu\"", p->size);
++        return;
++    }
++    if (p->kind == PREMISE_ALONE) {
++        fputs(" governs nothing that is not ended here\"", out);
++        return;
++    }
++    fputs(p->kind == PREMISE_BACKS ? " is the backing of "
++          : p->ends                ? " is live to end under "
++          : p->write               ? " is live to write under "
++                                   : " is live to read under ",
++          out);
++    name_write(out, c, f, s, p->b);
++    fputs("\"", out);
++}
++
+ static void summary_begin(Check *definition, size_t function,
+                           const NLValueId *values, size_t places,
+                           NLSourceSpan span, SummaryDraft *draft)
+@@ -776,10 +1235,29 @@ static void summary_begin(Check *definition, size_t function,
+             c->values[id - 1].scalar_bounds.from = UINT32_C(1) << i;
+     }
+     c->summaries->draft = draft;
++    FunctionSummary *const s = summary_of(c->summaries, function);
++    if (s) {
++        /* The names stay for the other cases of this definition. */
++        for (size_t i = 0; i < s->name_count; ++i) {
++            s->names[i].value = 0;
++            s->names[i].place = 0;
++            s->names[i].domain = 0;
++            s->names[i].region = 0;
++        }
++        draft->premises = s->premise_count;
++        for (size_t i = 0; i < f->count; ++i)
++            name_parts(
++                definition->context, s,
++                (Named){.how = NAMED_PARAMETER, .step = i, .value = values[i]},
++                0);
++    }
+ }
+ 
+ static void summary_end(const NLSemanticContext *c, SummaryDraft *draft)
+ {
++    FunctionSummary *const s = c ? premises_of(c) : NULL;
++    if (s) /* without summary_add the case is not proved */
++        s->premise_count = draft->premises;
+     if (c && c->summaries)
+         c->summaries->draft = NULL;
+     free(draft->lent.places);
+@@ -1021,6 +1499,7 @@ static void summary_add(Check *definition, size_t function,
+         all && all->collecting ? summary_of(all, function) : NULL;
+     if (!s)
+         return;
++    draft->premises = s->premise_count;
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     effects_add(&s->effects, &all->log, draft->since, &draft->lent,
+                 draft->places);
+@@ -1189,6 +1668,11 @@ static void summary_write(FILE *out, const NLSemanticContext *c,
+                 apart = true;
+             }
+     }
++    fputs("],\"assumed\":[", out);
++    for (size_t i = 0; i < s->premise_count; ++i) {
++        fputs(i ? "," : "", out);
++        premise_write(out, c, f, s, &s->premises[i]);
++    }
+     fprintf(out, "],\"holds\":\"%s\",\"effects_known\":%s,\"effects\":[",
+             !known  ? "unknown"
+             : apart ? "apart"
+@@ -1258,6 +1742,7 @@ typedef struct {
+     Lent lent;
+     NLValueId values[NL_SEMANTIC_MAX_PARAMETERS];
+     NLValueId *before; /* what each place held */
++    FILE *premises;    /* written before the call */
+     size_t places, since;
+     size_t confirmed;
+     SummaryReasons wrong; /* the check of the body says something else */
+@@ -1415,6 +1900,28 @@ static void summary_call_begin(Check *check, NLCheckedNodeId id,
+     FunctionSummary *const s = summary_of(all, function);
+     if (!s)
+         return;
++    if (s->premise_count) {
++        FILE *const out = call->premises = tmpfile();
++        size_t held = 0, opens = 0, broken = 0;
++        for (size_t i = 0; out && i < s->premise_count; ++i) {
++            bool open = false;
++            const char *why =
++                premise_broken(c, s, call->values, &s->premises[i], &open);
++            if (!why && premise_meets(c, s, call->values, &s->premises[i]))
++                why = "another name that is written leads to the same root";
++            held += !why && !open;
++            opens += open;
++            if (!why && !open)
++                continue;
++            fputs(broken++ ? "," : ",\"premises_not_held\":[", out);
++            fputc('[', out);
++            premise_write(out, c, f, s, &s->premises[i]);
++            fprintf(out, ",\"%s\"]", why ? why : "open");
++        }
++        if (out)
++            fprintf(out, "%s,\"premises_held\":%zu,\"premises_open\":%zu",
++                    broken ? "]" : "", held, opens);
++    }
+     const char *const unused = s->unused      ? s->unused
+                                : s->collected ? NULL
+                                               : summary_unused(c, f);
+@@ -1942,6 +2449,14 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+                        all->asked[caller - 1].at);
+     reason_write(all->lines, "not_compared", call->skipped);
+     fprintf(all->lines, ",\"confirmed\":%zu", call->confirmed);
++    if (call->premises) {
++        rewind(call->premises);
++        for (int b; (b = fgetc(call->premises)) != EOF;)
++            fputc(b, all->lines);
++        fclose(call->premises);
++        if (!passed)
++            reason_write(all->lines, "refused", code);
++    }
+     if (call->denied)
+         reason_write(all->lines, "denied", call->denied);
+     if (call->wrong.count)
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 537a6aac..b5a17f4a 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -20,10 +20,10 @@ typedef struct {
+ /* A member that is added to these views has to be compared below. The reading
+  * of the unit (ordinary_only, with_bodies, specialized, unentered, promises,
+  * definition_trace, summaries, told) is the same in all its worlds. */
+-_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 328 &&
++_Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticPlaceView) == 144 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+-                                       sizeof(NLReferenceFacts) == 40 &&
++                                       sizeof(NLReferenceFacts) == 48 &&
+                                        sizeof(NLScalarBounds) == 24 &&
+                                        sizeof(NLSemanticDomainView) == 24 &&
+                                        sizeof(NLSemanticScopeView) == 24 &&
+@@ -63,6 +63,7 @@ static bool same_reference(const Pairing *p, NLReferenceFacts a,
+            same_id(p->entry->scope_count, a.scope, b.scope) &&
+            a.provenance == b.provenance && a.readable == b.readable &&
+            a.writable == b.writable && a.assumed == b.assumed &&
++           a.named == b.named &&
+            same_id(p->entry->occurrence_count, a.occurrence_dependency,
+                    b.occurrence_dependency);
+ }
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 3f4f7081..86c1c6db 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1226,6 +1226,16 @@ typedef enum {
+ 
+ /* Tells an audit of the summaries what an operation does (section 13.5b). */
+ static void note_effect(Check *, NLPlaceId, EffectKind);
++static void premise_root(const NLSemanticContext *, NLPlaceId, NLDomainId, bool,
++                         bool);
++static void premise_region(const NLSemanticContext *, NLPlaceId);
++static void premise_alone(const NLSemanticContext *, NLDomainId);
++static void premise_link(NLSemanticContext *, NLValueId, NLDomainId, bool,
++                         NLValueId);
++static void premise_backs(const NLSemanticContext *, NLValueId,
++                          NLBackingRegionId);
++static void premise_size(const NLSemanticContext *, NLValueId, size_t, size_t);
++static size_t premise_variant(NLSemanticContext *, size_t, size_t, NLTypeId);
+ static void note_unnamed_effect(Check *);
+ 
+ /* Ordinary observation leaves the current occurrence intact. Change and
+@@ -1678,11 +1688,14 @@ static bool custody_model_payload(Check *definition, NLValueId payload,
+         c->values[owner.fields[fields[0]] - 1].reference.place;
+     const NLDomainId domain = c->values[owner.fields[fields[2]] - 1].domain;
+     govern_symbolic_root(c, root, domain);
++    premise_root(c, root, domain, false, false);
+     /* The definition models its full backing with the formal Allocation. */
+     if (!host(definition, nl_raw_model_definition_root(c, root), span))
+         return false;
+     const NLBackingRegionId region = c->places[root - 1].placement.region;
+     c->values[allocation - 1].allocation_region = region;
++    premise_region(c, root);
++    premise_backs(c, allocation, region);
+     nl_sem_end_value(c, c->regions[region - 1].definition_allocation);
+     return true;
+ }
+@@ -1700,6 +1713,7 @@ static void match_definition_allocation(Check *check, NLValueId allocation,
+     const NLValueId model = c->regions[region - 1].definition_allocation;
+     if (model && c->values[model - 1].carrier == NL_CARRIER_LOOSE) {
+         c->values[allocation - 1].allocation_region = region;
++        premise_backs(c, allocation, region);
+         nl_sem_end_value(c, model);
+     }
+ }
+@@ -3100,6 +3114,8 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                 return false;
+             }
+             c->domains[domain - 1].live = false;
++            if (check->definition && domain <= check->symbolic_domains)
++                premise_alone(c, domain);
+         }
+     } else if (kind == NL_CHECKED_PTR_FROM_REF) {
+         const NLValueId value = one_result(check, args[0]);
+@@ -3312,7 +3328,11 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             govern_symbolic_root(c, place, domain);
+             if (!host(check, nl_raw_model_definition_root(c, place), span))
+                 return false;
++            premise_region(c, place);
+         }
++        if (check->definition && place <= check->symbolic_owner_places)
++            premise_root(c, place, c->places[place - 1].governing_domain, true,
++                         true);
+         const NLSemanticPlaceView old = c->places[place - 1];
+         operation.lifetime_place = place;
+         operation.lifetime_incarnation = old.incarnation;
+@@ -12648,6 +12668,9 @@ static NLValueId alternative_payload(Check *check, NLValueId sum,
+     const NLValueId payload = unknown_product_member(check, type, span, 0);
+     if (!payload)
+         return 0;
++    if (c->values[sum - 1].reference.named)
++        c->values[payload - 1].reference.named = premise_variant(
++            c, c->values[sum - 1].reference.named, variant, type);
+     if (bounds && nl_heap_array_type(c, type))
+         c->values[payload - 1].length_value =
+             c->values[bounds - 1].length_value;
+@@ -22663,6 +22686,7 @@ static NLCheckedNodeId allocated_raw(Check *check, const NLSyntaxView *syntax,
+                                                   layout.alignment),
+                   syntax->span))
+             return 0;
++        premise_size(c, claim, target ? layout.size : 0, layout.alignment);
+     }
+     if (kind == NL_RAW_DEALLOCATE)
+         match_definition_allocation(check, inputs[0],
+@@ -22784,6 +22808,7 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+             return 0;
+         }
+         govern_symbolic_root(c, facts.place, domain);
++        premise_root(c, facts.place, domain, write, false);
+     } else if (promised) {
+         *assumed = true;
+         if (!unnamed_root(check, pt.target, domain, &facts, syntax->span))
+@@ -22812,6 +22837,7 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+                                .provenance = NL_PROVENANCE_VALID,
+                                .readable = true,
+                                .writable = write};
++        premise_link(c, pv, domain, write, package);
+     }
+     if (!joined_link &&
+         ((c->places[facts.place - 1].governing_domain != domain &&
+@@ -24574,7 +24600,8 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                 place, c->places[place - 1].incarnation,
+                 scope, NL_PROVENANCE_VALID,
+                 true,  t.kind == NL_TYPE_PTR || t.access == NL_ACCESS_WRITE,
+-                0,     0};
++                0,     0,
++                0};
+         }
+         if (t.kind == NL_TYPE_SPAN &&
+             !unknown_span(&definition, 0, &value, span))
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 6fc02950..121f1e95 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -44,7 +44,7 @@ typedef struct {
+ /* The record has no padding, so a new member makes this size wrong. Then add it
+  * to both comparisons, below and in same_continuation.c, and to the hash of a
+  * list. */
+-_Static_assert(sizeof(NLReferenceFacts) ==
++_Static_assert(sizeof(NLReferenceFacts) - sizeof(size_t) ==
+                    sizeof(NLPlaceId) + sizeof(NLIncarnationId) +
+                        sizeof(NLScopeId) + sizeof(NLProvenance) +
+                        2 * sizeof(bool) + sizeof(uint16_t) +
+@@ -56,7 +56,7 @@ static inline bool nl_same_reference(NLReferenceFacts a, NLReferenceFacts b)
+            a.scope == b.scope && a.provenance == b.provenance &&
+            a.readable == b.readable && a.writable == b.writable &&
+            a.occurrence_dependency == b.occurrence_dependency &&
+-           a.assumed == b.assumed;
++           a.assumed == b.assumed && a.named == b.named;
+ }
+ 
+ /* The members of a value, the parts of a place and the alternatives of a

@@ -26,3 +26,12 @@ main `5b1a13b0` に対する物。**独立Rは読まないでください。**
 - `coordinates.patch`：`uintptr` の計算と、`Array<Option<u8>,4>` の構築を、一般の道でCにする試作（`unknown-summaries.patch` の後）。
 - `gen.py 版`：古い専用の道だけがCにできる76本（一覧は `/tmp/gen`。リポジトリの分は `rescued.txt` の1列目が6の行）の結果を数える。
 - `element-profile.nl` と `element-ordinary.nl`：同じ意味の2つの書き方。前の方は、古い専用の道でしかCにならない。
+
+## linkの先の前提を、要約が言う（監査だけの試作、`link-premises/`）
+
+**受理にも生成Cにも使わない。** `--audit-summaries` の時だけ働く。
+
+- `premises.patch`：`unknown-summaries.patch`（main `c62b9eaf` に入った）と `lengths-candidate.patch` の後に当てる。監査の出力に、関数ごとの `assumed`（定義の検査が当たり前とした事）と、呼出しごとの `premises_held`、`premises_open`、`premises_not_held` を足す。
+- `check.py 版 [-v]`：`programs.json` の64本（Mの `ends.py` 18、Fの `prem.py` 36、別名と合流と上書き10）で、本体が断った呼出しに、破れた前提があるかを見る。1つも名指しできない物があれば失敗する。
+- `never.py 版 一覧 間隔`、`sweep.py 版 一覧 間隔`：広い集合で同じ事を数える。
+- 名前を付けるのは入口の値だけ：引数、その欄、変種の中身、`ptr` の先。値の写しは印を運び、書き換えた場所と、合流で違う物になった値からは印が消える。印が無い物は「名前が無い」と出る（本体を開くべき物）。
