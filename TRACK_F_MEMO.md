@@ -8,7 +8,7 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 **通常処理列の末尾で実producerを直接返す明示Returnに限り採用可。** 固定HEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055`／tree `1573e71bc32818179faaa1e5fb592e97a06e9938`、仮合成 `d36dc3e8df409de69887ae85be9e82dca1ad9472` も同tree。#2660採用後の新基点 `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` と旧審査差分でstable patch-id `cd59388516d5bc015d10e3ad718b5e8d3c8ed79f` が一致。 [C RELEASE](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249630089) · [#2657のF判定](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8268714024)
 
-独立F CloudのGCC 14.2 Release frontend-onlyで固定15本を比較し、対象の明示Returnだけが両入口で拒否から成功へ。Cライブラリと通常C17実行ファイルの各16経路で、確保成否、値、終了順をGCC・Clang・GCC ASan+UBSanで照合した。旧formal残留、腕内別元e3、派生6本の拒否と出力保全を維持。公開114本はCHECK受理104・C生成受理103で一致。指定CIはrun/job情報で同一HEADの16/16成功を確認し、ジョブ内のcheckoutとFullの範囲は原ログ取得不可で未照合。 [固定証跡](https://github.com/wakairo/NewLang_Evidence/tree/aeb7e652031efbc5d8fc3b67ad5b446c2cff2ff5)
+独立F CloudのGCC 14.2 Release frontend-onlyで固定15本を比較し、対象の明示Returnだけが両入口で拒否から成功へ。Cライブラリと通常C17実行ファイルの各16経路で、確保成否、値、終了順をGCC・Clang・GCC ASan+UBSanで照合した。旧formal残留、腕内別元e3、派生6本の拒否と出力保全を維持。公開114本はCHECK受理104・C生成受理103で一致。指定CIは同一HEADの16/16成功。実行11枠のジョブログで仮合成の完全SHA、Full、接頭辞指定なしを照合。 [固定証跡](https://github.com/wakairo/NewLang_Evidence/tree/1fa6df986b614959d834b94c04bc3cfe2ee373a8)
 
 ## 第32回 #2661 通常の明示Returnの独立F審査
 
