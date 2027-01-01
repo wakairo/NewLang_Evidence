@@ -4,7 +4,7 @@
 
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
-- 第32回はまだ進行中。#2660の限定採用と #2661 の通常列末尾の明示Returnは別の範囲。後者はe7と同じ版内と裁定済みで、最新候補 `ab00de0b032039528d1f328e5fe7a4d7cab9d055` の独立審査と採否はF/Cが扱う。裁定の仕様基線は公開済み `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。 [採用の範囲](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069) · [明示Return裁定](https://github.com/wakairo/NewLang_Evidence/blob/547272562a0350d981a5a726056b8aeeb7f57efd/cycle32_m/VERDICT.md#独立fの通常producerの明示return) · [最新Draft](https://github.com/wakairo/NewLang_Compiler/pull/2661)
+- 第32回は部分採用として正式に締めた。#2660の直接端末消費と、#2661の通常列末尾の明示Returnを採用。明示Returnはe7と同じ版内と裁定し、実main `a674fc068420426734ee92a248e8a60274f27a66` で採用後のFullを確認済み。規範裁定の仕様基線は公開済み `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。 [正式な締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269486499) · [明示Return裁定](https://github.com/wakairo/NewLang_Evidence/blob/547272562a0350d981a5a726056b8aeeb7f57efd/cycle32_m/VERDICT.md#独立fの通常producerの明示return) · [採用PR](https://github.com/wakairo/NewLang_Compiler/pull/2661)
 - #2657のd4/s5では、二つの正常退出それぞれで、評価した条件と実元・世代・貸出し終了・相方の終端を呼出し結果へ結ぶ。callerの端末は同じ実値・辺で確認する。関数要約の関連では、既存の本文付き受理と、本文なし・別プロセスで再生した同じ保証を別に測る。Deferredのe3と、A16/A17の追加相互作用のt2は本線の分母と区別する。 [退出と要約の裁定](https://github.com/wakairo/NewLang_Evidence/blob/26329a7cf798796f1bde2c7a79e1932edfc4860a/cycle32_m/SUMMARY.md)
 - #2662は§§26.1–3の完成スカラーへのptrの値流通。通常の値返却・値matchと、§26.14a/A11のref formalのDeferredを区別する。実ptrの由来と権限の検査は現行条文に従い、実装で追加の言語選択が要る場合は別途Cへ返す。 [型受付](https://github.com/wakairo/NewLang_Compiler/issues/2662) · [行別裁定](https://github.com/wakairo/NewLang_Evidence/blob/df19eeec23ce7bb846d9900b634754b423484537/cycle32_m/VERDICT.md)
 
