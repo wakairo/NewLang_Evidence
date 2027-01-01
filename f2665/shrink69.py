@@ -35,7 +35,7 @@ if __name__=='__main__':
         with tempfile.TemporaryDirectory() as d:
             open(d+'/x.nl','w').write(t); a=subprocess.run([k,'--check',d+'/x.nl'],capture_output=True).returncode
             return a,subprocess.run([k,'--emit-c-library',d+'/o',d+'/x.nl'],capture_output=True).returncode
-    P='/tmp/c/p69-b/newlangc'; M='/tmp/c/main-b/newlangc'
+    import os; P=os.environ.get('CAND','/tmp/c/n69-b/newlangc'); M=os.environ.get('BASE','/tmp/c/p73-b/newlangc')
     for s in S:
         mode,s=s.split(':'); t=w.prog(int(s),False)[0]
         bad={'cmis':lambda u:q(P,u)==(0,4),'cnew':lambda u:q(P,u)==(0,4) and q(M,u)!=(0,4),'lost':lambda u:q(M,u)==(0,0) and q(P,u)[0]==3}[mode]
