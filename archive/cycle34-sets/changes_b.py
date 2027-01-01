@@ -1,0 +1,24 @@
+"""changes_b.py NEWLANGC ASSURANCE.py > ANSWERS.tsv: runs the pairs of changes.py through Track B's tool (#2677) and writes the answers for changes.py --judge.
+NEWLANGC has --assurance. The other compiler of the `tool` pairs is a copy with one byte more. The proof outside the compiler is pinned to sum/answer in the old record. All rows of B with the same function and guarantee are taken (with the same ground where there is one); a refused version answers unknown."""
+import sys,os,json,shutil,subprocess,tempfile,pathlib
+from concurrent.futures import ThreadPoolExecutor
+import changes as X
+N,T=map(os.path.abspath,sys.argv[1:3]); D=pathlib.Path(tempfile.mkdtemp()); M=D/'newer'; shutil.copy(N,M); open(M,'ab').write(b'\0')
+def run(*a,d): return subprocess.run([sys.executable,T,*map(str,a)],cwd=d,capture_output=True,text=True)
+def one(j):
+    n,x,b,a=j; d=D/n; d.mkdir(); out=[]
+    for s,v in(('b',b),('a',a)): (d/(s+'.nl')).write_text(v['unit']); (d/(s+'.h')).write_text(v['promise'])
+    args=['--contracts','assume'] if 'assume' in a['setting'] else []; new=M if x['alters']=={'tool'} else N
+    r=run('record',N,'b.nl','--contract','b.h',d=d); (d/'old.json').write_text(r.stdout); p=json.loads(run('pin','old.json','sum','answer',d=d).stdout) if x['unit']=='S' else []
+    (d/'p.json').write_text(json.dumps([dict(name='sum',of=p)] if p and a['proof'] else [])); r=run('diff','old.json',new,'a.nl','--contract','a.h','--json','--proofs','p.json',*args,d=d)
+    if r.returncode: return [f'{n}\tFAILED\t{r.stderr[-300:]!r}\n']
+    J=json.loads(r.stdout); R=J['rows']+J['lost']; by={q['id']:q for q in R}; ext=lambda q:q['operation']=='extern'
+    for e in X.expect(x):
+        if e['guarantee']=='answer':
+            pr=J.get('proofs') or [dict(after='expired')]; out.append((n,e['function'],'answer',e['ground'],pr[0]['after'],'')); continue
+        g=[q for q in R if q['function'] in(e['function'],e['before']) and q['guarantee']==e['guarantee']]; same=[q for q in g if q['ground']==e['ground']]; g=same or g
+        for q in g: out.append((n,e['function'],e['guarantee'],e['ground'],q['after'],','.join(sorted({f"{by[i]['function']}:{'external' if ext(by[i]) else by[i]['ground']}" for i in q['premises'] if i in by}))))
+    return ['\t'.join(o)+'\n' for o in out]
+try:
+    for r in ThreadPoolExecutor(4).map(one,X.pairs()): sys.stdout.writelines(r)
+finally: shutil.rmtree(D)

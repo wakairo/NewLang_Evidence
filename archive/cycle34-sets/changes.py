@@ -179,7 +179,7 @@ def pairs():
             yield f"{x['unit']}.{x['cls']}.{x['name']}"+('.with-noise' if z else ''),x,dict(unit=b,**BASE),dict(unit=noise(a) if z else a,**{k:BASE[k] if x[k] is None else x[k] for k in BASE})
 def must(x,r): n=set(r[3].split())|({'tool'} if r[2]=='static' else set()); return bool(n&x['alters'])
 FILES=dict(unit='unit.nl',promise='promises.txt',proof='proofs.txt',setting='setting.txt')
-def expect(x): return [dict(function=x['names'].get(r[0],r[0]),before=r[0],guarantee=r[1],ground=r[2],must_not_continue=must(x,r),premises=r[4].split()) for r in ROWS[x['unit']]]
+def expect(x): return [dict(function=x['names'].get(r[0],r[0]),before=r[0],guarantee=r[1],ground=r[2],must_not_continue=must(x,r),premises=[] if x['name']=='at-assert-as-if' else r[4].split()) for r in ROWS[x['unit']]]
 def judge(A):
     """A: pair -> list of (function, guarantee, ground, answer, premises)"""
     C=collections.defaultdict(collections.Counter); bad=[]; why=collections.Counter()

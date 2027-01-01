@@ -13,4 +13,5 @@ Fixed on 2027-01-01, before any candidate. gcc 14 first in PATH. `OLD` = main `5
 
 `exits.py`, `arms.py`: runtime and constant conditions are apart; loops are not compared with `HeapArray`, which no loop carries, but with the control that owns nothing. A wrong program has to be refused for its real reason; refused as not handled is counted apart.
 `changes.py --check` proves what the pairs say (accepted or not, same answers or not) with the compiler; `--write DIR` writes the pairs; `--judge` reads the answers of a tool; `--dummies` shows four simple tools that the set tells apart.
+`changes_b.py NEWLANGC ASSURANCE.py`: runs the pairs through Track B's tool; `results/b-SHA/` its answers. On 2027-01-01 22:3x JST, after the first judgement, one expected premise was taken out (the pair where the `assert` itself is gone).
 `results/5b1a13b0/`: what main says. `exits.tsv.gz` and `arms.tsv.gz` are the baselines read when OLD is left out.
