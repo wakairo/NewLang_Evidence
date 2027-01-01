@@ -12,6 +12,7 @@ from concurrent.futures import ThreadPoolExecutor
 H=pathlib.Path(__file__).resolve().parent; sys.path.insert(0,str(H)); import rewrite as W, measure as M
 CONT={'keep':('keep',0,'keep',0),'chg-one':('chg',30,'keep',0),'chg-diff':('chg',30,'chg',31),'chg-same':('chg',30,'chg',30),**{f'{o}-one':(o,30,'keep',0) for o in('again','slot','dom')},**{f'{o}-both':(o,30,o,31) for o in('again','slot','dom')}}
 AX=dict(who=('one','both','two'),content=tuple(CONT),source=('struct','parts','sum','open','alloc'),carry=('sum','struct'),join=('if','tag','mif'),cond=('var','true','false'),build=('before','in'),end=('here','ret'))
+TAIL=bool(os.environ.get('TAIL'))   # TAIL=1: a function that gives the owner back has the choice itself as its end, without `let r = ..; r`. Then give OLD too
 FAULT=('leak','pass-ended','fact','mix')
 def why_not(a):
     who,cont,src,carry,join,cond,build,end=a; opened=src in('sum','open','alloc')
@@ -43,7 +44,7 @@ def make(a,fault=None):
         if src in('struct','sum','open') and build=='in': opens+=f'let Keep {{ at: at{i}, mem: mem{i}, life: life{i} }} = z{i}; '
         if src in('parts','alloc') and build=='before': opens+=f'let z{i} = {K(i)}; '
     fact=fault=='fact'; last=lambda x:(f'let y = {fin(x)}; let t = Array<u8,8> {{ '+', '.join(f'u8({j})' for j in range(8))+' }; loan_read(t) { |q| read(element(array_span(q), usize(y))) }') if fact else fin(x)
-    inner=opens+pre+(two_way if outer else f'let r = {two_way}; '+('r' if end=='ret' else last('r')))
+    inner=opens+pre+(two_way if outer else two_way if TAIL and end=='ret' else f'let r = {two_way}; '+('r' if end=='ret' else last('r')))
     def owners(how,txt):
         for i in reversed(I):
             lost='' if i==1 else 'let g0 = end('+('z1' if src!='alloc' or build=='before' and 0 else 'z1' if src!='alloc' else K(1))+'); '
@@ -51,7 +52,7 @@ def make(a,fault=None):
             else: txt=f'match {"k%d"%i if how=="sum" else "open(u8(%d))"%(4+i)} {{ Empty => {{ {"let g0 = close(k2); " if how=="sum" and two and i==1 else lost}{zero} }}, Full(z{i}) => {{\n        {txt} }}, }}'
         return txt
     core=owners(src,inner) if opened else inner
-    if outer: core=f'let r = {core}; '+('r' if end=='ret' else last('r'))
+    if outer and not(TAIL and end=='ret'): core=f'let r = {core}; '+('r' if end=='ret' else last('r'))
     R=('Slot' if sumc else 'Keep') if end=='ret' else 'u8'; cv={'var':'c','true':'true','false':'false'}[cond]; dv='probe(n)' if cond=='var' else 'true'; fn=''; done=(lambda x:f'usize({fin(x)})') if end=='ret' and not fact else (lambda x:f'usize({x})')
     if src in('struct','parts','sum'):
         ps={'struct':lambda i:f'z{i}: Keep','parts':lambda i:f'at{i}: ptr<Page>, mem{i}: Allocation, life{i}: LifetimeDomain','sum':lambda i:f'k{i}: Slot'}[src]
