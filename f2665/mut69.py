@@ -26,6 +26,9 @@ M=[('kept_owner が中身を見ない',C,'        if (!same_current_place(old, c
 ('同じ値を1つの腕だけで決める',C,'        if (results[i].value != given &&\n','        if (false && results[i].value != given &&\n'),
 ('変えた中身を合流しない',C,'        if (edges->changed &&\n            !join_owner_contents','        if (false && edges->changed &&\n            !join_owner_contents'),
 ('戻した直和の中身を場所に残す',C,'        c->values[payload - 1].owner_place = 0;\n    }\n}\n\n/* Bring','    }\n}\n\n/* Bring'),
+('持ち主の無い札の中身を比べない',C,'        for (size_t i = 0; same && i < 2; ++i)\n            same = nl_custody_same_copy_payload(','        for (size_t i = 0; false && i < 2; ++i)\n            same = nl_custody_same_copy_payload('),
+('持ち主の無い札の違いを見ない',C,'    if (!same && empty->variant) {','    if (!same) {'),
+('Cの側が変わらない match を無条件で通す',G,'           (owned || !match->normal_frame_unchanged)) ||','           false) ||'),
 ('作り直した根を同じとみなす',C,'    if (first ? one && rooted : edges->given != 0) {','    if (first ? one : edges->given != 0) {')]
 only=[int(x) for x in sys.argv[3:]] or range(len(M))
 def go(i):
@@ -35,7 +38,7 @@ def go(i):
     q=subprocess.run(['cmake','-S',d,'-B',d+'/b','-G','Ninja','-DCMAKE_C_COMPILER=gcc-14','-DNEWLANG_FRONTEND_ONLY=ON','-DBUILD_TESTING=OFF','-DCMAKE_BUILD_TYPE=Release','-DCMAKE_C_FLAGS=-Wno-error'],capture_output=True,text=True); q=subprocess.run(['ninja','-j2','-C',d+'/b','newlangc'],capture_output=True,text=True)
     if q.returncode: return i,n,'組めない '+q.stdout[-300:]
     k=d+'/b/newlangc'; o=[]
-    for t in ('run','told33','lift33','sel69','inplace69','giveback69','parts69','wide'):
+    for t in ('run','told33','lift33','sel69','inplace69','emptysum69','givenknown69','giveback69','parts69','wide'):
         z=subprocess.run(['python3',f'{H}/wide69.py','777','250',S+'-b/newlangc',k] if t=='wide' else ['python3',f'{H}/{t}.py',k],capture_output=True,text=True).stdout; bad=[l for l in z.split('\n') if '誤受理' in l]; br=[l for l in z.split('\n') if '壊れた' in l]; o.append(f'{t} 誤受理{len(bad)} 壊れた{len(br)} 食い違い{z.count("食い違い")} 異常{z.count("異常")} 赤{z.count("!!!")} {" ".join(l.strip()[:60] for l in z.split(chr(10)) if "!!!" in l)[:140]}')
     t=subprocess.run(['python3','-B',d+'/tests/p2657/selected.py',k,'gcc-14','none'],capture_output=True,text=True); h=subprocess.run(['python3','-B',d+'/tests/p2557/holding.py',k,'gcc-14','none'],capture_output=True,text=True)
     shutil.rmtree(d,True); return i,n,' ／ '.join(o)+f' ／ 試験 selected {t.returncode} holding {h.returncode}'
