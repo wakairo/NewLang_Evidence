@@ -2,6 +2,20 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第34回（完了、2027-01-02 JST。比較試験の予備だけが残る）
+
+- 最後の版は main `f0115b3399991e495300f295e5e38b450d024ebe` 。全件CI16件成功。[締めと第35回の候補](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8287289714) 。独立Rは[合格](https://github.com/wakairo/NewLang_Compiler/issues/2679#issuecomment-8287289395) 。
+- 配布版 0.7.1 と 0.7 の警告は公開ずみ。タグとリリースは、この環境から作れない（403）。オーナーに `cycle34/release/apply.sh` を頼んだ。
+- 残り：比較試験の予備（オーナーが流す）、本番、#2675 の採点。資料は、予備の後はSHA-256だけ、本番の後に固定URLで公開する。
+
+### 第34回で分かったこと
+
+- **断る形の数を減らすより、道の数を減らす。** 合流の場所ごとの専用の道を1つの規則に替えたら、594本のうち50本だった受理が594本になった。
+- 仕様の下限を足す時は、**前の約束を狭めていないか**を必ず見る。Cは1度、証明しにくい形を下限から外しかけ、Mが止めた。
+- 「乱数で誤受理0」は、ねらった負例がある所でだけ意味を持つ。34,799本で0だった試作に、Mが30分で反例を出した。
+- 必須CIは、PRを1本にまとめ、判定をCIと並べると速い。回り直しの原因は3つとも手元で先に見つかる物だった（変数の隠れ、番号の照合表、ASanの45秒）。
+- 結果を見てから的を動かす線（予備の費用差で題材を変える）は、設計の審査で外す。
+
 ## 第33回（完了、2027-01-01 JST）
 
 - 最後の版は main `5b1a13b0d576dbe0fb5e7d7ac7816371c889e1e4` 。全件CI16件成功。[締めと第34回の提案](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8278358828) 。第34回の提案は、パイロット2組目の結果で [改訂した](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8280160661) 。開始はJojiの判断待ち。
