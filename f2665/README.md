@@ -7,3 +7,4 @@
 - `run.py newlangc…`：両方の入口（`--check` とCのライブラリ）で比べ、受理した物を、条件4通り×確保の失敗12通りで ASan＋UBSan＋漏れの数えで動かす。生成Cの解放は `free` への関数ポインタなので、漏れは malloc／calloc／free を包んで数える
 
 名前に `D` が付く対照は、仕様では正しいが、仕様の下限の外かDeferredなので、断られてもよい。
+- `shared-domain-passes.nl` と `own-domain-refused.nl`：同じ選択で、Domainを外で共有すると通り、所有者の中に持つと断られる対（main `a674fc06`）
