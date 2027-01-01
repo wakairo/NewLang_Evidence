@@ -14,12 +14,12 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 - 保証の記録の直した版（Evidence `3c91d4e7`）：[可](https://github.com/wakairo/NewLang_Compiler/issues/2677#issuecomment-8282582435)。例は `f2677/break34b.py` を足した。
 - 要約（#2596）：「不明」と出す直しは[可](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8281892217)。番号と長さ、byte（`9b54f33de`）は[可](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8282691858)。持ち主を終える要約の試作2は誤受理3種類でPが取り下げた。**型が決めるのは効果だけで、部品の組、配置、link先の生存は決まらない。** 道具は `f2596c34/`。
 - 型と診断（#2676）に保証の記録を載せた `74e6717f`：[可](https://github.com/wakairo/NewLang_Compiler/issues/2676#issuecomment-8283023162)。道具は `f2676/`。
-- **本線 PR 2683 `084493ed`（中身は `aa4d6516`）**：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/pull/2683#issuecomment-8284201313)。[訂正と、小さい直し `parts-4b816c07.patch` の判定（可）](https://github.com/wakairo/NewLang_Compiler/pull/2683#issuecomment-8284363492)。**失う受理が1つの形である**：空と分かる直和の、来ない腕で別の持ち主を終え忘れる形（`f2665/dead-arm34.nl`）。例外とするかはCの裁定待ち。
+- **本線 PR 2683 `084493ed`（中身は `aa4d6516`）**：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/pull/2683#issuecomment-8284201313)。[訂正と、小さい直し `parts-4b816c07.patch` の判定（可）](https://github.com/wakairo/NewLang_Compiler/pull/2683#issuecomment-8284363492)。**失う受理が1つの形である**：空と分かる直和の、来ない腕で別の持ち主を終え忘れる形（`f2665/dead-arm34.nl`）。Cの裁定：断る方が正しいので例外として認め、そのまま入れる。
 - 本線の道具（全部 `f2665/`）：`loop34.py`（`continue` で取り替える）、`shared34.py`（外のDomainを共有。`FN=1` は仮引数、`FN=2` は部品を別々の仮引数）、`whole34.py`、`lhand34.py`、`lostonly34.py`（失う受理だけを速く数える）、欠陥 `mutloop34.py`（14個のうち4個に気付く。残りは理由を確かめていない）。
 - 途中の候補 `7af13199` は、くり返しの `break` でコンパイラが落ちるか止まらなくなった（`f2665/break-crash34.nl`）。`f31cdd06` で直った。**受理を広げる候補は、sanitizer つきで組んだコンパイラでも流す。**
 - **落とし穴**：Domain の取違えは、動かしても見えない。作る側で本当の Domain を覚えて印を付ける。印は多めに付くので、受理された物は読んで決める。
 - **落とし穴**：「失う受理0」は、受理だけを比べる速い道具で数万本を見てから書く。1,200本で0でも、27,000本では1本あった。
-- 次：裁定と、合わせた最後の版（SHAが変われば `neg34.py`、`govern34.py`、`lhand34.py`、`shared34.py` の3つの形、`lostonly34.py`、`runboth.py` を流す）。
+- 次：独立Rの結果の後に頼まれた物。mainに入った版が審査した物と違えば流し直す（SHAが変われば `neg34.py`、`govern34.py`、`lhand34.py`、`shared34.py` の3つの形、`lostonly34.py`、`runboth.py` を流す）。
 
 ## 第33回（#2665、2027-01-01 JST、完了）
 
