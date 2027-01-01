@@ -33,7 +33,7 @@
 
 ## 第34回の本線 #2657（合流、退出、くり返しの仮引数、2027-01-01 JST）
 
-候補は branch `claude/project-thread-ie821s`（Compiler）。道具は Evidence の同じ名前の branch の `cycle34_exits/`（READMEが入口）。詳しくは #2657 issuecomment-8283349971。最後の候補は `480e3daa`、PRは2683（仕様のPR 2680を含む）。
+候補は branch `claude/project-thread-ie821s`（Compiler）。道具は Evidence の同じ名前の branch の `cycle34_exits/`（READMEが入口）。詳しくは #2657 issuecomment-8283349971。最後の候補は `9b8853e2`、PRは2683（仕様のPR 2680を含む）。
 
 **規則は1つ**: 渡す持ち主を辺の世界から取り出し（`take_selected_owners`）、残りを結果の無い合流として合わせ、1つの値として戻す（`issue_selected_owner`）。`if`、`match`、確保の `match`、`break`、`return`、関数の末尾が全部ここを通る。`OWNER-SELECT-DEFERRED` は無くなった。
 
@@ -45,12 +45,14 @@
 - 終わった場所の番号は、辺の `places` の外を指すことがある（`fresh_symbolic_domain_place` の範囲外の読み）。新しく `break` の道を使う時は、必ず確かめる。
 - 受理を広げる時も、失う受理が出る。包み2つを `if` でそのまま選ぶ形は、条件と中身の対応を覚える前の道でしか通らない形がある（`shared_owner_kept`）。Fの `chosen.py` の `own2` だけが見つけた。
 - 検査とCの生成は別々に「選ばなかった持ち主が終わった」を確かめる。Domainだけを選んだ方が引き継ぐ形は、Cの側だけが断っていた（`copy_call_closed_owner_beside` で直した）。受理を広げたら、部品をばらして受け取る関数でも `--emit-c-library` まで流す（Tの `received.py`）。
+- 新しい試験は、pushの前にASanの組み立てで流して時間を見る。CIは手元の2〜3倍かかる（線は45秒、上限は90秒）。`p2657_shared` はCIで44.8秒なので、例を足す前に分ける。
 - 番号が変わる試験は2か所に期待値がある。試験の中と、`ci/minimum/corpus.tsv`（CIのGCCとASan a1だけが見る。手元のCTestには無い）。pushの前に `python3 -B -c "import sys; sys.path.insert(0,'ci/minimum'); import corpus; corpus.compare('BIN',4)"` を流す（20秒）。
 - 仮引数を「包みで受ける／部品で受ける」と「`if`／早い `return`」の軸を必ず掛ける。どちらも最後まで断り過ぎが残っていた。
 - くり返しの中で断られた理由の多くは、1回目の検査の失敗。やり直しの後の理由を出す。
 
 残り（小さい順）:
 - Domainを2つ以上受け取る関数で、外側のDomainの持ち主を `continue` で取り替える形（どれが治めるか分からない）。
+- 同じDomainを2つの仮引数で受け、出口ごとに別の方を使う形。くり返しの中の `return` の一部（Fの `return34.py`）。`P3-INTERNAL` で断る形（Fの `loop34.py` の `show:13001265`）。守り10個の負例。
 - Domainを1つも受け取らない関数で、組み直した包みと元の包みを合流する形（仮定するDomainの名前が無い）。
 - `LifetimeDomain` だけの持ち主（この規則の外）。根が2つの包み（下限の外）。
 - 入れ子のくり返しが、どれも持ち主を取り替えると、1段ごとに検査が約4倍（4段で0.14秒、7段で6.6秒）。やり直しの印を外側のくり返しに覚えさせれば減るはず（未確認）。
