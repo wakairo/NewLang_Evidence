@@ -5,7 +5,7 @@
   python3 run.py --mock     APIへ送らずに、模擬のAIで同じ道を一周する（鍵は要らない。費用は0）
 
 鍵は環境変数 PANK_PILOT_OPENAI_KEY から読むだけで、箱にもファイルにも渡さない。モデル、単価、上限は config.json。"""
-import argparse, collections, datetime, hashlib, http.client, json, os, pathlib, random, re, shutil, subprocess, sys, tarfile, tempfile, threading, time, urllib.error, urllib.request
+import argparse, collections, datetime, hashlib, http.client, io, json, os, pathlib, random, re, shutil, subprocess, sys, tarfile, tempfile, threading, time, urllib.error, urllib.request
 
 sys.dont_write_bytecode = True
 KIT = pathlib.Path(__file__).resolve().parent
@@ -490,6 +490,12 @@ def pack(out, to):
             if plain(p) and not ({"build", "ref"} & set(r.parts[1:2] + r.parts[2:3])) and p.stat().st_size < 50_000_000:
                 if KEY and KEY.encode() in p.read_bytes():
                     raise Halt(f"{r} に鍵と同じ文字があるので、まとめませんでした。")
+                if p.name == "state.json":  # 会話は log.jsonl にある。続きからのための写しは渡さない
+                    text = json.dumps({k: v for k, v in json.loads(p.read_text()).items() if k != "talk"}, ensure_ascii=False).encode()
+                    i = tarfile.TarInfo(f"pilot-result/{r}")
+                    i.size, i.mtime = len(text), int(p.stat().st_mtime)
+                    t.addfile(i, io.BytesIO(text))
+                    continue
                 t.add(p, pathlib.Path("pilot-result") / r)
     to.with_suffix(".tmp").replace(to)
 
