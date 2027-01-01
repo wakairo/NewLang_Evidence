@@ -12,3 +12,4 @@
 - `deep.py NEWLANGC...`：元が1人の時と、重ねた選択。`judge-7af13199.txt`、`deep-7af13199.txt` は本線の最初の候補の結果。
 - `OLD_ROUTE_SPEC.md`：古い専用の道を外す時の、`array_element` と `main` の結果の仕様の文案（第35回用）。
 - `loop2.py NEWLANGC`：§34.9 のくり返しの文を1句ずつ当てる例。「測」は下限の外で、通っても断ってもよい。`*-f31cdd06.txt` は本線の2つ目の候補の結果。`loop.py` の「入れ替えた後の前の ptr」は例の書き方の誤り（名前の重複）で断られるので、`loop2.py` の「くり返しの前のptrを後で読む」で見る。
+- `ext.py NEWLANGC`：根が外側のDomainに属する包み。合流3形とくり返し。`*-da1e9a7d.txt` は本線の3つ目の候補の結果。
