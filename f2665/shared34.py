@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """同じ外側のDomainの持ち主 { ptr, Allocation } を、if、match、確保のmatch、break、continue で選ぶ乱数。通った物を全部 ASan で動かす。
-Domain の取違えは動かしても見えないので、作る側で本当の Domain を覚え、印（bad）を付ける。FN=1 なら、関数の仮引数で受けて中で選ぶ。
+Domain の取違えは動かしても見えないので、作る側で本当の Domain を覚え、印（bad）を付ける。FN=1 なら、関数の仮引数で受けて中で選ぶ。FN=2 なら、ptr と Allocation を別々の仮引数で受け、中で包みに組む（呼ぶ側と中の両方で組を取り違える物を混ぜる）。
 usage: [FN=1] shared34.py 種 本数 NEWLANGC  （show:種 で1本を表示）"""
 import sys,os,random,re,collections; sys.path.insert(0,__file__.rsplit('/',1)[0]); A=sys.argv[1:]; sys.argv=['x']; import run
 from concurrent.futures import ThreadPoolExecutor
@@ -109,11 +109,21 @@ class G:
                 X=[s.nm('a') for _ in E]; flip=s.two and r.random()<.15; sw={'u1':'u2','u2':'u1'}
                 for x,o in zip(X,E): s.T[x]=sw[s.T[o]] if flip else s.T[o]; s.D[x]='u1' if r.random()<.3 else s.T[x]
                 us=['u1']+['u2']*s.two; s.fn=f'fn f({", ".join(f"{x}: Box" for x in X)}, c: bool, d: bool, {", ".join(u+": LifetimeDomain" for u in us)}) -> u8 {{ {inner(X)} }}\n'
+                if FN==2:
+                    k=len(X); ps=[s.nm('p') for _ in X]; ms=[s.nm('m') for _ in X]; id0=list(range(k)); mix=lambda q:s.r.sample(id0,k) if s.r.random()<q else id0
+                    # 中で包み i は ptr a[i] と Allocation b[i]。呼ぶ側は仮引数 j に、本物の c1[j] の ptr と c2[j] の Allocation を渡す
+                    a1,b1,c1,c2=mix(.15),mix(.15),mix(.2),mix(.2); s.bad|=any(c1[a1[i]]!=c2[b1[i]] for i in id0)
+                    for i in id0: s.bad|=s.T[E[c1[a1[i]]]]!=s.T[E[i]]
+                    head=''.join(f'let {x} = Box {{ root: {ps[a1[i]]}, room: {ms[b1[i]]} }}; ' for i,x in enumerate(X)); body=s.fn.split(' -> u8 { ',1)[1]
+                    order=[(f'{ps[i]}: ptr<Letter>',0,i) for i in id0]+[(f'{ms[i]}: Allocation',1,i) for i in id0]; s.r.shuffle(order)
+                    s.fn=f'fn f({", ".join(o[0] for o in order)}, c: bool, d: bool, {", ".join(u+": LifetimeDomain" for u in us)}) -> u8 {{ {head}{body}'
+                    o1=[(s.nm('p'),s.nm('m')) for _ in E]; op=''.join(f'let Box {{ root: {p}, room: {m} }} = {e}; ' for (p,m),e in zip(o1,E))
+                    return op+f'f({", ".join(o1[(c1,c2)[w][j]][w] for _,w,j in order)}, c, d, {", ".join(us[::-1] if flip else us)})'
                 return f'f({", ".join(E)}, c, d, {", ".join(us[::-1] if flip else us)})'
             return inner(E) if not left else s.make(s.end(E,False)+fin+'u8(0)',lambda x:nest(E+[x],left-1))
         s.fn=''; t=nest([],m)
         return HEAD+s.fn+f'export(c) fn go(c: bool, d: bool) -> u8 {{ let u1 = lifetime_domain(); {"let u2 = lifetime_domain(); " if s.two else ""}{t} }}\nfn main() -> unit {{ unit }}\n'
-FN=os.environ.get('FN')=='1'
+FN=int(os.environ.get('FN','0'))
 def prog(seed):
     g=G(seed); t=g.go(); BAD[seed]=g.bad; return t
 BAD={}
