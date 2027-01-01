@@ -10,6 +10,9 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 - **候補の前に負例を固定した：** [壊れうる所の表と、固定のSHA](https://github.com/wakairo/NewLang_Compiler/issues/2665#issuecomment-8270198591)。道具は branch `claude/project-thread-rtu8lt` の `f2665/`（`run.py newlangc` で全部流れる）。mainは誤受理0。
 - 次：本線（#2657）の候補が来たら、`run.py`、わざと入れた欠陥、公開の2万本との比べ（`f2620/runboth.py`、`f2596w/bothways.py`）、合わせた版。締切は 1月2日 18:00 JST。
 - **要約の三分類に反例2つ：** [表と例](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8270399196)。「使っている所に当たる」は本体を開く。リンクを持つ持ち主は、印だけでは足りない。足した負例は `f2665/told33.py`（負例43、対照37、commit `85882b6b`）。候補には `run.py` と両方流す。
+- 本線の候補 `4935b13b` の下見（判定ではない）：誤受理0、[Cを作れない形が1つ](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270961862)。最後の版で、`run.py`、`told33.py`、`lift33.py`、欠陥、`runboth.py`、時間とメモリ、3つの組み立てを流す。
+- §18.1eの線を外す問い（次の回）：[反例なし、return・match・break は未確認](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270962017)。道具は `f2665/lift33.py` と `lift.patch`。
+- mainの不具合：[受理したのに組めないC](https://github.com/wakairo/NewLang_Compiler/issues/2665#issuecomment-8270962182)。直すかはCの判断待ち。
 - PR 2668（#2596の理由の名前、`01e8092b`）：[可](https://github.com/wakairo/NewLang_Compiler/pull/2668)。前の版は `-DNEWLANG_SUMMARY_RETURN=always` の監査だけが落ちた。**監査や `decide_definition` を変える候補は、この組み立てでも流す**（`f2665/audit_same.py`）。
 - PR 2667（#2663、`9bee9464`）：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/pull/2667#issuecomment-8270442294)。SHAが変わったら流し直す。
 - 引き継ぎの道具 `handover/f/setup.sh` は、このmainでも動いた。
