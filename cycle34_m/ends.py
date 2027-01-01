@@ -40,6 +40,17 @@ L=[('終えるだけ','良',go('fn close(o: O, '+s+') -> u8 { '+TAKE+KILL+'u8(0)
 ('ref なし linkの先が、もう終わっている','悪',go('fn close(o: O) -> u8 { '+TAKE+'let n = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { u8(0) }, Some(y) => { let t = ref_from_ptr(read, y, s); read(t@v) }, } }; '+KILL+'n }','',0).replace(' let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };',' let v = u8(0);').replace('v + u8(0)','close(o)')),
 ('ref なし linkの先へ、自分のDomainで書く','悪',go('fn close(o: O) -> u8 { '+TAKE+'loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { unit }, Some(y) => { let t = ref_from_ptr(write, y, s); store(t@v, u8(200)) }, } }; '+KILL+'u8(0) }','let q = close(o);',250)),
 ('ref なし linkの先が、同じDomainで生きている','悪',go('fn close(o: O) -> u8 { '+TAKE+'let n = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { u8(0) }, Some(y) => { let t = ref_from_ptr(read, y, s); read(t@v) }, } }; '+KILL+'n }','let q = close(o);',0).replace('loan_read(d)','loan_read(life)').replace('exclusive_read(d)','exclusive_read(life)').replace('finalize_domain(d); deallocate(xm','deallocate(xm').replace('let d = lifetime_domain();','')),
+] # linkの無い型。引数の別の ptr と、中身そのものが ptr の根
+def plain(f,close,root='Node',init='Node { v: u8(1) }',own='at: ptr<Node>'):
+    t=go(f,'',0).replace('struct Node { next: Option<ptr<Node>>, v: u8 }','struct Node { v: u8 }').replace('at: ptr<Node>',own).replace('Node { next: Option<ptr<Node>>::None, v: u8(3) }','Node { v: u8(3) }').replace('Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }',init).replace(' let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };',' let v = u8(0);').replace('v + u8(0)',close)
+    return t.replace('try_allocate_one<Node>() { None => { u8(0) }',f'try_allocate_one<{root}>() {{ None => {{ u8(0) }}').replace('into_slot<Node>(aw)',f'into_slot<{root}>(aw)').replace('deallocate(mem, erase_slot<Node>(e))',f'deallocate(mem, erase_slot<{root}>(e))')
+Y='let n = loan_read(life) { |s| let t = ref_from_ptr(read, y, s); read(t@v) }; '
+L+=[('linkの無い型、終えるだけ','良',plain('fn close(o: O) -> u8 { '+TAKE+KILL+'u8(0) }','close(o)')),
+('linkの無い型、引数の別の ptr の終わった先を読む','悪',plain('fn close(o: O, y: ptr<Node>) -> u8 { '+TAKE+Y+KILL+'n }','close(o, x)')),
+('linkの無い型、引数の Option の ptr の終わった先を読む','悪',plain('fn close(o: O, z: Option<ptr<Node>>) -> u8 { '+TAKE+'let n = match z { None => { u8(0) }, Some(y) => { '+Y+'n }, }; '.replace('n }',"n }")+KILL+'n }','close(o, Option<ptr<Node>>::Some(x))')),
+('中身が ptr の根、終えるだけ','良',plain('fn close(o: O) -> u8 { '+TAKE+KILL+'u8(0) }','close(o)','ptr<Node>','x','at: ptr<ptr<Node>>')),
+('中身が ptr の根、終わった先を読む','悪',plain('fn close(o: O) -> u8 { '+TAKE+'let y = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r) }; '+Y+KILL+'n }','close(o)','ptr<Node>','x','at: ptr<ptr<Node>>')),
+('中身が Option の ptr の根、終わった先を読む','悪',plain('fn close(o: O) -> u8 { '+TAKE+'let k = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r) }; let n = match k { None => { u8(0) }, Some(y) => { '+Y+'n }, }; '+KILL+'n }','close(o)','Option<ptr<Node>>','Option<ptr<Node>>::Some(x)','at: ptr<Option<ptr<Node>>>')),
 ]
 bad=0
 for N in sys.argv[1:]:
