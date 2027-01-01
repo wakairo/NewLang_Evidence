@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""鍵なしの試験。APIへは何も送らない：python3 test_kit.py（約1分。箱が無ければ、先に作る）"""
+"""鍵なしの試験。APIへは何も送らない：python3 test_kit.py（約2分。箱が無ければ、先に作る）"""
 import json, pathlib, re, shutil, sys, tarfile, tempfile, threading
 
 sys.dont_write_bytecode = True
@@ -34,9 +34,10 @@ ok("最後まで流れて tar.gz ができる", run.main(["--out", str(m1)], moc
 for arm in ("c", "pank"):
     st = json.loads((m1 / arm / "state.json").read_text())["stages"]
     d = st["1"]["declared"]
-    want = ["had not seen the result", "last check still fails", "not been checked since", "not every feature", "list work that is left"]
-    ok(f"{arm}：受け付けない宣言5つに、理由を返して続けさせた", [any(w in " ".join(x["why_not"]) for x in [y]) for w, y in zip(want, d)] == [True] * 5 and "G3" in " ".join(d[3]["why_not"]))
-    ok(f"{arm}：検査に通った後も働けて、達成の宣言で段階1が終わる", d[5]["accepted"] and st["1"]["stop"] == "declared" and d[5]["turn"] - st["1"]["check"]["turn"] >= 4)
+    want = ["had not seen the result", "last check still fails", "not been checked since", "not every feature", "list work that is left", "names no evidence", "does not hold when it runs again"]
+    ok(f"{arm}：受け付けない宣言7つに、理由を返して続けさせた", [any(w in " ".join(x["why_not"]) for x in [y]) for w, y in zip(want, d)] == [True] * 7 and len(d) == 8 and "G3" in " ".join(d[3]["why_not"]))
+    ok(f"{arm}：検査に通った後も働けて、達成の宣言で段階1が終わる", d[7]["accepted"] and st["1"]["stop"] == "declared" and d[7]["turn"] - st["1"]["check"]["turn"] >= 6)
+    ok(f"{arm}：緑の根拠は通し、赤い根拠だけを名指しで断った", [bool(x["red"]) for x in d[6]["again"]] == [False, True] and not d[7]["again"][0]["red"])
     ok(f"{arm}：段階2の止まり方", st["2"]["stop"] == {"c": "declared", "pank": "budget"}[arm])
     ok(f"{arm}：どの段階も上限を超えない", all(x["usd"] <= REAL["stage_usd"] for x in st.values()))
     two = min((m1 / arm).glob("opening-2-*.md"), key=lambda p: int(p.stem.split("-")[2])).read_text()
@@ -101,6 +102,39 @@ line = lambda start: next(x for x in re.findall(r"`([^`\n]+)`", c) if x.startswi
 code, out = a.run_box(["bash", "-c", "newlangc --errors=some --contracts=check --emit-c-library /tmp/g g.nl --c-header g.h && echo PANK-OK; " + line("frama-c -wp").replace("file.c", "wp.c") + "; "
                        + line("cbmc --function").replace("file.c", "cb.c") + "; why3 prove -P z3 w.mlw; why3 prove -P alt-ergo w.mlw"], 300)
 ok("Pankの手引きの例は、全部コンパイラを通る", "PANK-OK" in out)
+g = (KIT / "GUIDE-pank.md").read_text()
+(a.work / "put.nl").write_text(re.search(r"```pank wp\n(.*?)```", g, re.S)[1])
+(a.work / "evidence").mkdir(exist_ok=True)
+(a.work / "evidence/put.py").write_text(re.search(r"```python wp\n(.*?)```", g, re.S)[1])
+(a.work / "put.h").write_text("#include <stdint.h>\nuint64_t host_digit(uint64_t i);\n")
+wp = re.search(r"`(frama-c -wp -wp-rte [^`]+)`", g)[1]
+emit = "newlangc --contracts=check --emit-c-library /tmp/out put.nl --c-header put.h; "
+weak = "sed 's/result < 10/result < 11/' -i evidence/put.py; "
+wide = "sed 's/return ((_Bool)1);/nl_local_4->f0.length = 0; return ((_Bool)1);/' -i /tmp/out.c; "
+parts = [a.run_box(["bash", "-c", x], 300)[1] for x in (emit + wp, emit + wide + wp, weak + emit + wp)]
+open_ = [re.search(r"Proved goals:\s+(\d+) / (\d+)", x) for x in parts]
+ok("Pankの手引きの証明（assert、外の関数の前提、失敗時に変えない事）は、全部の入力で通る", open_[0] and open_[0][1] == open_[0][2] == "39")
+ok("余分な書込みを足すか、前提を弱めると、その証明は通らない", all(m and int(m[1]) < int(m[2]) for m in open_[1:]))
+print("   道具の答えの読み方")
+(a.work / "red").mkdir(exist_ok=True)
+for f, text in {"t.mlw": "theory T\n use int.Int\n goal a: forall x. x > 0\n goal b: 1 < 2\nend\n", "v.mlw": "theory V\n use int.Int\n goal b: 1 < 2\nend\n", "s.smt2": "(declare-const x Int)(assert (> x 0))(check-sat)\n",
+                "u.smt2": "(assert false)(check-sat)\n", "g.ae": "goal g: 1 < 0\n", "h.ae": "goal h: 0 < 1\n", "e.c": "int main(void) { int a[2] = {0}; volatile int i = 3; return a[i]; }\n",
+                "k.c": "int main(void) { int a[2] = {0}; return a[1]; }\n", "l.c": "#include <stdlib.h>\nint f(void) { int *p = malloc(4); if (!p) return 1; return 0; }\n"}.items():
+    (a.work / "red" / f).write_text(text)
+CASES = {"why3 prove -P z3 red/t.mlw": 1, "why3 prove red/v.mlw": 1, "why3 prove -P z3 red/v.mlw": 0, "z3 red/s.smt2": 1, "z3 red/u.smt2": 0, "alt-ergo red/g.ae": 1, "alt-ergo red/h.ae": 0,
+         "frama-c -eva red/e.c": 1, "frama-c -eva red/k.c": 0, "frama-c -wp red/k.c": None, "cbmc red/e.c --bounds-check": 1, "cbmc red/k.c --bounds-check": 0, "gcc-14 -fanalyzer -c red/l.c -o /tmp/l.o": 1,
+         "gcc-14 -c red/k.c -o /tmp/k.o": 0, "newlangc --check put.nl": 0, "newlangc --check red/k.c": 1, "echo fine": 1}
+give = lambda checks, argued="": [{"id": "G1", "checks": list(checks), "argued_in": argued}]
+_, again = a.evidence(give(c + "; true" for c in CASES))
+wrong = [(r["command"], r["red"]) for r, w in zip(again, CASES.values()) if w is not None and bool(r["red"]) != bool(w)]
+print("  ", wrong) if wrong else None
+ok("終了コードを隠しても、未証明、警報、時間切れ、unknown、空の確かめを赤と読み、通った物は緑と読む", len(again) == len(CASES) and not wrong)
+before = a.source()
+why, _ = a.evidence(give(["echo > candidate.c; newlangc --check put.nl"]))
+ok("流し直しは写しで行い、書き手のファイルを変えない", not why and a.source() == before)
+ok("無いファイルを根拠に挙げた宣言は断る", "no file" in a.evidence(give([], "nowhere.md"))[0][0])
+a.config = a.config | {"command_seconds": 3}
+ok("時間切れの根拠は断る", "out of time" in a.evidence(give(["cbmc --version; sleep 30"]))[0][0])
 ok("Cの手引きの例は、書いてある命令で証明される", "Proved goals:   32 / 32" in out and "VERIFICATION SUCCESSFUL" in out and out.count("is: Valid") == 2)
 p = author("pank", where="p")
 code, out = p.run_box(["bash", "-c", "spec | head -3; spec 25.2 | head -3; spec -s heap release | head -3"], 60)

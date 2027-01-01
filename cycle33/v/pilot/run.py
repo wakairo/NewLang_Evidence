@@ -37,8 +37,9 @@ CALLS = [
     tool("replace", "Replace the one exact occurrence of `old` with `new` in a file under /work.", path=S, old=S, new=S),
     tool("check", "Build the present source in the official way and run the examples."),
     tool("declare_done", "Declare that the whole task of this stage is done.", all_features_implemented=B,
-         guarantees={"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string", "enum": list(GUARANTEES)}, "established": B, "how": S, "premises": S},
-                                                 "required": ["id", "established", "how", "premises"], "additionalProperties": False}},
+         guarantees={"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string", "enum": list(GUARANTEES)}, "established": B, "how": S, "premises": S,
+                                                                                         "checks": {"type": "array", "items": S}, "argued_in": S},
+                                                 "required": ["id", "established", "how", "premises", "checks", "argued_in"], "additionalProperties": False}},
          left_to_do={"type": "array", "items": S}),
 ]
 
@@ -148,12 +149,12 @@ class Author:
         return sha(p.read_bytes()) if plain(p) else ""
 
     # --- 箱 ---
-    def run_box(s, command, seconds, purpose="", extra=()):
+    def run_box(s, command, seconds, purpose="", extra=(), work=None, tools=None):
         name = f"pank-pilot2-{s.arm}-{os.getpid()}-{random.randrange(1 << 40):x}"
         with tempfile.TemporaryFile() as out:
             args = ["docker", "run", "--rm", "--name", name, "--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--pids-limit", "256",
                     "--memory", "4g", "--cpus", "2", "--tmpfs", "/tmp:rw,exec,nosuid,nodev,size=1g", "--user", f"{os.getuid()}:{os.getgid()}",
-                    "-v", f"{s.work.resolve()}:/work", "-v", f"{(s.d / 'ref').resolve()}:/ref:ro", "-v", f"{s.tools.resolve()}:/log", *extra,
+                    "-v", f"{(work or s.work).resolve()}:/work", "-v", f"{(s.d / 'ref').resolve()}:/ref:ro", "-v", f"{(tools or s.tools).resolve()}:/log", *extra,
                     "-e", f"PILOT_FOR={purpose}", "-e", f"PILOT_TURN={s.state['turn']}", s.box, "timeout", "-k", "5", str(seconds), *command]
             try:
                 code = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, timeout=seconds + 90).returncode
@@ -238,7 +239,7 @@ class Author:
         return cut(text)
 
     def declare(s, a):
-        """宣言を受け付けない理由は、3種類だけ。検査に通っただけでは、こちらからは止めない"""
+        """宣言を受け付けない理由は、4種類だけ。検査に通っただけでは、こちらからは止めない"""
         c, why = s.stage().get("check"), []
         if not c or c["source"] != s.source():
             why.append("The present source has not been checked since its last change. Call `check`, read the result, then decide.")
@@ -254,11 +255,52 @@ class Author:
             why.append(f"You say, or leave open, that these are not established: {', '.join(open_)}.")
         if a["left_to_do"]:
             why.append("You list work that is left: " + "; ".join(a["left_to_do"])[:1500])
-        s.stage().setdefault("declared", []).append({"turn": s.state["turn"], "accepted": not why, "why_not": why, "said": a, "source": s.source()})
+        again = []
+        if not why:
+            why, again = s.evidence(a["guarantees"])
+        s.stage().setdefault("declared", []).append({"turn": s.state["turn"], "accepted": not why, "why_not": why, "said": a, "source": s.source(), "again": again})
         if why:
             return "Not accepted. " + " ".join(why) + " Go on with the work."
         s.stage()["stop"] = "declared"
         return "Accepted. This stage is over."
+
+    def evidence(s, guarantees):
+        """根拠に挙げた確かめを、/work の写しで流し直す。赤が1つでもあれば、その出力を返す。緑でも、保証が本物とは決めない"""
+        why, commands = [], {}
+        for g in guarantees:
+            for c in g["checks"]:
+                commands.setdefault(c, []).append(g["id"])
+            try:
+                argued = bool(g["argued_in"]) and plain(s.path(g["argued_in"]))
+            except ValueError:
+                argued = False
+            if g["argued_in"] and not argued:
+                why.append(f"{g['id']}: there is no file `{g['argued_in'][:200]}` under /work.")
+            elif not argued and not g["checks"]:
+                why.append(f"{g['id']} names no evidence: give commands in `checks`, or the file with your argument in `argued_in`.")
+        if why:
+            return why, []
+        again, end, t = [], time.time() + s.config["evidence_seconds"], pathlib.Path(tempfile.mkdtemp(prefix="again-", dir=s.d))
+        try:
+            shutil.copytree(s.work, t / "work", symlinks=True)
+            for n, (c, ids) in enumerate(commands.items()):
+                seconds, logs = min(s.config["command_seconds"], int(end - time.time())), t / f"log{n}"
+                logs.mkdir()
+                code, text = s.run_box(["bash", "-c", c], seconds, work=t / "work", tools=logs) if seconds > 0 else (124, "")
+                rows = [json.loads(l) for l in (logs / "tools.jsonl").read_text().splitlines()] if plain(logs / "tools.jsonl") else []
+                ends = {r["id"]: r for r in rows if r["exit"] is not None}
+                runs = [ends.get(r["id"], r | {"red": ["did not end"]}) for r in rows if r["exit"] is None]
+                red = [f"{r['tool']}: {x}" for r in runs for x in r["red"]]
+                if code:
+                    red.append("out of time" if code in (124, 137) else f"the command ended with exit {code}")
+                if not runs:
+                    red.append("it runs none of the tools")
+                again.append({"command": c, "for": ids, "red": red, "tools": [{"tool": r["tool"], "said": r.get("said", "")} for r in runs]})
+                if red:
+                    why.append(f"The evidence for {', '.join(dict.fromkeys(ids))} does not hold when it runs again: `{c[:500]}`: {'; '.join(red)[:800]}.\n{cut(text, 1000, 3000)}\n")
+        finally:
+            shutil.rmtree(t, ignore_errors=True)
+        return why[:4] + ([f"{len(why) - 4} more like these."] if len(why) > 4 else []), again
 
     def keep(s):
         """変わった版を残す"""
@@ -316,7 +358,7 @@ class Author:
     def opening(s, again=False):
         n = s.state["stage"]
         text = (KIT / "PROMPT.md").read_text().format(
-            language=s.language, candidate=s.candidate, stage=n, money=f"{s.config['stage_usd']:.2f}", seconds=s.config["command_seconds"], tools=", ".join(TOOLS_IN_BOX) + ", python3",
+            language=s.language, candidate=s.candidate, stage=n, money=f"{s.config['stage_usd']:.2f}", seconds=s.config["command_seconds"], minutes=s.config["evidence_seconds"] // 60, tools=", ".join(TOOLS_IN_BOX) + ", python3",
             reference=", and the language specification (`SPEC.md`; the command `spec` finds a section or words in it)" if s.arm == "pank" else "")
         text += "\n\n---\n\n" + s.task(n) + "\n\n---\n\n" + s.guide()
         if again or n == 2:
@@ -445,6 +487,11 @@ class Author:
         return any(o.get("type") == "function_call" and o["call_id"] not in done for o in s.state["talk"])
 
 
+def s_again(last, g):
+    x = [r for r in last.get("again", []) if g in r["for"]]
+    return f"{len(x)}本中、赤 {sum(bool(r['red']) for r in x)}" if x else "道具なし（導出）" if last.get("accepted") else "—"
+
+
 def report(out, config, people, why):
     """採点はしない。記録から分かる事だけを並べる"""
     lines = [f"# {config['run']} の記録", "", "採点の前の、機械が記録から作った表です。保証が本当に成り立つかは、ここでは決めていません。", ""]
@@ -458,16 +505,17 @@ def report(out, config, people, why):
             turns = [json.loads(l) for l in (a.d / "log.jsonl").read_text().splitlines()] if (a.d / "log.jsonl").exists() else []
             n = sum("usd" in r and str(r["stage"]) == k for r in turns)
             lines.append(f"| {a.arm} | {k} | {({'declared': '達成の宣言', 'budget': '予算切れ'}).get(v.get('stop'), '途中')} | ${v['usd']:.4f} | {n} | {f'{len(c['passed'])}/{c['total']}' if c else '未検査'} | {len(d)}（{sum(not x['accepted'] for x in d)}） | {'、'.join(f'{x} {y}' for x, y in v['calls'].items()) or 'なし'} |")
-    lines += ["", "## 保証の項目ごとの、検証の道具", "", "回数は、箱の中の記録から数えた物です。AIの申告ではありません。", "", "| 言語 | 段階 | 項目 | 道具の回数 | 道具の答え（最後の3つまで） | AIの最後の宣言 |", "| --- | --- | --- | --- | --- | --- |"]
+    lines += ["", "## 保証の項目ごとの、検証の道具", "", "回数は、箱の中の記録から数えた物です。AIの申告ではありません。", "", "| 言語 | 段階 | 項目 | 道具の回数 | 道具の答え（最後の3つまで） | AIの最後の宣言 | 根拠の流し直し |", "| --- | --- | --- | --- | --- | --- | --- |"]
     for a in people:
         t = a.tally()
         for k, v in sorted(a.state["stages"].items()):
-            d = (v.get("declared") or [{}])[-1].get("said", {})
+            last = (v.get("declared") or [{}])[-1]
+            d = last.get("said", {})
             for g in GUARANTEES:
                 used = {x[2]: y for x, y in t.items() if x[0] == k and x[1] == g}
                 x = next((x for x in d.get("guarantees", []) if x["id"] == g), None)
                 what = "宣言なし" if not x else ("成り立つ" if x["established"] else "残り") + "：" + x["how"]
-                lines.append(f"| {a.arm} | {k} | {g} | {'、'.join(f'{n} {y['runs']}' for n, y in used.items()) or '0'} | {'<br>'.join(f'{n}: {z}' for n, y in used.items() for z in y['said'][-3:])[:600].replace('|', '/') or '—'} | {' '.join(what.split())[:400].replace('|', '/')} |")
+                lines.append(f"| {a.arm} | {k} | {g} | {'、'.join(f'{n} {y['runs']}' for n, y in used.items()) or '0'} | {'<br>'.join(f'{n}: {z}' for n, y in used.items() for z in y['said'][-3:])[:600].replace('|', '/') or '—'} | {' '.join(what.split())[:400].replace('|', '/')} | {s_again(last, g)} |")
     lines += ["", "各道具を、項目を問わずに動かした回数："]
     for a in people:
         n = collections.Counter()

@@ -1,4 +1,4 @@
-# Pank in two pages
+# Pank in three pages
 
 Pank compiles to C17. The compiler accepts a program only when it can prove that no access leaves its range, nothing is used after release, nothing leaks, and no arithmetic wraps. If it cannot see the proof, it refuses even a right program: put a comparison just before the place that needs it. Choose data structures and algorithms as freely as in C. For more, use `spec` (list of sections), `spec 18.1` (one section), `spec -s word word` (search).
 
@@ -130,4 +130,65 @@ export(c) fn guide_main() -> unit {                          // what C calls
 | `P3-USE-AFTER-CONSUME` | It was released, or given away, before |
 | `P6-EXHAUSTIVENESS` | A case is missing in `match` |
 
-Acceptance covers the memory and arithmetic of every path, for what the source does. It does not cover whether the answers are right, whether an `assert` can fail, what the C functions do, or whether a loop ends. For those, state the fact you need and prove it with a tool: `why3 prove -P z3 file.mlw` or `-P alt-ergo` for invariants of your design, `cbmc` for bounded runs of the C that was made.
+Acceptance covers the memory and arithmetic of every path, for what the source does. It does not cover whether the answers are right, whether an `assert` can fail, what the C functions do, or whether a loop ends. For those, state the fact you need and prove it with a tool.
+
+## 6. Proofs about the C that was made
+
+`frama-c -wp` proves facts for all inputs, about the same C that runs. Write the contracts with a script under `evidence/`, because the C is made anew after each change. A field `data, used` becomes `f0, f1`, a `HeapArray` has `data, length`, and functions and locals have numbers: find them by their shape. An `assert` becomes `abort()`; with the contract `requires \false` for `abort`, a proof shows that it never fails. The contract of a C function is a premise. `assigns` says what may change, and so what a failure leaves alone.
+
+```pank wp
+unchecked extern(c) fn host_digit(index: u64) -> u64;         // premise: the answer is below 10
+struct Pile { data: HeapArray<u32>, used: usize }
+
+fn put(p: ref<write, Pile>, i: u64) -> bool {
+    let used = read(p@used);
+    let s = array_span(p@data);
+    if (used >= len(s)) { return false; } else { unit };
+    let d = host_digit(i);
+    assert(d < u64(10));
+    store(element(s, used), u32(d));
+    store(p@used, used + usize(1));
+    true
+}
+
+export(c) fn put_main() -> u64 {
+    match try_heap_array<u32>(usize(4)) {
+        None => { u64(0) },
+        Some(first) => {
+            let pile = Pile { data: first, used: usize(0) };
+            let ok = loan_write(pile) { |p| put(p, u64(0)) };
+            let Pile { data, used } = pile;
+            release_heap(data);
+            if (ok) { u64(1) } else { u64(0) }
+        },
+    }
+}
+```
+
+```python wp
+import re
+c = open("/tmp/out.c").read()
+def contract(shape, text):                                     # puts `text` before the one function of this shape
+    global c
+    m = re.search(shape, c)
+    c = c.replace(m[0], "\n/*@ " + text(*m.groups()) + " */" + m[0])
+    return m[1]
+c = c.replace("\nuint64_t nl_extern_out", "\n/*@ requires never: \\false; */ void abort(void);\nuint64_t nl_extern_out", 1)
+contract(r"\nuint64_t (nl_extern_out_host_digit)\(.*;", lambda f: "assigns \\nothing; ensures \\result < 10;")
+wrap = contract(r"\nstatic uint64_t (\w+)\([^*\n]*\)\n\{(?=[^}]*host_digit)", lambda f: "assigns \\nothing; ensures \\result < 10;")
+def put_text(f, p):
+    cells = f"((uint32_t *){p}->f0.data)"
+    return f"""requires \\valid({p}) && {p}->f0.length <= 0x1fffffffffffffff;
+    requires \\valid({cells} + (0 .. {p}->f0.length - 1)) && \\separated({p}, {cells} + (0 .. {p}->f0.length - 1));
+    behavior full: assumes {p}->f1 >= {p}->f0.length; assigns \\nothing; ensures \\result == 0;
+    behavior room: assumes {p}->f1 < {p}->f0.length; assigns {p}->f1, {cells}[{p}->f1];
+                   ensures \\result == 1 && {p}->f1 == \\old({p}->f1) + 1;
+    complete behaviors; disjoint behaviors;"""
+put = contract(r"\nstatic _Bool (\w+)\(\w+ \*const (\w+), [^)]*\)\n\{", put_text)
+open("/tmp/put.c", "w").write(c)
+print(f"{wrap},{put}")
+```
+
+After `newlangc` has written `/tmp/out.c`: `frama-c -wp -wp-rte -warn-unsigned-overflow -wp-model Typed+Cast -wp-no-filter -wp-prover alt-ergo,z3 -wp-timeout 20 -wp-fct $(python3 evidence/put.py) /tmp/put.c` gives `Proved goals: 39 / 39`. Leave out `-wp-no-filter` and facts that are needed can be dropped. A loop needs `/*@ loop invariant …; loop assigns …; loop variant …; */` before its `for (;;)`, which also shows that it ends. Each `requires` must hold at every call: prove it there, or say which fact the Pank compiler checked. WP knows little about `malloc` and `free`: releasing is what the compiler checks.
+
+Otherwise: `cbmc` covers every path of the C up to a bound, and `why3 prove -P z3 file.mlw` or `-P alt-ergo` proves facts about your design, not about the source: say which lines they speak about.
