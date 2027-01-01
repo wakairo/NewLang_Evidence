@@ -87,7 +87,7 @@ fn push(p: ref<write,Pile>, x: u32) -> bool {
 ```
 
 - `loan_read(x) { |r| … }` and `loan_write(x) { |w| … }` lend an owner for the braces only. Inside them you cannot `return`, nor `break` or `continue` an outer loop: give back a value, and decide outside.
-- An owner cannot be a loop variable. Put the owners in one `struct`, lend it with `loan_write`, and let the loop and the functions work on the `ref<write,…>`. Use `replace` or `swap` to change an owner inside. End the braces of any `span` taken from the old one first.
+- An owner cannot be a loop variable. Put the owners in one `struct`, lend it with `loan_write`, and let the loop and the functions work on the `ref<write,…>`. Use `replace` to change an owner inside. End the braces of any `span` taken from the old one first. In this version, `replace` exchanges one `HeapArray`, not a whole `struct` that owns arrays (`swap` is for plain data), and a field of a field (`p@a@b`) does not compile: make each array a direct field of the one `struct` you lend.
 - `let Pile { data, used } = p;` takes a struct apart. After that, or after passing an owner to a function, the old name is gone.
 - A `span` can be a parameter, but not a result, a field or a loop variable. Keep a position as a number, and compare again when you use it. Elements are numbers, `bool`, or structs of these. An array of length 0 is allowed.
 
