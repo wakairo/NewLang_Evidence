@@ -15,6 +15,14 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 - mainの不具合：[受理したのに組めないC](https://github.com/wakairo/NewLang_Compiler/issues/2665#issuecomment-8270962182)。直すかはCの判断待ち。
 - PR 2668（#2596の理由の名前、`01e8092b`）：[可](https://github.com/wakairo/NewLang_Compiler/pull/2668)。前の版は `-DNEWLANG_SUMMARY_RETURN=always` の監査だけが落ちた。**監査や `decide_definition` を変える候補は、この組み立てでも流す**（`f2665/audit_same.py`）。
 - PR 2667（#2663、`9bee9464`）：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/pull/2667#issuecomment-8270442294)。SHAが変わったら流し直す。
+- **mainの穴（#2670）**：[原因と表](https://github.com/wakairo/NewLang_Compiler/issues/2670#issuecomment-8273273218)。くり返しの本体が同じ値を書き戻すと「中身は同じ」という仮定を確かめ直さず、長さ、大小、boolの古い事実が残る。直しは PR 2673。
+- PR 2672 `c093db16`：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/issues/2672#issuecomment-8273273361)。**PR 2673 `a44759d1`（2672を含む）：[可](https://github.com/wakairo/NewLang_Compiler/issues/2673#issuecomment-8273268363)**。誤りも通していた形の正しい4本は、失う受理に数えない。
+- **本線 PR 2669 `564d4f6f`（src は `23cb470d` と同じ）**：[誤受理0、mainが通して断る51本](https://github.com/wakairo/NewLang_Compiler/issues/2669#issuecomment-8273505344)。[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8273515518)：くり返しで運ぶ直和をそのまま返す形（25本）は直してから入れる。定数の `if` の4本は例外、2人から選ぶ22本はDeferred。**次の版を待っている。**
+- **`choose` の要約（PR 2673 の上の2つの差分、Evidence `ebbccc31`）**：安全の線は可（#2596 の最後の「Track: F」の投稿）。PR になって差分かmainが変わったら流し直す。
+- 道具（全部 `f2665/`）：くり返し＝`late*.py`、`lenid.py`、`nest73.py`、欠陥 `mut72.py`。持ち主＝`wide69.py`（乱数と、関数への切り出しの対）、`loop69.py`、`lost69.py`、`parts69.py`、縮める `shrink69.py`、欠陥 `mut69.py`（次の版で置換元を合わせ直す）。要約＝`origin.py`、`origin_call.py`、`origsum.py`、欠陥 `mutch.py`。
+- 次の版で流す組：`loop69.py`、`lost69.py`、`wide69.py`、`parts69.py`、`run.py`、`told33.py`、公開の全部（`../f2620/runboth.py A B 0 1`）、`total.py`、欠陥、PR 2673 と合わせた版。組み立ては `needed`、`always`、`never`。
+- **落とし穴**：表を間引く時、間隔が表の次元（3、5、7）の倍数だと、同じ腕だけを見る。4 や 11 を使う。
+- mainの不具合（第34回でP型と診断が直す）：持ち主があると分かっている直和の、来ない `Vacant` の腕で確保すると `P3-INTERNAL`。
 - 引き継ぎの道具 `handover/f/setup.sh` は、このmainでも動いた。
 
 ## 第32回 #2661 新HEADの独立F再審査
