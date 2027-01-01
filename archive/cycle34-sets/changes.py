@@ -217,6 +217,7 @@ def check(c):
                 (d/'m.c').write_text(H.replace('unsigned char k)','unsigned short k)') if 'k: u16' in a['unit'] else H); q=subprocess.run('cc -O1 -w -I. $(ls *.c) -o m && ./m',shell=True,cwd=d,capture_output=True,text=True); o=hashlib.sha256(q.stdout.encode()).hexdigest() if q.returncode==0 and q.stdout else 'FAILED '+q.stderr[:300]
             return n,x,got,o,p.stderr[:130].replace('\n',' ')
     R=[*ThreadPoolExecutor(4).map(one,pairs())]; base={r[1]['unit']:r[3] for r in R if r[1]['name']=='nothing'}; k=0
+    if any('FAILED' in v for v in base.values()): sys.exit('the unit itself does not run: is gcc 14 first in PATH?')
     for n,x,got,o,t in R:
         s=x['out'] if x['out']=='-' or x['ok']=='no' else 'FAILED' if 'FAILED' in o else 'same' if o==base[x['unit']] else 'other'
         if got!=x['ok'] or s!=x['out']: k+=1; print('NOT AS SAID',n,'said',x['ok'],x['out'],'got',got,s,t,o if s=='FAILED' else '')
