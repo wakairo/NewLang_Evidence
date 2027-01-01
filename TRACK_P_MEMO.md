@@ -33,7 +33,7 @@
 
 ## 第34回の本線 #2657（合流、退出、くり返しの仮引数、2027-01-01 JST）
 
-候補は branch `claude/project-thread-ie821s`（Compiler）。道具は Evidence の同じ名前の branch の `cycle34_exits/`（READMEが入口）。詳しくは #2657 issuecomment-8283349971。最後の候補は `9b8853e2`、PRは2683（仕様のPR 2680を含む）。
+候補は branch `claude/project-thread-ie821s`（Compiler）。道具は Evidence の同じ名前の branch の `cycle34_exits/`（READMEが入口）。詳しくは #2657 issuecomment-8283349971。PR 2683 の `9b8853e2`（仕様のPR 2680を含む）が main `f0115b33` に入った。締めは #2657 issuecomment-8286097207。
 
 **規則は1つ**: 渡す持ち主を辺の世界から取り出し（`take_selected_owners`）、残りを結果の無い合流として合わせ、1つの値として戻す（`issue_selected_owner`）。`if`、`match`、確保の `match`、`break`、`return`、関数の末尾が全部ここを通る。`OWNER-SELECT-DEFERRED` は無くなった。
 
