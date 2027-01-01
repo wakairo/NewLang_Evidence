@@ -1,0 +1,16 @@
+# cycle34-sets: the fixed sets of cycle 34 (Track T, NewLang_Compiler #2678)
+
+Fixed on 2027-01-01, before any candidate. gcc 14 first in PATH. `OLD` = main `5b1a13b0` (cycle 34's start).
+
+| file | what | programs |
+| --- | --- | --- |
+| `regress.py` | the owner's two reports | 17 |
+| `exits.py` | one way leaves (return, break, continue), the other goes on; six spellings of one meaning | right 4,754, control 2,377, wrong 312 |
+| `arms.py` | §18.1e: every edge hands on one complete package, whatever its arm did to it | right 2,781, wrong 952 |
+| `changes.py` | pairs before / after for the assurance record (#2677), with what must not "continue" | 162 pairs, 1,550 rows |
+| `told.py` | definitions told by summaries alone, and bodies opened | any directory |
+| `judge.sh` | one command: all of these, then the fixed sets of cycle 33 and the five points | |
+
+`exits.py`, `arms.py`: runtime and constant conditions are apart; loops are not compared with `HeapArray`, which no loop carries, but with the control that owns nothing. A wrong program has to be refused for its real reason; refused as not handled is counted apart.
+`changes.py --check` proves what the pairs say (accepted or not, same answers or not) with the compiler; `--write DIR` writes the pairs; `--judge` reads the answers of a tool; `--dummies` shows four simple tools that the set tells apart.
+`results/5b1a13b0/`: what main says. `exits.tsv.gz` and `arms.tsv.gz` are the baselines read when OLD is left out.
