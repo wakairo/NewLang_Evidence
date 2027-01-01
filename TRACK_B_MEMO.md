@@ -6,8 +6,9 @@
 ## 2027-01-01 JST 第33回：`choose` の共通の欄（#2568 issuecomment-8270122787）
 
 - **訂正**：最初の6つには、`unchanged`（中身を書き換えていない。Mが指摘）と `domain`（外のDomainへの所属。Fが指摘）が抜けていた。無いと誤受理になる。今は8つ。教訓：値で受けた物への書込みは `effects` に出ない。「移した」と「変えていない」は別の事実。
+- 8つの欄は、リンクを持たない型の持ち主だけに使う。リンクの先への書込みは、どの欄にも出ないため、型で決めて本体を開く（Fの反例、Cの裁定 #2596 issuecomment-8270451017）。
 - 8つの欄（`from`、`whole`、`rest`、`facts`、`unchanged`、`domain`、`effects`、`unknown`）を、本線、要約、保証状態で共有する提案。条件は運ばない。合流の所で、ひとそろいの新しい所有者として発行し直す。採否はPとC。Fの審査はまだ。
-- 測定と道具は `claude/project-thread-5wjbzu` の `cycle33/b/choose/`（`405bbd6a`）。`follow.py` は手で書いた記録26通りで試しただけ。Pの記録が出たら、コンパイラの出力だけで流す。
+- 測定と道具は `claude/project-thread-5wjbzu` の `cycle33/b/choose/`（`332cf89d`）。`follow.py` は手で書いた記録28通りで試しただけ。Pの記録が出たら、コンパイラの出力だけで流す。
 - `HeapArray` の合流は、新しい番号と、範囲と長さの幅だけを持つ（`join_copy_packages`、`join_bounds`）。生かしたままの選択8個が0.02秒。`ptr` は2個で断る（main `a674fc06`）。
 - 落とし穴：ptr、Allocation、Domainを欄ごとに合流すると、別々の元の組合せが通りうる。
 ## 開発主体の移動に伴う引き継ぎ（第32回）
