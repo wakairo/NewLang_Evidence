@@ -1,34 +1,8 @@
-From e3024efeedae5920f50d8c3577df817ca70ec2ac Mon Sep 17 00:00:00 2001
-From: Claude <noreply@anthropic.com>
-Date: Fri, 1 Jan 2027 13:51:49 +0000
-Subject: [PATCH] Tell that a result is an index of a span argument, or not
- above its length (#2596)
-
-A caller that gets an index or a length back needed the body of the callee
-to use it. The summary now tells the order of each number in the result and
-the length of each span argument. The definition proves it at every way out,
-and a Break out of a loop that is the last thing of the function is one.
-A byte is now a value like a number, and not an owner.
-
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
-Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
----
- CMakeLists.txt                  |   3 +
- src/function_body.c             |   5 +-
- src/function_summary_internal.h | 184 ++++++++++++++++++++------
- src/integer_guard.c             |  23 +++-
- src/integer_guard_internal.h    |   5 +
- src/semantic_check.c            |  19 ++-
- src/told_call_internal.h        | 110 +++++++++++++++-
- tests/p2596/lengths.py          | 226 ++++++++++++++++++++++++++++++++
- 8 files changed, 527 insertions(+), 48 deletions(-)
- create mode 100644 tests/p2596/lengths.py
-
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index 0067a027..ae615edc 100644
+index da6ab9c5..19d98f0e 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -2827,6 +2827,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+@@ -2888,6 +2888,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
      add_test(NAME p2596_origins.integration
          COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/origins.py"
          "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}" "${NEWLANG_SANITIZER}")
@@ -361,7 +335,7 @@ index 088ec61b..cd2a6085 100644
              const NLSemanticValueView v = c->values[id - 1];
              const size_t count = c->types[v.type - 1].view.variant_count;
 diff --git a/src/integer_guard.c b/src/integer_guard.c
-index 841a0647..a55d2126 100644
+index ae332e73..27a22899 100644
 --- a/src/integer_guard.c
 +++ b/src/integer_guard.c
 @@ -5099,6 +5099,25 @@ NLValueId nl_integer_value_origin(const NLCheckedFragment *f,
@@ -418,7 +392,7 @@ index 3c50fb11..1c06a823 100644
  bool nl_integer_same_length(const NLCheckedFragment *,
                              const NLSemanticContext *, NLCheckedNodeId left,
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index 5d46f301..3f4f7081 100644
+index feaa03ae..2b195d79 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
 @@ -38,6 +38,7 @@ typedef struct LoopControl {
@@ -428,8 +402,8 @@ index 5d46f301..3f4f7081 100644
 +    bool returns;            /* its result is that of the function */
      bool unrepeated;         /* no header: a second iteration has no rule yet */
      uint32_t rebuilt_owners; /* slots whose owner wrappers were rebuilt */
-     const NLCheckedFragment
-@@ -3719,7 +3720,7 @@ static bool cycle_arguments_covered(Check *, NLSourceSpan,
+     /* Slots in which a Continue hands on another owner than its iteration
+@@ -3807,7 +3808,7 @@ static bool cycle_arguments_covered(Check *, NLSourceSpan,
  static bool foreign_arguments_apart(Check *, NLCheckedNodeId,
                                      const NLFunctionEntry *,
                                      const NLCheckedNodeId *);
@@ -438,7 +412,7 @@ index 5d46f301..3f4f7081 100644
  static bool names_foreign(const NLSemanticContext *, NLTypeId);
  static NLCheckedNodeId array_intrinsic(Check *, const NLSyntaxView *,
                                         NLCheckedKind);
-@@ -9271,7 +9272,7 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+@@ -9367,7 +9368,7 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
               "return expression must exactly match the function result");
          return 0;
      }
@@ -447,7 +421,7 @@ index 5d46f301..3f4f7081 100644
      if (check->capture_copy_body &&
          !host(check,
                nl_copy_body_exit(check->artifact, check->context,
-@@ -9686,7 +9687,7 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+@@ -9782,7 +9783,7 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
                 sizeof(result.results));
      }
      if (!check->terminated && syntax == check->function_block)
@@ -456,7 +430,7 @@ index 5d46f301..3f4f7081 100644
      if (!check->terminated && check->capture_copy_body &&
          check->artifact->body_owner != NULL &&
          syntax == nl_syntax_node_view(nl_syntax_tree_root(
-@@ -16263,6 +16264,8 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
+@@ -16322,6 +16323,8 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
          if (continuing)
              operand = nl_syntax_next_argument(operand);
      }
@@ -465,8 +439,8 @@ index 5d46f301..3f4f7081 100644
      const NLSemanticContext *entry = nl_control_state_context(loop->entry);
      if (continuing)
          for (size_t i = 0; i < loop->bindings; ++i)
-@@ -18065,6 +18068,15 @@ static NLValueId exit_owner_product(Check *check, NLValueId initial,
-     return result;
+@@ -18562,6 +18565,15 @@ cleanup:
+     return done;
  }
  
 +/* Whether the loop is the last thing that the function does. */
@@ -481,7 +455,7 @@ index 5d46f301..3f4f7081 100644
  static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
  {
      LoopRoutes *const routes = check->loop_routes;
-@@ -18216,6 +18228,7 @@ check_body:
+@@ -18723,6 +18735,7 @@ check_body:
      Check body = *check;
      body.context = (NLSemanticContext *)body_artifact->context;
      body.artifact = body_artifact;
@@ -865,6 +839,3 @@ index 00000000..10348a2c
 +    callers(Path(directory) / "source.nl")
 +    count = generated(Path(directory))
 +print(f"p2596: {len(CASES)} ways to keep below a length, and {count} results are what the summaries tell")
--- 
-2.43.0
-

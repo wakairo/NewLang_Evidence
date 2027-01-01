@@ -1,6 +1,6 @@
 # 第34回の要約（Track P、#2596）
 
-main `5b1a13b0` に対する物（`unknown-summaries.patch` は PR 2681 でmain `c62b9eaf` に入った。`lengths-candidate.patch` は `c62b9eaf` にそのまま当たる。第35回へ送り）。**独立Rは読まないでください。**
+main `5b1a13b0` に対する物（`unknown-summaries.patch` は PR 2681 でmain `f0115b33` に入った。`lengths-candidate.patch` は `f0115b33` にそのまま当たる。第35回へ送り）。**独立Rは読まないでください。**
 
 - `unknown-summaries.patch`：使えない要約を「不明」と出し、持ち主の素通しから仮の変種を消す直し（2コミット）。`git am` で当てる。
 - `only-summaries.patch`：本体への復帰を禁じた試験用の版。上の2コミットの後に当て、`-DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always` で組み立てる。普段の構成には入れない。要約の無い関数を呼ぶと `SUMMARY-NONE` で断り、入口かCの生成が要約で足りない時は終了コード6。古い専用のくり返しの道は使わない。
@@ -31,7 +31,7 @@ main `5b1a13b0` に対する物（`unknown-summaries.patch` は PR 2681 でmain 
 
 **受理にも生成Cにも使わない。** `--audit-summaries` の時だけ働く。
 
-- `premises.patch`：`unknown-summaries.patch`（main `c62b9eaf` に入った）と `lengths-candidate.patch` の後に当てる。監査の出力に、関数ごとの `assumed`（定義の検査が当たり前とした事）と、呼出しごとの `premises_held`、`premises_open`、`premises_not_held` を足す。
+- `premises.patch`：`unknown-summaries.patch`（main `f0115b33` に入った）と `lengths-candidate.patch` の後に当てる。監査の出力に、関数ごとの `assumed`（定義の検査が当たり前とした事）と、呼出しごとの `premises_held`、`premises_open`、`premises_not_held` を足す。
 - `check.py 版 [-v]`：`programs.json` の64本（Mの `ends.py` 18、Fの `prem.py` 36、別名と合流と上書き10）で、本体が断った呼出しに、破れた前提があるかを見る。1つも名指しできない物があれば失敗する。
 - `never.py 版 一覧 間隔`、`sweep.py 版 一覧 間隔`：広い集合で同じ事を数える。
 - 名前を付けるのは入口の値だけ：引数、その欄、変種の中身、`ptr` の先。値の写しは印を運び、書き換えた場所と、合流で違う物になった値からは印が消える。印が無い物は「名前が無い」と出る（本体を開くべき物）。
