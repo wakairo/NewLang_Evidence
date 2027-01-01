@@ -31,6 +31,26 @@
   - 管理者権限だと `p694_named_output` が落ちる（環境の差）。試験の途中で作業場所のヘッダを変えると `p2175` が落ちる。
 - 道具： [`cycle34_summary/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle34_summary) （READMEが入口）。
 
+## 第34回の本線 #2657（合流、退出、くり返しの仮引数、2027-01-01 JST）
+
+候補は branch `claude/project-thread-ie821s`（Compiler）。道具は Evidence の同じ名前の branch の `cycle34_exits/`（READMEが入口）。詳しくは #2657 issuecomment-8283349971。
+
+**規則は1つ**: 渡す持ち主を辺の世界から取り出し（`take_selected_owners`）、残りを結果の無い合流として合わせ、1つの値として戻す（`issue_selected_owner`）。`if`、`match`、確保の `match`、`break`、`return`、関数の末尾が全部ここを通る。`OWNER-SELECT-DEFERRED` は無くなった。
+
+- **くり返しの仮引数**（`enter_replaced_owner`、`project_replaced_owners`）: 最初は普通に検査する。`continue` が別の持ち主を渡したら、`replaced_owners` の印を付け、入口からやり直す。その周の仮引数は「新しい、ひとそろいの持ち主」。値番号を入れ替えるとCの側が壊れるので、仮引数には新しい値を使い、ヘッダは `operands` に元の値を持つ。
+- **外側のDomainの持ち主**（`{ ptr, Allocation }`、`nl_shared_owner_fields`）: 同じ規則で、発行する根を外側の同じDomainに置く。定義の検査では仮引数のDomainが分からないので、`assumed_governor` が仮定し、呼出しごとに本物を確かめる。
+- **来ない腕**に専用の道は無い。自分の持ち主を1つ持つ普通の腕として検査する（`function_arm` の `issue_whole_owner`）。
+
+落とし穴:
+- 終わった場所の番号は、辺の `places` の外を指すことがある（`fresh_symbolic_domain_place` の範囲外の読み）。新しく `break` の道を使う時は、必ず確かめる。
+- 受理を広げる時も、失う受理が出る。包み2つを `if` でそのまま選ぶ形は、条件と中身の対応を覚える前の道でしか通らない形がある（`shared_owner_kept`）。Fの `chosen.py` の `own2` だけが見つけた。
+- くり返しの中で断られた理由の多くは、1回目の検査の失敗。やり直しの後の理由を出す。
+
+残り（小さい順）:
+- Domainを2つ以上受け取る関数で、外側のDomainの持ち主を `continue` で取り替える形（どれが治めるか分からない）。
+- 借りている間（`loan_*` の中）のくり返しで取り替える形。`LifetimeDomain` だけの持ち主。根が2つの包み（下限の外）。
+- 入れ子のくり返しが、どれも持ち主を取り替えると、1段ごとに検査が約4倍（4段で0.14秒、7段で6.6秒）。やり直しの印を外側のくり返しに覚えさせれば減るはず（未確認）。
+
 ## 第33回の本線 #2657（選ばれた所有者、2027-01-01 JST）
 
 - **規則**：`if` が選んだ所有者は、合流の後、1つの値。何人から選んだかは `Allocation` の同一性で数える。1人なら、渡す腕の数や中身の変化によらず、その人のまま（中身は渡した腕の全部で合流）。2人以上なら、根、`Allocation`、`LifetimeDomain` をひとそろいで発行し、中身は渡した腕の全部で言えることだけを残す。次の文の形、名前、関数の境を見ない。[確認点](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270794129)
