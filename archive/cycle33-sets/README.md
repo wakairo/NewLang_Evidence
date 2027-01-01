@@ -9,6 +9,8 @@
 | `measure.py --report OUT.tsv [BASE.tsv]` | #2665 の線の数を出す |
 | `types_run.py COMPILER results/mtypes-used.py OUT` | #2662 の型の組合せ190（表と例はMの物）に、値の確かめと、動かす所、`if` を通して運ぶ形を足した物 |
 | `nested.py COMPILER OUT SEED COUNT` | 積の中の積（errata E9、PR 2666）。正解つきの乱数と、リンクの形。700本で約1分 |
+| `judge.sh` | 候補1つを、#2665 の線の全部に通す。 `QUICK=1` なら約2分 |
+| `lines.py` | 時間とメモリの線。超えた物は、1本ずつ3回測り直す。公開の114本も見る |
 | `results/a674fc06/` | 開始の版の結果 |
 
 - 元の形は8つ（条件の書き方5つ、確保の結果で選ぶ、選んだ物を次の選択に使う、腕の中で直に解放する）。書換えは17種類で、1つずつと、2つの組。

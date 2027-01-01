@@ -4,6 +4,25 @@
 
 第24回は [固定PR CI](#第24回の固定pr-ci) を参照。第23回は [#2629の公開原本と固定CI](#第23回の公開原本と固定ci) と [採用後CI](#第23回の採用後ci) を参照。第22回は [先行候補を固定した回帰と追加対照](#第22回の先行候補を固定した回帰と追加対照) を参照。
 
+## 第33回（2027-01-01 JST〜、#2665）
+
+線は #2665 の本文とCの裁定。**このissueとこのメモを、独立Rは読まない。**
+
+**固定した物（候補の前、main `a674fc06`）**
+
+- 書換えの集合3,894本と、公開しない組400本： #2665 issuecomment-8270259006 。道具は `archive/cycle33-sets/`（READMEが入口）。公開しない組は共有フォルダの `track-t-2665-private/`（T以外は開かない）。最後の候補に1回だけ使う。
+- 型の組合せ190（#2662、表はM）：未達は21（表の13と、 `if` を通す8）。 `span` を `if` で運ぶ1組は、断るのが正しい。
+- 積の中の積（errata E9、PR 2666）： `nested.py` で漏れ0、誤受理0。入れてよいと答えた。
+- 時間とメモリの基準： `results/a674fc06/five.tsv.gz`（43,422本、1本ずつの検査の合計842秒。2回の差は1%以内）。機械を替えたら、開始の版も測り直す。
+
+**候補を1つ判定する手順**
+
+1. 組み立てて、 `QUICK=1 judge.sh 開始 候補 WORK 基準.tsv 公開114 OUT`（約2分）。誤受理が1つでも出たら、そこで止める。
+2. `judge.sh` の残り（約20〜30分）。main自身の `.nl` と助言役の物は、 `results/repo-LIST.tsv` の一覧のとおりに集めて、 `same.py` に流す。
+3. `cycle21-sets/closing.sh` の乱数（ `places`、 `chain`、 `entry`、 `relies`、 `deadowner`、 `checkemit` ）と `wholes.py`。境を0にした組み立てでも流す。
+4. 最後の候補だけ、公開しない組。
+5. 「元が通るなら、書換えも通る」は、元を断ると満たせてしまう。 `ptr` の3つの元（ `side`、 `of-alloc`、 `three` ）は開始の版で断られるので、 `HeapArray` と答えが揃うかを別の列で出す。
+
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
 - **#2660採用後。** 実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff`、tree `33abc30c753c5aaab17644d3661d3fcbcdf530e0`。自然pushの Compiler validation `52936430484` と Production `52936430545` の最新attempt 1はいずれも成功。採用前に固定した必須8件と実ジョブ16件の成功をGitHubで確認。元ログで実checkout 11/11、Full・接頭辞なしを照合した。 [Compiler validation](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936430484) · [Production](https://github.com/wakairo/NewLang_Compiler/actions/runs/52936430545) · [採用前の照合](https://github.com/wakairo/NewLang_Evidence/blob/c23d5d294eea92d6ac4c4c988a9642f01fa965cd/cycle32/c/ci/2660/pr.json)
