@@ -9,3 +9,9 @@
 - `sets.sh COMPILER OUT`: 固定の集合をまとめて流す。
 
 落とし穴: どの道具も `gcc` が14以上であること（`PATH` の先頭に置く）。古いと生成Cが `#error` で止まり、値の比較だけが落ちる。中のパスは作業環境のまま。
+
+## 部品を別々に受け取る関数（2027-01-02）
+
+- `PARTS=1 python3 sharedparts.py CAND FROM N`: `sharedloop.py` に、`ptr` と `Allocation` を別々に、または包みで受け取り、`{ ptr, Allocation, LifetimeDomain }` を返す関数を足した物。正しい値は、持ち主を数に替えた同じ文から取る。
+- `python3 parts_neg.py CAND...`: 部品を混ぜた呼出し、腕ごとに違う組を仮定する関数、別のDomain。`<<<` が期待と違う所。「uncalled」の3行は、呼ばれない定義がmainでも通る（呼べば断る）ので、`<<<` が出てよい。
+- `parts-4b816c07.patch`: 候補 `084493ed` に足す直し。前は正しい300本中72本を断り、足すと0。

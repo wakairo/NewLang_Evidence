@@ -1,0 +1,108 @@
+commit 4b816c077e1e3aa714ac09a00c59ed78054b63e6
+Author: Claude <noreply@anthropic.com>
+Date:   Fri Jan 1 15:16:16 2027 +0000
+
+    Select an owner whose ptr and Allocation a function receives apart (#2657)
+    
+    A definition modeled the backing of a selected package only when one formal
+    gave both of its members. The two can also be formals of their own, as the
+    three of an owner with a Domain already can. Every call compares the real ones.
+    
+    Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_014VLHC4RykDzCG5a3cP31ZB
+
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 6d4fbcde..0bbd4c37 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -14311,23 +14311,29 @@ static bool model_shared_owner(Check *check, NLValueId payload,
+         (c->places[root - 1].governing_domain &&
+          c->places[root - 1].governing_domain != domain))
+         return true;
+-    for (size_t i = 0; i < check->symbolic_owner_values; ++i) {
++    bool whole = false, separate = allocation <= check->symbolic_owner_values;
++    for (size_t i = 0; !whole && i < check->symbolic_owner_values; ++i) {
+         const NLSemanticValueView original = c->values[i];
+-        if (original.type != owner.type ||
+-            original.field_count != owner.field_count ||
+-            !nl_shared_owner_fields(c, original.type, parts) ||
+-            original.fields[parts[1]] != allocation ||
+-            !nl_same_reference(
+-                link.reference,
+-                c->values[original.fields[parts[0]] - 1].reference))
++        if (!nl_custody_owner_fields(c, original.type, parts) &&
++            !nl_shared_owner_fields(c, original.type, parts))
++            continue;
++        if (original.field_count !=
++            c->types[original.type - 1].view.field_count)
+             continue;
++        const bool same_pointer = nl_same_reference(
++            link.reference, c->values[original.fields[parts[0]] - 1].reference);
++        const bool same_allocation = original.fields[parts[1]] == allocation;
++        whole = original.type == owner.type && same_pointer && same_allocation;
++        separate &= !same_pointer && !same_allocation;
++    }
++    /* The two can also be formals of their own. */
++    if (whole || separate) {
+         govern_symbolic_root(c, root, domain);
+         if (!host(check, nl_raw_model_definition_root(c, root), span))
+             return false;
+         const NLBackingRegionId region = c->places[root - 1].placement.region;
+         c->values[allocation - 1].allocation_region = region;
+         nl_sem_end_value(c, c->regions[region - 1].definition_allocation);
+-        return true;
+     }
+     return true;
+ }
+diff --git a/tests/p2657/shared.py b/tests/p2657/shared.py
+index 05bc1a0d..1f7f3939 100644
+--- a/tests/p2657/shared.py
++++ b/tests/p2657/shared.py
+@@ -111,16 +111,20 @@ def again(name, number, life="life"):
+             f"Page {{ no: {number} }}, s) }}; ", f"Bare {{ at: new{name}, mem: mem{name} }}")
+ 
+ 
+-def give(number, way):
++def give(number, way, packed=False, actual="ata, mema, atb, memb"):
+     """An entry whose function takes the parts of both owners and the Domain."""
+     edges = [(END % (ended, "life", ended, ended, ended),
+               f"Full {{ at: at{kept}, mem: mem{kept}, life: life }}") for kept, ended in ("ab", "ba")]
+     (x, a), (y, b) = edges
+     body = (f"if (c) {{ {x}return {a}; }} else {{ unit }}; {y}{b}" if way == "return"
+             else join(way, *edges))
++    if packed:
++        body = ("let a = Bare { at: ata, mem: mema }; let b = Bare { at: atb, mem: memb }; "
++                f"let k = {join(way, edge('a', 'b', 'rebuild'), edge('b', 'a', 'change'))}; "
++                "let Bare { at, mem } = k; Full { at: at, mem: mem, life: life }")
+     call = (OPEN % ("a", "a", "a") + OPEN % ("b", "b", "b")
+             + "let Full { at, mem, life: kept } = "
+-            f"give{number}(ata, mema, atb, memb, life, c); let k = Bare {{ at: at, mem: mem }}; ")
++            f"give{number}({actual}, life, c); let k = Bare {{ at: at, mem: mem }}; ")
+     return ENTRY % (GIVE % (number, body), number, "life",
+                     call + (CLOSE + DOMAINS).replace("(life)", "(kept)"))
+ 
+@@ -164,6 +168,9 @@ def main():
+     for number, way in enumerate((*ways, "return"), 200):
+         sources[number] = give(number, way)
+         expected[str(number)] = expected[str(4 * 4 * ways.index(way) if way in ways else 0)]
++    for number, way in enumerate(ways, 210):
++        sources[number] = give(number, way, True)
++        expected[str(number)] = expected[str(4 * 4 * ways.index(way) + 4 + 2)]
+     kept = edge("a", "b", "as it is"), edge("b", "a", "as it is")
+     wrong = {
+         "two Domains": ("other", (edge("a", "b", "as it is", "other"), kept[1]), CLOSE + DOMAINS),
+@@ -201,7 +208,13 @@ def main():
+                 # A function with two Domains does not know which one a loop needs.
+                 if result.returncode != 3 or not function and code not in result.stderr:
+                     raise SystemExit(f"{reason}, {function}: {result}")
+-    print(f"{len(sources)} selections pass; {2 * len(programs)} are refused")
++        for way, packed in product(ways, (False, True)):
++            source.write_text(PRELUDE + give(0, way, packed, "ata, memb, atb, mema"))
++            for mode in (("--check",), ("--emit-c-library", output / "wrong")):
++                result = invoke(compiler, *mode, source)
++                if result.returncode != 3 or "P4-ALLOCATION-MISMATCH" not in result.stderr:
++                    raise SystemExit(f"mixed parts, {way}, {packed}: {result}")
++    print(f"{len(sources)} selections pass; {2 * (len(programs) + len(ways))} are refused")
+ 
+ 
+ if __name__ == "__main__":
