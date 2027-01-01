@@ -17,7 +17,7 @@ def run(k,t,body=True):
         g=(q.stderr+l.stderr); g=g[g.find('[')+1:g.find(']')] if '[' in g else ''
         r=''
         if l.returncode==0:
-            open(d+'/o/d.c','w').write(DRV); z=subprocess.run(['gcc-14','-O1','-g','-w','-fsanitize=address,undefined','-fno-sanitize-recover=all','-Wl,--wrap=malloc,--wrap=calloc,--wrap=free','x.c','d.c','-o','d'],cwd=d+'/o',capture_output=True,text=True)
+            open(d+'/o/d.c','w').write(DRV); z=subprocess.run(['gcc-14','-O0','-g','-w','-fsanitize=address,undefined','-fno-sanitize-recover=all','-Wl,--wrap=malloc,--wrap=calloc,--wrap=free','x.c','d.c','-o','d'],cwd=d+'/o',capture_output=True,text=True)
             if z.returncode: r='BADC '+z.stderr[:200]
             else:
                 e=subprocess.run([d+'/o/d'],capture_output=True,text=True,timeout=60); r='動いた' if e.returncode==0 else '壊れた '+(e.stdout+e.stderr)[:300]
