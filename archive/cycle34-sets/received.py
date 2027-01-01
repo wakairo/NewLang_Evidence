@@ -1,7 +1,8 @@
 """received.py NEW [OLD] [--run]: a function that receives two Bare {at, mem} whose LifetimeDomain lies outside, and chooses inside (#2657, 06c94376).
   given  dom (the LifetimeDomain comes by value and goes back beside the chosen one) | ref (ref<read,LifetimeDomain>, both go back in order) | two (nothing of the Domain, both go back in order)
   A, B   rebuild | change | remake (the last with dom only; change not with two);  join  if | tag | break | return;  as  whole (Bare) | parts (ptr and Allocation apart)
-Wrong: mix-mem, same-twice, forget, twice, dom-in-arm inside the function; other-life (the caller's second one lies under another Domain, and the chosen one is ended under the first), ended (the caller ended it before), again (the caller uses it once more after)."""
+Wrong: mix-mem, same-twice, forget, twice, dom-in-arm inside the function; other-life (the caller's second one lies under another Domain, and the chosen one is ended under the first), ended (the caller ended it before), again (the caller uses it once more after).
+VIA=1: the caller reaches it through one more function; VIA=2: through a function that calls it in both arms of an `if`."""
 import sys,os,re,itertools,pathlib,subprocess,tempfile,collections,hashlib
 from concurrent.futures import ThreadPoolExecutor
 import arms as Z; W,M=Z.W,Z.M
@@ -19,6 +20,12 @@ def edge(g,o,s,t,v,f):
     if g=='dom': return u,f'Out {{ k: {at}, km: {f"m{t}" if f=="mix-mem" else f"m{s}"}, life: life }}'
     return u,f'Two {{ k: {at}, km: {f"m{t}" if f=="mix-mem" else f"m{s}"}, o: {f"p{s}" if f=="same-twice" else f"p{t}"}, om: {f"m{s}" if f in("mix-mem","same-twice") else f"m{t}"} }}'
 def make(a,f=None):
+    s=make0(a,f); v=os.environ.get('VIA')
+    if not v: return s
+    h=re.search(r'fn pick\((.*?)\) -> (\w+) ',s); P=h[1]; N=[x.split(':')[0].strip() for x in P.split(', ')]; M2={'1':N,'2':N}[v]
+    i=s.index('export(c)'); w=f'fn via({P}) -> {h[2]} {{ pick({", ".join(M2)}) }}\n' if v=='1' else f'fn via({P}) -> {h[2]} {{ if (n == usize(1)) {{ pick({", ".join(N)}) }} else {{ pick({", ".join(N)}) }} }}\n'
+    return s[:i]+w+s[i:].replace('pick(','via(')
+def make0(a,f=None):
     g,A,B,j,w=a; R='Out' if g=='dom' else 'Two'
     def take(o,s,t,v,f=None):
         u,x=edge(g,o,s,t,v,f); op=''.join(f'let Bare {{ at: p{q}, mem: m{q} }} = {q}; ' for q in(s,t)) if w=='whole' else ''
