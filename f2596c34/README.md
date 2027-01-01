@@ -5,3 +5,6 @@
 - `hand.py`、`hand.nl`：素通しでない関数が「引数そのもの」と言わないか（使えない要約の関係も出す版が要る）。
 - `gain.py 基準 候補`：公開の全部で、基準が断り候補が通す物を探す。
 - `audit-internal.nl`：`--check` は通るのに監査が `P3-INTERNAL` で断る例（前からある）。
+- `lenfuzz.py NEWLANGC 種 本数`：監査が言う「長さより小さい」「長さ以下」を、同じ関数をPythonで動かして確かめる。
+- `lencall.py 種 本数 NEWLANGC…`：返った番号で読む呼ぶ側。
+- `prem.py NEWLANGC…`、`one.py`：持ち主を終わらせる関数の前提（取り下げた試作2への反例）。
