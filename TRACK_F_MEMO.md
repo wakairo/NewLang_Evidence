@@ -9,7 +9,8 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 - 基点は main `a674fc06`。線は #2665。独立Rの #2664 は見ない。
 - **候補の前に負例を固定した：** [壊れうる所の表と、固定のSHA](https://github.com/wakairo/NewLang_Compiler/issues/2665#issuecomment-8270198591)。道具は branch `claude/project-thread-rtu8lt` の `f2665/`（`run.py newlangc` で全部流れる）。mainは誤受理0。
 - 次：本線（#2657）の候補が来たら、`run.py`、わざと入れた欠陥、公開の2万本との比べ（`f2620/runboth.py`、`f2596w/bothways.py`）、合わせた版。締切は 1月2日 18:00 JST。
-- 次：要約（#2596）の「済む」とした理由の種類に、反例を探す。
+- **要約の三分類に反例2つ：** [表と例](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8270399196)。「使っている所に当たる」は本体を開く。リンクを持つ持ち主は、印だけでは足りない。足した負例は `f2665/told33.py`（負例43、対照37、commit `85882b6b`）。候補には `run.py` と両方流す。
+- PR 2667（#2663、`9bee9464`）：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/pull/2667#issuecomment-8270442294)。SHAが変わったら流し直す。
 - 引き継ぎの道具 `handover/f/setup.sh` は、このmainでも動いた。
 
 ## 第32回 #2661 新HEADの独立F再審査
