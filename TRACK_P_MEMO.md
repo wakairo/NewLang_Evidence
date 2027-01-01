@@ -12,6 +12,25 @@
 - 残り：組の数だけ検査し直す（5組で0.48秒）。 `ptr` を受け取る再帰。分けていない `_oom` の4本（ `p1123` 、 `p1133` 、 `p1188` 、 `p1193` ）。
 - 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle34-received/` 。
 
+## 第34回の要約 #2596（2027-01-01 JST）
+
+- **mainに入った物は1つ**：使えない要約を監査が「不明」と言う（[PR 2681](https://github.com/wakairo/NewLang_Compiler/pull/2681) 、 `c62b9eaf` ）。
+- **数**（[締めの表](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283195739) ）：本体への復帰を禁じても、リポジトリの94.5%、乱数などの90.1%がCまで通る。誤受理0。残りの6割は持ち主・link・ `ptr` を渡す関数、3割は数の関係。
+- **第35回へ送った候補**：番号と長さ（12a）と `byte` 。 `lengths-candidate.patch` が `c62b9eaf` にそのまま当たる。Fは可（2回）、Tの判定は止めた。1,490件の試験は通った。撤回の条件：もう1種類嘘が見つかったら関係ごと外す。 `byte` は別に残せる。
+- **取り下げた物**：持ち主を終わらせる関数の要約（ `ends` 、 `hands` ）。誤受理4種類。**型から決まるのは効果だけで、前提は決まらない。**
+- **その直し方が分かった**：定義の検査が「当たり前とした事」を記録する。記録する所は `govern_symbolic_root` 、 `match_definition_allocation` 、 `custody_model_payload` 、 `checked_allocated_ref` の `abstract` の枝、Domainを閉じる所、Storageの大きさ。入口の値に名前を付け、値の写しが運ぶ。[監査だけの試作](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283081101) 。
+  - **書く名前と、ほかの名前が同じ根を指さない事も前提に要る**（5種類目の反例。 `q.next` に書いてから `p.next` をたどる）。
+  - 残り：経路ごとの前提、呼び先の前提を写す事、効果を呼ぶ側で忘れる事。くり返しでたどるlinkには名前が付かない（本体を開く）。
+- **古い専用の道**（リポジトリ23本、乱数76本）。裁定ずみで、実装は第35回（[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283005441) ）： `uintptr` と `Array<Option<u8>,4>` は一般の道へ（ `old-route/coordinates.patch` ）。 `array_element` は断って案内する。 `unit` 以外を返す `main` は、実行するプログラムのCを作る時だけ断る。
+- **監査の偽の警報**：来ない腕で持ち主を終わらせると、mainでも `SUMMARY-WRONG` と言う。直していない。
+- **落とし穴**
+  - 要約の本体の中で `assert` した事は、呼ぶ側へ届かない。 `if (条件) { v } else { assert(false); v }` なら届く。
+  - 自分の乱数の集合で「誤受理0」でも、反例の形が集合に無ければ何も言えない。反例の形を先に作る。
+  - 検査は要約で済んでも、Cの生成で本体に戻る物がある。Cの生成は入口から検査し直し、持ち主の引数を作れない。
+  - 印の無い起動と `--check` は別の条件。 `main` の無いファイルは前の方だけで断られる。数を比べる時は揃える。
+  - 管理者権限だと `p694_named_output` が落ちる（環境の差）。試験の途中で作業場所のヘッダを変えると `p2175` が落ちる。
+- 道具： [`cycle34_summary/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle34_summary) （READMEが入口）。
+
 ## 第33回の本線 #2657（選ばれた所有者、2027-01-01 JST）
 
 - **規則**：`if` が選んだ所有者は、合流の後、1つの値。何人から選んだかは `Allocation` の同一性で数える。1人なら、渡す腕の数や中身の変化によらず、その人のまま（中身は渡した腕の全部で合流）。2人以上なら、根、`Allocation`、`LifetimeDomain` をひとそろいで発行し、中身は渡した腕の全部で言えることだけを残す。次の文の形、名前、関数の境を見ない。[確認点](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8270794129)
