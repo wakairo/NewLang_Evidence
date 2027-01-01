@@ -18,6 +18,8 @@
 | 同 `06c94376` | 不可。検査は通るのにCにならない54本（ `received.py` ） |
 | 同 `084493ed` 、 `480e3daa` 、 `9b8853e2`（後の2つは src が同じ） | 採れる（#2657 issuecomment-8284563627、PR 2683 issuecomment-8285319114） |
 
+**締めの表は #2678 issuecomment-8286102743**（写し `archive/cycle34-sets/CLOSE.md` ）。公開しない556本は、ここで使い切った（誤受理0、失う受理0、 `ptr` 262 / 262）。
+
 **1つの版を流す順（約25分）**： `exits` 、 `outer` 、 `arms` 、 `regress` 、 `mix` 、 `changes --check` 、 `told` 、 `given` 、 `received` を4本並べて約4分。次に `whole.py run` と `diff`（5分）、 `asan.py`（3分）、第33回の集合を4つに分けて同時に（約10分）、最後に「要約をいつも使う組み立て」で最初の組をもう1回。重い物だけ `heavy.py`（6分）。
 
 **見落としと、足した集合**
