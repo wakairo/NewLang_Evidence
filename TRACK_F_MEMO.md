@@ -4,7 +4,16 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
-## 第33回（#2665、2027-01-01 JST〜、途中）
+## 第34回（#2678、2027-01-01 21:33 JST〜、途中）
+
+- 基点は main `5b1a13b0`。独立Rの #2679 と #2664 は見ない。
+- #2670 が入った版：[長さは `73012644`、数・真偽・大小は `8d58c902`](https://github.com/wakairo/NewLang_Compiler/issues/2670#issuecomment-8281481259)。例と二分の道具は `f2670/`。
+- §18.1eの3形：[重大な反例なし、文を2か所足す](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8281571437)。負例は `f2665/neg34.py`（`REMAKE=1` も）、`govern34.py`。本線の候補ごとに流し直し、「まだ扱わない」で断った数を別に出す。
+- 仕様の PR 2680 `5dae1f99`：[可](https://github.com/wakairo/NewLang_Compiler/pull/2680#issuecomment-8281712987)。
+- 保証の記録（#2677、Evidence `bb4f2eae`）：[コンパイラの差分は可、外の道具は直してから](https://github.com/wakairo/NewLang_Compiler/issues/2677#issuecomment-8281712788)。例は `f2677/break34.py`（0で合格）。**入口が2つ以上あるプログラムは、Cを通って状態がつながる。** 呼ぶ側をたどるだけでは足りない。
+- 次：本線（#2657、PからSHA）、要約（#2596）、保証の記録の次の版。
+
+## 第33回（#2665、2027-01-01 JST、完了）
 
 - 基点は main `a674fc06`。線は #2665。独立Rの #2664 は見ない。
 - **候補の前に負例を固定した：** [壊れうる所の表と、固定のSHA](https://github.com/wakairo/NewLang_Compiler/issues/2665#issuecomment-8270198591)。道具は branch `claude/project-thread-rtu8lt` の `f2665/`（`run.py newlangc` で全部流れる）。mainは誤受理0。
