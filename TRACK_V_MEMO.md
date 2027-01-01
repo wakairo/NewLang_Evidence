@@ -2,6 +2,13 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第34回の比較（変更を重ねた時に、確かめ直す費用。2027-01-01〜）
+
+- AIは「保守を確かめる第三者」。プログラムは変えられず、証拠だけを直す。題材は「経路の切替え」（`ptr` の記録を別々に確保し、役割を入れ替え、最後に1つを残す）、変更5回、性質7つ、両言語とも起点は全範囲の機械の証拠。Claude Opus 5.6、予備10ドル、本番70ドル、留保20ドル。 [設計](https://github.com/wakairo/NewLang_Evidence/blob/dc9a6d198/cycle34/v/DESIGN.md) 、[裁定](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8281681553) 、[キットの状態](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8282990140)
+- 変更の中身、壊した版、正解、キットは公開しない（プロジェクトの共有フォルダの `track-v-cycle34-do-not-publish/`）。AIを使わない数えは、予備の前に固定した（SHAは投稿にある）。
+- main `5b1a13b0` の `ptr` で書けない形6つを、`HeapArray` の対照つきで残した。 [例](https://github.com/wakairo/NewLang_Evidence/tree/dc9a6d198/cycle34/v/walls)
+- Solの4版は、失敗した `REOPEN` の後の `COMMIT` で、どれも保存済みの内容を失う（前の得点は変えない）。Z3の補題42個は全部手書きの式で、ソースの行の91%は消しても気付かない。 [確かめ直し](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8282537854) 、[Z3](https://github.com/wakairo/NewLang_Compiler/issues/2677#issuecomment-8282537701)
+
 ## 第33回のパイロット2、2組目（Sol）の結果（2027-01-01）
 
 - モデルだけを `gpt-6.2-sol` に替えた、同じ予算の比較。両言語とも機能は満点、最後の版は保証 G1〜G4 が全範囲。Cの初版にメモリを壊す不具合1つ（100例は満点、WPも緑。証明していない関数にあった）。Cの初版は、答えを受け取れない1回で予算の43%を失ったので、段階1の費用は比べない。数えた費用は2.544ドル、2組の合計は6.442ドル、残り2.53ドル。各1回なので優劣は言わない。 [報告](https://github.com/wakairo/NewLang_Evidence/blob/d39c477e5/cycle33/v/pilot-runs/02-sol/REPORT.md) 、[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8280142235)
