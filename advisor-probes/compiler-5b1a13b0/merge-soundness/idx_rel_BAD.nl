@@ -1,0 +1,2 @@
+export(c) fn go(p: bool, q: bool, n: usize) -> u8 { match try_heap_array<u8>(usize(1)) { None => { u8(0) }, Some(h1) => { match try_heap_array<u8>(usize(8)) { None => { release_heap(h1); u8(0) }, Some(h0) => { release_heap(h1); let k = loop (i = usize(0), lo = usize(0), hi = usize(7), z = usize(0)) { if (i >= n) { break hi - lo; } else { unit }; continue(i + usize(1), hi, z, z); }; release_heap(h0); u8(k % usize(200)) } } } } }
+fn main() -> unit { unit }
