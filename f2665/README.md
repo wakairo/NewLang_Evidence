@@ -13,3 +13,5 @@
 
 `python3 told33.py newlangc…` で、要約の三分類の表の行ごとに、負例と、同じ形の安全な対照を流す。番号は行（0は「まだ分からない」の行）。受理した物は `run.py` と同じ条件とsanitizerで動かす。
 `TOLD_ARM=1` を付けると、選ぶ関数を1つの腕だけにする。合流が無いので、今のmainでも印の正しさを見られる（対照は全部通り、負例は全部 `SPAN-ELEMENT-BOUNDS`）。
+
+`audit_same.py 基準 候補 間引き [only]`：`--audit-summaries` の終了と中身を2つの版で比べる（PR 2668）。`-DNEWLANG_SUMMARY_RETURN=always` の組み立てでも流す。
