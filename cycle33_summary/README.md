@@ -2,4 +2,6 @@
 
 - `definitions.py NEWLANGC 木の根 入力の一覧`：`--audit-summaries` の `definition` の行を数える。入力は main `a674fc06` の `tests`、`examples`、`benchmarks` の `.nl` 3,037本。
 - `definitions-after.txt`：その結果。受理1,652本で、理由の無い定義は0。
-- `ordinary-only.patch`：古い専用の読み方（1回目）を飛ばし、一般の読み方だけにする1行。`ALLOCATED-CAPTURED-JOIN-PRECISION` の13定義は、どれも要約だけで通った。mainには入れない。
+- `ordinary-only.patch`：古い専用の読み方（1回目）を飛ばし、一般の読み方だけにする試し。mainには入れない。
+- `definitions-ordinary-only.txt`：その版の理由の数。本体を開いた定義は304から104になる。
+- `ordinary-only-no-c.txt`：その版で `--check` は通り、Cの生成だけが断られる、リポジトリの .nl 23本（全3,055本のうち）。逆向きの差は0。診断の番号か文だけの差は28本。
