@@ -18,3 +18,6 @@ Fixed on 2027-01-01, before any candidate. gcc 14 first in PATH. `OLD` = main `5
 `changes.py --check` proves what the pairs say (accepted or not, same answers or not) with the compiler; `--write DIR` writes the pairs; `--judge` reads the answers of a tool; `--dummies` shows four simple tools that the set tells apart.
 `changes_b.py NEWLANGC ASSURANCE.py`: runs the pairs through Track B's tool; `results/b-SHA/` its answers. On 2027-01-01 22:3x JST, after the first judgement, one expected premise was taken out (the pair where the `assert` itself is gone).
 `results/5b1a13b0/`: what main says. `exits.tsv.gz` and `arms.tsv.gz` are the baselines read when OLD is left out.
+`given.py NEW SEED COUNT [OLD] [--run K]`: functions that receive an owner or its parts and use them in an arm or a loop (#2676); wrong ones of seven kinds. `index.py`: an index against the length of a span.
+`whole.py run NEWLANGC SETS CORPUS OUT.tsv`, `whole.py diff OLD.tsv NEW.tsv`: 43,224 programs once per version (5 minutes): verdict, diagnosis, C text, seconds, memory. `cut -f1-9` of its table is what `../cycle21-sets/five.py compare` reads. Measure again one by one whatever lies above 1.2x.
+`asan.py ASAN-NEWLANGC [SHARE]`: the new sets through a compiler built with ASan and UBSan; the candidate `7af13199` read outside a buffer in 9 programs that every other set passed.
