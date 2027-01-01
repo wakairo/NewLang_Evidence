@@ -57,19 +57,21 @@ def every():
         if A=='open': yield a,'ended'
         if A in('again','slot','dom') and kind=='ptr': yield a,'stale'
 def one(j):
-    N,O,a,f,go=j; t,model=make(a,f)
+    N,O,a,f,go=j; t,model=MK(a,f)
     with tempfile.TemporaryDirectory() as d:
         d=pathlib.Path(d); (d/'a.nl').write_text(t); (d/'m.nl').write_text(t.replace('export(c) fn','fn')+MAIN); R=[]
         for c in(O,N):
             for e in(['--check','a.nl'],['--emit-c-library','l','a.nl'],['--check','m.nl'],['--emit-c17-to','p.c','m.nl']):
                 p=subprocess.run([c,*e],cwd=d,capture_output=True,text=True); m=re.search(r'\[([A-Z0-9-]+)\]',p.stderr+p.stdout); R.append('ok' if p.returncode==0 else m[1] if m else f'exit {p.returncode}')
         return '.'.join(a+((f,) if f else ())),a,f,R[:4],R[4:],M.native(d,model,False) if go and not f and R[5]=='ok' else '-'
-if __name__=='__main__':
-    go='--run' in sys.argv; N,O=[os.path.abspath(x) for x in sys.argv[1:] if x[:2]!='--']; C=collections.Counter; L=list(every()); print('right',sum(not f for _,f in L),'wrong',sum(bool(f) for _,f in L),'sha256',hashlib.sha256(''.join(make(*x)[0] for x in L).encode()).hexdigest())
+def main(make,every,kinds,axes):
+    global MK; MK=make; go='--run' in sys.argv; N,O=[os.path.abspath(x) for x in sys.argv[1:] if x[:2]!='--']; C=collections.Counter; L=list(every()); print('right',sum(not f for _,f in L),'wrong',sum(bool(f) for _,f in L),'sha256',hashlib.sha256(''.join(make(*x)[0] for x in L).encode()).hexdigest())
     with ThreadPoolExecutor(4) as x: T=list(x.map(one,[(N,O,a,f,go) for a,f in L]))
     G=[t for t in T if not t[2]]; B=[t for t in T if t[2]]
-    for k in('ptr',): g=[t for t in G if t[1][0]==k]; print(k,len(g),'accepted by --check, library C, --check with main, C with main: OLD',[sum(t[3][i]=='ok' for t in g) for i in range(4)],'NEW',[sum(t[4][i]=='ok' for t in g) for i in range(4)],'LOST',[sum(t[3][i]=='ok'!=t[4][i] for t in g) for i in range(4)])
-    lost=[t for t in G if any(x=='ok'!=y for x,y in zip(t[3],t[4]))]; print('LOST',len(lost),[(t[0],[y for x,y in zip(t[3],t[4]) if x=='ok'!=y][0]) for t in lost[:8]]); [print('  lost by',i,dict(C(t[1][i] for t in lost))) for i in range(1,7) if lost]
+    for k in kinds: g=[t for t in G if t[1][0]==k]; print(k,len(g),'accepted by --check, library C, --check with main, C with main: OLD',[sum(t[3][i]=='ok' for t in g) for i in range(4)],'NEW',[sum(t[4][i]=='ok' for t in g) for i in range(4)],'LOST',[sum(t[3][i]=='ok'!=t[4][i] for t in g) for i in range(4)])
+    lost=[t for t in G if any(x=='ok'!=y for x,y in zip(t[3],t[4]))]; print('LOST',len(lost),[(t[0],[y for x,y in zip(t[3],t[4]) if x=='ok'!=y][0]) for t in lost[:8]]); [print('  lost by',i,dict(C(t[1][i] for t in lost))) for i in range(1,axes) if lost]
     print('WRONG ACCEPTED NEW',[t[0] for t in B if 'ok' in t[4]],'OLD',sum('ok' in t[3] for t in B),C(t[4][0] for t in B).most_common(5)); print('check and C differ: NEW',sum((t[4][0]=='ok')!=(t[4][1]=='ok') or (t[4][2]=='ok')!=(t[4][3]=='ok') for t in T),'OLD',sum((t[3][0]=='ok')!=(t[3][1]=='ok') or (t[3][2]=='ok')!=(t[3][3]=='ok') for t in T))
-    no=[t for t in G if t[4][0]!='ok']; print('right, refused by NEW',C((t[1][0],t[4][0]) for t in no).most_common(8)); [print('  by',i,dict(C(t[1][i] for t in no))) for i in range(1,7)]
+    df=lambda r:(r[0]=='ok')!=(r[1]=='ok') or (r[2]=='ok')!=(r[3]=='ok'); print('  new differences',[(t[0],t[4][1]) for t in T if df(t[4]) and not df(t[3])][:12])
+    no=[t for t in G if t[4][0]!='ok']; print('right, refused by NEW',C((t[1][0],t[4][0]) for t in no).most_common(8)); [print('  by',i,dict(C(t[1][i] for t in no))) for i in range(1,axes)]
     print('run',C(t[5][:5] for t in G),[(t[0],t[5][:200]) for t in G if t[5][:5] not in('-','right')][:3])
+if __name__=='__main__': main(make,every,('ptr',),7)
