@@ -41,6 +41,8 @@ class G:
             if g.sh and E and g.hit('early',1): out='finalize_domain(dom);'
             for x,t in E: out+=g.fin(x) if t=='o' else g.eat(x)
             return out+('finalize_domain(dom);' if g.sh and not out.startswith('finalize') else '')+' unit'
+        if R.random()<.12 and g.n<60:
+            h=g.nm('h'); return f'match try_heap_array<u8>(usize(1)) {{ None => {{ {g.rel(E)} }}, Some({h}) => {{ release_heap({h}); {g.go(E)} }}, }}'
         k=R.random(); w=lambda a,b:[(x,t) for x,t in E if x!=a]+b
         if (k<.25 or not E) and g.owners<4:
             i=g.nm('o')[1:]; g.owners+=1; v,pre=g.mk(i); x='o'+i

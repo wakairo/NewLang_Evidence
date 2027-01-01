@@ -14,3 +14,5 @@
 - 型の表との比べは Track M の `cycle33_m/types.py`。`types.py` の名前のまま実行する場所に置くと、Pythonの標準の部品を隠して動かない。別の名前で写す。
 - 残る断り：片方の道だけが持ち主を残す合流（#2657）、`match` の腕での詰め直し、`OneBacking` をそのまま入れる形。
 - `sumptr.py` の種 5001080：`--check` は通り、Cの生成は `V1-BACKEND-UNSUPPORTED`。前からある。来ない腕で、行き先が2つある `ptr` を読む時だけ。
+
+`nested-match.patch` は PR 2671（ `e78c14cb` ）の上に当てる次の直し（確保の腕の中の `match` ）。PRになったら消す。
