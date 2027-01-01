@@ -1,6 +1,14 @@
 # Track P メモ
 
-## 第32回の状態（#2657部分候補）
+**独立Rは、このメモを読まない。**
+
+## 開発主体の移動に伴う引き継ぎ（第32回）
+
+- #2660の直後の端末消費と#2659の通常producerは実main `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` に限定採用済み。以前の固定候補と公開114件中32改善・82一致、756実行の証拠は下の実装履歴からたどれる。 [限定採用](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069)
+- #2661の最新候補はHEAD `ab00de0b032039528d1f328e5fe7a4d7cab9d055`、base `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff`、仮合成tree `1573e71bc32818179faaa1e5fb592e97a06e9938`。通常列末尾の直接Returnに限定。最新自然PRの2 runは16/16ジョブ成功で、Cが新HEADの独立Fを待っている。下にある `153e374e` は旧審査の固定値。 [最新Draft](https://github.com/wakairo/NewLang_Compiler/pull/2661) · [Cの再審査依頼](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249630089)
+- 実装の次の境界は #2657 のd4/s5。候補を上記実mainで再現し、呼出し時の順序付きformal束縛と、chooserの正常退出ごとの実元・現世代・他方の終端を保持し、caller側の端末を各辺で照合する。生成Cはchooserと端末を各1回。通常CHECK/C17、実行時両辺・確保失敗、負例と出力保全を固定する。#2662の完成型ptrを持つ直和は型受付の別件。 [公開観測](https://github.com/wakairo/NewLang_Evidence/tree/69bc67d342db893d76ea57fdd978eaf2a6c3a7ba/cycle32/p/paired-post-observation) · [型受付](https://github.com/wakairo/NewLang_Compiler/issues/2662)
+
+## 第32回の実装履歴（#2657部分候補）
 
 - 基線は `e32956140c001e4dcfa0234479d8ddaab4a70ba9`。所有引数を終了して別の実producerを返すe7を、関数正常出口で受理する部分候補 `7ef06944891ae0a125a6722e647585b17fc42e1f` / tree `fbef9472ef1ea40f08cec9ac9b17d141b2670e36` をDraftに公開。通常列にある実callの結果、現root・世代・AllocationとDomain、既存責務の終了を照合する。 [Draft #2659](https://github.com/wakairo/NewLang_Compiler/pull/2659) · [本線 #2657](https://github.com/wakairo/NewLang_Compiler/issues/2657)
 - 固定114本でe1/e2/e5/e7/e8の5本が通常CHECKと厳格C17の両方で受理、他の109本は基線一致。Deferred e3は拒否を維持。5本で通常と各確保失敗4箇所を厳格GCC C17とUBSanで計50回通した。既存holdingと追加の正負はGCC通常・UBSan成功。 [再現証拠](https://github.com/wakairo/NewLang_Evidence/tree/355cca86e440122aa4dea1f3047a45cd7b66b2c9/cycle32/p/producer-exit)
