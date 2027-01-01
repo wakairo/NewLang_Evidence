@@ -4,7 +4,7 @@
 
 ## 開発主体の移動に伴う引き継ぎ（第32回）
 
-- #2660で直接端末へ渡す範囲が `e1cfa1601f5236eb8a11ca0c98b0ef37f94c6fff` に入り、関数を越えるd4/s5は残った。次の候補では条件・実元/現世代・結果投影・相方の終了・残る状態を同じ正常退出で照合し、貸出し・外部書込み後の旧前提の失効を確認する。選択された実値をcalleeとcallerの境界で維持できるかがレビュー点。通常のraw要約は公開5本で `answered=0`。 [Bの固定証拠](https://github.com/wakairo/NewLang_Evidence/blob/2a338a9e657484fc668f68671d7ec0e97637cdca/cycle32/b/assurance-state/README.md) · [採用の範囲](https://github.com/wakairo/NewLang_Compiler/issues/2657#issuecomment-8249625069)
+- レビューの次の基点は実main `a674fc068420426734ee92a248e8a60274f27a66`。#2660の直接端末消費と#2661の通常列末尾の明示Returnを部分採用し、関数を越えるd4/s5は残った。次の候補では条件・実元/現世代・結果投影・相方の終了・残る状態を同じ正常退出で照合し、貸出し・外部書込み後の旧前提の失効を確認する。選択された実値をcalleeとcallerの境界で維持できるかがレビュー点。通常のraw要約は公開5本で `answered=0`。 [Bの固定証拠](https://github.com/wakairo/NewLang_Evidence/blob/2a338a9e657484fc668f68671d7ec0e97637cdca/cycle32/b/assurance-state/README.md) · [正式な締め](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269486499)
 - 比較パイロットの採点を完了。直接SNAPSHOTの失敗時保存を落としたケース `1c.5` は、`__wrap_free` がエントリ終端の後片付けを最後の操作へ帰属する問題。最後にSTATEを加えた診断は同一C候補で8/8成功。次の基盤レビューでは `pilot_out` までの操作内の資源と終了時の解放を区別し、途中失敗時の旧資源解放を検知する陰性と、正しい後片付けを許可する陽性を両言語で固定する。 [採点報告](https://github.com/wakairo/NewLang_Evidence/blob/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/REPORT.md) · [追試と再現手順](https://github.com/wakairo/NewLang_Evidence/tree/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/audit)
 - G3を裁定するときは実書込みと公開状態を別々に確認する。C変更版ではマーカー前故障の指定を無視するRETIREが旧世代を失うソース反例。Pank変更版には比較対象の世代保存処理がなく、静的検査の成功はG3の代用にできない。 [独立採点の記録](https://github.com/wakairo/NewLang_Evidence/tree/14ecc0a3c2348903be86012603babdcb4ebaf928/cycle32/v/pilot-runs/cycle32-owner-pilot-01/audit)
 
