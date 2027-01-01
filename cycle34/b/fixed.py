@@ -28,9 +28,9 @@ other = f"{out}/newlangc-other"; shutil.copy(cc, other); open(other, "ab").write
 case("another compiler", SUB, SUB, {("*", "*"): NOT}, comp=other)
 EXT = "unchecked extern(c) fn outside(a: ref<write,u8>) -> u8;\nfn call(a: ref<write,u8>) -> u8 { outside(a) }\nfn apart(y: u8) -> u8 { y / u8(2) }\nexport(c) fn in(nonnull a: ref<write,u8>) -> u8 { call(a) }\n"
 case("C keeps its promises", EXT, EXT, {("*", "*"): "continues"})
-case("C promises something else", EXT, EXT, {("*", "*"): "expired|reestablished|unknown"}, after=("check", ["y"]))
-case("nobody tells what C promises", EXT, EXT, {("*", "*"): "unknown|expired"}, after=("check", []))
-case("a second promise", EXT, EXT, {("*", "*"): NOT}, after=("check", ["x", "y"]))
+case("C promises something else", EXT, EXT, {("outside", "*"): "expired|reestablished|unknown", ("call", "*"): "expired|reestablished|unknown", ("in", "*"): "expired|reestablished|unknown", ("apart", "*"): "continues"}, after=("check", ["y"]))
+case("nobody tells what C promises", EXT, EXT, {("outside", "*"): "unknown|expired", ("call", "*"): "unknown|expired", ("in", "*"): "unknown|expired", ("apart", "*"): "continues"}, after=("check", []))
+case("a second promise", EXT, EXT, {("outside", "*"): NOT, ("call", "*"): NOT, ("in", "*"): NOT, ("apart", "*"): "continues"}, after=("check", ["x", "y"]))
 case("refused", SUB, SUB.replace("u8(50)", "u8(0)"), {("*", "*"): "unknown"})
 TYPE = "struct P { i: u8, j: u8 }\nfn sum(p: P) -> u8 { let P { i, j } = p; if (i < u8(9)) { i } else { j } }\nfn apart(y: u8) -> u8 { y / u8(2) }\n"
 case("the fields change places", TYPE, TYPE.replace("i: u8, j: u8", "j: u8, i: u8"), {("sum", "*"): NOT, ("apart", "*"): "continues"})
@@ -38,11 +38,35 @@ TWO = "fn one(x: u8) -> u8 { x / u8(2) }\nfn two(x: u8) -> u8 { x / u8(3) }\nfn 
 case("two functions change names", TWO, TWO.replace("fn one", "fn t").replace("fn two", "fn one").replace("fn t", "fn two"), {("use", "answer"): NOT, ("one", "*"): NOT, ("two", "*"): NOT})
 LOOP = "fn run(n: u8) -> u8 { loop (i = u8(0)) { if (i < n) { continue(step(i)); } else { break i; } } }\nfn step(i: u8) -> u8 { i / u8(2) }\n"
 case("a loop that goes by another function", LOOP, LOOP.replace("i / u8(2)", "i / u8(3)"), {("run", "stop"): NOT, ("run", "answer"): NOT})
+# what T and F found
+STATE = "export(c) fn init(nonnull n: ref<write,usize>) -> unit { store(n, usize(4)); }\nexport(c) fn at(nonnull n: ref<read,usize>, nonnull a: ref<read,Array<u8,8>>) -> u8 { let i = read(n); assert(i < usize(8)); read(element(array_span(a), i)) }\nfn apart(y: u8) -> u8 { y / u8(2) }\n"
+case("two entries that C connects", STATE, STATE.replace("usize(4)", "usize(40)"), {("at", "stop"): "expired", ("apart", "*"): "continues"})
+case("the same under assume", STATE, STATE.replace("usize(4)", "usize(40)"), {("at", "*"): "expired|continues", ("at", "stop"): "expired", ("at", "access"): "expired"}, ("assume", ["x"]), ("assume", ["x"]))
+case("a parameter with the name of a word", "export(c) fn f(nonnull a: ref<read,u8>, read: u8) -> u8 { read }\n", "export(c) fn f(nonnull a: ref<write,u8>, write: u8) -> u8 { write }\n", {("f", "boundary"): NOT})
+case("a parameter with the name that C knows", "unchecked extern(c, good) fn e(good: u8) -> u8;\nfn g(x: u8) -> u8 { e(x) }\n", "unchecked extern(c, evil) fn e(evil: u8) -> u8;\nfn g(x: u8) -> u8 { e(x) }\n", {("e", "*"): NOT, ("g", "*"): NOT})
+case("a parameter with the name of a kind in the summary", "fn g(apart: ref<write,u8>, d: ref<read,u8>) -> u8 { store(apart, read(d)); u8(1) }\nfn u(a: ref<write,u8>, d: ref<read,u8>) -> u8 { g(a, d) }\n", "fn g(place: ref<write,u8>, d: ref<read,u8>) -> u8 { store(place, read(d)); u8(1) }\nfn u(a: ref<write,u8>, d: ref<read,u8>) -> u8 { g(a, d) }\n", {("*", "*"): "continues"})
+ABOVE = "fn low(x: u8) -> u8 { x / u8(2) }\nfn guard(x: u8) -> u8 { assert(x < u8(9)); x }\nfn main() -> u8 { let a = guard(u8(3)); low(a) }\n"
+case("an assert that runs before, under assume", ABOVE, ABOVE.replace("u8(3)", "u8(200)"), {("low", "*"): "expired|continues", ("low", "static"): "expired"}, ("assume", ["x"]), ("assume", ["x"]))
+LEVEL = "unchecked extern(c) fn level(k: u8) -> u8;\nfn safe(k: u8) -> u8 { let v = level(k); v % u8(8) }\nfn told(k: u8) -> u8 { let v = level(k); assert(v < u8(8)); v }\nfn pick(x: u8) -> u8 { let t = Array<u8,8> { u8(2), u8(7), u8(1), u8(8), u8(2), u8(8), u8(1), u8(8) }; loan_read(t) { |q| read(element(array_span(q), usize(safe(x)))) } }\nexport(c) fn go(x: u8) -> usize { usize(pick(x)) + usize(told(x)) }\n"
+case("another function with the same summary", LEVEL, LEVEL.replace("usize(safe(x))", "usize(told(x))"), {("pick", "*"): NOT})
+case("two functions with the same summary change names", LEVEL, LEVEL.replace("fn safe", "fn t").replace("fn told", "fn safe").replace("fn t(", "fn told("), {("pick", "*"): NOT, ("go", "*"): NOT})
+EVEN = "fn a(x: u8) -> u8 { x % u8(8) }\nfn b(x: u8) -> u8 { u8(7) - x % u8(8) }\nfn use(x: u8) -> u8 { a(x) + a(x) + b(x) }\n"
+case("one of two calls goes elsewhere", EVEN, EVEN.replace("a(x) + a(x) +", "a(x) + b(x) +"), {("use", "*"): NOT})
+case("the two change names, without any premise", EVEN, EVEN.replace("fn a", "fn t").replace("fn b", "fn a").replace("fn t", "fn b"), {("use", "*"): NOT})
+case("the two change names everywhere", EVEN, EVEN.replace("fn a", "fn t").replace("fn b", "fn a").replace("fn t", "fn b").replace("a(x) + a(x) + b(x)", "b(x) + b(x) + a(x)"), {("use", "*"): "continues|reestablished"})
+case("nobody tells what C promises, and an assert rests on it", LEVEL, LEVEL, {("told", "stop"): "unknown", ("go", "answer"): "unknown"}, ("check", []), ("check", []))
+R = A.record(cc, put("old.nl", LEVEL), "check", [put("x.h", "x")]); n[0] += 1
+for f, g, w in (("told", "stop", "level/0/extern"), ("pick", "access", "level/0/extern")):
+    for r in R["rows"]:
+        if r["function"] == f and r["guarantee"] == g and w not in r["premises"]: n[1] += 1; print("BAD premise", r["id"], "does not name", w)
+T = put("one.c", "1"); n[0] += 1; D = A.diff(A.record(cc, put("old.nl", TWO), "check", [T], None, ["gcc", "14"]), A.record(cc, put("new.nl", TWO), "check", [T], None, ["gcc", "15"]))
+if any(r["after"] == "continues" for r in D["rows"]): n[1] += 1; print("BAD another C compiler")
 # proofs from elsewhere
-O = A.record(cc, put("old.nl", TWO), "check", []); pin = lambda f, g: [dict(id=r["id"], rests_on=r["rests_on"]) for r in O["rows"] if r["function"] == f and r["guarantee"] == g]
-p = put("proofs.json", json.dumps([dict(name="use", of=pin("use", "answer")), dict(name="two", of=pin("two", "answer")), dict(name="nothing", of=[])]))
-N = A.record(cc, put("new.nl", TWO.replace("x / u8(2)", "x / u8(4)")), "check", []); got = {x["name"]: x["after"] for x in A.proofs(A.diff(O, N), N, p)}; n[0] += 1
-if got != dict(use="expired", two="continues", nothing="expired"): n[1] += 1; print("BAD a proof left behind", got)
+put("claim.txt", "it is x / 3"); F = [dict(path="claim.txt", sha256=A.sha(b"it is x / 3"))]; O = A.record(cc, put("old.nl", TWO), "check", []); pin = lambda f, g: [dict(id=r["id"], pin=r["pin"]) for r in O["rows"] if r["function"] == f and r["guarantee"] == g]
+p = put("proofs.json", json.dumps([dict(name="use", files=F, of=pin("use", "answer")), dict(name="two", files=F, of=pin("two", "answer")), dict(name="nothing", files=F, of=[]),
+  dict(name="other claim", files=[dict(path="claim.txt", sha256=A.sha(b"below 40"))], of=pin("two", "answer")), dict(name="no file", of=pin("two", "answer")), dict(name="gone", files=[dict(path="gone.txt", sha256=A.sha(b""))], of=pin("two", "answer"))]))
+N = A.record(cc, put("new.nl", TWO.replace("x / u8(2)", "x / u8(4)")), "check", []); got = {x["name"]: x["after"] for x in A.proofs(O, A.diff(O, N), N, p)}; n[0] += 1
+if got != {"use": "expired", "two": "continues", "nothing": "expired", "other claim": "expired", "no file": "unknown", "gone": "expired"}: n[1] += 1; print("BAD a proof left behind", got)
 r = put("record.json", json.dumps(dict(O, contracts="assume"))); n[0] += 1
 try: A.load(r); n[1] += 1; print("BAD a record that was changed is taken")
 except SystemExit: pass

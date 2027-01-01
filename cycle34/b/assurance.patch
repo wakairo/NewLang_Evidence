@@ -1,7 +1,7 @@
 From 14eae8b8408a7ac22b2479e4b1cf336dd6049782 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 13:02:37 +0000
-Subject: [PATCH 1/2] Tell what an accepted source has checked, for a record of
+Subject: [PATCH 1/3] Tell what an accepted source has checked, for a record of
  it (#2677)
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
@@ -421,7 +421,7 @@ index 00000000..8108259d
 From d93a9c677765d7a8c845f47259657b31dd9fbfb9 Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Fri, 1 Jan 2027 13:05:43 +0000
-Subject: [PATCH 2/2] Tell where the C of a library comes from (#2677)
+Subject: [PATCH 2/3] Tell where the C of a library comes from (#2677)
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 Claude-Session: https://claude.ai/code/session_014VLHC1cALmDPHi8yjcVUPy
@@ -859,6 +859,197 @@ index 00000000..b378fab0
 +assert "+" in pieces["small + u8(1)"] and "/" in pieces["large / u8(2)"]
 +assert "nl_release_heap" in pieces["release_heap(data)"] and "= 7" in pieces["store(slot, u8(7))"]
 +print("ok")
+-- 
+2.43.0
+
+
+From 169cb6282f63bd80fa4a5f70591c1cf8453b9df4 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Fri, 1 Jan 2027 13:34:14 +0000
+Subject: [PATCH 3/3] Say which tokens are locals, by the syntax (#2677)
+
+A reader that compares two sources may then number the locals without a list
+of the words that a name can also be. The help test knows the two options.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC1cALmDPHi8yjcVUPy
+---
+ src/assurance_internal.h      | 85 ++++++++++++++++++++++++++---------
+ tests/integration/cli_test.py |  6 +++
+ tests/p2677/assurance.py      | 16 ++++++-
+ 3 files changed, 84 insertions(+), 23 deletions(-)
+
+diff --git a/src/assurance_internal.h b/src/assurance_internal.h
+index 2a1abd0a..55552ac8 100644
+--- a/src/assurance_internal.h
++++ b/src/assurance_internal.h
+@@ -100,35 +100,70 @@ static bool assured_names(FILE *out, const NLSource *source,
+     return fputs("]", out) >= 0;
+ }
+ 
+-/* The names that the function itself brings in, apart from its parameters. */
+-static bool assured_locals(FILE *out, const NLSource *source,
+-                           const NLSyntaxTree *unit, NLSourceSpan within)
++static const char *assured_at(FILE *out, const char *next, NLSourceSpan name)
+ {
++    if (name.end_byte <= name.start_byte)
++        return next;
++    fprintf(out, "%s%zu", next, name.start_byte);
++    return ",";
++}
++
++typedef enum {
++    ASSURED_LOCALS,
++    ASSURED_FIELDS,
++    ASSURED_USES
++} AssuredNames;
++
++/* Writes where the names of this sort in the function begin: where it brings a
++ * local in, the labels of a pattern, or where it uses a local. The short form
++ * of a label is a local too. A reader may take a name for a local only if all
++ * tokens with that name are in the lists of locals or uses. */
++static void assured_names_at(FILE *out, const NLSyntaxTree *unit,
++                             const NLSyntaxView *function, AssuredNames sort)
++{
++    const NLSourceSpan within = function->span;
++    const NLSyntaxNode *const parameters = function->data.function.parameters;
+     const char *next = "";
+-    fputs(",\"locals\":[", out);
++    for (const NLSyntaxNode *p = sort == ASSURED_LOCALS ? parameters : NULL; p;
++         p = nl_syntax_next_argument(p))
++        next =
++            assured_at(out, next, nl_syntax_node_view(p)->data.parameter.name);
+     for (const NLSyntaxNode *n = unit->nodes; n; n = n->owned_next) {
+         const NLSyntaxView *const v = &n->view;
+         if (v->span.start_byte < within.start_byte ||
+             v->span.end_byte > within.end_byte)
+             continue;
+-        const NLSourceSpan name =
+-            v->kind == NL_SYNTAX_BINDING          ? v->data.binding.name
+-            : v->kind == NL_SYNTAX_RECEIVER       ? v->data.receiver.name
+-            : v->kind == NL_SYNTAX_LOOP_PARAMETER ? v->data.name
+-            : v->kind == NL_SYNTAX_MATCH_ARM      ? v->data.arm.binding
+-            : v->kind == NL_SYNTAX_LOAN ||
+-                    v->kind == NL_SYNTAX_LOCAL_READ_LOAN ||
+-                    v->kind == NL_SYNTAX_LOCAL_WRITE_LOAN
+-                ? v->data.loan.binding
+-                : (NLSourceSpan){0};
+-        if (name.end_byte <= name.start_byte)
++        if (sort == ASSURED_USES) {
++            if (v->kind == NL_SYNTAX_EXPR_NAME)
++                next = assured_at(out, next, v->data.name);
++            else if (v->kind == NL_SYNTAX_FIELD_DESIGNATOR)
++                next = assured_at(out, next, v->data.field_designator.base);
+             continue;
+-        fputs(next, out);
+-        if (!assured_text(out, source, name))
+-            return false;
+-        next = ",";
++        }
++        /* The parser also makes a receiver of the type name of a pattern. */
++        const NLSyntaxNode *receivers =
++            v->kind == NL_SYNTAX_AGGREGATE_BINDING ? v->data.aggregate.fields
++            : v->kind == NL_SYNTAX_MULTI_BINDING && sort == ASSURED_LOCALS
++                ? v->data.multi_binding.receivers
++                : NULL;
++        for (; receivers; receivers = nl_syntax_next_argument(receivers)) {
++            const NLSyntaxView *const r = nl_syntax_node_view(receivers);
++            next = assured_at(out, next,
++                              sort == ASSURED_FIELDS ? r->data.receiver.field
++                                                     : r->data.receiver.name);
++        }
++        if (sort == ASSURED_LOCALS)
++            next = assured_at(
++                out, next,
++                v->kind == NL_SYNTAX_BINDING          ? v->data.binding.name
++                : v->kind == NL_SYNTAX_LOOP_PARAMETER ? v->data.name
++                : v->kind == NL_SYNTAX_MATCH_ARM      ? v->data.arm.binding
++                : v->kind == NL_SYNTAX_LOAN ||
++                        v->kind == NL_SYNTAX_LOCAL_READ_LOAN ||
++                        v->kind == NL_SYNTAX_LOCAL_WRITE_LOAN
++                    ? v->data.loan.binding
++                    : (NLSourceSpan){0});
+     }
+-    return fputs("]", out) >= 0;
+ }
+ 
+ static bool assured_declaration(FILE *out, const NLSource *source,
+@@ -150,9 +185,15 @@ static bool assured_declaration(FILE *out, const NLSource *source,
+         fprintf(out, ",\"exported\":%s,\"foreign\":%s",
+                 v->data.function.exported ? "true" : "false",
+                 v->data.function.foreign ? "true" : "false");
+-        if (!assured_names(out, source, v->data.function.parameters) ||
+-            !assured_locals(out, source, unit, whole))
++        if (!assured_names(out, source, v->data.function.parameters))
+             return false;
++        fputs(",\"locals\":[", out);
++        assured_names_at(out, unit, v, ASSURED_LOCALS);
++        fputs("],\"fields\":[", out);
++        assured_names_at(out, unit, v, ASSURED_FIELDS);
++        fputs("],\"uses\":[", out);
++        assured_names_at(out, unit, v, ASSURED_USES);
++        fputs("]", out);
+     } else if (!sum) {
+         fprintf(out, ",\"foreign\":%s",
+                 v->data.avs_struct.foreign ? "true" : "false");
+diff --git a/tests/integration/cli_test.py b/tests/integration/cli_test.py
+index 3d844b3c..12743a56 100644
+--- a/tests/integration/cli_test.py
++++ b/tests/integration/cli_test.py
+@@ -8,6 +8,7 @@ HELP = (
+     "       newlangc --fix SOURCE\n"
+     "       newlangc --trace-definition-proofs SOURCE\n"
+     "       newlangc --audit-summaries SOURCE\n"
++    "       newlangc --assurance SOURCE\n"
+     "       newlangc --emit-c17-to OUTPUT SOURCE\n"
+     "       newlangc --emit-c-library OUTPUT SOURCE [--c-header HEADER]...\n"
+     "       newlangc --experimental-c17-u8-export FUNCTION SOURCE\n"
+@@ -25,6 +26,9 @@ HELP = (
+     "             check of each call, and tell why --check opens a body for\n"
+     "             it. Write one JSON object in each line. The result is that\n"
+     "             of --check, or 5 if a summary is wrong.\n"
++    "  --assurance SOURCE\n"
++    "             Write what --audit-summaries does and, where the source is\n"
++    "             accepted, its declarations, tokens and checked operations.\n"
+     "  SOURCE          Emit supported checked-profile C17 to stdout.\n"
+     "  --contracts=check|assume\n"
+     "             Check assertions at runtime by default. Assume mode can\n"
+@@ -37,6 +41,8 @@ HELP = (
+     "  --c-header HEADER\n"
+     "             Include HEADER, which declares the extern(c) functions and\n"
+     "             types, in OUTPUT_extern.c. Repeat it for more, in order.\n"
++    "  --c-map    With --emit-c-library, also write OUTPUT_map.jsonl, which\n"
++    "             tells the source of each function, local and piece of C.\n"
+     "  --errors=one|some\n"
+     "             After a refusal, report only that one (the default), or\n"
+     "             look for some more. The result stays the same.\n"
+diff --git a/tests/p2677/assurance.py b/tests/p2677/assurance.py
+index 8108259d..f5097618 100644
+--- a/tests/p2677/assurance.py
++++ b/tests/p2677/assurance.py
+@@ -61,7 +61,21 @@ assert [d["name"] for d in declared] == ["P", "Handle", "outside", "low", "sum",
+ assert sum(d["byte"] <= at < d["end"] for d in declared for at, _ in tokens) == len(tokens)
+ by_name = {d["name"]: d for d in declared}
+ assert by_name["go"]["parameters"] == ["a", "x"] and by_name["go"]["exported"] and not by_name["go"]["foreign"]
+-assert by_name["outside"]["foreign"] and {"r", "h"} <= set(by_name["go"]["locals"])
++assert by_name["outside"]["foreign"]
++word = dict(tokens)
++
++
++def told_as(declaration, kind):
++    return sorted(word[at] for at in declaration[kind])
++
++
++# A name of the type of a parameter, a field or a function is in neither list. The short form of a field is in two.
++assert told_as(by_name["go"], "locals") == ["a", "h", "r", "x"]
++assert told_as(by_name["go"], "uses") == ["a", "h", "r", "x"]
++assert told_as(by_name["sum"], "locals") == ["i", "j", "p"] and told_as(by_name["sum"], "fields") == ["i", "j"]
++TEXT = "fn f(a: ref<read,u8>, read: u8) -> u8 { read }\n"
++same = next(line for line in told(TEXT) if "declares" in line)
++assert same["locals"] == [5, TEXT.index("read:")] and same["uses"] == [TEXT.index("read }")]
+ 
+ # The conversions of literals and `len` are told too, but only what OPERATIONS says is asked for here.
+ found = []
 -- 
 2.43.0
 
