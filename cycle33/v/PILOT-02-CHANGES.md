@@ -1,5 +1,7 @@
 # パイロット2：設計の変更点（第33回、Track V）
 
+試験の全体は [DESIGN.md](DESIGN.md) の1枚で読めます。この文書は、前回からの違いだけです。
+
 元の設計は [第32回の設計書](https://github.com/wakairo/NewLang_Evidence/blob/f01bc9a3a7a7d1ff88f4342ccd3e9a7216b0071e/cycle32/v/ASSURANCE-COMPARISON-DESIGN.md) です。ここに無いことは変えません。題材（世代付き区間復旧台帳）、要求の中身、85点と100点の分母、保証の項目 G1〜G4、二言語×二段階は同じです。方針は [オーナーの提言の3節](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8269748344) です。
 
 **確かめたいこと：** 予算のある限り働かせれば、AIは両方の言語で台帳を完成させ、保証まで進むか。進むなら、いくら掛かるか。進まないなら、どこで止まるか。

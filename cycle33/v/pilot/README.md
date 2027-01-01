@@ -1,6 +1,6 @@
 # パイロット2：C/Pank 同等保証の比較（1組）
 
-同じ要求を、同じモデルが、CとPankで作り、保証し、変更します。設計の変更点は [PILOT-02-CHANGES.md](../PILOT-02-CHANGES.md) 。
+同じ要求を、同じモデルが、CとPankで作り、保証し、変更します。設計の要点は [DESIGN.md](../DESIGN.md) 、前回からの変更点は [PILOT-02-CHANGES.md](../PILOT-02-CHANGES.md) 。
 
 ## 流し方
 
