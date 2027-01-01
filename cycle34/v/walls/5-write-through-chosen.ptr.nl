@@ -1,4 +1,4 @@
-unchecked extern(c) fn host_out(k: u64, a: u64, b: u64) -> unit;
+unchecked extern(c) fn host_get(i: u64) -> u64;
 unchecked extern(c) fn host_out(k: u64, a: u64, b: u64) -> unit;
 struct Node { port: u64, hits: u64, next: Option<ptr<Node>> }
 export(c) fn pilot_main() -> unit {
