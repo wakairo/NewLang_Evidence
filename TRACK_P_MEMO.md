@@ -4,15 +4,23 @@
 
 ## 第36回の前の型と診断 #2596 の4（古い専用のCの道を消す、2027-01-02 JST）
 
-- **候補は組めた、mainには入れていない**。枝 `claude/project-thread-rlupfl` の `3ce007f3` （4つのcommit、親 main `7d3e04ad` ）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8305318814) 。T（43,224本）とF（行35の悪い例）の判定待ち。
+- **候補は組めた、mainには入れていない**。枝 `claude/project-thread-rlupfl` の `3ce007f3` （4つのcommit、親 main `7d3e04ad` ）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8305318814) 。F・Tとも可（Tは43,224本で差0）。第36回で単独のPRにする。
 - `src` と `include` が33,617行減る。読みは1回だけになり、時間は0.92倍。P本線の `1d2f003f` を上に載せた版（ `62e3832c` ）も同じ束に入れた。入れる順は、この候補が先。
 - **消した試験の代わり**は `tests/p2596/kept.py` （2,512本の判定、番号、値、確保の失敗）。値は消す前の版から取ったので、落ちたら期待値を取り直さず、まず原因を見る。
 - **落とし穴**
   - 「専用の道だけの試験」に見えて、片方の段だけが古い物がある（ `p2175_ordinary_if_edges` 、 `p636` など約20本）。丸ごと消さず、古い段だけを外す。
   - 診断が2つあるソースでは、古い道と一般の道が別の誤りを先に言う。番号が変わった時は、前の誤りが見逃されていないかを、ほかの誤りを除いた例で確かめる。
   - 終了コードだけでなく、 `tests/p2476/specialized/loans.py` のように番号を見る試験が残る。番号を変えたら全件を流す。
-- **残り**：分かりにくくなった診断15本（一般の道の改善として別に直す）。無い型の名前は、最初の所でなく後の所を言う事がある（mainも同じ）。 `tests/` の読まれない記録が約200 MB（別の提案）。
+- **残り**：分かりにくくなった診断15本（一般の道の改善として別に直す）。無い型の名前は、最初の所でなく後の所を言う事がある（mainも同じ）。 `tests/` の読まれない記録が約200 MB→ 下の節。
 - 道具と表： NewLang_Evidence の branch `claude/project-thread-rlupfl` の `p2596_old_route/` 。
+
+## 第36回の前の #2701（案内で答えが変わる、内部エラー、Cが出ない）と、読まれない記録（2027-01-02 JST）
+
+- **候補は `798f7c6e`**（ `3ce007f3` の上の4つのcommit、mainには入れていない、F・Tの判定待ち）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2701#issuecomment-8306769000) 。P本線の4つと重ねた版、記録を消すcommitは、Evidence の `p2596_old_records/candidates.bundle` 。
+- **案内を変える時の決まり**：文の前へ式を出す案内は、評価の順を変える。同じ文の先に気付ける物があれば、式の場所のブロックにする（ `first_in_statement` ）。 `loan_write` は変数の名前の値も変える。確かめ方は、**案内の文を機械で当てて動かす**事（ `tests/p2701/advice_keeps_order.py` 、全部は引数の最後に1）。
+- **受理した物は必ずCになる**か：検査が持っている決まりだけをCの側で見る。 `tests/p2701/accepted_is_emitted.py --all` で6,370本。
+- **残り**：配列の要素の `ref` を、ブロック、 `if` 、 `loan_read` の値として出す形は、受理されてCが出ない（mainも同じ）。受け取る側5つ（ `copy_call_read` 、 `copy_call_change` 、 `copy_call_item_input` 、 `copy_call_element_actual` 、 `copy_call_matched_element` ）が、名前か `element` だけを見るため。
+- **読まれない記録を数える時の落とし穴**：試験が開いた物だけでは足りない。CMakeの段、Pythonの `import` （ `__pycache__` があると `.py` は開かれない）、CIだけの物（T991）がある。消した木を新しく組み、全件を流して確かめる。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8306881792) 。
 
 ## 第35回の型と診断、守りの試験 #2687、#2689、#2557（2027-01-02 JST）
 
