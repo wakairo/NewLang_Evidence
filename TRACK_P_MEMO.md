@@ -52,6 +52,16 @@
 - 残り：組の数だけ検査し直す（5組で0.48秒）。 `ptr` を受け取る再帰。分けていない `_oom` の4本（ `p1123` 、 `p1133` 、 `p1188` 、 `p1193` ）。
 - 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle34-received/` 。
 
+## 第36回の要約 #2596、#2703（linkの語、記録の突き合わせ、2027-01-03 JST）
+
+- **順3は [PR 2709](https://github.com/wakairo/NewLang_Compiler/pull/2709)** （先頭 `2751d8b2` ）。 F・Tとも可、必須CIは全部成功、Cのmerge待ち。 [締めの数と限り](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8311990677) 。
+- **中身**：置いたlinkの語（行8-2）、記録の突き合わせ、 `if` で選んだ `ptr` のC、重なり方ごとの検査（Mの作）、くり返しが運ぶlink（候補は「同じ」でなく「含まれる」で見る）、 #2710 の直し（P本線の作）。
+- **記録の突き合わせ**： `function_summary_internal.h` の `world_end` と `told_fact` 。世界が終わる所で、替わった場所に記録があるかを比べ、無ければ「効果は分からない」へ落とす。見えるのは「替えたのに記録が無い」だけ。「中身が違う」記録と、何も替えない「 `ptr` ができる」の記録は見えない。記録する所を足したら `cycle36_facts/forgotten_each.py` を流す。
+- **本体なしの版**： `cycle36_links/no-bodies-order3.patch` 。組み方は `NL_SUMMARY_ENTRIES=ENTRIES_ALWAYS` と `NL_SUMMARY_RETURN=RETURN_NEVER` 。重なり方ごとの検査の間だけ、その定義の本体を戻す。戻さないと落ちる。
+- **他の人の直しを重ねる時**は、 `.unit` の試験も流してから押す。公開のCのAPIで型を作る古い試験があり、リポジトリの3,063本では気付けない。
+- **残り**：行17と19-2、行6-1、行9（ `byte` の積）、8通りを300回並べた形の時間1.54倍（M）、 `ptr` ができる記録の突き合わせ（第37回）。
+- 道具と表： NewLang_Evidence の branch `claude/project-thread-e26tky` の `cycle36_links/` と `cycle36_facts/` 。
+
 ## 第35回の要約 #2596（2027-01-02 JST）
 
 - **mainに入った物**：番号・長さ・ `byte` （PR 2685）、前提の記録と運び（PR 2690、監査だけ）、古い専用の道を外す（PR 2691）、段3（[PR 2695](https://github.com/wakairo/NewLang_Compiler/pull/2695) 、main `5c39e197` ）。独立Rは合格（誤受理0）。
