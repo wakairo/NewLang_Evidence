@@ -10,4 +10,6 @@
 
 限界：意味を運ぶのが、型の欄ではなく、ただの数や `ref<read,usize>` の引数の時は、名前を挙げられない。だから `same behaviour` は、正しさの根拠に使えない。
 
+もう1つの限界（Fの判定、#2677 issuecomment-8304764580）：値が別の型の欄を通って入り、その2つの関数を誰もつながないプログラムでは、`same behaviour` のまま。その版のどの実行でも意味は替わらず、後でつなぐ関数を足すと `unknown` になるので、誤りには数えない。
+
 試験：`fixed.py` 66件、`mutants.py` 33通り（`fixed.py` だけで全部に気付く）、`meaning36.py`（Fの道具、0で合格）、`check.py`、`runs.py`、`reach35.py`。対照は `../b_reuse/`（結果は `new.tsv`）。
