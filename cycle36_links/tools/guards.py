@@ -74,7 +74,21 @@ M=[
                    now.writable == given.writable && !v->reference_count''','    (void)given; (void)now;\n    return true'),
 ]
 
-if os.environ.get('PAIR'): M=[('both meet',C,'if (!why && premise_meets(','if (false && premise_meets('),('both domains',C,'if (!why && domains_meet(','if (false && domains_meet('),('no root effect name',P,'effect_note_path(&c->summaries->log, 0, name, &effect->path, effect->kind,\n                     &stored);','(void)effect_note_path;'),('refresh 1',P,'    if (ok)\n        refresh_sum_bindings(check, at->place);','')]
+M=[m for m in M if m[0] not in('no existing root: named_value','the value before is dropped','None is not told','number: before is dropped','told: effect is a Copy for all','one by one')]+[
+('no existing root: named_value',U,'const NLReferenceFacts ref = pointer_target(c, id, 0);\n    if (!ref.place || ref.assumed)','const NLReferenceFacts ref = c->values[id-1].reference;\n    if (!ref.place || ref.assumed)'),
+('named_value: assumed',U,'pointer_target(c, id, 0);\n    if (!ref.place || ref.assumed)','pointer_target(c, id, 0);\n    if (!ref.place)'),
+('the value before is dropped',L,'        (!always && !link_choice','        (false && !link_choice'),
+('None is not told',L,'    all.none |= empty;\n',''),
+('None of a link is not told',L,'        all->none |= !nl_sem_absent_variant(link, none);\n','        (void)none;\n'),
+('an unknown pointer is forgotten',L,'    else\n        all->unknown = true;','    else\n        (void)0;'),
+('more than one is as one',L,'all->values == 1 && !all->none;','!all->none;'),
+('number: before is dropped',L,'            always ? number.scalar_bounds','            (before.type || always) ? number.scalar_bounds'),
+('told: stored of an exchange',P,'    if (mine && !told.absent && effect->kind == EFFECT_CHANGE)','    if (mine && !told.absent)'),
+('one by one',P,'        if (all->effects[i].name)\n','        if (all->effects[i].name &&\n            (told[i] = told_effect(check, s, values, &(Lent){0}, &all->effects[i], span), true))\n'),
+('the link may not be changed',P,'        ok = element_change_allowed(check, field, at->value, span);','        ok = true;'),
+('the change of a link is not noted',P,'            note_effect(check, field, EFFECT_CHANGE);\n',''),
+]
+if os.environ.get('PAIR'): M=[('none: always pruned',L,'               c->values[id - 1].variant != some;','               false;'),('none: join of states',"effect_log_internal.h",'all->none ? all->none_absent & more->none_absent','all->none ? all->none_absent | more->none_absent'),('none: never pruned',L,'    bool none = stored->none, gone = false;','    bool none = stored->none, gone = false; return none;'),('both meet',C,'if (!why && premise_meets(','if (false && premise_meets('),('both domains',C,'if (!why && domains_meet(','if (false && domains_meet('),('no root effect name',P,'effect_note_path(&c->summaries->log, 0, name, &effect->path, effect->kind,\n                     &stored);','(void)effect_note_path;'),('refresh 1',P,'    if (ok)\n        refresh_sum_bindings(check, at->place);','')]
 if os.environ.get('OLD'):
     ns={}; exec(open('/tmp/v36/m3list.py').read(),ns); M=ns['M']
 EV=r'''
