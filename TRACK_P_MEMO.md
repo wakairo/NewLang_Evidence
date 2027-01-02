@@ -23,6 +23,24 @@
 - 残り：組の数だけ検査し直す（5組で0.48秒）。 `ptr` を受け取る再帰。分けていない `_oom` の4本（ `p1123` 、 `p1133` 、 `p1188` 、 `p1193` ）。
 - 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle34-received/` 。
 
+## 第35回の要約 #2596（2027-01-02 JST）
+
+- **mainに入った物**：番号・長さ・ `byte` （PR 2685）、前提の記録と運び（PR 2690、監査だけ）、古い専用の道を外す（PR 2691）、段3（[PR 2695](https://github.com/wakairo/NewLang_Compiler/pull/2695) 、main `5c39e197` ）。独立Rは合格（誤受理0）。
+- **段3の作り**：関数が `ptr` か `LifetimeDomain` の `ref` を受け取り、何も終わらせず、linkの無い値を返し、当たり前とした事に全部名前が付く時、呼ぶ側がその前提を全部示せれば、本体を開かず要約で決める。示せない時は本体を開き、断る理由にしない。監査は本体も歩いて比べる。入口は `src/entry_premise_internal.h` の `premises_suffice` 。
+- **落とし穴**
+  - **記録のための名前を、「同じ物か」の判定に混ぜない。** 最初の版はこれで正しいプログラムを断った。乱数63,000本では出ず、既存の試験が見つけた。「失う受理0」は、手元の全件の試験の後に書く。
+  - 呼んだ後に根とDomainについて知る事を、本体を歩いた時と同じにする。忘れると誤って通す。
+  - 段3の守り24個のうち17個は、外しても違いが出ない。「まだ分からない」と数え、外さない。
+  - Cは `ptr` もDomainの `ref` も渡せないので、段3の関数を呼べない。条件を広げる時は、Cの入口が前提を示せない事を先に考える。
+- **47行の状態**は `CLASS_STATES.md` 。未確認は27行。行3と行5は段3で「済み」になった。
+- **残り**
+  1. **行8-2（第36回の先頭）**：呼んだ後のlinkは「前の値か、置いた値」。設計とFの見つけた危ない所は `LINK_WORD.md` 、悪い例はFの `f2665/cand35.py` 。
+  2. **(a) 変数を指す `ptr` を、関数の中で `loan_read_ptr` で借り直せない**：[見立て](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8302048028) 。Mの仕様の判定が先。呼ぶ側で借り直して `ref` を渡せば、今も書ける。
+  3. **(b) `if` で選んだ `ptr` を借り直せない**：行8-2と同じ「候補のどれか」の語。一緒に見る。
+  4. 古い専用のCの道：頼る物は99本から0本になった。コードは残っている。消す時は `old-route/ordinary-only.patch` で確かめる。
+  5. 深い呼出しでコンパイラが落ちる（#2696）。 `byte` との積を持ち主と取り違える形（行9、 `tests/p2155/source/byte-call.nl` ）。 `P3-INTERNAL` が出る1本（Fの `f2665/internal35.nl` ）。
+- 道具： [`cycle35_premises/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle35_premises) （READMEが入口、段3は `STAGE3.md` ）。
+
 ## 第34回の要約 #2596（2027-01-01 JST）
 
 - **mainに入った物は1つ**：使えない要約を監査が「不明」と言う（[PR 2681](https://github.com/wakairo/NewLang_Compiler/pull/2681) 、 `c62b9eaf` ）。
@@ -32,7 +50,7 @@
 - **その直し方が分かった**：定義の検査が「当たり前とした事」を記録する。記録する所は `govern_symbolic_root` 、 `match_definition_allocation` 、 `custody_model_payload` 、 `checked_allocated_ref` の `abstract` の枝、Domainを閉じる所、Storageの大きさ。入口の値に名前を付け、値の写しが運ぶ。[監査だけの試作](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283081101) 。
   - **書く名前と、ほかの名前が同じ根を指さない事も前提に要る**（5種類目の反例。 `q.next` に書いてから `p.next` をたどる）。
   - 残り：経路ごとの前提、呼び先の前提を写す事、効果を呼ぶ側で忘れる事。くり返しでたどるlinkには名前が付かない（本体を開く）。
-- **古い専用の道**（リポジトリ23本、乱数76本）。裁定ずみで、実装は第35回（[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283005441) ）： `uintptr` と `Array<Option<u8>,4>` は一般の道へ（ `old-route/coordinates.patch` ）。 `array_element` は断って案内する。 `unit` 以外を返す `main` は、実行するプログラムのCを作る時だけ断る。
+- **古い専用の道**（リポジトリ23本、乱数76本）。第35回で実装した（[Cの裁定](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8283005441) ）： `uintptr` と `Array<Option<u8>,4>` は一般の道へ（ `old-route/coordinates.patch` ）。 `array_element` は断って案内する。 `unit` 以外を返す `main` は、実行するプログラムのCを作る時だけ断る。
 - **監査の偽の警報**：来ない腕で持ち主を終わらせると、mainでも `SUMMARY-WRONG` と言う。直していない。
 - **落とし穴**
   - 要約の本体の中で `assert` した事は、呼ぶ側へ届かない。 `if (条件) { v } else { assert(false); v }` なら届く。
