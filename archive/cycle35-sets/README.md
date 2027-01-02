@@ -19,3 +19,5 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 番号と長さの要約（12a）を判定する乱数は、`../cycle34-sets/index.py` です。
 
 `lenmix.py NEW SEED COUNT [OLD]`：番号と長さの要約で、spanの名前と中身がずれる形の乱数（切った物、`let` で隠した名前、数え下げるくり返し、早く出る関数、`byte` を返す関数）。正しいかどうかを表で決めず、受理したプログラムを小さい入力で全部動かして、範囲外の読みをsanitizerで見ます。1,200本で約1分。
+
+`rights.py NEW [OLD] [--ids]`：くり返しが運ぶ持ち主と、その `ptr` の「書く権利」（#2684）。第33回と第34回の集合に無かった軸です。正しい2,292本、誤り1,272本、2つの版で約30秒。`peer.py` は、持ち主の中身の欄に入れた `ptr` の権利の24組です。
