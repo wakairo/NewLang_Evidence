@@ -737,4 +737,15 @@ bash handover/f/setup.sh NewLang_Compilerのclone [SHA]
 
 道具（branch `claude/project-thread-rtu8lt`）：`f2665/` の `way36.py`、`waysum36.py`、`waycuts36.py`、`wayseq36.py`、`manyway36.py`、`forget36.py`、`walkedreturn36.nl`、`f2677/spoilmore36.py`。
 
-残り：順3を重ねた版の判定、語B。
+## 第36回の判定の続き（2027-01-03 02:40 JST まで）
+
+| 対象 | 判定 | 投稿 |
+| --- | --- | --- |
+| 順3 PR 2709 `2751d8b2`（#2710 の直しを含む） | 可 | #2596 8311274760、#2710 8311650407 |
+| #2713 の直し PR 2712 `e440e65a` | 可 | #2713 8312279237 |
+| 順4（語B〜D、要約からのC）PR 2714 `0f55e052` | 可 | PR 2714 8312528679 |
+| 前提の失効（B）`e4b900d9a` | 可 | #2677 8312316671 |
+
+- **Fが見つけた誤受理 #2713**：広い探し方が、呼ぶ側の `bool` を「長さ0の範囲」＝0と読む。0.7 と 0.7.1 にもある。**基準と候補を比べるだけの表では、両方が誤る物は見えない。** 正解と比べる表（`truth36.py`、`armreturn36.py`、`boolloop36.py`、`tagown36.py`）を、どの審査でも流す。
+- 作ったCを動かす表（`aliasc36.py`、`runown36.py`）は、`-DNEWLANG_SUMMARY_ENTRIES=always` の版で流す。普段の版は、短い例では要約からCを作る道を通らない。
+- 第37回の宿題：守り60、63、64、65、66 に届く例。`ptr_from_ref` の `EFFECT_POINTER`（`semantic_check.c`）を突き合わせが見ていない事。`return` が2回数えられる形で、数の確かめが見逃す事。
