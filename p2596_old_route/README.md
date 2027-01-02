@@ -9,6 +9,7 @@ mainに入れていない候補です。入口は #2596 の投稿、親は main 
   - `cand-old-route-with-owners`（`62e3832c`）：その上に、P本線の `1d2f003f` の3つ（`3aa2fdb5`、`428002b0`、`421859c3`）を載せた物。重なりは手で直した。
 - `removed_tests.tsv`：消した試験765本と、同じ事を見る試験の対応。列は、消した試験、見ていた事、行の数、`tests/p2596/kept.tsv` の行、ほかの試験。
 - `changed_diagnostics.tsv`：main `7d3e04ad` と比べて、診断のコードか文が変わるプログラム。列は、種類（`code` か `text`）、前、後、場所。`repo:` はリポジトリ、`corpus:` はTの公開の集合（名前は中身のMD5）。
+- `corpus/`：上の表の `corpus:` の本文。
 - `tools/`：使った道具。
   - `cmp.py 前 後 一覧`：終了コード、診断、作るCを比べる。
   - `cost.py 前 後 一覧 本数 check|c`：時間とメモリ。交互に3回ずつ流し、短い方を採る。
