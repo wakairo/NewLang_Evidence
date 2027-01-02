@@ -29,3 +29,4 @@
 - 第35回の段2・段3の準備：`premheap35.py`（HeapArray と Storage の深い呼出し、`stage35.py` の集合 `heap:種:本数`）、`refusal35.py`（本体の断りを、意味・値・記憶・形に分ける。元の一覧は `codes35.py` が作る `codes35.tsv`）、`ordinary35.py`（段0b）、`internal35.nl`（main の `P3-INTERNAL` の再現）。
 - `line35.py 基準 候補 集合…`：段3の合格の線を当てる（書換え、動かす、対の例）。
 - 第35回の後半：`carry35.py`（隣の数が変わった積の渡り道、#2693）、`delay35.py`・`lenshift35.py`（何周も遅れて外れる数と長さ）、`outer35.py`（外のDomain）、`nestkey35.py 前 後`（入れ子の乱数で、受理・診断・生成Cを比べる）、`heaploop35.py`、`ending35.py`・`endhand35.py`（終える権利の仮引数）、`guards35.py`・`guardtest35.py`（守りの棚卸し）、`mutheap35.py`（PR 2692 の守りを外す。場所は中で決め打ち）、`shrink35.py`（2つの版の違いを残して縮める）、`lost35c.nl`。
+- `cand35.py newlangc…`｜`show 番号`：第36回の行8-2（呼んだ後の link は、前の値か、置いた値）の先の準備。候補の1つだけが悪い形の悪332本、良196本。`CAND_ARM=true|false` で、片方の腕だけにした版を流す（印の確かめ）。main相当（PR 2692）で誤受理0。
