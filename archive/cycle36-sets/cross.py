@@ -2,7 +2,7 @@
 """cross.py NEW [OLD...] [--every N] [--from K] [--keep DIR] -- the product table of cycle 36 (#2596 issuecomment-8308141317, #2703):
 what a function does to the links x how it is left x when the node behind the link is reached for the first time x what is done after the call x which arguments are the same node x the link before x whose number is used afterwards x where the caller stands.
 Each program is one tree of statements; the same tree is printed as Pank and run by the interpreter here, for c = 0, 1. All numbers begin as 2, a write puts 9, and the number that is used is an index into a table of 4: right if it is 2 for both c.
---every N takes each N-th program (for a mutant), --from K begins at the K-th."""
+--every N takes each N-th program (for a mutant), --from K begins at the K-th. --loops: the caller calls it in a loop of two rounds, or does all of it there (313,600 programs more)."""
 import collections,itertools,os,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
 DOM='d: ref<read,LifetimeDomain>'; PS='y: ptr<N>, x: ptr<N>, z: ptr<N>, c: bool, '+DOM
@@ -58,27 +58,32 @@ def after(w): return {'nothing':[],'a function writes behind the link':[('follow
  'a function does all of it':[('call','far',['y'])]}[w]
 AFTER=['nothing','a function writes behind the link','written behind the link','a function that may leave writes behind the link','called again, then a function writes','a link is put, then a function writes','two links on, a function writes','a function does all of it']
 SAME={'three nodes':('y','x','z'),'x and z the same':('y','x','x'),'y and z the same':('y','x','y'),'y and x the same':('y','y','z')}
-def programs(every=1,start=0):
+STYLES=('in a function of its own','in the entry')
+LOOPS=('called in a loop of a function','called in a loop of the entry','all of it in a loop of a function','all of it in a loop of the entry')
+def programs(every=1,start=0,styles=STYLES):
     N=0
-    for a,x,r,w,same,ini,style,who in itertools.product(ACT,EXIT,REACH,AFTER,SAME,('x','z',None),('in a function of its own','in the entry'),'xyz'):
+    for a,x,r,w,same,ini,style,who in itertools.product(ACT,EXIT,REACH,AFTER,SAME,('x','z',None),styles,'xyz'):
         if who=='z' and same=='y and x the same' and ini is None: continue
         N+=1
         if (N-1-start)%every: continue
         B=EXIT[x](ACT[a],SEE if r=='on one way' else []); B=(SEE if r=='in the function, before it parts' else [])+B
         F={'set':(Y3,B),'put':(['t'],[('num','t')]),'putl':(['t'],[('if',[],[('ret',)]),('num','t')]),'far':(['y'],[('follow','y','t',[('call','put',['t'])])])}
-        W=(SEE if r=='before the call' else [])+[('call','set',Y3)]+after(w); F['f']=(Y3,W); names=SAME[same]; out=[]
+        W=(SEE if r=='before the call' else [])+[('call','set',Y3)]+after(w); 
+        if style.startswith('called'): W=[('loop',[s]) if s[:2]==('call','set') else s for s in W]
+        if style.startswith('all'): W=[('loop',W)]
+        F['f']=(Y3,W); names=SAME[same]; out=[]
         for c in(0,1):
             M={'x':[2,None],'y':[2,ini],'z':[2,None]}; run([('call','f',list(names))],{k:k for k in 'xyz'},M,c,F); out.append(M[who][0])
         yield (a,x,r,w,same,f'y to {ini}',style,f'the number of {who}'),(F,W,names,ini,style,who),out
 def source(p):
     F,W,names,ini,style,who=p; t='struct N { k: u8, next: Option<ptr<N>> }\n'; used=text(F['f'][1])+text(F['far'][1])
     for n in('put','putl','far','set','f'):
-        if n=='f' and style=='in the entry' or n in('putl','far') and n+'(' not in text(F['f'][1]): continue
+        if n=='f' and style.endswith('the entry') or n in('putl','far') and n+'(' not in text(F['f'][1]): continue
         P,B=F[n]; t+=f'fn {n}({", ".join(a+": ptr<N>" for a in P)}, c: bool, {DOM}) -> unit {{ {arm(B,[0])} }}\n'
     E=lambda n:f'let e_{n} = loan_exclusive_read(dd) {{ |t| destroy({n}, t) }}; deallocate(m{n}, erase_slot<N>(e_{n})); '
     t+='export(c) fn go(c: bool) -> u8 { let dd = lifetime_domain(); '
     for i,n in enumerate('xzy'): t+=f'let g{n} = match try_allocate_one<N>() {{ None => {{ {"".join(E(m) for m in "xz"[:i])}finalize_domain(dd); return u8(99); }}, Some(g) => {{ g }}, }}; let OneBacking {{ allocation: m{n}, raw: r{n} }} = g{n}; let i{n} = into_slot<N>(r{n}); let {n} = loan_read(dd) {{ |s| initialize(i{n}, N {{ k: u8(2), next: {f"Option<ptr<N>>::Some({ini})" if n=="y" and ini else "Option<ptr<N>>::None"} }}, s) }}; '
-    if style=='in the entry':
+    if style.endswith('the entry'):
         m=dict(zip(Y3,names)); sub=lambda S:[tuple([s[0]]+[sub(a) if isinstance(a,list) and a and isinstance(a[0],tuple) else [m.get(b,b) for b in a] if isinstance(a,list) else (m.get(a,a) if s[0] not in('call',) else a) for a in s[1:]]) for s in S]
         t+=f'loan_read(dd) {{ |d| {arm(sub(W),[0])} }}; '
     else: t+=f'loan_read(dd) {{ |d| f({", ".join(names)}, c, d) }}; '
@@ -97,12 +102,14 @@ def one(x):
     return n,A,ok,r,None if ok and A[0]=='accepted' and r in('','ran') else t
 if __name__=='__main__':
     O=dict(keep=None,every=1); A=sys.argv[1:]; O['from']=0
+    styles=STYLES
+    if '--loops' in A: A.remove('--loops'); styles=LOOPS
     for k in('keep','every','from'):
         if '--'+k in A: i=A.index('--'+k); O[k]=A[i+1]; del A[i:i+2]
     keep=O['keep']; keep and os.makedirs(keep,exist_ok=True)
     C=list(map(os.path.abspath,A)); RUN=int(os.environ.get('RUN','200')); X=[]
     with ThreadPoolExecutor(4) as P:
-        it=programs(int(O['every']),int(O['from']))
+        it=programs(int(O['every']),int(O['from']),styles)
         while (B:=list(itertools.islice(it,4000))): X+=P.map(one,B)
     print('programs',len(X),'right',sum(x[2] for x in X)); T=lambda Z,m=6:'\n        '.join(' '.join(f'{a}:{b}' for a,b in collections.Counter(x[0][j] for x in Z).most_common(m)) for j in range(8))
     for i,c in enumerate(C):
