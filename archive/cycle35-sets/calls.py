@@ -26,7 +26,7 @@ def sites(t):
         if m[1] in names and m.start(1) not in at and not re.match(r'(?:export|extern)\s*\(c\)\s*fn\b',t[m.start(1):m.start(1)+40]):
             i=bisect.bisect_right(decl,(m.start(1),'')); l=bisect.bisect_right(line,m.start(1)); D[f'{l}:{m.start(1)-line[l-1]+1}']=(decl[i-1][1] if i else '',m[1])
     return D
-lack={}; NUMBERS=re.compile('(SPAN|USIZE|INTEGER|CHECKED)-|PROOF-SEARCH')
+lack={}; NUMBERS=re.compile('(SPAN|USIZE|INTEGER|CHECKED|NUMERIC)-|PROOF-SEARCH')
 def run(c,a,f):
     try: p=subprocess.run([c,*a,str(f)],capture_output=True,text=True,timeout=90)
     except subprocess.TimeoutExpired: return 'time','',None
@@ -48,6 +48,7 @@ def one(f):
         elif k==3: W.append((p,b,'gap' if RIGHT else 'refused',d or '-'))
         elif note[:3]=='the': W.append((p,b,'summary',note))
         elif r: W.append((p,b,'UNKNOWN',f'--check takes the program, the audit ends with {r} {dr}'))
+        elif not g and q==0 and any('call' in l and l.get('passed') is False for l in L): W.append((p,b,'summary','the audit stops at a body that it cannot prove; NEVER takes the program'))
         elif not g: W.append((p,b,'UNKNOWN','no line'))
         elif not O: n={l['not_compared'] for l in g}-{None}; W.append((p,b,'UNKNOWN','not compared: '+', '.join(sorted(n))) if n and len(n)==len({str(l['not_compared']) for l in g}) else (p,b,'summary',''))
         elif O==[C]: W.append((p,b,'c',''))
