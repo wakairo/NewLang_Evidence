@@ -2,6 +2,24 @@
 
 Cの判断に効く教訓と、引き継ぎに要る現在地を書く。規則の正本は [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/32df9c81b323d0d2a0f8bf5494e5387496ebe9df/docs/NewLang_Project_Development_Process.md)、裁定の正本は [#2136](https://github.com/wakairo/NewLang_Compiler/issues/2136)。食い違えば正本に従う。**独立Rは、このメモと他のTrackのメモを読まない。**
 
+## 第36回（完了、2027-01-03 JST。0.7.2 の公開はオーナーの操作待ち）
+
+- 最後の版は main `ddb91f13e3eb73a507c6184c17af4f51e3277359` 。[締めと第37回の候補](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8316083265) 。独立Rは[合格](https://github.com/wakairo/NewLang_Compiler/issues/2702#issuecomment-8313102627) （分けても同じ 11/12）。
+- 入った物：PR 2708（順1と順2）、2709（順3と #2710 の直し）、2712（#2713 の直し、記録の削除）、2714（順4）、2715（ふつうの gcc 14 で組める直し）。
+- **公開中の 0.7 と 0.7.1 に #2710 と #2713 がある。** 公開の文と手順は `cycle36/release/next/` 。
+- 先行着手の順と分担は [#2596](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8316091211) 。mainへは開始の指示まで入れない。
+
+### 第36回で分かったこと
+
+- **「前の版との差0」は、前の版も一緒に誤る物を隠す。** #2710 と #2713 は、基準も候補も同じに誤っていた。審査には、正解をプログラムの外で決めた表を必ず入れ、基準の誤受理も別に数える。
+- **「その版は断るので影響なし」と、1つの形だけで書かない。** 引数で受け取る形は断っても、関数の結果をその場で使う形は通った。公開した版への影響は、渡し方を替えた表で言う。
+- 受理を広げる変更は、前からある穴に届く形も広げる。順2で、#2710 に届く形が54本から408本相当に増えた。
+- 抜け穴を3度ふさいでも新しい物が出る時は、ふさぐのをやめ、**言う事を減らす**（#2677 の「全範囲」を消した）。
+- 古い版への直しの継ぎ足しは、新しい版と同じだけの審査が要る。審査を通った1つの版を出す方が、言える事がはっきりする。
+- CIの環境の親切（Ubuntuの gcc が足す `_FORTIFY_SOURCE` ）が、ほかの環境での組み立ての失敗を隠していた。見つけたのは独立R。
+- mainのCIを流している間に、ほかのPRを入れない（strict のため、流し直しになる）。次の候補は、先に入る物の先頭に載せておく。
+- 終わったスレッドはissueを見に来ない。頼む時は、issueに書いた上で、短い伝言で起こす。
+
 ## 第35回（完了、2027-01-02 JST。比較試験の本番はオーナーの環境で実行中）
 
 - 最後の版は main `5c39e197cb62999797cde485fc038a61bdc13c75` 。[締めと第36回の候補](https://github.com/wakairo/NewLang_Compiler/issues/2136#issuecomment-8303333886) 。独立Rは[合格](https://github.com/wakairo/NewLang_Compiler/issues/2686#issuecomment-8302025454) 。ただし、関数に分けても同じ答えの題は 9/12 のまま。
