@@ -1,3 +1,4 @@
+"""peer.py: the right of a ptr that stands in the node's own field while a loop replaces the node (#2684, a neighbour of rights.py). Compilers: /tmp/s19/{v6,p0,p2}; writes a.nl in the current folder."""
 import subprocess,itertools,re,collections
 T='''struct Page { no: u8, peer: Option<ptr<Page>> }
 struct Keep { at: ptr<Page>, mem: Allocation, life: LifetimeDomain }
