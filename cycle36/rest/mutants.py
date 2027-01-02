@@ -11,6 +11,7 @@ H = os.path.dirname(os.path.abspath(__file__)); src = open(H + "/remaining.py").
  ("what is read from memory is taken as the same everywhere", 'if x in lent or x in ("loop", "match", "let", "|", "=", "@"): return False', "return True"),
  ("what stands behind the operation is not looked at", "while i < z and i + 1", "while i < o and i + 1"),
  ("a call around the operation is every call", "and i < o < s.close[i + 1]: i += 1; continue", ": i += 1; continue"),
+ ("a name lives on after its block", 'if w[a][1] == "{"): continue', 'if False): continue'),
  ("no statement writes", "if s.w[i + 1][1] == \"(\" and is_name(x) and x not in (\"read", "if False and x not in (\"read"),
  ("a callee's condition on memory is asked in the caller", 'here = all(s.stable(f["function"], x) for x in c1) and all(', "here = all("),
  ("in an arm memory is taken as after it", 'if s.stable(f["function"], c)):', "if True):"),

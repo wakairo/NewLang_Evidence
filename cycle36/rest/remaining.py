@@ -208,6 +208,7 @@ def origin(s, fn, name, byte, depth=0):
     d = s.f[fn]; w = s.w; i = max(j for j, (a, _) in enumerate(w) if a <= byte)
     for j in range(i, d["body"], -1):
         x = w[j][1]
+        if x in ("let", "|") and any(a < j < b < i or a < j < b == i for a, b in s.close.items() if w[a][1] == "{"): continue      # its block has ended
         if x == "let" and w[j + 1][1] == name and w[j + 2][1] == "=":
             k, z = 0, j + 3
             while z < len(w) and (k or w[z][1] != ";"): k += (w[z][1] in "({") - (w[z][1] in ")}"); z += 1

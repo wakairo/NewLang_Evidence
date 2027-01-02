@@ -19,4 +19,7 @@ F = [
  ("b6: the author wrote the same assert", 'fn h(x: u8) -> u8 { assert(x <= u8(200)); x + u8(1) }\nfn f(x: u8) -> u8 { x + u8(55) }\nexport(c) fn go(x: u8) -> u8 { h(x) }\nexport(c) fn ho(x: u8) -> u8 { f(x) }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["waits"] == ["f", "ho"]),
  ("b2: a fact of a loop goes by every condition", 'export(c) fn go(x: u8, y: u8) -> u8 { loop (i = u8(0), j = u8(1)) { if (i < u8(3)) { let p = j + x; continue(i + u8(1), y + u8(1)); } else { break j; } } }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["known_if"] == [1, 2]),
  ("the operand behind writes", "fn put(n: ref<write,u8>, x: u8) -> u8 { store(n, x); x }\nexport(c) fn go(nonnull n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); read(n) + put(n, x) }\n", lambda D: not D["complete"] or not any("read(n) ==" in x for x in FAIL(D)["known"])),
+ # Track T's (leftwork.py on d061f2c10): a name of a block that has ended
+ ("the name of an arm is not the one behind it", "fn f(n: u8, k: u8) -> u8 { let m = if (k < u8(9)) { let n = k / u8(2); n } else { u8(1) }; n + u8(100) + m }\n", lambda D: FAIL(D)["breaks"]["whose"] == "n" and FAIL(D)["breaks"]["where"] == "parameter"),
+ ("the name of a loan is not the one behind it", "fn f(n: u8, t: Array<u8,8>) -> u8 { let m = loan_read(t) { |q| let n = read(element(array_span(q), usize(0))); n / u8(9) }; n + u8(100) + m }\n", lambda D: FAIL(D)["breaks"]["where"] == "parameter"),
 ]
