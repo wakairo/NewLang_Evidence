@@ -1,7 +1,7 @@
 """語A × 途中の出口（#2596、Tの leaves.py が行8-2で見つけた軸）：持ち主を受け取って返す（終える）関数 f が、途中で出る関数 g を呼び、その後linkをたどって別の関数で書く。
 g の動き × g の出方 × 根に初めて着く所 × g の後 × f の出方 × 返すか終えるか × 前のlink × 書く数の向き × 見る物 × 間に `ptr` だけの関数を挟むか。正解は4通りの条件をまねて付ける。
 usage: exitown36.py [-nN] 基準 候補…｜show 番号｜固定　　（N はどの軸の大きさとも約数を持たない数。7、11、13）"""
-import sys,re,subprocess,collections,itertools,hashlib
+import sys,re,subprocess,collections,itertools,hashlib,os
 from concurrent.futures import ThreadPoolExecutor
 OP='Option<ptr<N>>'; S='s: ref<read,LifetimeDomain>'
 ACT=['next=q','next=None','next=r','r.k','q.k','先.k']
@@ -9,6 +9,8 @@ FORM=['いつも','腕','先に出る','書いて出る','くり返しの break'
 TOUCH=['着かない','r に着く','先にも着く']
 AFTER=['何もしない','たどって関数で書く','たどって書く','r.k を関数で書く','g をもう一度']
 OUT=['まっすぐ','g の前に出る','g の後に出る']; FIN=['返す','終える']; NX=[None,'z','q']; SEE=['r.k','q.k','z.k','先.k']; MID=['f の中で','ptr だけの関数を挟む','入口が ptr だけの関数を呼ぶ']
+INL=os.environ.get('INLINE')   # 1 なら、g を呼ばずに、同じ文をその場に書く（腕とくり返しの合流）
+if INL: FORM=['いつも','腕','くり返しの break','両腕で着く','中の腕','match の腕','もう1度たどる']
 L=[c for c in itertools.product(ACT,FORM,TOUCH,AFTER,OUT,FIN,NX,(0,1),SEE,MID) if not(c[5]=='終える' and c[8] in('r.k','先.k')) and not(c[5]=='終える' and c[9][0]=='入')]
 def st(p,f,v): return f'{{ let w = ref_from_ptr(write, {p}, s); store(w@{f}, {v}) }}; '
 def nxt(p,i): return f'let l{i} = {{ let j = ref_from_ptr(read, {p}, s); read(j@next) }}; '
@@ -17,14 +19,15 @@ def act(a,v):
     return {'next=q':st('r','next',OP+'::Some(q)'),'next=None':st('r','next',OP+'::None'),'next=r':st('r','next',OP+'::Some(r)'),'r.k':st('r','k',v),'q.k':st('q','k',v),'先.k':follow('r',1,lambda h:st(h,'k',v))}[a]
 def text(c):
     a,fo,to,af,ou,fi,nx,fl,see,mi=c; v,v0=('u8(1)','u8(9)') if fl else ('u8(9)','u8(1)'); A=act(a,v)
-    g={'いつも':A+'unit','腕':f'if (c) {{ {A}unit }} else {{ unit }}; unit','先に出る':f'if (c) {{ return unit; }} else {{ unit }}; {A}unit','書いて出る':f'if (c) {{ {A}return unit; }} else {{ unit }}; unit',
+    RQ='{ let j8 = ref_from_ptr(read, r, s); let k8 = read(j8@k); let j9 = ref_from_ptr(read, q, s); let k9 = read(j9@k); unit }; '
+    g={'両腕で着く':f'if (c) {{ {A}unit }} else {{ {RQ}unit }}; unit','中の腕':f'if (c) {{ if (c) {{ {A}unit }} else {{ unit }}; unit }} else {{ unit }}; unit','match の腕':f'let m = if (c) {{ Option<u8>::None }} else {{ Option<u8>::Some(u8(1)) }}; match m {{ None => {{ {A}unit }}, Some(x) => {{ unit }}, }}; unit','もう1度たどる':f'if (c) {{ {A}unit }} else {{ unit }}; {RQ}{A}unit','いつも':A+'unit','腕':f'if (c) {{ {A}unit }} else {{ unit }}; unit','先に出る':f'if (c) {{ return unit; }} else {{ unit }}; {A}unit','書いて出る':f'if (c) {{ {A}return unit; }} else {{ unit }}; unit',
        'くり返しの break':f'loop (i = u8(0)) {{ if (c) {{ break unit; }} else {{ if (i < u8(2)) {{ {A}continue(i + u8(1)); }} else {{ break unit; }} }} }}; unit',
        'match の腕で出る':f'let m = if (c) {{ Option<u8>::None }} else {{ Option<u8>::Some(u8(1)) }}; match m {{ None => {{ return unit; }}, Some(x) => {{ unit }}, }}; {A}unit'}[fo]
     H=f'struct N {{ k: u8, next: {OP} }}\nstruct Own {{ r: ptr<N>, a: Allocation, d: LifetimeDomain }}\nfn g(r: ptr<N>, q: ptr<N>, {S}, c: bool) -> unit {{ {g} }}\nfn put(t: ptr<N>, {S}) -> unit {{ {st("t","k",v)}unit }}\n'
     ld=lambda t:f'loan_read(d) {{ |s| {t}unit }}; '
     T={'着かない':'','r に着く':ld('let j0 = ref_from_ptr(read, r, s); let k0 = read(j0@k); '),'先にも着く':ld(follow('r',0,lambda h:f'let j0 = ref_from_ptr(read, {h}, s); let k0 = read(j0@k); '))}[to]
-    G=ld('g(r, q, s, c); ')
-    F={'何もしない':'','たどって関数で書く':ld(follow('r',2,lambda h:f'put({h}, s); ')),'たどって書く':ld(follow('r',2,lambda h:st(h,'k',v))),'r.k を関数で書く':ld('put(r, s); '),'g をもう一度':ld('g(r, q, s, e); ')}[af]
+    G=ld('g(r, q, s, c); ') if not INL else ld('{ '+g+' }; ')
+    F={'何もしない':'','たどって関数で書く':ld(follow('r',2,lambda h:f'put({h}, s); ')),'たどって書く':ld(follow('r',2,lambda h:st(h,'k',v))),'r.k を関数で書く':ld('put(r, s); '),'g をもう一度':(ld('g(r, q, s, e); ') if not INL else ld('let c = e; { '.replace('let c = e; ','')+re.sub(r'if \(c\)','if (e)',g)+' }; '))}[af]
     if mi[0]!='f':  # 受け取った ptr だけで同じ事をする関数 m。その要約を f が使う
         o=lambda t:t.replace('loan_read(d) { |s| ','{ '); X0='if (e) { return unit; } else { unit }; '
         H+=f'fn m(r: ptr<N>, q: ptr<N>, {S}, c: bool, e: bool) -> unit {{ {o(T)}{X0 if ou=="g の前に出る" else ""}{o(G)}{X0 if ou=="g の後に出る" else ""}{o(F)}unit }}\n'; T=G=''; F=ld('m(r, q, s, c, e); ')
@@ -46,7 +49,7 @@ def bad(x):
     for c,e in itertools.product((0,1),(0,1)):
         K=dict(r=v0,q=v0,z=v0); X=[nx]
         def g(c):
-            if fo in('腕','書いて出る') and not c or fo in('先に出る','くり返しの break','match の腕で出る') and c: return
+            if fo in('腕','書いて出る','中の腕','match の腕') and not c or fo=='両腕で着く' and not c or fo in('先に出る','くり返しの break','match の腕で出る') and c: return
             if a[:4]=='next': X[0]={'q':'q','None':None,'r':'r'}[a[5:]]
             elif a=='先.k':
                 if X[0]: K[X[0]]=v

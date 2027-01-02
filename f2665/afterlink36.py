@@ -2,7 +2,7 @@
 軸：関数の中の文（1〜2個）×2回目の呼出し×引数の重なり×深さ×見る物。
 python3 afterlink36.py [-nN] 基準 候補…｜show 番号｜固定
 悪：番号が4以上になり得る、終わった節へ着く、読むだけの ptr で書く、None の腕の番号9へ来得る。"""
-import sys,subprocess,re,collections,hashlib,itertools
+import sys,subprocess,re,collections,hashlib,itertools,os
 from concurrent.futures import ThreadPoolExecutor
 O='Option<ptr<N>>'; NO=O+'::None'; S=lambda v:f'{O}::Some({v})'
 H=f'''struct N {{ k: u8, a: {O}, b: {O} }}
@@ -40,19 +40,38 @@ OPS=[
  ('先a=q',lambda i:BH(i,st('v','a',S('q'))),lambda M,P,Q,R,c:AT(M,P,lambda z:M[z].__setitem__('a',Q))),
  ('先a=None',lambda i:BH(i,st('v','a',NO)),lambda M,P,Q,R,c:AT(M,P,lambda z:M[z].__setitem__('a',None))),
  ('早く返す',lambda i:'if (c) { return unit; } else { unit }; ',None)]
-FS=[(o,) for o in range(len(OPS)-1)]+[(a,b) for a in range(len(OPS)) for b in range(len(OPS)-1) if a!=b]
+SPLIT=os.environ.get('SPLIT')   # 1 なら、文を1つずつ別の関数にする。途中で出る文、選んで置く文、節を丸ごと替える文を足す。2 なら、その関数を入口がじかに順に呼ぶ（g0 を挟まない）
+EX='if (c) { return unit; } else { unit }; '
+if SPLIT: OPS=OPS[:-1]+[
+ ('早a=r',lambda i:EX+blk(st('p','a',S('r'))),lambda M,P,Q,R,c:M[P].__setitem__('a',M[P]['a'] if c else R)),
+ ('早a=None',lambda i:EX+blk(st('p','a',NO)),lambda M,P,Q,R,c:M[P].__setitem__('a',M[P]['a'] if c else None)),
+ ('早q.a=r',lambda i:EX+blk(st('q','a',S('r'))),lambda M,P,Q,R,c:M[Q].__setitem__('a',M[Q]['a'] if c else R)),
+ ('早q.a=None',lambda i:EX+blk(st('q','a',NO)),lambda M,P,Q,R,c:M[Q].__setitem__('a',M[Q]['a'] if c else None)),
+ ('q.a=r',lambda i:blk(st('q','a',S('r'))),lambda M,P,Q,R,c:M[Q].__setitem__('a',R)),
+ ('選んで置く',lambda i:blk('let x = if (c) { q } else { r }; '+st('p','a',S('x'))),lambda M,P,Q,R,c:M[P].__setitem__('a',Q if c else R)),
+ ('丸ごと',lambda i:blk(f'let w = ref_from_ptr(write, p, s); store(w, N {{ k: u8(1), a: {NO}, b: {NO} }}); '),lambda M,P,Q,R,c:M[P].update(k=1,a=None,b=None)),
+ ('早丸ごと',lambda i:EX+blk(f'let w = ref_from_ptr(write, p, s); store(w, N {{ k: u8(1), a: {S("q")}, b: {NO} }}); '),lambda M,P,Q,R,c:c or M[P].update(k=1,a=Q,b=None)),
+ ('無ければ消す',lambda i:BH(i,'').replace('None => { unit }','None => { '+st('p','a',NO)+'unit }',1),lambda M,P,Q,R,c:None),
+ ('a=a.a か None',lambda i:f'let m{i} = {{ let j = ref_from_ptr(read, q, s); read(j@a) }}; match m{i} {{ None => {{ {st("p","a",NO)}unit }}, Some(v) => {{ {st("p","a",S("v"))}unit }}, }}; ',lambda M,P,Q,R,c:M[P].__setitem__('a',M[Q]['a'])),
+ ('早く返す',lambda i:'',None)]
+FS=[(o,) for o in range(len(OPS)-1)]+[(a,b) for a in range(len(OPS)-bool(SPLIT)) for b in range(len(OPS)-1) if a!=b]
 CALLS=[('012',),('010',),('000',),('013',),('0r12',),('012','021'),('012','103'),('103','012')]   # 節の番号、r は読むだけの ptr
 INIT=[({},'無'),({0:('a',1)},'0.a=1'),({0:('b',2)},'0.b=2'),({0:('a',2),1:('a',3)},'0.a=2 1.a=3')]
+if SPLIT=='2': CALLS=CALLS[:5]
 SEE=['a.k','b.k','aがある','aが無い','a.kへ書く','1を終える','2を終える','0.k','1.k','1のaがある']
 L=[(f,C,I,d,s) for f in range(len(FS)) for C in range(len(CALLS)) for I in range(len(INIT)) for d in (0,1) for s in range(len(SEE))]
 BADN=3   # 番号に使えない節（k=9）
 def prog(x):
     f,C,I,d,s=x; B=''.join(OPS[o][1](i) for i,o in enumerate(FS[f])); sig='p: ptr<N>, q: ptr<N>, r: ptr<N>, s: ref<read,LifetimeDomain>, c: bool'
-    t=H+f'fn g0({sig}) -> unit {{ {B}unit }}\n'+(f'fn g1({sig}) -> unit {{ g0(p, q, r, s, c) }}\n' if d else '')
+    HS=''
+    if SPLIT: HS=''.join(f'fn h{i}({sig}) -> unit {{ {OPS[o][1](i)}unit }}\n' for i,o in enumerate(FS[f])); B=''.join(f'h{i}(p, q, r, s, c); ' for i in range(len(FS[f])))
+    if SPLIT=='2':
+        HS=HS.replace('fn h','fn hh'); t=H+HS+''.join(f'fn hw{i}({sig}) -> unit {{ hh{i}(p, q, r, s, c) }}\n' for i in range(len(FS[f]) if d else 0))
+    else: t=H+HS+f'fn g0({sig}) -> unit {{ {B}unit }}\n'+(f'fn g1({sig}) -> unit {{ g0(p, q, r, s, c) }}\n' if d else '')
     init=INIT[I][0]; b=''.join(f'loan_read(d) {{ |s| let w = ref_from_ptr(write, n{i}, s); store(w@{v[0]}, {S("n%d"%v[1])}) }}; ' for i,v in init.items())
     if any('r' in k for k in CALLS[C]): b+='let nr = loan_read(d) { |s| let w = ref_from_ptr(read, n1, s); ptr_from_ref(w) }; '
     for j,k in enumerate(CALLS[C]):
-        a=['n0','nr','n2'] if 'r' in k else ['n'+z for z in k]; b+=f'loan_read(d) {{ |s| g{d}({", ".join(a)}, s, {"c" if j==0 else "e"}) }}; '
+        a=['n0','nr','n2'] if 'r' in k else ['n'+z for z in k]; b+=''.join(f'loan_read(d) {{ |s| {"gh"[SPLIT=="2"]}{d if SPLIT!="2" else "hw"[d]+str(i)}({", ".join(a)}, s, {"c" if j==0 else "e"}) }}; ' for i in range(len(FS[f]) if SPLIT=='2' else 1))
     see=SEE[s]; idx=lambda e:f'let t = Array<u8,4> {{ u8(1), u8(2), u8(3), u8(4) }}; let z = {e}; let y = loan_read(t) {{ |j| read(element(array_span(j), usize(z))) }}; '
     ld=lambda f:f'let l = loan_read(d) {{ |s| let w = ref_from_ptr(read, n0, s); read(w@{f}) }}; '
     fol='loan_read(d) { |s| rd(v, s) }'; end=lambda i:f'let e{i} = loan_exclusive_read(d) {{ |w| destroy(n{i}, w) }}; deallocate(a{i}, erase_slot<N>(e{i})); '
