@@ -1,0 +1,22 @@
+fn main() -> unit {
+    let rx_slots = Array<Option<u8>,4>{
+        Option<u8>::None,
+        Option<u8>::None,
+        Option<u8>::None,
+        Option<u8>::None
+    };
+    let tx_slots = Array<Option<u8>,4>{
+        Option<u8>::None,
+        Option<u8>::None,
+        Option<u8>::None,
+        Option<u8>::None
+    };
+    loan_read(rx_slots) { |window|
+        let selected = match read(array_element(window, usize(3))) {
+            None => { u8(255) },
+            Some(payload) => { payload },
+        };
+        selected;
+    };
+    unit
+}
