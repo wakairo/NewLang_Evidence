@@ -63,7 +63,7 @@
 
 ## 第36回の前の本線 #2596 の2（持ち主と `LifetimeDomain` の要約、設計の第2版と、先に済ませた3つ、2027-01-02 JST）
 
-- **先に済ませた3つ**は newlang_compiler の枝 `claude/project-thread-ie821s`（親 main `7d3e04ad`、先頭 `1d2f003f`）：`3aa2fdb5` 特別扱い3つを消す、`428002b0` 2つの変種がどちらも持ち主を運ぶ直和、`421859c3` 作り直した根を世代で見分ける。報告は #2596 issuecomment-8304969934。mainへのPRは第36回の開始の後。Tの43,224本とFの確かめ待ち。
+- **先に済ませた3つ**は newlang_compiler の枝 `claude/project-thread-ie821s`（親 main `7d3e04ad`、先頭 `1e629612`（最後のcommitは、作らない変種がある直和のmatch。来ない腕も、来る腕と同じに検査する））：`3aa2fdb5` 特別扱い3つを消す、`428002b0` 2つの変種がどちらも持ち主を運ぶ直和、`421859c3` 作り直した根を世代で見分ける。報告は #2596 issuecomment-8304969934。mainへのPRは第36回の開始の後。Tの43,224本とFの確かめ待ち。
 - 直しの要点：`nl_custody_sum_cases` は持ち主の変種を「集合」で返す。`Check.symbolic_owner_roots` が、受け取った根の最後の世代。これより後の世代は、関数が自分で作った根。
 - 試験：`tests/p2657/selected.py` と `guards.py`。乱数は Evidence の `cycle36_owner_words/sums36.py` と `reborn36.py`（正解は手書きのモデル）。
 - 残り：終える時の前提の記録で世代を見る所は、外しても落ちる試験が無い。Fの指摘で、くり返しの仮引数を作る `enter_replaced_owner` も変種の集合にした（乱数 `sumloop36.py`）。
