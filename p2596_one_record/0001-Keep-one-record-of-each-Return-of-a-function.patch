@@ -1,0 +1,824 @@
+From 3133f2bae789241581958904b68556b3b4a1c0fc Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 20:28:41 +0000
+Subject: [PATCH] Keep one record of each Return of a function
+
+A Return was listed in the exits, listed again in loop_returns where a loop
+was around it, and found a third time by a walk over the arms. The counts
+were then compared, and a Return could be missed where one was counted twice
+(#2710). Now the exits are the only list. The state of each Return says where
+it was issued, whether an arm or a loop is around it, and which numbers it
+shares with the frame of the function.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC17ALXxuxJurdXyMpf
+---
+ src/c17_copy_call_internal.h |  18 +--
+ src/checked.c                |   1 -
+ src/integer_guard.c          |  66 +++-------
+ src/same_continuation.c      |   5 +-
+ src/semantic_check.c         | 246 +++++++++++++----------------------
+ src/semantic_internal.h      |  17 ++-
+ tests/p2710/run.py           |  45 ++++++-
+ 7 files changed, 168 insertions(+), 230 deletions(-)
+
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index ea32c3e4..6714325e 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -81,7 +81,7 @@ typedef struct CopyCallFrame {
+     const NLScalarLoopView *loop;
+     NLCheckedNodeId bound_trial;
+     NLCheckedNodeId call; /* in the caller; it entered this function */
+-    size_t first_local, calls, arms, next_exit, breaks, continues, loop_returns;
++    size_t first_local, calls, arms, next_exit, breaks, continues;
+     bool external; /* C passes the arguments of this entry's only call */
+ } CopyCallFrame;
+ 
+@@ -102,9 +102,7 @@ static bool copy_call_consume_arm(CopyCallFrame *frame,
+                                   NLCheckedNodeId choice, size_t index,
+                                   bool projected)
+ {
+-    if (arm->next_exit != nl_control_exits_count(arm->fragment->exits) ||
+-        arm->loop_returns !=
+-            nl_control_exits_count(arm->fragment->loop_returns))
++    if (arm->next_exit != nl_control_exits_count(arm->fragment->exits))
+         return false;
+     if (projected) {
+         if (arm->next_exit &&
+@@ -116,7 +114,6 @@ static bool copy_call_consume_arm(CopyCallFrame *frame,
+     }
+     frame->breaks += arm->breaks;
+     frame->continues += arm->continues;
+-    frame->loop_returns += arm->loop_returns;
+     return true;
+ }
+ 
+@@ -969,8 +966,7 @@ static bool copy_call_closed_owner_arm(const NLSemanticContext *original,
+      * The checked exit records own the post-states of each actual path. */
+     return (terminates || copy_call_closed_owner(original, id, arm->context,
+                                                  original->value_count)) &&
+-           copy_call_closed_owner_exits(original, id, arm->exits) &&
+-           copy_call_closed_owner_exits(original, id, arm->loop_returns);
++           copy_call_closed_owner_exits(original, id, arm->exits);
+ }
+ 
+ static bool copy_call_scalar_value(const NLCheckedFragment *f,
+@@ -1986,7 +1982,6 @@ static bool copy_call_body(CopyCallPlan *plan, CopyCallFrame *frame,
+         !copy_call_owner_exits(frame, root) || frame->calls > f->body_count ||
+         frame->arms > f->arm_count ||
+         frame->next_exit != nl_control_exits_count(f->exits) ||
+-        frame->loop_returns != nl_control_exits_count(f->loop_returns) ||
+         (frame->next_exit &&
+          !nl_control_exits_only_return(f->exits, f->function_target)))
+         return false;
+@@ -2565,7 +2560,6 @@ static bool copy_call_scalar_loop(CopyCallPlan *plan, CopyCallFrame *frame,
+     if (valid) {
+         ++frame->arms;
+         frame->next_exit += node->return_edges;
+-        frame->loop_returns += node->return_edges;
+     }
+     return valid;
+ }
+@@ -2846,9 +2840,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                      ? !copy_call_kept_or_closed(f->context, value.sum_payload,
+                                                  arm, root) ||
+                            !copy_call_closed_owner_exits(
+-                               f->context, value.sum_payload, arm->exits) ||
+-                           !copy_call_closed_owner_exits(
+-                               f->context, value.sum_payload, arm->loop_returns)
++                               f->context, value.sum_payload, arm->exits)
+                      : !copy_call_closed_owner_arm(f->context,
+                                                    value.sum_payload, arm,
+                                                    root->terminates)))
+@@ -2941,7 +2933,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+         }
+         if (!copy_call_block(plan, &branch, block, depth + 1) ||
+             branch.calls > arm->body_count || branch.arms > arm->arm_count ||
+-            (root->terminates && !branch.next_exit && !branch.loop_returns) ||
++            (root->terminates && !branch.next_exit) ||
+             !copy_call_consume_arm(frame, &branch, id, i, !frame->loop))
+             return false;
+         plan->visible_count = branch.first_local;
+diff --git a/src/checked.c b/src/checked.c
+index 5bda9698..e1206080 100644
+--- a/src/checked.c
++++ b/src/checked.c
+@@ -145,7 +145,6 @@ void nl_checked_destroy(NLCheckedFragment *fragment)
+             *fragment->answer = NULL;
+         if (fragment->destroy_field_changes != NULL)
+             fragment->destroy_field_changes(fragment);
+-        nl_control_exits_destroy(fragment->loop_returns);
+         nl_control_exits_destroy(fragment->exits);
+         nl_control_target_destroy(fragment->function_target);
+         nl_loop_header_destroy(fragment->scalar_loop_header);
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 4149a964..ed136eea 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -3748,62 +3748,32 @@ typedef struct {
+     FunctionExit exits[FUNCTION_EXITS];
+ } FunctionExits;
+ 
+-static bool same_exit(FunctionExit a, FunctionExit b)
+-{
+-    const NLSourceSpan x = nl_checked_node_view(a.edge, a.site)->span;
+-    const NLSourceSpan y = nl_checked_node_view(b.edge, b.site)->span;
+-    return x.start_byte == y.start_byte && x.end_byte == y.end_byte;
+-}
+-
+-/* An arm that is the only one to go on is also in the fragment around it. Its
+- * Returns are listed once. */
+-static bool list_returns(const NLCheckedFragment *f, FunctionExits *list,
+-                         size_t depth)
+-{
+-    if (depth >= NL_SEMANTIC_MAX_DEPTH)
+-        return false;
+-    for (NLCheckedNodeId id = 1; id <= f->count; ++id) {
+-        const NLCheckedNodeView *const n = nl_checked_node_view(f, id);
+-        if (n->kind != NL_CHECKED_RETURN)
+-            continue;
+-        const FunctionExit exit = {f, id, n->initializer};
+-        size_t i = 0;
+-        while (i < list->count && !same_exit(list->exits[i], exit))
+-            ++i;
+-        if (i == FUNCTION_EXITS || n->initializer >= id)
+-            return false;
+-        if (i == list->count)
+-            list->exits[list->count++] = exit;
+-    }
+-    for (size_t i = 0; i < f->arm_count; ++i)
+-        if (!f->arms[i].artifact ||
+-            !list_returns(f->arms[i].artifact, list, depth + 1))
+-            return false;
+-    return true;
+-}
+-
+-/* All of them, or none if the list is not complete. The checked body has one
+- * record of every Return. */
++/* All of them, or none where one is not the Return of a checked body. */
+ static size_t function_exits(const NLCheckedFragment *body, FunctionExits *list)
+ {
+     const NLCheckedNodeView *const root =
+         nl_checked_node_view(body, body->root);
++    const size_t returns = nl_control_exits_count(body->exits);
+     list->count = 0;
+-    if (!root || root->kind != NL_CHECKED_BLOCK ||
+-        !nl_control_exits_count(body->exits) ||
+-        nl_control_exits_count(body->exits) >= FUNCTION_EXITS ||
+-        !list_returns(body, list, 0) ||
+-        list->count != nl_control_exits_count(body->exits))
+-        return list->count = 0;
+-    for (size_t i = 0; i < list->count; ++i)
+-        if (nl_control_exit_view(body->exits, i)->kind != NL_EXIT_RETURN)
+-            return list->count = 0;
+-    if (!root->terminates) {
+-        if (!root->tail)
++    if (!root || root->kind != NL_CHECKED_BLOCK || !returns ||
++        returns >= FUNCTION_EXITS || (!root->terminates && !root->tail))
++        return 0;
++    for (size_t i = 0; i < returns; ++i) {
++        const NLControlExitView *const e = nl_control_exit_view(body->exits, i);
++        const NLReturnPlace from =
++            nl_control_state_context((NLControlState *)e->state)->returned_from;
++        const NLCheckedNodeView *const n =
++            from.fragment ? nl_checked_node_view(from.fragment, from.node)
++                          : NULL;
++        if (e->kind != NL_EXIT_RETURN || !n || n->kind != NL_CHECKED_RETURN ||
++            n->initializer >= from.node)
+             return list->count = 0;
+         list->exits[list->count++] =
+-            (FunctionExit){body, root->tail, root->tail};
++            (FunctionExit){from.fragment, from.node, n->initializer};
+     }
++    if (!root->terminates)
++        list->exits[list->count++] =
++            (FunctionExit){body, root->tail, root->tail};
+     return list->count;
+ }
+ 
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 2f1b697c..397e3638 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -22,7 +22,8 @@ typedef struct {
+  * of the unit (with_bodies, unentered, promises, definition_trace, summaries,
+  * told) is the same in all its worlds. What was written on every way (written,
+  * absent) is not taken from the world that a call leaves, but from its
+- * summary. And told_fact is right for the world that has it. */
++ * summary. told_fact is right for the world that has it, and no copy of a world
++ * keeps where its Return was issued (returned_from). */
+ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticPlaceView) == 152 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+@@ -33,7 +34,7 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticOccurrenceView) == 32 &&
+                                        sizeof(NLRawInterval) == 24 &&
+                                        sizeof(NLRawRegionEntry) == 208 &&
+-                                       sizeof(NLSemanticContext) == 272),
++                                       sizeof(NLSemanticContext) == 328),
+                "compare the new member of a semantic view");
+ 
+ /* What a definition calls an object of its entry decides nothing here. But the
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 3611ccc2..24cf0f11 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -287,6 +287,7 @@ typedef struct Check {
+     size_t function_binding_floor, function_scope_floor, function_place_floor;
+     size_t function_value_prefix;
+     NLValueFactId function_fact_prefix;
++    NLReturnPlace return_place; /* for each Return that is issued here */
+     size_t function_domain_floor, function_region_floor;
+     /* Only the isolated definition world has symbolic Domain formals. */
+     size_t symbolic_domains;
+@@ -1921,9 +1922,7 @@ static bool custody_terminal_exits(Check *check, CustodyExit exit,
+ {
+     if (!exit.sum ||
+         ((check->terminated || custody_terminal_closed(check->context, exit)) &&
+-         custody_closed_exits(check->artifact->exits, exit, every_exit) &&
+-         (!every_exit ||
+-          custody_closed_exits(check->artifact->loop_returns, exit, true))))
++         custody_closed_exits(check->artifact->exits, exit, every_exit)))
+         return true;
+     if (every_exit) {
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
+@@ -2132,29 +2131,26 @@ static bool custody_outcome_exits(Check *check, const CustodyExit *original,
+                                   size_t count, NLSourceSpan span)
+ {
+     const NLCheckedNodeView *const root = view(check, check->artifact->root);
+-    const NLControlExits *const sets[] = {check->artifact->exits,
+-                                          check->artifact->loop_returns};
++    const NLControlExits *const exits = check->artifact->exits;
+     if (!check->terminated &&
+         (root->result_count != 1 ||
+          !custody_owner_outcome(check->context, check->function_result,
+                                 root->results[0].value, original, count, NULL,
+                                 check)))
+         goto refused;
+-    for (size_t set = 0; set < 2; ++set)
+-        for (size_t i = 0; i < nl_control_exits_count(sets[set]); ++i) {
+-            const NLControlExitView *const edge =
+-                nl_control_exit_view(sets[set], i);
+-            if (edge->kind != NL_EXIT_RETURN)
+-                continue;
+-            const NLSemanticContext *const post =
+-                nl_control_state_context((NLControlState *)edge->state);
+-            if (!post->unreached_return &&
+-                (edge->count != 1 ||
+-                 !custody_owner_outcome(post, check->function_result,
+-                                        edge->values[0].value, original, count,
+-                                        edge->state, check)))
+-                goto refused;
+-        }
++    for (size_t i = 0; i < nl_control_exits_count(exits); ++i) {
++        const NLControlExitView *const edge = nl_control_exit_view(exits, i);
++        if (edge->kind != NL_EXIT_RETURN)
++            continue;
++        const NLSemanticContext *const post =
++            nl_control_state_context((NLControlState *)edge->state);
++        if (!post->unreached_return &&
++            (edge->count != 1 ||
++             !custody_owner_outcome(post, check->function_result,
++                                    edge->values[0].value, original, count,
++                                    edge->state, check)))
++            goto refused;
++    }
+     return true;
+ refused:
+     fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
+@@ -7598,8 +7594,7 @@ static bool closed_trial(Check *check, const NLSyntaxView *node, Paths *paths,
+         else if (end && branch.status == NL_CHECK_OK && !branch.terminated &&
+                  !paths->limited && !paths->sites->changed &&
+                  end->result_count <= 1 &&
+-                 !nl_control_exits_count(branch.artifact->exits) &&
+-                 !nl_control_exits_count(branch.artifact->loop_returns)) {
++                 !nl_control_exits_count(branch.artifact->exits)) {
+             const NLCheckedResult left =
+                 end->result_count ? end->results[0]
+                                   : (NLCheckedResult){.type = end->type};
+@@ -8706,6 +8701,20 @@ static bool end_operands(Check *check, const LoopControl *loop,
+     return true;
+ }
+ 
++/* The Returns below leave from an arm that shares this much with the code
++ * around it. A loop repeats its code, so there only the entry is shared. */
++static void enter_return_arm(Check *branch, size_t values, NLValueFactId facts)
++{
++    NLReturnPlace *const at = &branch->return_place;
++    if (at->loops)
++        return;
++    if (!at->in_arm || values < at->values)
++        at->values = values;
++    if (!at->in_arm || facts < at->facts)
++        at->facts = facts;
++    at->in_arm = true;
++}
++
+ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+ {
+     if (!check->in_function_body || check->in_source_loan) {
+@@ -8762,6 +8771,10 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+                                        check->context, &post),
+               syntax->span))
+         return 0;
++    NLReturnPlace *const place = &nl_control_state_context(post)->returned_from;
++    *place = check->return_place;
++    place->fragment = check->artifact;
++    place->node = check->artifact->count + 1;
+     const NLCheckStatus recorded = nl_control_exit_append(
+         &check->artifact->exits, NL_EXIT_RETURN, check->function_target, post,
+         &check->returned, 1);
+@@ -8963,8 +8976,6 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+                 : NULL;
+         check->normal_integer_guard = &guard;
+         const size_t exits = nl_control_exits_count(check->artifact->exits);
+-        const size_t loop_returns =
+-            nl_control_exits_count(check->artifact->loop_returns);
+         const NLCheckedNodeId child =
+             starts_trial && pending.match
+                 ? start_bound_allocation(check, &pending, v)
+@@ -8979,9 +8990,7 @@ static NLCheckedNodeId source_block(Check *check, const NLSyntaxView *syntax)
+             goto cleanup;
+         if (check->bound_allocation &&
+             (check->terminated ||
+-             exits != nl_control_exits_count(check->artifact->exits) ||
+-             loop_returns !=
+-                 nl_control_exits_count(check->artifact->loop_returns))) {
++             exits != nl_control_exits_count(check->artifact->exits))) {
+             fail(
+                 check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, v->span,
+                 "ALLOCATED-LIVE-OUTCOME",
+@@ -9071,14 +9080,27 @@ cleanup:
+ static bool zero_normal_returns(Check *check, NLTypeId declared,
+                                 NLCheckedNodeId body, NLSourceSpan span);
+ 
++/* Whether a loop of this code, and not only one around it, has a Return. */
++static bool returns_from_loop(const Check *check)
++{
++    const NLControlExits *const exits = check->artifact->exits;
++    for (size_t i = 0; i < nl_control_exits_count(exits); ++i) {
++        const NLControlExitView *const edge = nl_control_exit_view(exits, i);
++        if (edge->kind == NL_EXIT_RETURN &&
++            nl_control_state_context((NLControlState *)edge->state)
++                    ->returned_from.loops > check->return_place.loops)
++            return true;
++    }
++    return false;
++}
++
+ /* Each way out hands one allocation back and has released what the others
+  * hand back. No joined state describes that, so one path takes one way. */
+ static bool separate_owner_exits(const Check *check)
+ {
+     return (open_paths(check) || may_part(check)) &&
+-           part(check,
+-                owner_package(check->context, check->function_result) &&
+-                    !nl_control_exits_count(check->artifact->loop_returns)) &&
++           part(check, owner_package(check->context, check->function_result) &&
++                           !returns_from_loop(check)) &&
+            open_paths(check);
+ }
+ 
+@@ -9140,6 +9162,7 @@ static bool function_block_impl(Check *check, const NLSyntaxView *syntax,
+     check->function_target = check->artifact->function_target;
+     check->function_value_prefix = check->context->value_count;
+     check->function_fact_prefix = check->context->last_value_fact;
++    check->return_place = (NLReturnPlace){0};
+     check->function_domain_floor = check->context->domain_count;
+     check->function_region_floor = check->context->region_count;
+     const size_t places = check->context->place_count;
+@@ -12995,16 +13018,12 @@ static NLCheckedNodeId replay_branch_state(Check *check,
+ {
+     NLCheckedFragment *owner = check->artifact;
+     NLControlExits *exits = owner->exits;
+-    NLControlExits *loop_returns = owner->loop_returns;
+     const NLCheckedFragment *outer_replay = check->replay_exit_owner;
+     owner->exits = NULL;
+-    owner->loop_returns = NULL;
+     check->replay_exit_owner = owner;
+     const NLCheckedNodeId body = expression(check, syntax);
+     nl_control_exits_destroy(owner->exits);
+-    nl_control_exits_destroy(owner->loop_returns);
+     owner->exits = exits;
+-    owner->loop_returns = loop_returns;
+     check->replay_exit_owner = outer_replay;
+     return body;
+ }
+@@ -13698,6 +13717,7 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+                                 .if_arm_index = i,
+                                 .branch_value_prefix = c->value_count,
+                                 .branch_fact_prefix = c->last_value_fact};
++        enter_return_arm(&branch, c->value_count, c->last_value_fact);
+         if (!host(&branch,
+                   nl_h_custody_attach(check->artifact, branch.artifact),
+                   syntax->span))
+@@ -13754,12 +13774,6 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+     for (size_t i = 0; i < 2; ++i)
+         if (!host(check, merge_arm_exits(check, id, evidence[i]), syntax->span))
+             return 0;
+-    for (size_t i = 0; i < 2; ++i)
+-        if (!host(check,
+-                  nl_control_exits_union(&check->artifact->loop_returns,
+-                                         evidence[i]->loop_returns),
+-                  syntax->span))
+-            return 0;
+     view(check, id)->normal_arms = normal;
+     const NLSemanticContext *post[2] = {evidence[0]->context,
+                                         evidence[1]->context};
+@@ -14195,7 +14209,7 @@ static bool changed_sum_exit(const NLSemanticContext *c,
+ static bool joins_exit_pointer(const Check *check, NLTypeId type)
+ {
+     return ordinary_root_pointer(check->context, type) &&
+-           !nl_control_exits_count(check->artifact->loop_returns);
++           !returns_from_loop(check);
+ }
+ 
+ static bool check_function_return_effect(const Check *check,
+@@ -14280,76 +14294,6 @@ static bool check_function_return_effect(const Check *check,
+     return true;
+ }
+ 
+-/* Only the C API registers a sum like this. A match on one goes on by its known
+- * variant, and says nothing of the Returns in the other arms. */
+-static bool api_sum_match(const Check *check, const NLCheckedFragment *artifact,
+-                          const NLCheckedNodeView *match)
+-{
+-    const NLSemanticContext *const c =
+-        artifact == check->artifact ? check->context : artifact->context;
+-    if (match->kind != NL_CHECKED_MATCH || match->borrowed_match)
+-        return false;
+-    const NLCheckedNodeView *const input =
+-        nl_checked_node_view(artifact, match->initializer);
+-    return input->kind != NL_CHECKED_TRY_ALLOCATE_ONE &&
+-           c->types[input->type - 1].view.kind == NL_TYPE_SUM &&
+-           !nl_ordinary_sum_type(c, input->type);
+-}
+-
+-/* A Return goes around the local joins and still gives the caller a result and
+- * effects, whatever kind of branch it left from. An arm that only returns holds
+- * every Return below it. Any other arm is looked into, so that each Return is
+- * compared from the last point that it shares with the frame. Identities of an
+- * arm stay in their issuing worlds. Counts the Returns that it finds, and those
+- * that it may pass over. */
+-static bool branch_exit_evidence(Check *check,
+-                                 const NLCheckedFragment *artifact,
+-                                 NLCheckedResult final, size_t prefix,
+-                                 NLValueFactId fact_prefix, size_t *found,
+-                                 size_t *passed, bool *changed, bool *fields)
+-{
+-    for (size_t i = 0; i < artifact->arm_count; ++i) {
+-        const NLCheckedNodeView *parent =
+-            nl_checked_node_view(artifact, artifact->arms[i].match);
+-        if (parent->kind == NL_CHECKED_LOOP) /* listed in loop_returns */
+-            continue;
+-        const NLCheckedFragment *arm = artifact->arms[i].artifact;
+-        if (api_sum_match(check, artifact, parent)) {
+-            *passed += nl_control_exits_count(arm->exits) -
+-                       nl_control_exits_count(arm->loop_returns);
+-            continue;
+-        }
+-        const NLCheckedNodeView *result = nl_checked_node_view(arm, arm->root);
+-        const size_t arm_prefix = prefix < arm->branch_value_prefix
+-                                      ? prefix
+-                                      : arm->branch_value_prefix;
+-        const NLValueFactId arm_facts = fact_prefix < arm->branch_fact_prefix
+-                                            ? fact_prefix
+-                                            : arm->branch_fact_prefix;
+-        if (!result->terminates || !result->returned.type ||
+-            !nl_control_exits_only_return(arm->exits, check->function_target)) {
+-            if (!branch_exit_evidence(check, arm, final, arm_prefix, arm_facts,
+-                                      found, passed, changed, fields))
+-                return false;
+-            continue;
+-        }
+-        for (size_t k = 0; k < nl_control_exits_count(arm->exits); ++k) {
+-            const NLControlExitView *edge = nl_control_exit_view(arm->exits, k);
+-            ++*found;
+-            const NLSemanticContext *post =
+-                nl_control_state_context((NLControlState *)edge->state);
+-            if (edge->count != 1 ||
+-                !check_function_return_effect(check, post, final,
+-                                              edge->values[0], arm_prefix,
+-                                              arm_facts, changed, fields)) {
+-                if_precision(check, parent->span);
+-                return false;
+-            }
+-        }
+-    }
+-    return true;
+-}
+-
+ /* Where the ways out of this function leave different links, one path leaves
+  * through one of them. The caller goes on with exactly that state. */
+ static bool follow_function_exit(Check *check, NLCheckedResult final,
+@@ -14358,8 +14302,7 @@ static bool follow_function_exit(Check *check, NLCheckedResult final,
+     Paths *const paths = open_paths(check);
+     NLSemanticContext *c = check->context;
+     const NLControlExits *exits = check->artifact->exits;
+-    if ((!paths && !may_part(check)) ||
+-        nl_control_exits_count(check->artifact->loop_returns))
++    if ((!paths && !may_part(check)) || returns_from_loop(check))
+         return true;
+     const size_t most = nl_control_exits_count(exits) + 1;
+     CopyIncoming *const edges = join_room(check, most, sizeof(*edges), span);
+@@ -14555,33 +14498,28 @@ NL_OFF_THE_STACK bool join_if_function_exits(Check *check)
+                             : root.result_count == 0
+                                 ? (NLCheckedResult){.type = root.type}
+                                 : root.results[0];
+-    size_t found = 0, passed = 0;
++    const NLControlExits *const exits = check->artifact->exits;
++    size_t found = 0;
+     bool changed[NL_SEMANTIC_MAX_ENTRIES] = {false};
+     bool fields[NL_SEMANTIC_MAX_ENTRIES] = {false};
+-    if (!branch_exit_evidence(
+-            check, check->artifact, final, check->context->value_count,
+-            check->context->last_value_fact, &found, &passed, changed, fields))
+-        return false;
+-    for (size_t i = 0;
+-         i < nl_control_exits_count(check->artifact->loop_returns); ++i) {
+-        const NLControlExitView *edge =
+-            nl_control_exit_view(check->artifact->loop_returns, i);
+-        const NLSemanticContext *b =
++    /* A Return goes around the local joins and still gives the caller a result
++     * and effects, whatever kind of branch it left from. Each is compared from
++     * the last point that it shares with the frame. */
++    for (size_t i = 0; i < nl_control_exits_count(exits); ++i) {
++        const NLControlExitView *const edge = nl_control_exit_view(exits, i);
++        const NLSemanticContext *const post =
+             nl_control_state_context((NLControlState *)edge->state);
+-        if (!check_function_return_effect(
+-                check, b, final, edge->values[0], check->function_value_prefix,
+-                check->function_fact_prefix, changed, fields)) {
++        const NLReturnPlace from = post->returned_from;
++        if (from.passed)
++            continue;
++        if (!from.in_arm ? !check->terminated
++                         : !check_function_return_effect(
++                               check, post, final, edge->values[0], from.values,
++                               from.facts, changed, fields)) {
+             if_precision(check, root.span);
+             return false;
+         }
+-        ++found;
+-    }
+-    /* Only a Return that ends the block itself is in no arm and in no loop.
+-     * The frame is its state. */
+-    if (found + passed + check->terminated <
+-        nl_control_exits_count(check->artifact->exits)) {
+-        if_precision(check, root.span);
+-        return false;
++        found += from.in_arm;
+     }
+     if (!found)
+         return true;
+@@ -14604,7 +14542,6 @@ NL_OFF_THE_STACK bool join_if_function_exits(Check *check)
+     bool joins_fields = false;
+     for (size_t i = 0; i < check->function_place_floor; ++i)
+         joins_fields |= fields[i];
+-    const NLControlExits *exits = check->artifact->exits;
+     for (size_t i = 0; joins_fields && i < nl_control_exits_count(exits); ++i) {
+         const NLControlExitView *exit = nl_control_exit_view(exits, i);
+         const NLSemanticContext *edge =
+@@ -14669,8 +14606,7 @@ NL_OFF_THE_STACK bool join_if_function_exits(Check *check)
+             end_temporary(check, final.value);
+             final.value = joined;
+         }
+-    } else if (final.value &&
+-               !nl_control_exits_count(check->artifact->loop_returns) &&
++    } else if (final.value && !returns_from_loop(check) &&
+                (nl_pointer_sum_type(check->context, final.type) ||
+                 ordinary_root_pointer(check->context, final.type))) {
+         CopyIncoming *const edges =
+@@ -16311,6 +16247,10 @@ check_body:
+     loop.returns = loop_returns(check, syntax);
+     body.loop = &loop;
+     body.iterating = true;
++    body.return_place = (NLReturnPlace){.in_arm = true,
++                                        .loops = check->return_place.loops + 1,
++                                        .values = check->function_value_prefix,
++                                        .facts = check->function_fact_prefix};
+     if (!body.replaced_loops)
+         body.replaced_loops = &replaced_loops;
+     body.normal_integer_guard = NULL; /* a body never completes normally */
+@@ -16488,11 +16428,6 @@ check_body:
+                       nl_control_exit_append(
+                           &check->artifact->exits, NL_EXIT_RETURN,
+                           check->function_target, edge->state, edge->values, 1),
+-                      syntax->span) ||
+-                !host(check,
+-                      nl_control_exit_append(
+-                          &check->artifact->loop_returns, NL_EXIT_RETURN,
+-                          check->function_target, edge->state, edge->values, 1),
+                       syntax->span))
+                 goto cleanup;
+         } else {
+@@ -17764,6 +17699,7 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax,
+         branch.artifact->destroy_context = nl_semantic_destroy;
+         branch.artifact->branch_value_prefix = c->value_count;
+         branch.artifact->branch_fact_prefix = c->last_value_fact;
++        enter_return_arm(&branch, c->value_count, c->last_value_fact);
+         branch.artifact->grant_parent = check->artifact;
+         if (!host(&branch,
+                   nl_h_custody_attach(check->artifact, branch.artifact),
+@@ -17860,10 +17796,6 @@ static NLCheckedNodeId allocated_match(Check *check, const NLSyntaxView *syntax,
+             !host(&branch,
+                   nl_control_exits_union(&check->artifact->exits,
+                                          branch.artifact->exits),
+-                  arms[i]->span) ||
+-            !host(&branch,
+-                  nl_control_exits_union(&check->artifact->loop_returns,
+-                                         branch.artifact->loop_returns),
+                   arms[i]->span))
+             goto failure;
+         nl_h_origin_arm(check->artifact, id, i, branch.artifact);
+@@ -18097,7 +18029,7 @@ static bool ordinary_loop_match_arm(const Check *arm)
+ {
+     const NLControlExits *exits = arm->artifact->exits;
+     const size_t count = nl_control_exits_count(exits);
+-    if (nl_control_exits_count(arm->artifact->loop_returns))
++    if (returns_from_loop(arm))
+         return false;
+     for (size_t i = 0; i < count; ++i) {
+         const NLControlExitView *exit = nl_control_exit_view(exits, i);
+@@ -18225,8 +18157,7 @@ static NLCheckedNodeId element_match(Check *check, const NLSyntaxView *syntax,
+                 nl_checked_match_arm(check->artifact, id, i);
+             kept = (nl_checked_node_view(arm, arm->root)->terminates ||
+                     elements_kept(before, arm->context, &ref)) &&
+-                   exits_keep_elements(arm->exits, before, &ref) &&
+-                   exits_keep_elements(arm->loop_returns, before, &ref);
++                   exits_keep_elements(arm->exits, before, &ref);
+         }
+         end_unknown_span(c, stand_in);
+     }
+@@ -18567,6 +18498,13 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+                 result_match || owned_match ? c->value_count : 0,
+             .branch_fact_prefix =
+                 result_match || owned_match ? c->last_value_fact : 0};
++        enter_return_arm(&branch, branch.artifact->branch_value_prefix,
++                         branch.artifact->branch_fact_prefix);
++        /* Only the C API registers a sum like this. A match on one goes on by
++         * its known variant. */
++        if (!borrowed && c->types[type - 1].view.kind == NL_TYPE_SUM &&
++            !nl_ordinary_sum_type(c, type) && !branch.return_place.loops)
++            branch.return_place.passed = true;
+         if (optional_custody)
+             branch.artifact->result_match_arm_index = projected_index++;
+         else if (custody_case)
+@@ -18620,7 +18558,6 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+              nl_custody_owner_type(branch.context, result.type));
+         if (optional_custody &&
+             (!custody_match_exits(branch.artifact->exits, obligation) ||
+-             !custody_match_exits(branch.artifact->loop_returns, obligation) ||
+              (!branch.terminated &&
+               !(custody_result &&
+                 custody_hands_on(branch.context, result.results[0],
+@@ -18634,9 +18571,7 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+         choices[i].last = paths ? paths->used : 0;
+         if (paths)
+             paths->impossible = impossible;
+-        const bool exits =
+-            nl_control_exits_count(branch.artifact->exits) ||
+-            nl_control_exits_count(branch.artifact->loop_returns);
++        const bool exits = nl_control_exits_count(branch.artifact->exits) != 0;
+         if (loop_match && (!borrowed || exits) &&
+             (!ordinary_loop_control(check->loop) ||
+              !ordinary_loop_match_arm(&branch))) {
+@@ -18691,11 +18626,6 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+                                          branch.artifact->exits),
+                   a->span))
+             goto failure;
+-        if (!host(check,
+-                  nl_control_exits_union(&check->artifact->loop_returns,
+-                                         branch.artifact->loop_returns),
+-                  a->span))
+-            goto failure;
+         if (branch.artifact->root == 0 ||
+             /* Authenticate this completed arm's own direct call graph, as
+              * for IF/allocation arms; never borrow a parent's caller seal. */
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index c096cc66..142010bc 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -231,6 +231,17 @@ typedef struct {
+     bool failed; /* no memory */
+ } NLPromises;
+ void nl_promises_note(NLPromises *, NLPromise);
++/* Where one Return was issued, and what its state shares with the frame of the
++ * function: the numbers up to here mean the same in both. */
++typedef struct {
++    bool in_arm;
++    bool passed;  /* in an arm that says nothing of the frame */
++    size_t loops; /* that it is in */
++    size_t values;
++    NLValueFactId facts;
++    const struct NLCheckedFragment *fragment;
++    size_t node;
++} NLReturnPlace;
+ struct NLSemanticContext {
+     NLValueLists *lists;
+     NLFrozenParts *frozen; /* for the copies made of this world */
+@@ -262,7 +273,8 @@ struct NLSemanticContext {
+     /* The Return whose state this is lies in an arm that no execution of the
+      * checked path enters. */
+     bool unreached_return;
+-    bool external_arguments; /* C passes them: the bodies need the world */
++    NLReturnPlace returned_from; /* of the state that a Return issued */
++    bool external_arguments;     /* C passes them: the bodies need the world */
+     /* The definition has shown what its calls need under its own premises. Here
+      * it is only walked for its C. */
+     bool premises_given;
+@@ -358,8 +370,7 @@ struct NLCheckedFragment {
+         NLCheckedFragment *); /* owned temporal read events */
+     /* Nested allocation proof target; owned ancestor-only closed snapshot,
+      * independent of either hypothetical arm and later lexical cleanup. */
+-    NLControlExits *loop_returns; /* owned early loop Return evidence */
+-    NLControlExits *exits;        /* owned complete finite control evidence */
++    NLControlExits *exits; /* owned complete finite control evidence */
+     NLControlTarget *function_target; /* owned boundary identity, if any */
+     /* The ordinary scalar iteration retains its checked header and borrows
+      * its lexical owner for replay of facts about preserved entry values. */
+diff --git a/tests/p2710/run.py b/tests/p2710/run.py
+index 50410be4..65b11c31 100644
+--- a/tests/p2710/run.py
++++ b/tests/p2710/run.py
+@@ -1,10 +1,14 @@
+-"""A Return in an arm of a match on a sum with an owner reaches the caller (#2710).
++"""Every Return of a function reaches its caller, once (#2710).
+ 
+ usage: run.py NEWLANGC CC SANITIZER
+ 
+-The caller does not know the variant, and both arms also have a way to go on.
++A Return is in an arm of a match on a sum with an owner, or in a loop. The
++caller does not know the variant, and both arms also have a way to go on.
+ What the early Return hands back or wrote is used as an index. Without a
+ question it is refused. Behind a question it is accepted and runs.
++
++Two ways out can give their own numbers to different facts. The last part moves
++the one along the other, so that the same number falls on both.
+ """
+ 
+ from pathlib import Path
+@@ -30,6 +34,12 @@ PLACES = {
+     "bound": "let r = match m { No => { EARLY u8(2) }, Yes(x) => { end(x); u8(3) }, }; r",
+     "under-if": "match m { No => { if (c < u8(5)) { EARLY unit } else { unit }; u8(2) }, "
+                 "Yes(x) => { end(x); u8(3) }, }",
++    "loop": "match m { No => { unit }, Yes(x) => { end(x) }, }; loop (i = u8(0)) { EARLY "
++            "if (i < u8(2)) { continue(i + u8(1)); } else { break u8(2); } }",
++    "second": "match m { No => { unit }, Yes(x) => { end(x) }, }; "
++              "if (c == u8(5)) { return u8(1); } else { unit }; EARLY u8(2)",
++    "loop-in-arm": "match m { No => { loop (i = u8(0)) { if (i < u8(2)) { continue(i + u8(1)); } "
++                   "else { EARLY break u8(2); } } }, Yes(x) => { end(x); u8(3) }, }",
+ }
+ 
+ 
+@@ -71,10 +81,26 @@ fn main() -> unit {{ with(true, u8(0), u8({WANT(place, effect, True, 0)})); with
+ 
+ 
+ def WANT(place, effect, empty, c):
+-    early = c == 0 and empty == (place != "owner-arm")
++    early = c == 0 and (place in ("loop", "second") or empty == (place != "owner-arm"))
+     if early:
+         return 9
+-    return (2 if empty else 3) if effect == "result" else 1
++    return (2 if empty or place in ("loop", "second") else 3) if effect == "result" else 1
++
++
++def same_number(before, after, number):
++    def some(name, count):
++        return "".join(f"let {name}{i} = u8({i}); " for i in range(count))
++    return f"""fn f(r: ref<write, u8>, b: bool) -> unit {{
++    if (b) {{ {some("x", before)}store(r, u8({number})); return unit; }} else {{ unit }};
++    {some("y", after)}store(r, u8(1)); unit
++}}
++fn g(b: bool) -> u8 {{
++    let i = u8(0); loan_write(i) {{ |r| f(r, b) }};
++    let a4 = Array<u8, 4> {{ u8(0), u8(1), u8(2), u8(3) }};
++    loan_read(a4) {{ |s| read(element(array_span(s), usize(i))) }}
++}}
++fn main() -> unit {{ let x = g(true); let y = g(false); unit }}
++"""
+ 
+ 
+ def main(compiler, host, sanitizer):
+@@ -90,7 +116,16 @@ def main(compiler, host, sanitizer):
+                 result = SUPPORT["run"](compiler, "--check", path)
+                 assert result.returncode == 3 and f"[{ELEMENT}]".encode() in result.stderr, (
+                     place, effect, result.returncode, result.stderr, path.read_text())
+-    print("p2710: an early Return in an arm of a match on a sum with an owner")
++        path = work / "same-number.nl"
++        for before in range(6):
++            for after in range(6):
++                for number, accepted in (2, True), (9, False):
++                    path.write_text(same_number(before, after, number))
++                    result = SUPPORT["run"](compiler, "--check", path)
++                    assert result.returncode == (0 if accepted else 3) and (
++                        accepted or f"[{ELEMENT}]".encode() in result.stderr), (
++                        before, after, number, result.returncode, result.stderr)
++    print("p2710: each Return of a function reaches its caller")
+ 
+ 
+ if __name__ == "__main__":
+-- 
+2.43.0
+
