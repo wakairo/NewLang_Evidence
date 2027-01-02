@@ -12,5 +12,6 @@
 - `spread.py DIR`：値の置き場所と渡し方15通り（普通の変数、構造体の変数とその欄、ヒープ、ヒープの構造体とその欄、配列の範囲と要素、`HeapArray` の範囲と要素、`HeapArray` を持つ構造体。`ref`、`ptr`、`span`）× 関数の作り14通り。変数を指す `ptr` は読むだけなので、書く5通りは作らない。乱数は使わない。
 - 1本に2つの形：`.split.nl`（関数に分けた形。問い）と `.whole.nl`（同じ文をその場に書いた形）。**正しさの根拠は、分けない形が受理され、ASanとUBSanで動かした値が模型と合う事。** 200本のうち184本がそうで、16本は分けない形も今のmainが断る（`spread-whole-5c39e197.txt`）。この16本は別に数える。
 - `spread-LIST.tsv`（名前、場所、渡し方、作り、先に分かっている行、値）、`spread-SHA256.txt`。
-- `spread_whole.py NEWLANGC DIR [split|whole]`：検査、Cの生成、実行、値の比較。約5秒。分けた形は、固定する前には `--blind`（文の形の誤りだけを言う）で見た。
+- `spread_whole.py NEWLANGC DIR [split|whole]`：検査、Cの生成、実行、値の比較。約5秒。gcc 14 が要る。分けた形は、固定する前には `--blind`（文の形の誤りだけを言う）で見た。
 - 確保の失敗は動かしていない。
+- 結果：`spread-split-5c39e197.txt`（今のmain）と `spread-nobodies-5c39e197.txt`（本体なし）。受理して値が合うのは165本と150本。

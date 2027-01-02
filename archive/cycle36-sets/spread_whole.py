@@ -17,6 +17,7 @@ def one(l):
         open(t+'/m.c','w').write(MAIN); p=subprocess.run(['gcc','-std=c17','-g','-fsanitize=address,undefined','-fno-sanitize-recover=all',t+'/m.c',t+'/lib.c','-I',t,'-o',t+'/x'],capture_output=True,text=True)
         if p.returncode: return k,'GCC',(p.stderr[:300],)
         p=subprocess.run([t+'/x'],capture_output=True,text=True); return (k,'right','') if p.returncode==0 and p.stdout.split()==m.split() else (k,'WRONG ANSWER',(p.stdout,m,p.stderr[:200]))
+if not blind and int(subprocess.run(['gcc','-dumpversion'],capture_output=True,text=True).stdout.split('.')[0])<14: sys.exit('put gcc 14 first in PATH')
 R=[*ThreadPoolExecutor(4).map(one,(D/'LIST.tsv').read_text().splitlines())]
 print(form,collections.Counter(r[1] for r in R))
 for k,v,d in R:
