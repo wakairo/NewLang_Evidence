@@ -8,7 +8,7 @@ if os.path.exists(HERE+'/guard3_more.py'): exec(open(HERE+'/guard3_more.py').rea
 sys.argv=['x',B+'/newlangc']; sys.path.insert(0,HERE); import stage35,after35
 from concurrent.futures import ThreadPoolExecutor
 def ck(k,p): q=subprocess.run([k,'--check','/dev/stdin'],input=p,capture_output=True,text=True); m=re.search(r'\[([A-Z0-9-]+)\]',q.stderr); return q.returncode,m and m[1]
-S=[('after',[(f'after{i}',after35.prog(i)) for i in range(300000,301500)])]+[(w,stage35.load(w)) for w in('nest:100000:500','fin:100000:300','py:apart35')]
+S=[('after',[(f'after{i}',after35.prog(i)) for i in range(300000,301500)])]+[(w,stage35.load(w)) for w in('nest:100000:500','fin:100000:300','py:apart35','py:pick35','end:100000:150')]
 S+=[('悪',[t for w in('premise','rights','neg','py:hand35') for t in stage35.load(w) if '悪' in t[0].split('/')])]
 base={}
 def prep():
