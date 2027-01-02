@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""again.py NEW [OLD...] [--random SEED COUNT] [--keep DIR] -- a function follows the link of a `ptr` a second time, after an arm,
+"""again.py NEW [OLD...] [--random SEED COUNT] [--keep DIR] [--via u,f,w,g,ug] -- a function follows the link of a `ptr` a second time, after an arm,
 a loop, a match, a call or an early return has changed something (#2697, cycle 36).
 Without --random: every container x change x what was followed before x what is done after x two callers. Each function is called once; then the
 caller relies on a number: on what it can be at most (right), or on the value from before the call where the function changed it (wrong).
@@ -109,6 +109,15 @@ def rnd(seed):
             else: o.append(('ret',r.choice(['c','!c']),body(names,d-1,1)))
         return o
     l,g=r.choice(CALL); return list(cases(body(['p','q'],3,r.randint(3,5)),l,g,f'random {seed}'))
+VIA={'u':[(r'(?<!unchecked )ref_from_ptr\(read','unchecked ref_from_ptr(read')],'g':[(r'read\((r\d+@a)\)',r'getn(\1)'),(r'read\((r\d+@next)\)',r'getl(\1)')],
+ 'f':[(r'store\((w\d+@next), ',r'setl(\1, '),(r'store\((w\d+@[ab]), ',r'setn(\1, ')],'w':[(r'store\((w\d+)@(next|a|b), ',r'put\2(\1, ')]}
+def via(t,how):
+    """--via: the same program, with every access of the functions (not of the caller) written another way: u a ref to read that the author vouches for, f a write to a field through a function, w a write through a function that gets the whole node, g a read through a function"""
+    i=t.index('\nexport(c)'); j=t.index('\n')+1; b=t[j:i]
+    for h in how:
+        for a,c in VIA[h]: b=re.sub(a,c,b)
+    F=['fn setn(r: ref<write,usize>, v: usize) -> unit { store(r, v) }','fn setl(r: ref<write,Option<ptr<Node>>>, v: Option<ptr<Node>>) -> unit { store(r, v) }','fn getn(r: ref<read,usize>) -> usize { read(r) }','fn getl(r: ref<read,Option<ptr<Node>>>) -> Option<ptr<Node>> { read(r) }','fn putnext(r: ref<write,Node>, v: Option<ptr<Node>>) -> unit { store(r@next, v) }','fn puta(r: ref<write,Node>, v: usize) -> unit { store(r@a, v) }','fn putb(r: ref<write,Node>, v: usize) -> unit { store(r@b, v) }']
+    return t[:j]+'\n'.join(f for f in F if f[3:f.index('(')]+'(' in b)+'\n'+b+t[i:]
 MAIN='#include <stdio.h>\n#include "l.h"\nint main(void){printf("%zu %zu\\n",go(0),go(1));return 0;}\n'
 def one(a):
     i,(name,t,want)=a
@@ -127,8 +136,11 @@ def one(a):
 if __name__=='__main__':
     A=sys.argv[1:]; RUN=int(os.environ.get('RUN','8')); keep=None; P=None
     if '--keep' in A: i=A.index('--keep'); keep=pathlib.Path(A[i+1]); del A[i:i+2]
+    how=None
+    if '--via' in A: i=A.index('--via'); how=A[i+1].split(','); del A[i:i+2]
     if '--random' in A: i=A.index('--random'); s,n=int(A[i+1]),int(A[i+2]); del A[i:i+3]; P=[c for k in range(s,s+n) for c in rnd(k)]
     else: P=list(systematic())
+    if how: P=[(f'{n} [{h}]',via(t,h),w) for h in how for n,t,w in P]
     V=[os.path.abspath(x) for x in A]; C=collections.Counter; X=list(ThreadPoolExecutor(4).map(one,enumerate(P))); text={n:t for n,t,_ in P}
     right=[x for x in X if x[1]]; wrong=[x for x in X if not x[1]]; print('programs',len(X),'right',len(right),'wrong',len(wrong))
     for i,v in enumerate(V):

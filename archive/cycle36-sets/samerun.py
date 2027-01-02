@@ -8,7 +8,8 @@ RT=r'''#include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 static long n; static int at=-1,k; static void e(void){fflush(stderr);} 
-#define T(b) void __sanitizer_cov_trace_cmp##b(uint64_t x,uint64_t y){if(n++<200000)fprintf(stderr,"c %llu %llu\n",(unsigned long long)(b<8?x&((1ull<<(8*(b%8)))-1):x),(unsigned long long)(b<8?y&((1ull<<(8*(b%8)))-1):y));} void __sanitizer_cov_trace_const_cmp##b(uint64_t x,uint64_t y){__sanitizer_cov_trace_cmp##b(x,y);}
+static uint64_t a_(uint64_t x){return x>>44&&!(x>>47)?12345678:x;} /* an address */
+#define T(b) void __sanitizer_cov_trace_cmp##b(uint64_t x,uint64_t y){if(n++<200000)fprintf(stderr,"c %llu %llu\n",(unsigned long long)a_(b<8?x&((1ull<<(8*(b%8)))-1):x),(unsigned long long)a_(b<8?y&((1ull<<(8*(b%8)))-1):y));} void __sanitizer_cov_trace_const_cmp##b(uint64_t x,uint64_t y){__sanitizer_cov_trace_cmp##b(x,y);}
 T(1) T(2) T(4) T(8)
 void __sanitizer_cov_trace_switch(uint64_t v,void*p){fprintf(stderr,"s %llu\n",(unsigned long long)v);}
 void *__real_malloc(size_t); void __real_free(void*); void *__real_calloc(size_t,size_t); void *__real_aligned_alloc(size_t,size_t);
