@@ -19,13 +19,13 @@ def premises(folder):
     for t in part.values():
         for m in re.finditer(r'__CPROVER_assert\((.*?), "((?:P\d )+)', t):
             for f in re.findall(r"\b(m_\w+)\(", m[1]): shown.setdefault(f, set()).update(m[2].split())
-    out = {}
+    out = {}; free = sorted({f for t in part.values() for a in re.findall(r"__CPROVER_assume\((.*?)\);", t) for f in re.findall(r"\b(m_\w+)\(", a) if f not in shown})
     for m in re.finditer(r'^say (P\d) "[^"]*" "([^"]*)"', S, re.M): out[m[1]] = sorted({p for c in m[2].split() for a in re.findall(r"__CPROVER_assume\((.*?)\);", part.get(c, "")) for f in re.findall(r"\b(m_\w+)\(", a) for p in shown.get(f, ())} - {m[1]})
-    return out
+    return out, "assumed, and shown nowhere under that name: " + (", ".join(free) or "none")
 for g in (1, 2, 3):
     e = lambda n: f"{W}/honban/{g}-pank/evidence/{n}"; T = json.load(open(f"{W}/honban/{g}-pank/talk-5.json")); said = {x["id"]: x["verdict"] for m in T if isinstance(m["content"], list) for c in m["content"] if c.get("name") == "submit" for x in c["input"]["properties"]}
     print(f"--- {g}: said of version 5: " + " ".join(f"{p} {said[p]}" for p in ("P4", "P5", "P6", "P7")) + "; files the same as for version 4: " + str(all(open(f"{e(4)}/{f}").read() == open(f"{e(5)}/{f}").read() for f in ("harness.c", "model.h", "verify.sh"))))
     a, D = ask(g, "v4/given", "v5/given", "v4/given", e(4)); print("proof of 4, on 5      ", a); print("   why:", [r["because"] for r in D["rows"] if r["guarantee"] == "stop"])
     print("the same, 5 repaired  ", ask(g, "v4/fixed", "v5/fixed", "v4/fixed", e(4))[0])
     print("made again on 5       ", ask(g, "v4/given", "v5/given", "v5/given", e(5))[0], "<- P7 is broken, P4 starts from it")
-    print("read from the harness ", premises(e(5)))
+    print("read from the harness ", *premises(e(5)))
