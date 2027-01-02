@@ -85,7 +85,7 @@ def one(a):
             [os.remove(q) for q in (c,o,o+'.h')]; break
     if not bad: os.remove(p)
     return seed,v,bad
-if __name__=='__main__':
+def main():
     bins=sys.argv[1:4]; s,n=int(sys.argv[4]),int(sys.argv[5]); d=tempfile.mkdtemp(prefix='ways')
     cnt=collections.Counter(); lost=[]
     with ThreadPoolExecutor(4) as ex:
@@ -96,3 +96,5 @@ if __name__=='__main__':
             if bad: print('BAD',seed,bad,d)
     for k,c in cnt.items(): print(c,k)
     print('lost',lost[:10],len(lost))
+
+if __name__=='__main__': main()

@@ -14,3 +14,7 @@
 
 `../ways.py OLD NEW BARE SEED N`（環境変数 `ONE=1` で、悪い値を1つだけ残す）が、条件つきで書く関数を作り、
 新しく受理した物を ASan で動かす。
+
+`../again.py OLD NEW BARE SEED N` は、替えた後に同じ `ptr` をもう一度たどる形だけを作る。前のmainでは4,000本で9本以上の誤受理が出る。
+
+入った所は PR 2699（commit 3つ、試験は `tests/p2596/shown.py`）。patch はその前の作業版。
