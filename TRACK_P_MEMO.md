@@ -2,6 +2,17 @@
 
 **独立Rは、このメモを読まない。**
 
+## 第35回の型と診断、守りの試験 #2687、#2689、#2557（2027-01-02 JST）
+
+- [PR 2694](https://github.com/wakairo/NewLang_Compiler/pull/2694) 。採否は、そのPRで確かめる。F、Tは可。
+- **気付けない守り**：第34回の2つの規則で、外しても試験が気付かない守り15個を調べた（ [表](https://github.com/wakairo/NewLang_Compiler/issues/2687#issuecomment-8299412179) ）。12個は `tests/p2657/guards.py` が狙いの理由で落ちる。L7は外しても答えが同じ、L8は到達しない、L14は呼ぶ所の検査が先に見る。この3個も「要らない」とは言えない。
+- **守りの試験の作り方**：(1) 守りに来たら言う版で、来る例を先に探す。(2) その例を小さくする。(3) 呼ぶ側やCの生成が先に断らない形にする。L13は定義だけが誤って通り、Cの生成が断る。
+- **終える権利の仮引数**：関数が `loan_exclusive_read` の中から受け取った排他の `ref` を `destroy` できる（§18.1c）。型は `ending_domain_ref` 、Cは `copy_call_ending_type` 。呼出しは全部、本体を開く。
+- **`main` の無いソース**に実行するCを頼むと、 `C17-ENTRY-SIGNATURE` （終了コード4）が `--emit-c-library` を案内する。受理は変えていない。
+- **試験の分割**：ASanで45秒を超える物を分けた（ [一覧](https://github.com/wakairo/NewLang_Compiler/issues/2689#issuecomment-8299507799) ）。凍結した `tests/p1123/safety.c` はハッシュを照合する試験があるので変えない。CMakeが写しを作って分ける。
+- 残り：`take` を関数の中で使う形と、読んでから終える関数。Fが足した、外しても違いが出ない守り3個（「まだ分からない」）。深い入れ子で、コンパイラがスタック8 MBを使い切る件（gcc 14のReleaseの `p11_limits` ）。
+- 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle35-guards/` 。
+
 ## 第34回の型と診断 #2676（2027-01-01 JST）
 
 - [PR 2682](https://github.com/wakairo/NewLang_Compiler/pull/2682) 。Bの #2677 （ `--assurance` と `--c-map` ）も、別のcommitで入っている。採否は、そのPRで確かめる。 [原因と直し](https://github.com/wakairo/NewLang_Compiler/issues/2676#issuecomment-8281862411) 、 [数](https://github.com/wakairo/NewLang_Compiler/issues/2676#issuecomment-8282957509) 。
