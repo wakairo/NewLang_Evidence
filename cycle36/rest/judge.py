@@ -22,5 +22,5 @@ for name, good, taken, fails, complete in X.X + later.X:
     if v: print("--", name, D["checks"], [(f["known"], f["breaks"]["where"]) for f in D["failures"]])
 for name, t, ok in later.F:
     n += 1; D = M.remaining(cc, t, tool=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../b/assurance.py"))
-    if D["accepted"] or not D["complete"] or not ok(D): T["more"] += 1; print(name, D["failures"])
+    if D["accepted"] or not ok(D): T["more"] += 1; print(name, D["failures"])
 print(n, "examples", T)

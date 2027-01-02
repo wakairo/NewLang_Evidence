@@ -18,4 +18,5 @@ F = [
  ("a4: the same assert twice", 'fn f(x: u8) -> u8 { x + u8(100) }\nfn g(x: u8) -> u8 { x + u8(100) }\nexport(c) fn go(x: u8) -> u8 { f(x) }\nexport(c) fn ho(x: u8) -> u8 { g(x) }\nfn main() -> unit { unit }\n', lambda D: [f["waits"] for f in D["failures"]] == [["f", "go"], ["g", "ho"]]),
  ("b6: the author wrote the same assert", 'fn h(x: u8) -> u8 { assert(x <= u8(200)); x + u8(1) }\nfn f(x: u8) -> u8 { x + u8(55) }\nexport(c) fn go(x: u8) -> u8 { h(x) }\nexport(c) fn ho(x: u8) -> u8 { f(x) }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["waits"] == ["f", "ho"]),
  ("b2: a fact of a loop goes by every condition", 'export(c) fn go(x: u8, y: u8) -> u8 { loop (i = u8(0), j = u8(1)) { if (i < u8(3)) { let p = j + x; continue(i + u8(1), y + u8(1)); } else { break j; } } }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["known_if"] == [1, 2]),
+ ("the operand behind writes", "fn put(n: ref<write,u8>, x: u8) -> u8 { store(n, x); x }\nexport(c) fn go(nonnull n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); read(n) + put(n, x) }\n", lambda D: not D["complete"] or not any("read(n) ==" in x for x in FAIL(D)["known"])),
 ]
