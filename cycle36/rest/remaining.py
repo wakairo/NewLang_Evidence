@@ -69,7 +69,7 @@ class Source:
         for i, x in enumerate(W):
             after = W[i + 1] if i + 1 < len(W) else ""
             if x in lent or x in ("loop", "match", "let", "|", "=", "@"): return False
-            if after == "(" and is_name(x) and not s.pure(x) and not (x == "len" and W[i + 2] in spans and W[i + 3] == ")"): return False
+            if after == "(" and is_name(x) and not s.pure(x) and not (x == "len" and x not in s.f and W[i + 2] in spans and W[i + 3] == ")"): return False
         return True
     def writes(s, where, op):
         """Whether anything that could write, or could give another value the next time, is called from this place on until the operation at op has
@@ -82,7 +82,7 @@ class Source:
             x = s.w[i][1]
             if x == "loop": return True
             if i != o and s.w[i + 1][1] == "(" and i < o < s.close[i + 1]: i += 1; continue
-            if s.w[i + 1][1] == "(" and is_name(x) and x not in ("read", "len", "array_span", "element", "subspan", "loan_read", "ref_from_ptr") and not s.pure(x): return True
+            if s.w[i + 1][1] == "(" and is_name(x) and (x in s.f or x not in ("read", "len", "array_span", "element", "subspan", "loan_read", "ref_from_ptr")) and not s.pure(x): return True
             i += 1
         return False
 
@@ -257,7 +257,7 @@ def source(s, fn, i, z, byte, depth=0, name=None):
     for j in range(i, z):
         x = w[j][1]; call = j + 1 < len(w) and w[j + 1][1] == "("
         if call and x in s.f: return ("C" if s.f[x]["foreign"] else "result"), x, w[j][0], None
-        if call and x == "read": return "memory", re.sub(r"\s", "", text_of(s, j + 2, s.close[j + 1])), w[j][0], None
+        if call and x == "read" and x not in s.f: return "memory", re.sub(r"\s", "", text_of(s, j + 2, s.close[j + 1])), w[j][0], None
         if is_name(x) and not call and depth < 20: return origin(s, fn, x, byte - 1 if byte else w[j][0], depth + 1)
     return "unknown", name, w[i][0], None
 

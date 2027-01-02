@@ -2,6 +2,7 @@
 """Breaks remaining.py in one place at a time; judge.py or truth.py has to notice. usage: mutants.py NEWLANGC"""
 import concurrent.futures, os, re, subprocess, sys, tempfile
 H = os.path.dirname(os.path.abspath(__file__)); src = open(H + "/remaining.py").read(); M = [
+ ("a function of one's own is taken for an operation of its name", "(x in s.f or x not in (", "(False or x not in ("),
  ("the question is put after what is taken as given", "return asked(s, [(where, where, first + TRY.format(condition))] + edits) ", "return asked(s, edits + [(where, where, first + TRY.format(condition))]) "),
  ("a question that does not fit counts as proved", 'endswith("let z_try = u8(1) ") else None', 'endswith("let z_try = u8(1) ") else True'),
  ("a bound one too low", 'up = a; a, b = lo, hi', "up = max(lo, a - 1); a, b = lo, hi"),

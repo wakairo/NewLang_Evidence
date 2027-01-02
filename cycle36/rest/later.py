@@ -33,3 +33,10 @@ F = [
  ("the place in memory is told whole", "fn go(s: span<read,u8>, k: u8) -> u8 { if (usize(0) < len(s)) { k + read(element(s, usize(0))) } else { u8(0) } }\n", lambda D: FAIL(D)["breaks"]["whose"] in ("element(s,usize(0))", "k")),
  ("the same as the first operand", "fn go(s: span<read,u8>, k: u8) -> u8 { if (usize(0) < len(s)) { read(element(s, usize(0))) + k } else { u8(0) } }\n", lambda D: FAIL(D)["breaks"]["whose"] == "element(s,usize(0))"),
 ]
+# what F found (own1.nl): a function of the program's own may have the name of an operation, and writes all the same
+OWN = """fn NAME(n: ref<write,u8>, x: u8) -> u8 { store(n, x); u8(1) }
+fn two(a: u8, b: u8) -> u8 { b }
+export(c) fn go(a: u8, nonnull n: ref<write,u8>) -> u8 { store(n, u8(3)); two(NAME(n, a), read(n) + u8(100)) }
+fn main() -> unit { unit }
+"""
+F += [("own " + x, OWN.replace("NAME", x), lambda D: len(D["failures"]) == 1 and not D["failures"][0]["known"] and not any("== u8(3)" in w for w in map(str, D["failures"]))) for x in ("element", "subspan", "array_span", "len")]

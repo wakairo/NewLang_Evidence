@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Small programs whose evidence is spoilt in one way each, and what ledger.py has to say. usage: small.py [LEDGER.py] [-v]; goto-cc, goto-instrument and CBMC in PATH
+"""Small programs whose evidence is spoilt in one way each, and what ledger.py has to say. usage: small.py [LEDGER.py] [-v] [--more]; goto-cc, goto-instrument and CBMC in PATH
 What was fixed first is the state; the words of the reason are looked at too, so that it is right for the right reason."""
-import concurrent.futures, importlib.util, json, os, sys, tempfile
-v = "-v" in sys.argv; a = [x for x in sys.argv[1:] if x != "-v"]; p = a[0] if a else os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py")
+import concurrent.futures, importlib.util, json, os, re, subprocess, sys, tempfile
+v = "-v" in sys.argv; a = [x for x in sys.argv[1:] if x not in ("-v", "--more")]; p = a[0] if a else os.path.join(os.path.dirname(os.path.abspath(__file__)), "ledger.py")
 m = importlib.util.spec_from_file_location("ledger", p); L = importlib.util.module_from_spec(m); m.loader.exec_module(L)
 # A counter that stays below ten. P1: no access outside the table. P2: the counter stays below ten.
 PROGRAM = """#include <stdlib.h>
@@ -14,6 +14,9 @@ HARNESS = """#include "../p.c"
 unsigned nondet_u(void);
 #ifdef ONE
 void one(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 10); /*A*/ unsigned r = step(i, (unsigned char)nondet_u()); __CPROVER_assert(r < 10, "P2 stays below ten"); }
+#endif
+#ifdef ANY
+void any(void) { step(nondet_u(), (unsigned char)nondet_u()); many(nondet_u()); __CPROVER_assert(1, "here"); }
 #endif
 #ifdef ALL
 unsigned any_step(unsigned i, unsigned char x) { __CPROVER_assert(i < 10, "P2 a step begins below ten"); unsigned r = nondet_u(); __CPROVER_assume(r < 10); return r; }
@@ -33,6 +36,9 @@ def sub(t, *e):
     for x, y in e: assert x in t, x; t = t.replace(x, y)
     return t
 def means(f): M = json.loads(json.dumps(MEANS)); f(M); return M
+BUG = ("i + 1 < 10", "i < 10"); FIVE = ("return i; }", "if (n == 5) return 10; return i; }"); G = " --bounds-check --unwind 9 --unwinding-assertions"
+OTHER = "goto-cc -DANY --function any -o $o/any.gb h.c && cbmc $o/any.gb" + G + "\necho P1"
+ANY = lambda M: M["grounds"]["P1"]["by"].append(["any"])
 # name, edits of the program, of the harness, of the script, the meaning, the states of P1 and P2, a word of the reason
 X = [
  ("as it is", [], [], [], MEANS, (OK, OK), ""),
@@ -60,15 +66,72 @@ X = [
  ("the second step of a chain", [("i + 1 < 10", "i < 10")], [], [], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["all"]]}, PX={"fails": "bounds", "by": [["one"]]}), M["means"].update({"any_step: r < 10": {"is": ["PX"]}, "P1 / never run": {"only": ["step"], **WHY}, "PX / never run": {"only": ["many"], **WHY}}))), ("gone", "broken"), "that is PX"),
  ("an assertion that says that nobody comes here", [], [("void one(void) {", "void never(void) { __CPROVER_assert(0, \"P2 it never stops\"); __CPROVER_assume(0); }\nvoid one(void) { if (nondet_u() > 4294967295u) never(); ")], [], MEANS, (OK, OK), ""),
  ("a word of the harness means something else than before", [], [("/*A*/", "/* B */")], [], dict(MEANS, files=None), (NO, NO), "another one than the meanings were written for"),
+ # what F found (spoil36.py, 2027-01-02): the evidence stays green while the program is broken
+ ("the harness returns early", [BUG], [("/*A*/", "if (i == 9) return;")], [], MEANS, (NO, NO), "only if"),
+ ("the harness looks only if", [BUG], [("__CPROVER_assert(r < 10, \"P2 stays", "if (i != 9) __CPROVER_assert(r < 10, \"P2 stays")], [], MEANS, (NO, NO), "only if (i != 9)"),
+ ("the harness calls it only if", [BUG], [("unsigned r = step(i, (unsigned char)nondet_u());", "unsigned r = 0; if (i != 9) r = step(i, (unsigned char)nondet_u());")], [], MEANS, (NO, NO), "only if (i != 9)"),
+ ("a round of the harness leaves it out", [BUG], [("__CPROVER_assert(r < 10, \"P2 stays below ten\");", "for (unsigned k = 0; k < 2; k++) { if (i == 9) continue; __CPROVER_assert(r < 10, \"P2 stays below ten\"); }")], [], MEANS, (NO, NO), "¬(one::1::i = cast(9"),
+ ("a loop without an end in the harness", [BUG], [("/*A*/", "if (i == 9) for (;;);")], [], MEANS, (NO, NO), "goes round for ever: one"),
+ ("a loop without an end in the program", [("return i + 1 < 10 ? i + 1 : 0; }", "if (i == 9) for (;;); return i + 1; }")], [], [], MEANS, (NO, NO), "goes round for ever: step"),
+ ("the harness exits", [BUG], [("/*A*/", "if (i == 9) exit(0);")], [], MEANS, (NO, NO), "one calls exit"),
+ ("an input that is not fully open", [BUG], [("unsigned i = nondet_u();", "unsigned i = nondet_u() % 9;")], [], MEANS, (NO, NO), "not left fully open"),
+ ("an open input goes through a table, and that is no harm", [], [("unsigned i = nondet_u();", "unsigned in[2]; in[0] = nondet_u(); unsigned i = in[0];")], [], MEANS, (OK, OK), ""),
+ ("loops cut one by one", [("k < 6", "k < 60"), FIVE], [], [("all.gb" + G, "all.gb --bounds-check --unwindset many.0:3")], MEANS, (NO, NO), "--unwindset"),
+ ("runs cut in their length", [FIVE], [], [("all.gb" + G, "all.gb" + G + " --depth 40")], MEANS, (NO, NO), "--depth"),
+ ("one assertion is asked for", [("t[i] = x;", "t[i] = x; t[i + 1] = x;")], [], [("one.gb --bounds-check", "one.gb --bounds-check --property step.array_bounds.1 --property one.assertion.1")], MEANS, (NO, NO), "--property"),
+ ("a table of another size", [("unsigned char t[10];", "#ifndef CAP\n#define CAP 10\n#endif\nunsigned char t[CAP];"), ("t[i] = x;", "t[i + 1] = x;")], [], [("-DONE", "-DONE -DCAP=20"), ("-DALL", "-DALL -DCAP=20")], MEANS, (NO, NO), "not as in the program: t"),
+ ("another first value", [("unsigned char t[10];", "#ifndef TOP\n#define TOP 11\n#endif\nunsigned char t[10]; unsigned top = TOP;"), ("i + 1 < 10", "i + 1 < top")], [], [("-DONE", "-DONE -DTOP=10"), ("-DALL", "-DALL -DTOP=10")], MEANS, (NO, NO), "not as in the program: top"),
+ ("two checks of one name, the bad one first", [BUG], [("/*A*/", "\n#ifdef GOOD\n __CPROVER_assume(i < 10);\n i = i < 9 ? i : 0;\n#endif\n")], [("goto-cc -DALL", "goto-cc -DONE -DGOOD --function one -o $o/one.gb h.c && cbmc $o/one.gb" + G + "\ngoto-cc -DALL")], MEANS, (None, "broken"), "more than once"),
+ ("two checks of one name, the good one first", [BUG], [("/*A*/", "\n#ifdef GOOD\n __CPROVER_assume(i < 10);\n i = i < 9 ? i : 0;\n#endif\n")], [("goto-cc -DONE", "goto-cc -DONE -DGOOD --function one -o $o/one.gb h.c && cbmc $o/one.gb" + G + "\ngoto-cc -DONE")], MEANS, (NO, NO), "one #2"),
+ ("calloc is always there", [("return i; }", "char *q = calloc(4, 1); if (!q) return 99; free(q); return i; }")], [], [], MEANS, (NO, NO), "memory is always there"),
+ ("realloc is always there", [("return i; }", "char *q = realloc(0, 4); if (!q) return 99; free(q); return i; }")], [], [], MEANS, (NO, NO), "memory is always there"),
+ ("a header of the program changed since", [("#include <stdlib.h>", "#include <stdlib.h>\n#include \"p.h\"")], [], [], MEANS, ("old result", "old result"), "changed since the run: p.h"),
+ ("a header from elsewhere changed since", [("#include <stdlib.h>", "#include <stdlib.h>\n#include \"sub/q.h\"")], [], [], MEANS, ("old result", "old result"), "changed since the run: sub/q.h"),
+ ("the evidence changed since", [], [], [], MEANS, ("old result", "old result"), "changed since the run: e/h.c"),
+ # one proof falls and another one stands: the property is judged by what is left (#2677, 2027-01-02)
+ ("P7's like is broken, and P1 has another proof from any state", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [], [("echo P1", OTHER)], means(ANY), (OK, "broken"), "証明2（any）：有効。全範囲"),
+ ("the other proof looks at a part of the inputs", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, 1); many(nondet_u()); __CPROVER_assert(1, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P1"]["by"].append(["part"]), M["means"].update({"part: i < 5": {"limits": "i < 5 だけ。残りは i >= 5"}}))), ("partly", "broken"), "証明2（part）：一部だけ確認。i < 5 だけ。残りは i >= 5"),
+ ("a proof holds though there is a counterexample", [BUG], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 9); __CPROVER_assert(step(i, 1) < 10, \"P2 here too\"); many(nondet_u()); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P2"]["by"].append(["part"]), M["means"].update({"part: i < 9": WHY}))), ("gone", "broken"), "矛盾"),
+ ("nobody says that the other proof looks at a part", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, 1); many(nondet_u()); __CPROVER_assert(1, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: M["grounds"]["P1"]["by"].append(["part"])), (NO, "broken"), "part: i < 5"),
+ ("what leans on a part is not shown", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, 1); many(nondet_u()); __CPROVER_assert(1, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["part"]]}, P2={"fails": "P2 ends", "by": [["all"]]}), M["means"].update({"part: i < 5": {"limits": "i < 5 だけ"}, "any_step: r < 10": {"is": ["P1"]}, "P2 / never run": {"only": ["step"], **WHY}}), M.update(beside={"one": "no"}))), ("partly", NO), "that is P1"),
  ("the run was of another program", [], [], [], MEANS, ("old result", "old result"), "another program"),
 ]
 def one(x):
-    name, P, H, S, M, want, word = x; d = tempfile.mkdtemp(); os.mkdir(d + "/e"); s = d + "/p.c"; open(s, "w").write(sub(PROGRAM, *P)); open(d + "/e/h.c", "w").write(sub(HARNESS, *H)); open(d + "/e/v.sh", "w").write(sub(SCRIPT, *S))
+    name, P, H, S, M, want, word = x; d = tempfile.mkdtemp(); os.mkdir(d + "/e"); s = d + "/p.c"; open(s, "w").write(sub(PROGRAM, *P)); os.mkdir(d + "/sub"); open(d + "/sub/q.h", "w").write(""); open(d + "/p.h", "w").write(""); open(d + "/e/h.c", "w").write(sub(HARNESS, *H)); open(d + "/e/v.sh", "w").write(sub(SCRIPT, *S))
     R = L.collect(d + "/e", "v.sh", s); R = json.loads(json.dumps(R))
     M = {**M, "files": R["files"] if "files" not in M else {**R["files"], "h.c": "0"}}
-    if want[0] == "old result": open(s, "a").write("/* */\n")
-    D = L.ask(R, M, s); got = tuple(D[p][0] for p in ("P1", "P2")); why = " | ".join(w for p in D.values() for w in p[1]); return name, all(w in (None, g) for w, g in zip(want, got)) and word in why, got, why
-if __name__ == "__main__":
+    if want[0] == "old result": open({"p.h": d + "/p.h", "q.h": d + "/sub/q.h", "h.c": d + "/e/h.c"}.get(re.sub(r".*[/ ]", "", word), s), "a").write("/* */\n")
+    D = L.ask(R, M, s); got = tuple(D[p][0] for p in ("P1", "P2")); why = " | ".join([w for p in D.values() for w in p[1]] + [w for x in L.explain(R, M, D, s).values() for w in x] + [*R["checks"]]); return name, all(w in (None, g) for w, g in zip(want, got)) and word in why, got, why
+# a mistake more on each of them, and what the program then really does: it is run for every start and every number of rounds under gcc's sanitizer
+MORE = [("next", *BUG), ("beside", "t[i] = x;", "t[i + 1] = x;"), ("five", *FIVE), ("twice", "k++) i = step(", "k++) i = 1 + step("), ("none", "", "")]
+RUN = """
+#include <stdio.h>
+int main(int c, char **v) { unsigned m = atoi(v[1]), a = atoi(v[2]), r = m ? many(a) : step(a, 7); return r < 10 ? 0 : 3; }
+"""
+def truth(text, d):
+    """Which of P1 and P2 are broken in a run that the program can really make: many(n) from the start, and the one step from every good state."""
+    open(d + "/run.c", "w").write(text + RUN); subprocess.run(["gcc", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-I", d, "-o", d + "/run", d + "/run.c"], capture_output=True); bad = set()
+    if not os.path.exists(d + "/run"): return None                     # a function of it is nowhere
+    for m, a in [(0, i) for i in range(10)] + [(1, n) for n in range(0, 80, 1)]:
+        try: r = subprocess.run([d + "/run", str(m), str(a)], capture_output=True, timeout=5).returncode
+        except subprocess.TimeoutExpired: continue
+        bad |= {"P2"} if r == 3 else {"P1"} if r == 1 else set()
+    return bad
+def two(j):
+    x, y = j; name, P, H, S, M, want, word = x; n2, a, b = y; text = sub(PROGRAM, *P)
+    if a and a not in text or want[0] == "old result": return None
+    d = tempfile.mkdtemp(); os.mkdir(d + "/e"); os.mkdir(d + "/sub"); s = d + "/p.c"; open(d + "/p.h", "w").write(""); text = text.replace(a, b) if a else text; open(s, "w").write(text); open(d + "/e/h.c", "w").write(sub(HARNESS, *H)); open(d + "/e/v.sh", "w").write(sub(SCRIPT, *S))
+    R = json.loads(json.dumps(L.collect(d + "/e", "v.sh", s))); D = L.ask(R, {**M, "files": R["files"]}, s); bad = truth(text, d)
+    if bad is None: return None
+    green = {p for p in ("P1", "P2") if not any(not k["holds"] for c in R["checks"].values() for k in c["assertions"] if re.search(MEANS["grounds"][p]["fails"], k["id"] + " " + k["text"]))}
+    return name, n2, bad, {p for p in ("P1", "P2") if D[p][0] == OK}, green
+if __name__ == "__main__" and "--more" in sys.argv:
+    J = [(x, y) for x in X if x[4] is MEANS for y in MORE]
+    with concurrent.futures.ThreadPoolExecutor(3) as E: r = [x for x in E.map(two, J) if x]
+    for n, m, bad, ok, green in r:
+        if bad & ok or v: print("LIE " if bad & ok else "ok  ", n, "+", m, "| broken", sorted(bad), "| told to hold", sorted(ok), "| green", sorted(green))
+    print(len(r), "small programs with a mistake more; something is really broken in", sum(bool(b) for _, _, b, _, _ in r), "; of these the evidence alone is green for what is broken in", sum(bool(b & g) for _, _, b, _, g in r), "; the record tells of a ground for what is broken in", sum(bool(b & o) for _, _, b, o, _ in r))
+elif __name__ == "__main__":
     wrong = lie = 0
     with concurrent.futures.ThreadPoolExecutor(3) as E:
         for (name, good, got, why), x in zip(E.map(one, X), X):
