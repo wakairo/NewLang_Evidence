@@ -1,0 +1,1 @@
+for f in ${G:-/tmp/p/ex}/*_good.nl; do B=${f%_good.nl}_bad.nl; o=""; for v in "$@"; do a=$(timeout 60 $v --check $f 2>&1 | sed 's/.*error(//' | head -2 | tr '\n' ' ' | cut -c1-110); c=$(timeout 60 $v --check $B 2>&1| grep -o '\[[A-Z0-9-]*\]' | head -1); o="$o | ${a:-OK} / ${c:-ACCEPTS-BAD}"; done; echo "$(basename $f _good.nl)$o"; done
