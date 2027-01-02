@@ -26,3 +26,11 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 
 - `premises.py NEW NEVER DIR|LIST... [--every K] [--right]`：要約だけで決まる呼出しの全部に前提の一覧が付き、呼ぶ所で聞かれたか。断られたプログラムでは、断りが通った呼出しの全部が「前提が成り立たない」と言うかを見て、言わない物を `MISS` と数えます。
 - `breach.py NEW`（`--write DIR` で書き出す）：呼ぶ側が、本体の当たり前を1つだけ破る366本（誤り165本）。正解は、先頭の表 `NEED` です。`NEWLANG_PREMISE_WITHOUT=番号` を付けて流すと、記録を1つ切った時に気付くかが分かります。
+- `chain.py NEW DIR|LIST...`（段2）：呼び先の前提を呼ぶ側へ運ぶ記録を調べます。動かない腕の外で `carried_lacks` が出ないか、本体の中の呼出しが全部聞かれたか、`rests_on` が `relies_on` を最後までたどった答えと同じかを見ます。`--hand` は、前提をそのまま渡すだけの関数の一覧です。
+
+段0b（`Array<Option<u8>,4>` の専用の道を外す）の道具は `stage0b/` です。
+
+- `old_cases.py`：外された試験（`p2045`、`p2050`、`p2058`）が作っていた119通りのプログラムを、`array_element(r, i)` の元の形（`.old`）と `element(array_span(r), i)` に直した形（`.nl`）で書き出します。試験の元は `git show 755ffe8b:tests/pNNNN/run.py` などを `/tmp/t35/old/` に置きます。
+- `old_run.py NEW`：119通りを流します。結果は `old_run.tsv`。`old_vals.py` は、正しい64通りに値の `assert` を足して、sanitizerつきで動かします。
+- `every_slot.py`：4つの枠の `None` と `Some` の16通り、2つの配列、4つの番号の128回の読みを、全部違う値で確かめる1本を作ります。
+- `coord.py NEW COUNT`：`uintptr` の計算と関数と `assert` を一緒に使う乱数。答えを先に計算し、範囲を出る物は断ることを見ます。
