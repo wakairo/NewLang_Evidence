@@ -34,12 +34,11 @@ if __name__=='__main__':
         for v,c in REV.items():
             os.makedirs(f'{w}/{v}'); subprocess.run(f'git -C {REPO} archive {c} src include | tar x -C {w}/{v}',shell=True,check=True); S[v]=[None]+sites(f'{w}/{v}'); os.makedirs(f'{w}/{v}/o')
             list(E.map(lambda c:sh('gcc','-O1','-w','-std=c17','-D_GNU_SOURCE',*D,f'-I{w}/{v}/src',f'-I{w}/{v}/include','-c',f'{w}/{v}/src/{c}','-o',f'{w}/{v}/o/{c}.o'),[c for c in os.listdir(f'{w}/{v}/src') if c.endswith('.c') and c!='semantic_check.c']))
-        assert len(S['base'])==len(S['new']); X=dict(zip([(v,i) for v in S for i in range(len(S[v]))],E.map(build,[(w,v,i,s) for v in S for i,s in enumerate(S[v])])))
+        X=dict(zip([(v,i) for v in S for i in range(len(S[v]))],E.map(build,[(w,v,i,s) for v in S for i,s in enumerate(S[v])])))
         for j,(k,t) in enumerate(P): open(f'{w}/{j}.nl','w').write(t)
         T=collections.Counter()
-        for i,s in enumerate(S['base']):
-            o=[]
-            for v in S:
-                a=[P[j][0] for j,ok in enumerate(E.map(lambda j:subprocess.run([X[v,i],'--check',f'{w}/{j}.nl'],capture_output=True).returncode==0,range(len(P)))) if ok]; T[v]+=len(a); o.append(f'{v} accepts {len(a)} {dict(collections.Counter(a)) if a else ""}')
-            print('nothing out' if not s else f'{s[0]}:{s[2]}','|',' | '.join(o),flush=True)
+        for v in S:                       # the two can have different notes
+            for i,s in enumerate(S[v]):
+                a=[P[j][0] for j,ok in enumerate(E.map(lambda j:subprocess.run([X[v,i],'--check',f'{w}/{j}.nl'],capture_output=True).returncode==0,range(len(P)))) if ok]; T[v]+=len(a)
+                print(v,'nothing out' if not s else f'{s[0]}:{s[2]}','| accepts',len(a),dict(collections.Counter(a)) if a else '',flush=True)
         print('wrong accepted in all',dict(T))

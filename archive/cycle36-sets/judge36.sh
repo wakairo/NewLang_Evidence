@@ -19,6 +19,8 @@ r cross python3 cross.py $N $B $H --every 8 --from 3
 r loops python3 cross.py $N $B $H --loops --every 31 --from 3
 r wrapped python3 cross.py $N $B $H --wrapped --every 31 --from 3
 r overlap python3 overlap.py $N $B $H
+r looplink python3 looplink.py $N $B $H --random 123000 5000
+r armreturn python3 armreturn.py $N $B $H
 r pairs python3 overlap.py $N $B $H --pairs 64000 4000
 r advised python3 advised.py $N 64000 1500
 r numbers python3 numbers.py $N 60000 1500
