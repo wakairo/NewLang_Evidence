@@ -693,3 +693,10 @@ bash handover/f/setup.sh NewLang_Compilerのclone [SHA]
 - 危ない所3つ：2つのlinkの入れ替え（名前は呼ぶ前の値で先に全部読む）、置いた物を通した書込み（道順でなく、着いた根の名前）、置く関数へ同じ根を2回渡す形。
 - 未作成：再帰、2段目より先のlink、新しく確保した物を置く形。「くり返しの最後の周」の19本は `P14-LOOP-PRECISION` で先に断られ、悪い所を試せていない。
 - 実装が来たら：`cand35.py` の次に、段3の組（`after35.py`、`apart35.py`、`pick35.py`、`bytes35.py`、`samev35.py`、`cdiff35.py`、`why35.py`、`guard3_35.py`）を流す。
+
+### 第36回の先行着手の続き（2027-01-02 の夜）
+
+- 可：保証の記録 `9de68239`（#2677 issuecomment-8304764580）、P本線 `1d2f003f`（#2596 issuecomment-8305136745）と `1e629612`、型と診断 `3ce007f3`（#2596 issuecomment-8305650900）、PR 2700 `a8a2cf47`（同PR issuecomment-8305396787）。見ていない：`62e3832c`（2つを重ねた版）、`3ce007f3` で変わる診断のうち本文が無い17本、時間とメモリ。
+- 持ち主の語Aの候補より先に固定した表：`f2665/ownlost36.py`（80,817本、悪43,425本）。来たら全部流す。ほかに `absent36.py`、`elem36.py`、`f2698/foreign.py`。使い方は branch `claude/project-thread-rtu8lt` の README。
+- 前からmainにある不具合3つ（誤受理ではない）：`joinlink36.nl`、`noc36_return.nl`、`noc36_rewrap.nl`。担当はCが決める。
+- 次に来る物：行8-2の候補、語Aの版、第36回のPR（`src` が上の先頭と同じか）、診断17本の本文。
