@@ -8,14 +8,14 @@ T=f'struct Node {{ seal: u8, next: {OP}, last: {OP} }}\nstruct Rest {{ d: Lifeti
 IDX=lambda o,n:f'let t{n} = Array<u8,4> {{ u8(1), u8(2), u8(3), u8(4) }}; let j{n} = loan_read(t{n}) {{ |zz| read(element(array_span(zz), usize({o}))) }}; '
 FIN=lambda p,a,n,D:f'let e{n} = loan_exclusive_read({D}) {{ |x| destroy({p}, x) }}; let b{n} = erase_slot<Node>(e{n}); deallocate({a}, b{n}); '
 D='ref<read,LifetimeDomain>'; R=lambda n,p,d='d':f'let r{n} = ref_from_ptr(read, {p}, {d}); '; W=lambda n,p,d='d':f'let w{n} = ref_from_ptr(write, {p}, {d}); '
-via=lambda f,body:R(0,'p')+f'match read(r0@{f}) {{ None => {{ u8(1) }}, Some(z) => {{ {body} }}, }} '
+via=lambda f,body,w=0:(W if w else R)(0,'p')+f'match read({"w" if w else "r"}0@{f}) {{ None => {{ u8(1) }}, Some(z) => {{ {body} }}, }} '
 L={ # 名前: (仮引数, 本体)
  'rd':('p d',R(1,'p')+'read(r1@seal) '),'wr':('p d',W(1,'p')+'store(w1@seal, u8(250)); u8(1) '),
  'rn':('p d',via('next',R(1,'z')+'read(r1@seal)')),'wn':('p d',via('next',W(1,'z')+'store(w1@seal, u8(250)); u8(1)')),
  'sn':('p q d',W(1,'p')+f'store(w1@next, {SM("q")}); u8(1) '),'cl':('p d',W(1,'p')+f'store(w1@next, {NO}); u8(1) '),
- 'cw':('p d',via('next',W(1,'p')+f'store(w1@next, {NO}); '+W(2,'z')+'store(w2@seal, u8(250)); u8(1)')),
- 'wc':('p d',via('next',W(2,'z')+'store(w2@seal, u8(250)); '+W(1,'p')+f'store(w1@next, {NO}); u8(1)')),
- 'nl':('p d',via('next',W(1,'p')+'let o = read(r0@last); store(w1@next, o); '+W(2,'z')+'store(w2@seal, u8(250)); u8(1)')),
+ 'cw':('p d',via('next',f'store(w0@next, {NO}); '+W(2,'z')+'store(w2@seal, u8(250)); u8(1)',1)),
+ 'wc':('p d',via('next',W(2,'z')+f'store(w2@seal, u8(250)); store(w0@next, {NO}); u8(1)',1)),
+ 'nl':('p d',via('next','let o = read(w0@last); store(w0@next, o); '+W(2,'z')+'store(w2@seal, u8(250)); u8(1)',1)),
  'zn':('p q d',via('next',W(1,'z')+f'store(w1@next, {SM("q")}); u8(1)')),
  't2':('p d q e',R(1,'p')+W(2,'q','e')+'store(w2@seal, u8(250)); read(r1@seal) '),'r2':('p d q e',R(1,'p')+R(2,'q','e')+'let o = read(r1@seal); if (c) { read(r2@seal) } else { o } '),
  'cd':('p q d','if (c) { '+R(1,'p')+'read(r1@seal) } else { '+W(1,'q')+'store(w1@seal, u8(250)); u8(2) } '),
@@ -28,15 +28,16 @@ L={ # 名前: (仮引数, 本体)
 }
 TY={'p':'ptr<Node>','q':'ptr<Node>','d':D,'e':D,'m':OP,'j':'ref<read,'+OP+'>','v':'ref<write,'+OP+'>'}
 class G:
-    def __init__(s,r): s.r=r; s.n=0; s.F={}   # F: 名前->仮引数の種類
+    def __init__(s,r): s.r=r; s.n=0; s.refs=''; s.F={}   # F: 名前->仮引数の種類
     def k(s): s.n+=1; return s.n
     def call(s,P,doms,own=None):
         """P: 使える ptr の名前。doms: 権利の式の候補（p を受けて式を返す）。own: 前からある Option の変数（無ければ None は定義の中）。返り値は (前置き, 呼出しの式, 後片付け)"""
-        r=s.r; f=r.choice([f for f in s.F if own or not set(s.F[f])&{'j','v'}]); pre=post=''; A=[]; last=None; kk=None
+        r=s.r; f=r.choice([f for f in s.F if own or set(s.F[f])&{'j','v'}<=set(s.refs)]); pre=post=''; A=[]; last=None; kk=None
         for a in s.F[f]:
             if a in 'pq': last=r.choice(P); A.append(last)
             elif a=='m': last=r.choice(P); A.append(SM(last) if r.random()<.85 else NO)
             elif a in 'jv':
+                if not own: A.append(a); continue
                 last=r.choice(P); n=s.k()
                 if own[0] and r.random()<.6: kk=own[0]
                 else: kk=f'kk{n}'; pre+=f'let {kk} = {SM(last)}; '; post=kk
@@ -70,6 +71,8 @@ def prog(seed):
     for i in range(r.choice((0,1,1,2,2,3))):
         b=g.see(['p','q'],r.randint(1,4),[],{'q':'e'}); t+=f'fn f{i}(p: ptr<Node>, d: {D}, q: ptr<Node>, e: {D}, c: bool) -> u8 {{ {b}}}\n'; g.F[f'f{i}']=['p','d','q','e']
         if r.random()<.5: b=g.see(['p','q'],r.randint(1,4),[],{}); t+=f'fn h{i}(p: ptr<Node>, q: ptr<Node>, d: {D}, c: bool) -> u8 {{ {b}}}\n'; g.F[f'h{i}']=['p','q','d']
+        if r.random()<.6 and set(sum(g.F.values(),[]))&{'j','v'}:
+            g.refs=r.choice('vvj'); b=g.see(['p','q'],r.randint(2,5),[],{}); t+=f'fn k{i}(p: ptr<Node>, q: ptr<Node>, '+''.join(f'{a}: {TY[a]}, ' for a in g.refs)+f'd: {D}, c: bool) -> u8 {{ {b}}}\n'; g.F[f'k{i}']=['p','q',*g.refs,'d']; g.refs=''
     ns=['x','y','z'][:r.choice((1,2,2,3,3))]; dom={n:'d1' for n in ns}
     if r.random()<.5: dom[r.choice(ns)]='d2'
     body='let d1 = lifetime_domain(); let d2 = lifetime_domain(); '; have=[]; tail=''; lk={}
