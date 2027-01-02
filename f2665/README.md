@@ -27,3 +27,4 @@
 
 `origin.py newlangc`：要約の「引数のどれかの写し」の印を、生成したCの答えと比べる。`origin_call.py newlangc…`：その印から呼ぶ側が作る事実の負例33本と対照17本。くり返しの先頭で印を消す守りを外すと、`ずらす` の形で誤受理になる。
 - 第35回の段2・段3の準備：`premheap35.py`（HeapArray と Storage の深い呼出し、`stage35.py` の集合 `heap:種:本数`）、`refusal35.py`（本体の断りを、意味・値・記憶・形に分ける。元の一覧は `codes35.py` が作る `codes35.tsv`）、`ordinary35.py`（段0b）、`internal35.nl`（main の `P3-INTERNAL` の再現）。
+- `line35.py 基準 候補 集合…`：段3の合格の線を当てる（書換え、動かす、対の例）。
