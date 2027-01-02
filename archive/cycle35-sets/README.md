@@ -58,3 +58,4 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `after.py SEED COUNT NEW OLD [MORE]`（段3）：何も知らない仮引数を持つ定義が、呼んだ後に何を知るか。知り過ぎると、Domainを早く閉じる誤りが通る。古い版の答えと比べ、受理した物はASanで動かす。
 - 段3は、要約を先に使う版（`-DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always`）でも流す。ふつうの版は、要約で通らない時に本体を開くので、要約の誤りが隠れる。
 - `stage3-guards.txt`：段3の守りを1つずつ外した時、`follow.py`、`after.py`、`breach.py` の答えが変わるか。
+- `close/`：締めの表と、それを作った台本。
