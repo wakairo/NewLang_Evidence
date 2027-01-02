@@ -40,7 +40,7 @@ OPS=[
  ('先a=q',lambda i:BH(i,st('v','a',S('q'))),lambda M,P,Q,R,c:AT(M,P,lambda z:M[z].__setitem__('a',Q))),
  ('先a=None',lambda i:BH(i,st('v','a',NO)),lambda M,P,Q,R,c:AT(M,P,lambda z:M[z].__setitem__('a',None))),
  ('早く返す',lambda i:'if (c) { return unit; } else { unit }; ',None)]
-SPLIT=os.environ.get('SPLIT')   # 1 なら、文を1つずつ別の関数にする。途中で出る文、選んで置く文、節を丸ごと替える文を足す。2 なら、その関数を入口がじかに順に呼ぶ（g0 を挟まない）
+SPLIT=os.environ.get('SPLIT')   # 1 なら、文を1つずつ別の関数にする。途中で出る文、選んで置く文、節を丸ごと替える文を足す。2 なら、その関数を入口がじかに順に呼ぶ（g0 を挟まない）。3 なら、足した文を1つの関数に続けて書く（途中で出る文は除き、丸ごと書く文に q を置く形を足す）
 EX='if (c) { return unit; } else { unit }; '
 if SPLIT: OPS=OPS[:-1]+[
  ('早a=r',lambda i:EX+blk(st('p','a',S('r'))),lambda M,P,Q,R,c:M[P].__setitem__('a',M[P]['a'] if c else R)),
@@ -54,6 +54,7 @@ if SPLIT: OPS=OPS[:-1]+[
  ('無ければ消す',lambda i:BH(i,'').replace('None => { unit }','None => { '+st('p','a',NO)+'unit }',1),lambda M,P,Q,R,c:None),
  ('a=a.a か None',lambda i:f'let m{i} = {{ let j = ref_from_ptr(read, q, s); read(j@a) }}; match m{i} {{ None => {{ {st("p","a",NO)}unit }}, Some(v) => {{ {st("p","a",S("v"))}unit }}, }}; ',lambda M,P,Q,R,c:M[P].__setitem__('a',M[Q]['a'])),
  ('早く返す',lambda i:'',None)]
+if SPLIT=='3': OPS=[o for o in OPS if not o[0].startswith('早')]+[('丸ごとq',lambda i:blk(f'let w = ref_from_ptr(write, p, s); store(w, N {{ k: u8(1), a: {S("q")}, b: {NO} }}); '),lambda M,P,Q,R,c:M[P].update(k=1,a=Q,b=None)),('早く返す',lambda i:'',None)]
 FS=[(o,) for o in range(len(OPS)-1)]+[(a,b) for a in range(len(OPS)-bool(SPLIT)) for b in range(len(OPS)-1) if a!=b]
 CALLS=[('012',),('010',),('000',),('013',),('0r12',),('012','021'),('012','103'),('103','012')]   # 節の番号、r は読むだけの ptr
 INIT=[({},'無'),({0:('a',1)},'0.a=1'),({0:('b',2)},'0.b=2'),({0:('a',2),1:('a',3)},'0.a=2 1.a=3')]
@@ -64,7 +65,7 @@ BADN=3   # 番号に使えない節（k=9）
 def prog(x):
     f,C,I,d,s=x; B=''.join(OPS[o][1](i) for i,o in enumerate(FS[f])); sig='p: ptr<N>, q: ptr<N>, r: ptr<N>, s: ref<read,LifetimeDomain>, c: bool'
     HS=''
-    if SPLIT: HS=''.join(f'fn h{i}({sig}) -> unit {{ {OPS[o][1](i)}unit }}\n' for i,o in enumerate(FS[f])); B=''.join(f'h{i}(p, q, r, s, c); ' for i in range(len(FS[f])))
+    if SPLIT in('1','2'): HS=''.join(f'fn h{i}({sig}) -> unit {{ {OPS[o][1](i)}unit }}\n' for i,o in enumerate(FS[f])); B=''.join(f'h{i}(p, q, r, s, c); ' for i in range(len(FS[f])))
     if SPLIT=='2':
         HS=HS.replace('fn h','fn hh'); t=H+HS+''.join(f'fn hw{i}({sig}) -> unit {{ hh{i}(p, q, r, s, c) }}\n' for i in range(len(FS[f]) if d else 0))
     else: t=H+HS+f'fn g0({sig}) -> unit {{ {B}unit }}\n'+(f'fn g1({sig}) -> unit {{ g0(p, q, r, s, c) }}\n' if d else '')
