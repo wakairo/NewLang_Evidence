@@ -14,7 +14,7 @@ def is_name(x): return bool(re.match(r"[A-Za-z_]\w*$", x)) and x not in KEYS and
 class Late(Exception): pass
 class Source:
     def __init__(s, cc, text, contracts, seconds=20):
-        s.until = time.time() + seconds; s.cc, s.text, s.contracts, s.runs = cc, text, contracts, 0; s.dir = tempfile.mkdtemp(); s.w = words(text); s.memo = {}
+        s.until = time.time() + seconds; s.cc, s.text, s.contracts, s.runs, s.pures = cc, text, contracts, 0, {}; s.dir = tempfile.mkdtemp(); s.w = words(text); s.memo = {}
         s.lines = [0] + [m.end() for m in re.finditer("\n", text)]; s.f = {}; w = s.w; s.close = {}; stack = []
         for i, (_, x) in enumerate(w):
             if x in "({": stack.append(i)
@@ -56,10 +56,42 @@ class Source:
             j = opens[j - 1] if x in ")}" and j - 1 in opens else j - 1
         return out
 
+    def pure(s, n):
+        """Whether a call of n is the same value wherever it stands: it gets and gives numbers only, and calls nothing else than such."""
+        if n not in s.f or s.f[n]["foreign"]: return False
+        if n not in s.pures:
+            d = s.f[n]; a = next(i for i, x in enumerate(s.w) if x[0] == d["at"]); s.pures[n] = True; head = [s.w[i][1] for i in range(a + 2, d["body"])]; body = [s.w[i][1] for i in range(d["body"], d["end"])]
+            s.pures[n] = all(x in TYPES or x == "bool" for i, x in enumerate(head) if is_name(x) and x not in d["parameters"] or x in TYPES) and all(s.pure(x) for x in body if x in s.f)
+        return s.pures[n]
+    def stable(s, fn, text):
+        """Whether the text means the same value at every place of fn where its names mean the same. What reads memory does not."""
+        W = [x for _, x in words(text)]; d = s.f[fn]; spans = {s.w[i][1] for i in range(d["body"]) if s.w[i][0] > d["at"] and s.w[i + 1][1] == ":" and s.w[i + 2][1] == "span"}; lent = {s.w[i + 2][1] for i in range(d["body"], d["end"] - 1) if s.w[i][1].startswith("loan_")}
+        for i, x in enumerate(W):
+            after = W[i + 1] if i + 1 < len(W) else ""
+            if x in lent or x in ("loop", "match", "let", "|", "=", "@"): return False
+            if after == "(" and is_name(x) and not s.pure(x) and not (x == "len" and W[i + 2] in spans and W[i + 3] == ")"): return False
+        return True
+    def writes(s, where, op):
+        """Whether anything that could write, or could give another value the next time, is called from this place on until the operation at op has
+        its operands. A call around the operation comes after it, and so does all that stands behind its last operand."""
+        i = next(j for j, (a, _) in enumerate(s.w) if a >= where); o = z = next(j for j, (a, _) in enumerate(s.w) if a >= op); k = 0
+        if s.w[o + 1][1] == "(": z = s.close[o + 1] + 1
+        else:
+            while z < len(s.w) and k >= 0 and (k or s.w[z][1] not in (",", ";")): k += (s.w[z][1] in "({") - (s.w[z][1] in ")}"); z += 1
+        while i < z and i + 1 < len(s.w):
+            x = s.w[i][1]
+            if x == "loop": return True
+            if i != o and s.w[i + 1][1] == "(" and i < o < s.close[i + 1]: i += 1; continue
+            if s.w[i + 1][1] == "(" and is_name(x) and x not in ("read", "len", "array_span", "element", "subspan", "loan_read", "ref_from_ptr") and not s.pure(x): return True
+            i += 1
+        return False
+
 TRY = "let z_try = u8(1) / {{ if ({}) {{ u8(1) }} else {{ u8(0) }} }}; "            # taken only where the condition is proved
 def provable(s, edits, where, first, condition):
     """Whether the compiler proves the condition at the place, if the edits are taken as given. None if the question does not fit there."""
-    first, condition = (re.sub(r"\bz(\d+)_", r"zt\1_", x) for x in (first, condition)); E = [(where, where, first + TRY.format(condition))] + edits     # it comes before all that is taken as given there
+    first, condition = (re.sub(r"\bz(\d+)_", r"zt\1_", x) for x in (first, condition)); return asked(s, [(where, where, first + TRY.format(condition))] + edits)     # it comes before all that is taken as given there
+def asked(s, E):
+    """What a copy with one question in it says: True if it is taken, False if it is refused just for the question, None for any other refusal."""
     r = s.check(E)
     return True if r is None else False if r[2] and r[3] == "INTEGER-ARITHMETIC-PRECISION" and r[8] == "/" and s.made(E)[0][:r[1]].endswith("let z_try = u8(1) ") else None
 
@@ -69,12 +101,21 @@ def find(s, F):
         r = s.check([e for f in F for e in f["edits"]])
         if r is None or len(F) == 20: return r
         text = next((n.split("write before this statement: ", 1)[1] for n in r[5] if "write before this statement: " in n), None)
-        if not text or r[2] or s.function(r[0]) is None: return r
+        if not text or r[2] or s.function(r[0]) is None: return r if text or r[6] != "precision" else r[:6] + ("none", *r[7:])
         text = text.replace(" and use the new name here", "").replace(" (or a wider bound that is enough)", ""); k = len(F) + 1; parts = re.findall(r"let (part\d*) = (.*?); (?=let part|assert)", text)
         first = ""; asserts = re.findall(r"assert\((.*?)\);(?= assert|$)", text); swap = []
         for name, e in parts: new = f"z{k}_{name}"; first += f"let {new} = {e}; "; asserts = [re.sub(rf"\b{name}\b", new, a) for a in asserts]; swap.append((new, e))
         found = None
+        moves = [e for _, e in swap if not s.stable(s.function(r[0]), e)] or [a for a in asserts if not s.stable(s.function(r[0]), a)]; order = False
         for where in s.before(r[0]):
+            if moves and s.writes(where, r[0]):                           # before the statement it would be read at another time: it has to stay where it is
+                order = True
+                if len(swap) != 1 or not s.stable(s.function(r[0]), asserts[0]) or len(asserts) != 1: break
+                new, e = swap[0]; t = [x for _, x in words(e)]; c = [i for i in range(len(s.w) - len(t) + 1) if s.w[i][0] >= where and [x for _, x in s.w[i:i + len(t)]] == t]
+                for i in sorted(c, key=lambda i: abs(s.w[i][0] - r[0]))[:2]:
+                    a, b = s.w[i][0], s.w[i + len(t) - 1][0] + len(t[-1]); E = [(a, b, f"{{ {first}assert({asserts[0]}); {new} }}")]; n = s.check([e for f in F for e in f["edits"]] + E)
+                    if n is None or (n[0], n[3]) != (r[0], r[3]) and not (n[2] and n[0] == a): found = (a, E); break
+                break
             E = [(where, where, first + "".join(f"assert({a}); " for a in asserts))]; lost = False
             for new, e in swap:                                     # the use that is nearest to the refused place
                 t = [x for _, x in words(e)]; c = [i for i in range(len(s.w) - len(t) + 1) if s.w[i][0] >= where and [x for _, x in s.w[i:i + len(t)]] == t]
@@ -85,10 +126,11 @@ def find(s, F):
             if n is None or (n[0], n[3]) != (r[0], r[3]) and not (n[2] and n[0] == where): found = (where, E); break
         if not found:                                               # a condition that can never hold is no missing proof
             given = [e for f in F for e in f["edits"]]; no = " || ".join(f"!{{ {a} }}" for a in asserts)
+            if order: return r[:6] + ("order", *r[7:])
             if any(provable(s, given, q, first, no) for q in s.before(r[0])[:3]): r = r[:5] + (r[5] + ["never"], "never", *r[7:])
             return r
         F.append(dict(function=s.function(r[0]), byte=r[0], at=s.at(r[0]), code=r[3], operation=r[8], message=r[4], needed=next((re.split("; compare|; ", n.split("needed here: ", 1)[1])[0] for n in r[5] if "needed here: " in n), r[4]),
-                      where=found[0], edits=found[1], first=first, asserts=asserts, swap=dict(swap)))
+                      where=found[0], inplace=order, edits=found[1], first=first, asserts=asserts, swap=dict(swap)))
 
 def sides(c):
     """(left, comparison, right) of a condition at its outer level."""
@@ -102,10 +144,18 @@ def plain(f, t):
     for new, e in f["swap"].items(): t = re.sub(rf"\b{new}\b", lambda m: e, t)
     return t
 
+def said(f, t):
+    """The same for the reader. A value that is read where it is used keeps a name of its own: read again it may be another one."""
+    return re.sub(r"\bz\d+_(part\d*)\b", r"\1", t) if f["inplace"] else plain(f, t)
+
 def known(s, F, f):
     """What the compiler can prove at the place, of the values that the condition speaks of."""
-    given = [e for g in F for e in g["edits"]]; ask = lambda c: provable(s, given, f["where"], f["first"], c); out = []
-    # the copy has the missing condition after the question, so it cannot help to answer it
+    given = [e for g in F for e in g["edits"]]; out = []; mess = f["inplace"] or s.writes(f["where"], f["byte"])
+    def ask(c):
+        """The copy has the missing condition after the question, so it cannot help to answer it. What could be another value by then is not asked."""
+        if mess and not s.stable(f["function"], c): return None
+        if not f["inplace"]: return provable(s, given, f["where"], f["first"], c)
+        (a, b, new), = f["edits"]; k = new.index("assert("); return asked(s, [(a, b, new[:k] + TRY.format(c) + new[k:]) if x is f["edits"][0] else x for x in given])
     def bounds(e):
         t = next((t for t, (lo, hi) in TYPES.items() if ask(f"{e} <= {t}({hi})")), None)
         if not t: return None
@@ -133,7 +183,7 @@ def known(s, F, f):
         if len(E) == 2: out += [next((g for g in (f"{l} == {r}", f"{l} < {r}", f"{l} <= {r}", f"{r} < {l}", f"{r} <= {l}") if ask(g)), None)]
         out += [g for n in names(s, plain(f, c)) for m in ("len(" + x + ")" for x in s.f[f["function"]]["parameters"]) if m not in (l, r) or n not in (l, r) for g in (f"{n} < {m}",) if ask(g)]
     out += [c for c in around(s, f)[1] if ask(c)]
-    return list(dict.fromkeys(plain(f, x) for x in out if x))
+    return list(dict.fromkeys(said(f, x) for x in out if x))
 
 def balanced(t):
     k = 0
@@ -193,43 +243,50 @@ def breaks(s, F, f):
         out["arms"] = []
         for a, b in arms:
             q = s.w[a][0]; z = s.w[b][0]; c2 = re.sub(rf"\b{whose}\b", "z_v", plain(f, c)); ok = None
-            for c3 in (c2, *([re.sub(rf"\b{whose}\b", "z_v", plain(f, f"{l} {op} {f['low'][r]}"))] if op in ("<", "<=") and r in f.get("low", {}) else [])):        # the other side may be unknown in the arm; then its least value
+            for c3 in (c for c in (c2, *([re.sub(rf"\b{whose}\b", "z_v", plain(f, f"{l} {op} {f['low'][r]}"))] if op in ("<", "<=") and r in f.get("low", {}) else [])) if s.stable(f["function"], c)):        # the other side may be unknown in the arm; then its least value
                 r2 = s.check(given + [(q, q, "{ let z_v = "), (z + 1, z + 1, "; " + TRY.format(c3) + "z_v }")]); ok = True if r2 is None else False if r2[2] and r2[3] == "INTEGER-ARITHMETIC-PRECISION" and r2[8] == "/" else None
                 if ok is not None: break
             out["arms"].append([s.at(s.w[a][0]), re.sub(r"\s+", " ", text_of(s, a + 1, b)), ok])
     if where == "parameter":
-        c1 = [plain(f, x) for x in f["asserts"]]; P = s.f[f["function"]]["parameters"]; used = {n for x in c1 for n in names(s, x)}; out["callers"] = []; here = all(origin(s, f["function"], n, f["where"])[0] == "parameter" and n in P and not any(s.w[j][1] == "let" and s.w[j + 1][1] == n for j in range(s.f[f["function"]]["body"], s.f[f["function"]]["end"])) for n in used)
+        c1 = [plain(f, x) for x in f["asserts"]]; P = s.f[f["function"]]["parameters"]; used = {n for x in c1 for n in names(s, x)}; out["callers"] = []; here = all(s.stable(f["function"], x) for x in c1) and all(origin(s, f["function"], n, f["where"])[0] == "parameter" and n in P and not any(s.w[j][1] == "let" and s.w[j + 1][1] == n for j in range(s.f[f["function"]]["body"], s.f[f["function"]]["end"])) for n in used)
         for j in range(len(s.w) - 1):
             g = s.function(s.w[j][0])
             if s.w[j][1] != f["function"] or s.w[j + 1][1] != "(" or s.w[j - 1][1] == "fn" or g is None: continue
-            args, k, a = [], 0, j + 2
+            args, k, a, cuts = [], 0, j + 2, []
             for q in range(j + 2, s.close[j + 1] + 1):
-                if q == s.close[j + 1] or s.w[q][1] == "," and not k: args.append(text_of(s, a, q)); a = q + 1
+                if q == s.close[j + 1] or s.w[q][1] == "," and not k: args.append(text_of(s, a, q)); a = q + 1; cuts.append(q)
                 k += (s.w[q][1] in "({") - (s.w[q][1] in ")}")
             ok = None
             if here and len(args) >= len(P):
-                first = "".join(f"let z_{n} = {args[P.index(n)]}; " for n in P if n in used); ask = " && ".join(re.sub(r"[A-Za-z_]\w*", lambda m: "z_" + m[0] if m[0] in used else m[0], x) for x in c1)
-                ok = next((v for v in (provable(s, given, q, first, ask) for q in s.before(s.w[j][0])[:3]) if v is not None), None)
+                ask = " && ".join(re.sub(r"[A-Za-z_]\w*", lambda m: "z_" + m[0] if m[0] in used else m[0], x) for x in c1)
+                # the question stands where the call is: after all the arguments that are needed, which keep their order
+                last = max(P.index(n) for n in used); w = s.w; at = [w[j][0]] + [w[q][0] for q in cuts[:last + 1]]; E = [(w[j][0], w[j + 1][0] + 1, f"{{ let z_{P[0]} = ")] + [(a, a + 1, f"; let z_{P[i]} = ") for i, a in enumerate(at[1:-1], 1)]
+                tail = f"{f['function']}({', '.join('z_' + p for p in P[:last + 1])}"; end = w[cuts[-1]][0]; E += [(at[-1], at[-1] + (last < len(P) - 1), "; " + TRY.format(ask) + tail + (", " if last < len(P) - 1 else ""))] + [(end, end + 1, ") }")]
+                ok = asked(s, given + E)
+                if ok is None and all(s.stable(g, x) for x in args[:last + 1]):
+                    first = "".join(f"let z_{n} = {args[P.index(n)]}; " for n in P if n in used); ok = next((v for v in (provable(s, given, q, first, ask) for q in s.before(w[j][0])[:3]) if v is not None), None) or None
             out["callers"].append([g, s.at(s.w[j][0]), ok])
     return out
 
 WHO = {"branch": "作者が、来た時の動きを決める。意味が変わる", "assert": "実行時に止まる。偽にならない事は、未確認の仕事として残る", "proof": "機械が確かめる。書き方を変えるだけなら、意味が同じ事は別に示す"}
 def steps(f):
-    b = f["breaks"]; c = " && ".join(plain(f, a) for a in f["asserts"]); w = b["whose"]; S = []
+    b = f["breaks"]; c = " && ".join(said(f, a) for a in f["asserts"]); w = b["whose"]; S = []
     if b["where"] == "result": S.append(("proof", f"{w} の式を、結果が必ず {c} を満たす形にする"))
     if b["where"] == "join":
         bad = [a for a in b.get("arms", []) if a[2] is False]
         if bad: S.append(("proof", "、".join(f"{a[0]} の腕「{a[1]}」" for a in bad) + f" でも {c} が言える式にする"))
     if b["where"] == "memory": S.append(("proof", f"{w} は読むたびに別の値と見る。let で1度読み、確かめたその名前を使う"))
-    S.append(("branch", f"if ({c}) で分ける" + ("。else は break などで抜ける" if b["where"] == "loop" else ""))); S.append(("assert", "assert で止める：" + f["text"])); return [dict(kind=k, text=t, who=WHO[k], tried=k == "assert") for k, t in S]
+    S.append(("branch", f"if ({c}) で分ける" + ("。else は break などで抜ける" if b["where"] == "loop" else ""))); S.append(("assert", ("assert で止める。その場で、値の代わりに書く（文の前へ動かすと、メモリの読み書きの順が変わる）：" if f["inplace"] else "assert で止める：") + f["text"])); return [dict(kind=k, text=t, who=WHO[k], tried=k == "assert") for k, t in S]
 
 def waits(s, F, tool):
     """Which conclusions of the copy go by the conditions that were only taken as given."""
     text, _ = s.made([e for f in F for e in f["edits"]]); p = s.dir + "/given.nl"; open(p, "w").write(text); r = subprocess.run([sys.executable, "-B", tool, "record", s.cc, p, "--contracts", s.contracts], capture_output=True, text=True)
     if r.returncode: return False
     R = json.loads(r.stdout)["rows"]; start = [0] + [m.end() for m in re.finditer("\n", text)]
+    E = sorted((e for f in F for e in f["edits"]), key=lambda e: (e[0], e[1]))
+    def start_of(e): i = next(i for i, x in enumerate(E) if x is e); return e[0] + sum(len(new) - (b - a) for a, b, new in E[:i])
     for n, f in enumerate(F):
-        q = text.index(f["edits"][0][2]); z = q + len(f["edits"][0][2]); place = lambda x: start[int(x.split(":")[0]) - 1] + int(x.split(":")[1]) - 1
+        q = start_of(f["edits"][0]); z = q + len(f["edits"][0][2]); place = lambda x: start[int(x.split(":")[0]) - 1] + int(x.split(":")[1]) - 1
         mine = {x["id"] for x in R if x["operation"] == "assert" and q <= place(x["at"]) < z}; f["waits"] = sorted({x["function"] for x in R if x["ground"] in ("static", "unverified") and mine & set(x["relies"])}, key=lambda g: (g != f["function"], g))
     return True
 
@@ -241,13 +298,14 @@ def remaining(cc, text, contracts="check", tool=None, seconds=20):
     except Late: last, late = r, True
     for f in F:
         f["text"] = f["first"].strip() + (" " if f["first"] else "") + " ".join(f"assert({a});" for a in f["asserts"]); f["text"] = re.sub(r"z\d+_part", "part", f["text"]); f["known"] = None
+        if f["inplace"]: f["text"] = f"{{ {f['text']} part }}"
         try: f["known"] = known(s, F, f) if last is None else None
         except Late: late = True
         try: f["breaks"] = breaks(s, F, f)
         except Late: late = True; f["breaks"] = dict(where="unknown", whose=f["operation"], at=f["at"])
     told = waits(s, F, tool) if tool and last is None and F else False
-    out = dict(format=0, accepted=False, exit=r[7], complete=last is None, left=len(F) + (last is not None and not late), late=late, checks=s.runs, failures=[dict(function=f["function"], at=f["at"], operation=f["operation"], code=f["code"], needed=f["needed"], condition=[plain(f, a) for a in f["asserts"]], known=f["known"], known_if=list(range(1, n + 1)), breaks=f["breaks"], waits=f.get("waits") if told else None, next=steps(f)) for n, f in enumerate(F, 1)])
-    if last and not late: out["stopped"] = dict(at=s.at(last[0]), code=last[3], cause=last[6], message=last[4], needed=None if last[6] != "precision" else next((n for n in last[5]), None))
+    out = dict(format=0, accepted=False, exit=r[7], complete=last is None, left=len(F) + (last is not None and not late), late=late, checks=s.runs, failures=[dict(function=f["function"], at=f["at"], operation=f["operation"], code=f["code"], needed=f["needed"], condition=[said(f, a) for a in f["asserts"]], names={k.split("_", 1)[1]: v for k, v in f["swap"].items()} if f["inplace"] else {}, known=f["known"], known_if=list(range(1, len(F) + 1)), breaks=f["breaks"], waits=f.get("waits") if told else None, next=steps(f)) for n, f in enumerate(F, 1)])
+    if last and not late: out["stopped"] = dict(at=s.at(last[0]), code=last[3], cause=last[6], message=last[4], needed=None if last[6] not in ("precision", "order", "none") else next((n for n in last[5]), None))
     return out
 
 def show(D):
@@ -255,23 +313,26 @@ def show(D):
     if D["accepted"]: print("受理されました。残りの証明はありません。"); return
     print(f"断られました。残りは{'' if D['complete'] else '少なくとも'} {D['left']} 件です。（下は、足りない条件を仮に足した写しで調べた物で、証明ではありません）\n「分かっている事」は、足した条件がそこまで成り立ってきた実行についての事実です。")
     for n, f in enumerate(D["failures"], 1):
-        b = f["breaks"]; c = " && ".join(f["condition"]); print(f"\n{n}. {f['function']} {f['at']}「{f['operation']}」　要る事：{c}")
+        b = f["breaks"]; c = " && ".join(f["condition"]); print(f"\n{n}. {f['function']} {f['at']}「{f['operation']}」　要る事：{c}" + "".join(f"（{k} は、ここで使う {v} の、その時の値）" for k, v in f["names"].items()))
         print("   分かっている事：" + ("調べていない（ほかの誤りが残る）" if f["known"] is None else "、".join(f["known"]) or "この値について、型のほかに言える事は見つからない")); print(f"   切れた所：{b['at']} " + SAY[b["where"]].format(b["whose"]))
         for a in b.get("arms", []): print(f"     腕 {a[0]}「{a[1]}」：" + {True: "言える", False: "言えない", None: "調べられない"}[a[2]])
         for g in b.get("callers", []): print(f"     呼ぶ側 {g[0]} {g[1]}：" + {True: "もう言えている。渡す所で失う", False: "ここでも言えない", None: "調べられない"}[g[2]])
         if f["waits"]: print("   これを待つ関数：" + "、".join(f["waits"]))
         for x in f["next"]: print(f"   次の一手：{x['text']}（{x['who']}）")
     if D["late"]: print("\n時間の上限（20秒）で止めた。「調べていない」は、言えないという意味ではない")
-    if "stopped" in D: x = D["stopped"]; print(f"\n{len(D['failures']) + 1}. {x['at']} {x['code']}：{x['message']}\n   " + ("要る条件は、ここでは必ず偽。足りないのは証明ではない。値か式を直す" if x["cause"] == "never" else "コンパイラが勧める条件を足しても、同じ所で断られる。この先は調べていない" if x["cause"] == "precision" else "証明の不足ではない。先にここを直す。この先は調べていない"))
+    if "stopped" in D: x = D["stopped"]; print(f"\n{len(D['failures']) + 1}. {x['at']} {x['code']}：{x['message']}\n   " + ("要る条件は、ここでは必ず偽。足りないのは証明ではない。値か式を直す" if x["cause"] == "never" else "コンパイラは、ここに足す条件を勧めていない。この先は調べていない" if x["cause"] == "none" else "この文は、ほかの読み書きもする。勧められた条件を文の前へ動かすと順が変わるので、この先は調べていない" if x["cause"] == "order" else "コンパイラが勧める条件を足しても、同じ所で断られる。この先は調べていない" if x["cause"] == "precision" else "証明の不足ではない。先にここを直す。この先は調べていない"))
 
+def next_steps(r):
+    """A line for each reason why a row of the record has to be looked at: what the reader has to do."""
+    if r["after"] in ("continues", "reestablished", "same behaviour") or r.get("own") == "same" or r["ground"] == "static" or "--contracts" not in r["because"]: return [next_step(r)]
+    rest = [x for x in r["because"] if x != "--contracts"]; return ["検査の設定（--contracts）が変わった。assert が新しい設定でも成り立つ事を、確かめ直す"] + ([next_step({**r, "because": rest})] if rest else [])
 def next_step(r):
-    """One line for a row of the record: what the reader has to do."""
     a, g = r["after"], r["guarantee"]; w = "、".join(f"{x.split('/')[0]} の {x.split('/')[-1]}" for x in r.get("waits_for", []))
     if a == "continues": return "何もしない。前の根拠がそのまま使える"
     if a == "reestablished": return "何もしない。コンパイラが新しい版で示し直した"
     if a == "same behaviour": return "動きは前と同じ。引数や欄の意味を変えたかだけを、作者に確かめる"
+    if r["ground"] == "static" and r.get("own") != "same": return f"{w} を先に確かめる。この行そのものは、コンパイラが新しい版で示し直した"
     if r.get("own") == "same": return f"{w} を先に確かめる。済めば、この行はそのまま続く"
-    if "--contracts" in r["because"]: return "検査の設定（--contracts）が変わった。assert が新しい設定でも成り立つ事を、確かめ直す"
     if r.get("meaning"): return "、".join(r["meaning"]) + " が、読む欄の意味を変えていないかを確かめる。変えていなければ、前の根拠が使える"
     if a == "unknown" and any("C promises" in x for x in r["because"]): return "Cの側の約束の文を、新旧の両方で渡す（--contract）"
     return {"answer": "新しい文が、望む答えを出すかを読み直す", "stop": "新しい版で、この assert が偽にならないかを確かめる" if r["operation"] == "assert" else "新しい版で、終わる事を確かめる", "boundary": "Cの側が、新しい宣言と約束を守るかを確かめる", "access": "作者が、参照の先が生きている事をもう一度引き受ける"}.get(g, "新しい版で確かめ直す")
@@ -280,8 +341,11 @@ if __name__ == "__main__":
     if sys.argv[1] == "--next":
         D = json.load(open(sys.argv[2])); G = {}
         if not D["accepted"]: print("新しい版は断られた。先に remaining.py NEWLANGC SOURCE で、残りの証明を見る"); sys.exit(0)
-        for r in D["rows"]: G.setdefault((r["after"], next_step(r)), []).append(r)
+        for r in D["rows"]:
+            for t in next_steps(r): G.setdefault((r["after"], t), []).append(r)
         for (a, t), R in sorted(G.items(), key=lambda g: ["expired", "unknown", "same behaviour", "reestablished", "continues"].index(g[0][0])): print(f"[{a}] {len(R)} 行：{t}" + ("" if a in ("continues", "reestablished") else "\n    " + "、".join(f"{r['function']} {r['at']}" + ("" if r["guarantee"] == "answer" else " " + r["operation"]) for r in R)))
+        if D["lost"]: print(f"[無くなった行] {len(D['lost'])} 行：無くしてよい物だったかを確かめる\n    " + "、".join(f"{r['function']} {r['at']} {r['operation']}（前の版）" for r in D["lost"]))
+        for p in D.get("proofs", []): print(f"[証明 {p['name']}] {p['after']}：" + ("何もしない" if p["after"] == "continues" else "新しい版について、証明を作り直すか、外す"))
         sys.exit(0)
     a = argparse.ArgumentParser(); a.add_argument("cc"); a.add_argument("source"); a.add_argument("--contracts", default="check", choices=["check", "assume"]); a.add_argument("--record"); a.add_argument("--json", action="store_true"); g = a.parse_args()
     D = remaining(os.path.abspath(g.cc), open(g.source).read(), g.contracts, g.record); print(json.dumps(D, indent=1, ensure_ascii=False)) if g.json else show(D); sys.exit(D["exit"])

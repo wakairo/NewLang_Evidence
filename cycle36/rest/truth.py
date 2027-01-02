@@ -1,46 +1,79 @@
 #!/usr/bin/env python3
-"""Runs what remaining.py tells as known. usage: truth.py NEWLANGC SEED PROGRAMS
-Makes random refused programs, puts the missing conditions in as asserts, and before each of them a call of C for every fact that is told as
-known and is false in the run. Then it runs them for many inputs. Not one such call may come."""
-import os, random, subprocess, sys, tempfile
-import importlib.util
-_s = importlib.util.spec_from_file_location('remaining', os.environ.get('REMAINING') or os.path.join(os.path.dirname(os.path.abspath(__file__)), 'remaining.py')); M = importlib.util.module_from_spec(_s); _s.loader.exec_module(M)
-cc, seed, count = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); R = random.Random(seed); d = tempfile.mkdtemp(); T = dict(programs=0, accepted=0, other=0, late=0, facts=0, run=0, notrun=0, stops=0, LIES=0); OWN = len(sys.argv) > 4   # with a 4th argument: a wrong fact is added, which must be found
-def expr(V, k=0):
+"""Runs what remaining.py tells. usage: truth.py NEWLANGC SEED PROGRAMS [x] [-w]
+Makes random refused programs, puts the missing conditions in as asserts, and looks in many runs whether what was told is so:
+  a fact     where the condition is asked and once more where the operation itself is done, after both of its operands
+  a caller   that is told to have the condition already: it must hold in every call from there (each call hands down its own number)
+With x a wrong fact is added and every caller is told to have the condition, which both must be found. -w tells of the refusals that were not followed."""
+import importlib.util, os, random, re, subprocess, sys, tempfile
+_s = importlib.util.spec_from_file_location("remaining", os.environ.get("REMAINING") or os.path.join(os.path.dirname(os.path.abspath(__file__)), "remaining.py")); M = importlib.util.module_from_spec(_s); _s.loader.exec_module(M)
+cc, seed, count = os.path.abspath(sys.argv[1]), int(sys.argv[2]), int(sys.argv[3]); R = random.Random(seed); d = tempfile.mkdtemp(); OWN = "x" in sys.argv[4:]
+T = dict(programs=0, accepted=0, other=0, late=0, notrun=0, run=0, facts=0, inplace=0, callers=0, had=0, FACTS=0, CALLERS=0); site = 0
+op = lambda l, o, r: f"//L\n{l} {o} {r} //E\n"                       # the tool does not see remarks; they tell where an operation begins and ends
+def atom(V): return R.choice([R.choice(V), R.choice(V), f"u8({R.randrange(1, 40)})", "read(n)", f"low({R.choice(V)})", f"bump(n, {R.choice(V)})"])
+def call(V):
+    global site; site += 1; return f"{R.choice(['plus', 'less', 'late'])}({atom(V)}, {atom(V)}, n, u8({site}))"
+def expr(V):
     x = R.random()
-    if x < .3 or k > 2: return R.choice(V)
-    if x < .4: return f"u8({R.randrange(1, 40)})"
-    if x < .5: return f"{R.choice(['low', 'mid'])}({R.choice(V)})"
-    if x < .7: return f"{R.choice(V)} {R.choice('%/')} u8({R.randrange(2, 30)})"
-    if x < .8: return f"{R.choice(V)} {R.choice('+-')} {R.choice(V)} {R.choice('+-')} u8({R.randrange(1, 30)})"
-    return f"{R.choice(V)} {R.choice('++-*')} {R.choice(V + [f'low({R.choice(V)})'])}"
+    if x < .2: return atom(V)
+    if x < .35: return op(atom(V), R.choice("%/"), f"u8({R.randrange(2, 30)})")
+    if x < .55: return call(V)
+    if x < .65: return op("{ " + op(atom(V), R.choice("+-"), atom(V)) + "}", R.choice("+-"), atom(V))
+    if x < .8: return f"two({atom(V)}, {op(atom(V), R.choice('+-*'), atom(V))})"
+    return op(atom(V), R.choice("++-*"), atom(V))
+def cond(V): c = f"{R.choice(V)} {R.choice(['<', '<=', '>', '!='])} {R.choice([R.choice(V), 'u8(%d)' % R.randrange(1, 200)])}"; return c if R.random() < .7 else f"{c} && {call(V)} > u8(3)"
 def block(V, k):
     V = list(V); S = ""
-    for _ in range(R.randrange(1, 3)):
+    for _ in range(R.randrange(1, 4)):
         v = f"v{R.randrange(10**6)}"; x = R.random()
-        if x < .5: S += f"let {v} = {expr(V)}; "
-        elif x < .75: S += f"let {v} = if ({R.choice(V)} {R.choice(['<', '<=', '>', '!='])} {R.choice([R.choice(V), 'u8(%d)' % R.randrange(1, 200)])}) {{ {expr(V)} }} else {{ {expr(V)} }}; "
+        if x < .25: S += f"store(n, {R.choice([atom(V), expr(V)])}); "; continue
+        if x < .55: S += f"let {v} = {expr(V)}; "
+        elif x < .8: S += f"let {v} = if ({cond(V)}) {{ {expr(V)} }} else {{ {expr(V)} }}; "
         else: i, j = f"i{v}", f"j{v}"; S += f"let {v} = loop ({i} = u8(0), {j} = {R.choice(V)}) {{ if ({i} < u8({R.randrange(1, 9)})) {{ continue({i} + u8(1), {expr(V + [i, j, j])}); }} else {{ break {j}; }} }}; "
         V.append(v)
-    if k and R.random() < .5: return S + f"if ({R.choice(V)} < {R.choice(V)}) {{ {block(V, k - 1)} }} else {{ {expr(V)} }}"
+    if k and R.random() < .5: return S + f"if ({cond(V)}) {{ {block(V, k - 1)} }} else {{ {expr(V)} }}"
     return S + expr(V)
-for n in range(count):
-    t = f"fn low(x: u8) -> u8 {{ x % u8({R.randrange(2, 40)}) }}\nfn mid(x: u8) -> u8 {{ x / u8({R.randrange(2, 9)}) }}\nexport(c) fn go(a: u8, b: u8) -> u8 {{ {block(['a', 'b'], 2)} }}\n"
+MAIN = '''#include <stdio.h>
+#include <signal.h>
+#include <setjmp.h>
+#include "lib.h"
+static sigjmp_buf j; static int lies, stops, failed[256]; void mark(void) { lies++; } void bad(unsigned char s) { failed[s]++; }
+static void h(int s) { (void)s; siglongjmp(j, 1); }
+int main(void) { signal(SIGABRT, h); signal(SIGILL, h); signal(SIGTRAP, h); for (volatile int a = 0; a < 256; a += 5) for (volatile int b = 0; b < 256; b += 5) { unsigned char n = (unsigned char)(a * 7 + b); if (sigsetjmp(j, 1)) stops++; else go((unsigned char)a, (unsigned char)b, &n); } printf("%d %d", lies, stops); for (int i = 0; i < 256; i++) if (failed[i]) printf(" %d", i); return 0; }
+'''
+for _ in range(count):
+    site = 0; c = lambda x, y: R.choice([x, y, f"u8({R.randrange(1, 99)})"])
+    t = f"fn low(x: u8) -> u8 {{ x % u8({R.randrange(2, 40)}) }}\nfn bump(n: ref<write,u8>, x: u8) -> u8 {{ store(n, x); x % u8(5) }}\nfn two(a: u8, b: u8) -> u8 {{ b }}\n" + "".join(f"fn {f}(p: u8, q: u8, n: ref<write,u8>, site: u8) -> u8 {{ {b} }}\n" for f, b in (("plus", op("p", R.choice("+*"), c("q", "q"))), ("less", op(c("p", "u8(99)"), "-", "q")), ("late", "store(n, p); " + op("q", "+", R.choice(["read(n)", "p"]))))) + f"export(c) fn go(a: u8, b: u8, nonnull n: ref<write,u8>) -> u8 {{ {block(['a', 'b'], 2)} }}\n"
     T["programs"] += 1; s = M.Source(cc, t, "check")
     if s.check([]) is None: T["accepted"] += 1; continue
-    F = []; last = M.find(s, F)
-    if last: T["other"] += 1; "-w" in sys.argv and print(last[3:7], s.at(last[0]), last[8], "\n", s.made([e for f in F for e in f["edits"]])[0]); continue
-    E = []
-    try: known = [M.known(s, F, f) for f in F]
+    F = []
+    try: last = M.find(s, F); told = [] if last else [(M.known(s, F, f), M.breaks(s, F, f)) for f in F]
     except M.Late: T["late"] += 1; continue
-    for f, K in zip(F, known):
-        K += ["a < u8(200)"] if OWN else []; T["facts"] += len(K); E += [(f["where"], f["where"], "".join(f"if ({k}) {{ unit }} else {{ mark() }}; " for k in K))]
-    E += [e for f in F for e in f["edits"]]; text = "unchecked extern(c) fn mark() -> unit;\n" + s.made(E)[0]; p = f"{d}/a.nl"; open(p, "w").write(text); open(f"{d}/x.h", "w").write("void mark(void);\n")
+    if last: T["other"] += 1; "-w" in sys.argv and print(last[3:7], s.at(last[0]), last[8], "\n", s.made([e for f in F for e in f["edits"]])[0]); continue
+    before, after, had = [], [], {}; given = [e for f in F for e in f["edits"]]; check = lambda c, no="mark()": f"if ({c}) {{ unit }} else {{ {no} }}; "
+    for f, (K, b) in zip(F, told):
+        K = K + ["a < u8(200)"] * (OWN and f["function"] == "go"); T["facts"] += len(K); T["inplace"] += f["inplace"]; C = " && ".join(M.said(f, a) for a in f["asserts"]); look = "".join(check(k) for k in K)
+        if f["function"] in ("plus", "less", "late"):
+            look = check(C, "bad(site)") + look
+            for g, at, ok in b.get("callers", []):
+                byte = s.lines[int(at.split(":")[0]) - 1] + int(at.split(":")[1]) - 1; i = next(i for i, x in enumerate(s.w) if x[0] == byte); k = int(re.search(r"(\d+)\)$", M.text_of(s, i, s.close[i + 1]))[1]); T["callers"] += 1; T["had"] += ok is True
+                if ok or OWN: had.setdefault(k, []).append(f)
+        names = {k.split("_", 1)[1]: (k, v) for k, v in f["swap"].items()} if f["inplace"] else {}
+        if names:
+            z = f["edits"][0]; k = z[2].index("assert("); q = re.sub(r"\bpart\b", names["part"][0], look); given[next(i for i, x in enumerate(given) if x is z)] = (z[0], z[1], z[2][:k] + q + z[2][k:])
+        else: before.append((f["where"], f["where"], look))
+        o = f["byte"]; depth = 1; l = o
+        while depth: l -= 1; depth += (t.startswith("//E", l)) - (t.startswith("//L", l))
+        depth = 1; r = o
+        while depth: r += 1; depth += (t.startswith("//L", r)) - (t.startswith("//E", r))
+        q = "".join(check(k) for k in K)
+        if names: q = re.sub(r"\bpart\b", "yl" if t[l + 4:o].strip() == names["part"][1] else "yr", q)
+        after += [(l + 4, l + 4, "{ let yl = "), (o, o + len(f["operation"]), "; let yr = "), (r, r, f"; {q}yl {f['operation']} yr }}")]
+    text = "unchecked extern(c) fn mark() -> unit;\nunchecked extern(c) fn bad(site: u8) -> unit;\n"
+    text += s.made(before + given + after)[0]; p = f"{d}/a.nl"; open(p, "w").write(text); open(f"{d}/x.h", "w").write("void mark(void);\nvoid bad(unsigned char site);\n")
     r = subprocess.run([cc, "--emit-c-library", f"{d}/lib", p, "--c-header", f"{d}/x.h"], capture_output=True, text=True)
-    if r.returncode: T["notrun"] += 1; T["why"] = r.stderr[:300]; continue
-    open(f"{d}/m.c", "w").write('#include <stdio.h>\n#include <signal.h>\n#include <setjmp.h>\n#include "lib.h"\nstatic sigjmp_buf j; static int lies, stops; void mark(void) { lies++; }\nstatic void h(int s) { (void)s; siglongjmp(j, 1); }\nint main(void) { signal(SIGABRT, h); signal(SIGILL, h); signal(SIGTRAP, h); for (volatile int a = 0; a < 256; a += 5) for (volatile int b = 0; b < 256; b += 5) { if (sigsetjmp(j, 1)) stops++; else go((unsigned char)a, (unsigned char)b); } printf("%d %d", lies, stops); return 0; }\n')
-    subprocess.run(["clang", "-std=c17", "-D_GNU_SOURCE", "-O1", "-w", "-o", f"{d}/m", f"{d}/m.c", f"{d}/lib.c", *([f"{d}/lib_extern.c"] if os.path.exists(f"{d}/lib_extern.c") else []), "-I", d], check=True); q = subprocess.run([f"{d}/m"], capture_output=True, text=True)
+    if r.returncode: T["notrun"] += 1; T["why"] = r.stderr[:300]; "-w" in sys.argv and print(r.stderr[:400], text); continue
+    open(f"{d}/m.c", "w").write(MAIN); subprocess.run(["clang", "-std=c17", "-D_GNU_SOURCE", "-O1", "-w", "-o", f"{d}/m", f"{d}/m.c", f"{d}/lib.c", *([f"{d}/lib_extern.c"] if os.path.exists(f"{d}/lib_extern.c") else []), "-I", d], check=True); q = subprocess.run([f"{d}/m"], capture_output=True, text=True, timeout=60)
     if q.returncode: print("run", q.returncode); T["notrun"] += 1; continue
-    lies, stops = map(int, q.stdout.split()); T["run"] += 1; T["stops"] += stops > 0; T["LIES"] += lies > 0
-    if lies and not OWN: print("LIE", text); break
+    lies, stops, *failed = map(int, q.stdout.split()); T["run"] += 1; wrong = set(failed) & set(had); T["FACTS"] += lies > 0; T["CALLERS"] += bool(wrong)
+    if (lies or wrong) and not OWN: print("LIE", lies, wrong, t, "\n----\n", text); break
 print(T)

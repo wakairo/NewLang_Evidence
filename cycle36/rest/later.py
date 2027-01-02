@@ -6,3 +6,16 @@ X = [
  ("the other arm", "fn f(a: u8, b: u8) -> u8 { if (a < b) { u8(0) } else { if (a < u8(255)) { a + u8(1) } else { a } } }\n",
   ("if (a < u8(255)) { a + u8(1) } else { a }", "a + u8(1)"), [("f", "parameter", "a", {}, ["!{ a < b }"], ["a < b", "a <= u8(254)"])], True),
 ]
+
+# Track F's examples (f2677/rest at 0c09fa73b): what the first version told wrongly. name, program, what the answer must be.
+FAIL = lambda D, k=0: D["failures"][k]
+F = [
+ ("b1: another argument writes before", 'fn bump(n: ref<write,u8>, x: u8) -> u8 { store(n, x); u8(0) }\nfn two(a: u8, b: u8) -> u8 { b }\nexport(c) fn go(nonnull n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); two(bump(n, x), read(n) + u8(1)) }\nfn main() -> unit { unit }\n', lambda D: not any("== u8(1)" in x for x in FAIL(D)["known"]) and "{ let part = read(n);" in FAIL(D)["next"][-1]["text"]),
+ ("a2: the callee writes first", 'fn f(a: u8, n: ref<write,u8>) -> u8 { store(n, u8(200)); a + read(n) }\nexport(c) fn go(nonnull n: ref<write,u8>) -> u8 { store(n, u8(1)); f(u8(100), n) }\nfn main() -> unit { unit }\n', lambda D: [c[2] for c in FAIL(D)["breaks"]["callers"]] == [None]),
+ ("c1: what is handed down was written by the argument before", 'fn bump(n: ref<write,u8>, x: u8) -> u8 { store(n, x); u8(0) }\nfn low(x: u8) -> u8 { x + u8(1) }\nfn two(a: u8, b: u8) -> u8 { b }\nexport(c) fn go(nonnull n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); two(bump(n, x), low(read(n))) }\nfn main() -> unit { unit }\n', lambda D: [c[2] for c in FAIL(D)["breaks"]["callers"]] == [False]),
+ ("c3: written after the arms", 'export(c) fn go(nonnull n: ref<write,u8>, c: bool, x: u8) -> u8 { store(n, u8(1)); let k = if (c) { u8(9) } else { u8(100) }; store(n, x); k + read(n) }\nfn main() -> unit { unit }\n', lambda D: not any(a[2] for a in FAIL(D)["breaks"]["arms"])),
+ ("a5: the left of &&", 'fn low(x: u8) -> u8 { x + u8(155) }\nexport(c) fn go(x: u8) -> u8 { if (x < u8(8) && low(x) > u8(1)) { u8(1) } else { u8(0) } }\nfn main() -> unit { unit }\n', lambda D: [c[2] for c in FAIL(D)["breaks"]["callers"]] == [True]),
+ ("a4: the same assert twice", 'fn f(x: u8) -> u8 { x + u8(100) }\nfn g(x: u8) -> u8 { x + u8(100) }\nexport(c) fn go(x: u8) -> u8 { f(x) }\nexport(c) fn ho(x: u8) -> u8 { g(x) }\nfn main() -> unit { unit }\n', lambda D: [f["waits"] for f in D["failures"]] == [["f", "go"], ["g", "ho"]]),
+ ("b6: the author wrote the same assert", 'fn h(x: u8) -> u8 { assert(x <= u8(200)); x + u8(1) }\nfn f(x: u8) -> u8 { x + u8(55) }\nexport(c) fn go(x: u8) -> u8 { h(x) }\nexport(c) fn ho(x: u8) -> u8 { f(x) }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["waits"] == ["f", "ho"]),
+ ("b2: a fact of a loop goes by every condition", 'export(c) fn go(x: u8, y: u8) -> u8 { loop (i = u8(0), j = u8(1)) { if (i < u8(3)) { let p = j + x; continue(i + u8(1), y + u8(1)); } else { break j; } } }\nfn main() -> unit { unit }\n', lambda D: FAIL(D)["known_if"] == [1, 2]),
+]

@@ -3,7 +3,7 @@
 import importlib.util, os, subprocess, sys
 import examples as X, later
 v = "-v" in sys.argv; a = [x for x in sys.argv[1:] if x != "-v"]; p = a[1] if len(a) > 1 else os.path.join(os.path.dirname(os.path.abspath(__file__)), "remaining.py")
-m = importlib.util.spec_from_file_location("remaining", p); M = importlib.util.module_from_spec(m); m.loader.exec_module(M); cc = os.path.abspath(a[0]); T = dict(lie=0, missed=0, place=0, callers=0, count=0); n = 0
+m = importlib.util.spec_from_file_location("remaining", p); M = importlib.util.module_from_spec(m); m.loader.exec_module(M); cc = os.path.abspath(a[0]); T = dict(lie=0, missed=0, place=0, callers=0, count=0, more=0); n = 0
 def holds(f, c):
     """Whether what is told as known says c, by what was told itself: the same words, or a tighter bound."""
     k = f["known"] or []
@@ -20,4 +20,7 @@ for name, good, taken, fails, complete in X.X + later.X:
         if {g: ok for g, _, ok in b.get("callers", [])} != callers: bad.append(("callers", b.get("callers")))
     for b in bad: T[b[0]] += 1; print(name, b)
     if v: print("--", name, D["checks"], [(f["known"], f["breaks"]["where"]) for f in D["failures"]])
+for name, t, ok in later.F:
+    n += 1; D = M.remaining(cc, t, tool=os.path.join(os.path.dirname(os.path.abspath(__file__)), "../b/assurance.py"))
+    if D["accepted"] or not D["complete"] or not ok(D): T["more"] += 1; print(name, D["failures"])
 print(n, "examples", T)
