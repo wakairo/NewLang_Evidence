@@ -119,7 +119,7 @@ for via in(0,1):
         # M：p と q に同じ根を渡す。後に置いた方が残る
         add('悪','M 置く関数の2つの引数が同じ根','','2つの名前に置く、逆の順',us,two('xr','vr','xr','vr',via),old='zr',via=via)
         add('良','M 対','','2つの名前に置く',us,two('xr','vr','xr','zr',via),old='zr',via=via)
-if __name__=='__main__':
+def main(L):
     if sys.argv[1]=='show': print(*L[int(sys.argv[2])][:3]); print(L[int(sys.argv[2])][3]); sys.exit()
     if os.environ.get('CAND_ARM'):   # 印の確かめ：c を定数にする（来る腕だけの判定）
         v=os.environ['CAND_ARM']
@@ -144,3 +144,4 @@ if __name__=='__main__':
         C=collections.Counter((x[1],x[0],'受理' if not r else m) for x,r,m in Z); [print('  ',*k,v) for k,v in sorted(C.items())]
         for i,(x,r,m) in enumerate(Z):
             if (x[0]=='悪')==(r==0): print('  ','!!!' if x[0]=='悪' else '   ',i,*x[:3],m)
+if __name__=='__main__': main(L)
