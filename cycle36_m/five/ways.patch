@@ -1,7 +1,7 @@
 From f7d4f8bf4d90a9d270cbeef40a1198633a3d365c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 14:23:10 +0000
-Subject: [PATCH] Check a definition once more for the way in which the
+Subject: [PATCH 1/2] Check a definition once more for the way in which the
  arguments of a call meet (#2596)
 
 A call whose arguments name the same storage, or lend a sum with a known variant that an effect would meet, goes by a summary for just that. Only the ways that some call has are looked at. A pointer that is made to what an argument lends is an effect with a name.
@@ -685,6 +685,60 @@ index b34926f1..2b0d8376 100644
  {"name": "the loop replaces the owner: a pointer that only reads", "accepted": false, "opened": [["done", "no Domain is known to govern the target"], ["turns", "the pointer gives no right to do that"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; let z = loan_read(d) { |s| let r = ref_from_ptr(read, y, s); ptr_from_ref(r) }; let t = turns(T { y: z, a: allocation, d: d }, n, c); done(t); u8(1) }, } }\nfn main() -> unit { unit }\n"},
  {"name": "the loop replaces the owner: the Domain governs another root", "accepted": false, "opened": [["done", "no Domain is known to govern the target"], ["done", "the Domain governs another live root"], ["turns", "the Domain governs another live root"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; match try_allocate_one<N>() { None => { done(T { y: y, a: allocation, d: d }); u8(0) }, Some(g9) => { let OneBacking { allocation: b9, raw: w9 } = g9; let p9 = into_slot<N>(w9); let y9 = loan_read(d) { |s| initialize(p9, N { v: u8(1), k: u8(2) }, s) }; let t = turns(T { y: y, a: allocation, d: d }, n, c); done(t); u8(1) }, } }, } }\nfn main() -> unit { unit }\n"}
  ]
+-- 
+2.43.0
+
+
+From 2b5cf4ccc9e4aa86d634bdeea7d4a689a79c5f2c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 14:35:49 +0000
+Subject: [PATCH 2/2] Cases where a wrong answer about how the arguments meet
+ is accepted (#2596)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC5ZQX6Zjszqatk4oit
+---
+ tests/p2596/meeting-cases.json | 6 +++++-
+ tests/p2596/meeting.py         | 5 ++++-
+ 2 files changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/tests/p2596/meeting-cases.json b/tests/p2596/meeting-cases.json
+index 9bcb0d72..789877f9 100644
+--- a/tests/p2596/meeting-cases.json
++++ b/tests/p2596/meeting-cases.json
+@@ -22,5 +22,9 @@
+ {"name": "w_nest", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| g(w) }; o + u8(155) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| g(w) }; o + u8(156) }\n"},
+ {"name": "three_last_two", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(7)); read(c) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(99); let u = u8(3); let o = loan_write(v) { |w| loan_write(u) { |x| f(w, x, x) } }; o + u8(248) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(7)); read(c) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(99); let u = u8(3); let o = loan_write(v) { |w| loan_write(u) { |x| f(w, x, x) } }; o + u8(249) }\n"},
+ {"name": "four_two_pairs", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(8)); store(c, u8(7)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(1); let u = u8(3); loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } } + u8(248) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(8)); store(c, u8(7)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(1); let u = u8(3); loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } } + u8(249) }\n"},
+-{"name": "variant", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::Two(a); loan_write(v) { |w| match w { Two(r) => { f(w); read(r) }, No => { u8(0) }, } } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::No; loan_write(v) { |w| match w { Two(r) => { store(w, Sh::No); f(w); read(r) }, No => { u8(0) }, } } }\n"}
++{"name": "variant", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::Two(a); loan_write(v) { |w| match w { Two(r) => { f(w); read(r) }, No => { u8(0) }, } } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::No; loan_write(v) { |w| match w { Two(r) => { store(w, Sh::No); f(w); read(r) }, No => { u8(0) }, } } }\n"},
++{"name": "three_all", "good": "fn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>) -> u8 { store(c, u8(1)); store(a, u8(100)); read(c) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let x = u8(3); let y = u8(5); let o = loan_write(x) { |w| loan_write(y) { |z| f(w, w, w) } }; o + u8(0) }\n", "bad": "fn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>) -> u8 { store(c, u8(1)); store(a, u8(100)); read(c) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let x = u8(3); let y = u8(5); let o = loan_write(x) { |w| loan_write(y) { |z| f(w, w, w) } }; o + u8(254) }\n"},
++{"name": "struct_other_field", "good": "struct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, b: ref<write,u8>) -> u8 { store(s@a, u8(100)); store(b, u8(1)); read(s@a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let u = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| loan_write(u) { |z| f(w, w@b) } }; o + u8(155) }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, b: ref<write,u8>) -> u8 { store(s@a, u8(100)); store(b, u8(1)); read(s@a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let u = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| loan_write(u) { |z| f(w, w@b) } }; o + u8(254) }\n"},
++{"name": "struct_two_fields", "good": "struct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(100)); store(b, u8(1)); read(a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let u = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| loan_write(u) { |z| f(w, w@a, w@b) } }; o + u8(155) }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(100)); store(b, u8(1)); read(a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let u = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| loan_write(u) { |z| f(w, w@a, w@b) } }; o + u8(254) }\n"},
++{"name": "element_undecided", "good": "fn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(100)); store(b, u8(1)); read(a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let t = Array<u8,3>{u8(1), u8(2), u8(3)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { if (j < len(s)) { f(element(s, usize(0)), element(s, j)) } else { u8(0) } } else { u8(0) } }; o + u8(0) }\n", "bad": "fn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(100)); store(b, u8(1)); read(a) }\nexport(c) fn go(i: usize, j: usize, c: bool, d: bool) -> u8 { let t = Array<u8,3>{u8(1), u8(2), u8(3)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { if (j < len(s)) { f(element(s, usize(0)), element(s, j)) } else { u8(0) } } else { u8(0) } }; o + u8(254) }\n", "opened": "two arguments can name the same storage"}
+ ]
+diff --git a/tests/p2596/meeting.py b/tests/p2596/meeting.py
+index a0c28435..4d02e6ed 100644
+--- a/tests/p2596/meeting.py
++++ b/tests/p2596/meeting.py
+@@ -5,7 +5,7 @@ usage: meeting.py NEWLANGC
+ meeting-cases.json has pairs of programs. In the good one the last number just fits. The bad one is off by one, breaks
+ the body only where its parameters meet, or relies on what the call changes through the other name. Each call is told by
+ the summary: the audit opens no body because two arguments can name the same storage, or because of what the body does to
+-a variant that the argument does not have."""
++a variant that the argument does not have. Where it is not known how the arguments meet, "opened" is why it does."""
+ import json
+ import subprocess
+ import sys
+@@ -29,5 +29,8 @@ for case in CASES:
+     assert bad.returncode == 3, (case["name"], bad.returncode, bad.stderr)
+     # A pointer that is handed back has no word yet.
+     opened = {json.loads(line).get("opened") for line in run("--audit-summaries", case["good"]).stdout.splitlines()}
++    if "opened" in case:
++        assert case["opened"] in opened, (case["name"], opened)
++        continue
+     assert opened <= {None, "an entry, and C comes from its body", "returns a ptr"}, (case["name"], opened)
+ print(len(CASES), "pairs")
 -- 
 2.43.0
 
