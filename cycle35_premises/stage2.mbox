@@ -1,0 +1,706 @@
+From f1a0e3bd93dde675465c66ef1a87e63ec009103d Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 02:16:09 +0000
+Subject: [PATCH] Carry what a callee takes for granted to its caller, in an
+ audit (#2596)
+
+A call inside of a definition shows every premise of the callee, or the
+caller takes it for granted under its own names, or the body is opened for a
+reason. Every call of every definition is asked, and a line tells the promises
+and cycles that it rests on, however far below. The check that decides, its
+diagnostics and the C are the same.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
+---
+ src/call_premise_internal.h     |  50 ++++-
+ src/carried_premise_internal.h  | 357 ++++++++++++++++++++++++++++++++
+ src/entry_premise_internal.h    |  16 +-
+ src/function_summary_internal.h |  10 +-
+ src/premise_door_internal.h     |   6 +
+ src/semantic_check.c            |  18 +-
+ tests/p2596/premises.py         |  65 +++++-
+ 7 files changed, 498 insertions(+), 24 deletions(-)
+ create mode 100644 src/carried_premise_internal.h
+
+diff --git a/src/call_premise_internal.h b/src/call_premise_internal.h
+index 96ede9ea..2a96ac65 100644
+--- a/src/call_premise_internal.h
++++ b/src/call_premise_internal.h
+@@ -104,11 +104,11 @@ static bool place_used(const NLSemanticContext *c, NLPlaceId place,
+ }
+ 
+ /* NULL: it holds. Else why it does not, and `*open` where nothing is known to
+- * deny it. */
++ * deny it. What the caller is `given` itself, it cannot know more of. */
+ static const char *premise_root_broken(const NLSemanticContext *c,
+                                        const FunctionSummary *s,
+                                        const Premise *p, NLValueId pointer,
+-                                       NLValueId domain, bool *open)
++                                       NLValueId domain, bool given, bool *open)
+ {
+     const NLReferenceFacts ref = c->values[pointer - 1].reference;
+     (void)s;
+@@ -119,11 +119,11 @@ static const char *premise_root_broken(const NLSemanticContext *c,
+     const NLSemanticPlaceView at = c->places[ref.place - 1];
+     if (!at.live || at.incarnation != ref.incarnation)
+         return "the target is not live";
+-    if (!at.governing_domain) {
++    if (!at.governing_domain && !given) {
+         *open = true; /* also a formal that nobody used yet */
+         return "no Domain is known to govern the target";
+     }
+-    if (at.governing_domain != domain_in(c, domain))
++    if (at.governing_domain && at.governing_domain != domain_in(c, domain))
+         return "another Domain governs the target";
+     if (door(DOOR_RIGHT) && (!ref.readable || (p->write && !ref.writable)))
+         return "the pointer gives no right to do that";
+@@ -135,7 +135,7 @@ static const char *premise_root_broken(const NLSemanticContext *c,
+            (p->ends &&
+             range.length != c->regions[range.region - 1].view.size)))))
+         return "the target is only a part";
+-    if (door(DOOR_WHOLE) && !range.region && (p->write || p->ends)) {
++    if (door(DOOR_WHOLE) && !given && !range.region && (p->write || p->ends)) {
+         *open = true;
+         return "no backing of the target is known";
+     }
+@@ -199,7 +199,7 @@ static const char *premise_broken(const NLSemanticContext *c,
+         return "the caller does not know it";
+     }
+     if (p->kind == PREMISE_LIVE)
+-        return premise_root_broken(c, s, p, a, b, open);
++        return premise_root_broken(c, s, p, a, b, false, open);
+     if (p->kind == PREMISE_ALONE || p->kind == PREMISE_QUIET) {
+         const NLDomainId domain = domain_in(c, a);
+         if (!domain) {
+@@ -331,6 +331,43 @@ static const char *lent_broken(Check *probe, const NLFunctionEntry *f,
+     return NULL;
+ }
+ 
++/* What no name tells, in the callee and in all that its check relies on. The
++ * premises of a definition do not repeat those of a callee whose summary was
++ * enough. */
++static void rests_on_write(FILE *out, const NLSemanticContext *c,
++                           size_t function)
++{
++    const NLSummaries *const all = c->summaries;
++    bool *const seen = calloc(c->function_count + 1, sizeof(*seen));
++    size_t *const todo = calloc(c->function_count + 1, sizeof(*todo));
++    size_t count = 0;
++    if (!seen || !todo)
++        c->summaries->failed = true;
++    else
++        seen[todo[count++] = function] = true;
++    fputs(",\"rests_on\":[", out);
++    const char *next = "";
++    for (size_t at = 0; at < count; ++at) {
++        if (todo[at] > all->function_count)
++            continue;
++        const FunctionSummary *const s = &all->functions[todo[at] - 1];
++        const NLFunctionEntry *const f = &c->functions[todo[at] - 1];
++        for (size_t i = 0; i < s->premise_count; ++i)
++            if (s->premises[i].what && door(DOOR_BELOW)) {
++                fprintf(out, "%s[\"%s\",", next, f->name);
++                premise_write(out, c, f, s, &s->premises[i]);
++                fputc(']', out);
++                next = ",";
++            }
++        for (size_t i = 1; s->relies_on && i <= c->function_count; ++i)
++            if (s->relies_on[i - 1] && !seen[i])
++                seen[todo[count++] = i] = true;
++    }
++    fputc(']', out);
++    free(seen);
++    free(todo);
++}
++
+ /* Says of every premise whether the caller shows it. `by_premises` is null if
+  * it shows all of them. Else the body has to be opened, for that reason. */
+ static void call_premises(const Check *check, const NLFunctionEntry *f,
+@@ -389,6 +426,7 @@ static void call_premises(const Check *check, const NLFunctionEntry *f,
+     c->summaries->failed |= probe.status == NL_CHECK_OUT_OF_MEMORY;
+     fprintf(out, "%s,\"premises_held\":%zu,\"premises_open\":%zu",
+             next[1] ? "" : "]", held, opens);
++    rests_on_write(out, c, (size_t)(s - c->summaries->functions) + 1);
+     call->opens = first != NULL;
+     reason_write(out, "by_premises", first);
+ }
+diff --git a/src/carried_premise_internal.h b/src/carried_premise_internal.h
+new file mode 100644
+index 00000000..272c24ce
+--- /dev/null
++++ b/src/carried_premise_internal.h
+@@ -0,0 +1,357 @@
++#ifndef NEWLANG_CARRIED_PREMISE_INTERNAL_H
++#define NEWLANG_CARRIED_PREMISE_INTERNAL_H
++
++#include "call_premise_internal.h"
++
++/* ---- What a caller takes for granted for its callee (#2596) ----
++ *
++ * A call inside of a definition that an audit checks. What the callee takes for
++ * granted is shown by the caller here, or the caller takes it for granted in
++ * its turn, under its own names. Else the body of the callee has to be opened.
++ * So the premises of a definition follow from those of its callees.
++ *
++ * The body is walked all the same. What the walk takes for granted or changes,
++ * and the premises of the callee do not tell, is written down: none may be. */
++
++/* What a name of the callee is for the caller: a value, and the name that the
++ * entry of the caller has for it. Each can be zero. */
++typedef struct {
++    NLValueId value;
++    size_t name;
++} Carried;
++
++static size_t name_known(const NLSemanticContext *c, const FunctionSummary *s,
++                         NLValueId value)
++{
++    const size_t named = value ? c->values[value - 1].reference.named : 0;
++    return named ? named : name_of_value(s, value);
++}
++
++/* The name of a part of something that has a name. The caller can know nothing
++ * of the part yet. */
++static size_t name_part(NLSemanticContext *c, FunctionSummary *s, Named n)
++{
++    for (size_t i = 0; i < s->name_count; ++i)
++        if (s->names[i].how == n.how && s->names[i].parent == n.parent &&
++            s->names[i].step == n.step)
++            return i + 1;
++    return name_add(c, s, n);
++}
++
++static Carried carried_name(NLSemanticContext *c, FunctionSummary *mine,
++                            const FunctionSummary *s, const NLValueId *values,
++                            size_t name)
++{
++    if (!name)
++        return (Carried){0};
++    const Named n = s->names[name - 1];
++    if (n.how == NAMED_PARAMETER)
++        return (Carried){values[n.step], name_known(c, mine, values[n.step])};
++    const Carried whole = carried_name(c, mine, s, values, n.parent);
++    Carried part = {0};
++    if (whole.value) {
++        const NLSemanticValueView v = c->values[whole.value - 1];
++        if (n.how == NAMED_FIELD)
++            part.value = n.step < v.field_count ? v.fields[n.step] : 0;
++        else if (n.how == NAMED_VARIANT)
++            part.value = v.variant == n.step + 1 ? v.sum_payload
++                         : v.variant ? 0
++                                     : nl_sem_payload_bounds(&v, n.step + 1);
++        else if (v.reference.place)
++            part.value = c->places[v.reference.place - 1].current_value;
++    }
++    if (part.value)
++        part.name = name_known(c, mine, part.value);
++    else if (whole.name)
++        part.name = name_part(c, mine,
++                              (Named){.how = n.how,
++                                      .parent = whole.name,
++                                      .step = n.step,
++                                      .type = n.type});
++    return part;
++}
++
++/* A Domain of the callee, as the caller names it. */
++static size_t carried_domain(const NLSemanticContext *c,
++                             const FunctionSummary *mine, Carried domain)
++{
++    const size_t name = name_of_domain(mine, domain_in(c, domain.value));
++    return name ? name : domain.name;
++}
++
++static void carry(NLSemanticContext *c, SummaryCall *call, Premise p)
++{
++    /* LIVE, BACKS, SIZE, ALONE, QUIET */
++    if (p.kind <= PREMISE_QUIET && !door(DOOR_CARRY + p.kind))
++        return;
++    if (grow(&call->carried, &call->carried_count, sizeof(p),
++             &c->summaries->failed))
++        call->carried[call->carried_count - 1] = p;
++}
++
++/* Why the caller neither shows this nor can take it for granted, or NULL. */
++static const char *carry_root(NLSemanticContext *c, const FunctionSummary *mine,
++                              const FunctionSummary *s, const Premise *p,
++                              Carried pointer, Carried domain,
++                              SummaryCall *call)
++{
++    const NLReferenceFacts ref = pointer.value
++                                     ? c->values[pointer.value - 1].reference
++                                     : (NLReferenceFacts){0};
++    const size_t name =
++        ref.place ? c->places[ref.place - 1].named : pointer.name;
++    if (name) {
++        Premise q = *p;
++        q.a = name;
++        q.b = carried_domain(c, mine, domain);
++        if (ref.assumed)
++            return "it is not known where the pointer leads";
++        if (!q.b)
++            return "another Domain governs the target";
++        carry(c, call, q);
++        if (!ref.place)
++            return door(DOOR_CARRY_TWICE) &&
++                           root_again(c, mine, name, 0, p->write || p->ends)
++                       ? "a pointer is followed twice"
++                       : NULL;
++    }
++    bool open = false;
++    return pointer.value && domain.value
++               ? premise_root_broken(c, s, p, pointer.value, domain.value,
++                                     name != 0, &open)
++               : "the caller does not know it";
++}
++
++static const char *carry_premise(NLSemanticContext *c, FunctionSummary *mine,
++                                 const FunctionSummary *s, const Premise *p,
++                                 SummaryCall *call)
++{
++    const NLValueId *const values = call->values;
++    bool open;
++    if (p->kind == PREMISE_ASSERT) {
++        carry(c, call, *p);
++        return NULL;
++    }
++    if (p->kind == PREMISE_PROMISE || p->kind == PREMISE_UNNAMED ||
++        name_absent(c, s, values, p->a) || name_absent(c, s, values, p->b))
++        return premise_broken(c, s, values, p, &open);
++    const Carried a = carried_name(c, mine, s, values, p->a),
++                  b = carried_name(c, mine, s, values, p->b);
++    if (!p->a ||
++        (!p->b && (p->kind == PREMISE_LIVE || p->kind == PREMISE_BACKS)))
++        return "there is no name for it";
++    if (p->kind == PREMISE_LIVE)
++        return carry_root(c, mine, s, p, a, b, call);
++    Premise q = *p;
++    if (p->kind == PREMISE_ALONE || p->kind == PREMISE_QUIET) {
++        q.a = carried_domain(c, mine, a);
++        q.ended = 0;
++        for (size_t i = 0; p->kind == PREMISE_ALONE && i < 64; ++i) {
++            const size_t name =
++                p->ended >> i & 1 ? carried_name(c, mine, s, values, i + 1).name
++                                  : 0;
++            const NLPlaceId root =
++                p->ended >> i & 1 ? named_root(c, s, values, i + 1) : 0;
++            const size_t at = root ? c->places[root - 1].named : name;
++            if (at && at <= 64)
++                q.ended |= UINT64_C(1) << (at - 1);
++        }
++        for (size_t i = 0; p->kind == PREMISE_ALONE && door(DOOR_CARRY_ENDED) &&
++                           i < c->place_count;
++             ++i)
++            if (!c->places[i].live && c->places[i].named &&
++                c->places[i].named <= 64)
++                q.ended |= UINT64_C(1) << (c->places[i].named - 1);
++    } else {
++        q.a = a.name;
++        if (p->kind == PREMISE_BACKS) {
++            const NLPlaceId root =
++                b.value ? c->values[b.value - 1].reference.place : 0;
++            q.b = root ? c->places[root - 1].named : b.name;
++        }
++    }
++    /* What the caller received, it knows no more of than its own callers say.
++     * What is its own it can show. */
++    const bool given = q.a && (p->kind != PREMISE_BACKS || q.b);
++    if (given)
++        carry(c, call, q);
++    if (given && (p->kind == PREMISE_BACKS || p->kind == PREMISE_SIZE))
++        return NULL;
++    const char *const why = premise_broken(c, s, values, p, &open);
++    return given && open ? NULL : why;
++}
++
++/* One root under two names of the callee, which took them for two. */
++static bool carried_meet(NLSemanticContext *c, FunctionSummary *mine,
++                         const FunctionSummary *s, const SummaryCall *call)
++{
++    for (size_t i = 0; i < s->premise_count; ++i)
++        for (size_t j = 0; j < i; ++j) {
++            const Premise *const p = &s->premises[i], *const q =
++                                                          &s->premises[j];
++            if (p->kind != PREMISE_LIVE || q->kind != PREMISE_LIVE ||
++                p->a == q->a || !(p->write || p->ends || q->write || q->ends))
++                continue;
++            const size_t a = carried_name(c, mine, s, call->values, p->a).name;
++            if (a && a == carried_name(c, mine, s, call->values, q->a).name)
++                return true;
++        }
++    return false;
++}
++
++/* Before the walk of a call, while the summaries are collected. */
++static void carried_begin(Check *check, NLCheckedNodeId id,
++                          const NLFunctionEntry *f,
++                          const NLCheckedNodeId *arguments, SummaryCall *call)
++{
++    NLSemanticContext *const c = check->context;
++    const NLSourceSpan span = view(check, id)->span;
++    /* Each can be the first to ask, which moves the other one. */
++    if (!premises_of(c) || !summary_of(c->summaries, view(check, id)->function))
++        return;
++    FunctionSummary *const mine = premises_of(c);
++    const FunctionSummary *const s =
++        summary_of(c->summaries, view(check, id)->function);
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLCheckedNodeView *const a = view(check, arguments[i]);
++        call->values[i] = a->result_count == 1 ? a->results[0].value : 0;
++    }
++    call->lent = lent_places(c, f->parameters, call->values, f->count);
++    call->places = c->place_count;
++    call->before = malloc((c->place_count + 1) * sizeof(*call->before));
++    if (!call->before) {
++        c->summaries->failed = true;
++        return;
++    }
++    for (size_t i = 0; i < c->place_count; ++i)
++        call->before[i] = c->places[i].current_value;
++    call->inside = true;
++    call->carries = f->body && f->body->foreign ? "a function of C"
++                    : s->collected && (s->returns || !s->walked)
++                        ? s->more
++                        : "its own check is refused";
++    /* The walk can add names, and `s` can be `mine` in a cycle of calls. */
++    for (size_t i = 0; !call->carries && i < s->premise_count; ++i) {
++        const Premise *const p = &s->premises[i];
++        call->carries = carry_premise(c, mine, s, p, call);
++        if (!call->carries && premise_meets(c, s, call->values, p))
++            call->carries =
++                "another name that is changed leads to the same root";
++    }
++    size_t a, b;
++    if (!call->carries && door(DOOR_CARRY_MEET) &&
++        carried_meet(c, mine, s, call))
++        call->carries = "two names lead to one root";
++    if (!call->carries && domains_meet(c, s, call->values, &a, &b))
++        call->carries = "two names are one Domain";
++    Check probe = *check;
++    if (!call->carries && s->unused)
++        call->carries = lent_broken(&probe, f, s, call, span);
++    else if (!call->carries)
++        call->carries = summary_refuses(check, f, s, &call->lent, span);
++    for (size_t i = 0; !call->carries && s->unused && i < f->count; ++i)
++        if (!value_free(c, call->values[i], 0))
++            call->carries = "an argument depends on something";
++    /* Which places the callee can change. */
++    call->touched = calloc(c->place_count + 1, sizeof(*call->touched));
++    call->lived = calloc(c->place_count + 1, sizeof(*call->lived));
++    if (!call->touched || !call->lived)
++        c->summaries->failed = true;
++    for (size_t i = 0; !c->summaries->failed && i < c->place_count; ++i) {
++        call->lived[i] = c->places[i].live;
++        for (size_t k = 0; !call->touched[i] && k < s->premise_count; ++k) {
++            const Premise *const p = &s->premises[k];
++            const NLPlaceId root =
++                p->kind == PREMISE_LIVE && (p->write || p->ends)
++                    ? named_root(c, s, call->values, p->a)
++                    : 0;
++            call->touched[i] = door(DOOR_CARRY_LEFT) && root &&
++                               nl_fixed_overlap(c, root, i + 1);
++        }
++        for (size_t k = 0; !call->touched[i] && k < call->lent.count; ++k)
++            call->touched[i] =
++                call->lent.places[k].writable &&
++                nl_fixed_overlap(c, call->lent.places[k].place, i + 1);
++    }
++    /* The premises of the walk are told apart from those before it. */
++    call->earlier = mine->premises;
++    call->earlier_count = mine->premise_count;
++    mine->premises = NULL;
++    mine->premise_count = 0;
++}
++
++static bool premise_covered(const Premise *p, const SummaryCall *call)
++{
++    for (size_t i = 0; i < call->carried_count; ++i) {
++        const Premise *const q = &call->carried[i];
++        if (p->kind == q->kind && p->a == q->a && p->b == q->b &&
++            p->what == q->what && p->write <= q->write && p->ends <= q->ends &&
++            !(q->ended & ~p->ended) && (p->size == q->size || !p->size) &&
++            p->alignment <= q->alignment)
++            return true;
++    }
++    return false;
++}
++
++/* After the walk. The premises of the caller are those that the callee has, if
++ * they can be told, and else those of the walk. */
++static void carried_end(Check *check, NLCheckedNodeId id, bool passed,
++                        SummaryCall *call)
++{
++    const NLSemanticContext *const c = check->context;
++    FunctionSummary *const mine = call->inside ? premises_of(c) : NULL;
++    if (!mine)
++        goto done;
++    FILE *const out = c->summaries->lines;
++    const size_t callee = view(check, id)->function;
++    const NLFunctionEntry *const f =
++        &c->functions[c->summaries->draft->function - 1];
++    Premise *const walk = mine->premises;
++    const size_t count = mine->premise_count;
++    mine->premises = call->earlier;
++    mine->premise_count = call->earlier_count;
++    fprintf(out,
++            "{\"inside\":\"%s\",\"callee\":\"%s\",\"at\":%zu,\"again\":%s,"
++            "\"passed\":%s,\"carried\":%zu",
++            f->name, c->functions[callee - 1].name,
++            view(check, id)->span.start_byte,
++            c->summaries->weakened ? "true" : "false",
++            passed ? "true" : "false", call->carried_count);
++    reason_write(out, "not_carried", call->carries);
++    if (!passed) {
++        reason_write(out, "refused", check->diagnostic.diagnostic.code);
++        reason_write(out, "category", check->diagnostic.diagnostic.category);
++    }
++    size_t missing = 0;
++    for (size_t i = 0; passed && !call->carries && i < count; ++i)
++        if (!premise_covered(&walk[i], call)) {
++            fputs(missing++ ? "," : ",\"carried_lacks\":[", out);
++            premise_write(out, c, f, mine, &walk[i]);
++        }
++    if (missing)
++        fputc(']', out);
++    size_t changed = 0;
++    for (size_t i = 0;
++         passed && !call->carries && !c->summaries->failed && i < call->places;
++         ++i)
++        changed += !call->touched[i] &&
++                   ((c->places[i].current_value != call->before[i] &&
++                     !(c->places[i].fixed_field_count &&
++                       c->places[i].current_value)) ||
++                    c->places[i].live != call->lived[i]);
++    if (changed)
++        fprintf(out, ",\"carried_changed\":%zu", changed);
++    const bool told = passed && !call->carries && !missing && !changed;
++    for (size_t i = 0; i < (told ? call->carried_count : count); ++i)
++        premise_add(c, told ? call->carried[i] : walk[i]);
++    fputs("}\n", out);
++    free(walk);
++done:
++    free(call->lent.places);
++    free(call->before);
++    free(call->carried);
++    free(call->touched);
++    free(call->lived);
++}
++
++#endif
+diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
+index 388b16c1..20765a49 100644
+--- a/src/entry_premise_internal.h
++++ b/src/entry_premise_internal.h
+@@ -251,20 +251,18 @@ static bool premises_need_body(const NLSemanticContext *c, size_t function)
+ 
+ /* Each time that a pointer is followed whose target nobody knows, it leads to
+  * a new root. They are all one, so after a change no more is known of them. */
+-static void premise_again(const NLSemanticContext *c, const FunctionSummary *s,
+-                          NLPlaceId place)
++static bool root_again(const NLSemanticContext *c, const FunctionSummary *s,
++                       size_t name, NLPlaceId but, bool changed)
+ {
+-    const size_t name = c->places[place - 1].named;
+-    bool again = false, changed = false;
++    bool again = false;
+     for (size_t i = 0; name && !again && i < c->place_count; ++i)
+-        again = i + 1 != place && c->places[i].named == name;
++        again = i + 1 != but && c->places[i].named == name;
+     for (size_t i = 0; again && !changed && i < s->premise_count; ++i) {
+         const Premise *const p = &s->premises[i];
+         changed =
+             p->kind == PREMISE_LIVE && p->a == name && (p->write || p->ends);
+     }
+-    if (changed)
+-        premise_unnamed(c, DOOR_LOOSE, "a pointer is followed twice");
++    return again && changed;
+ }
+ 
+ static void premise_root(const NLSemanticContext *c, NLPlaceId place,
+@@ -278,8 +276,8 @@ static void premise_root(const NLSemanticContext *c, NLPlaceId place,
+                               .b = name_of_domain(s, domain),
+                               .write = d == DOOR_WRITE || d == DOOR_LOOP_OWNER,
+                               .ends = d == DOOR_END});
+-    if (s)
+-        premise_again(c, s, place);
++    if (s && root_again(c, s, c->places[place - 1].named, place, false))
++        premise_unnamed(c, DOOR_LOOSE, "a pointer is followed twice");
+ }
+ 
+ static void premise_alone(const NLSemanticContext *c, NLDomainId domain,
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index 63a46a7f..424f5aef 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -1313,7 +1313,13 @@ typedef struct {
+     NLValueId values[NL_SEMANTIC_MAX_PARAMETERS];
+     NLValueId *before; /* what each place held */
+     FILE *premises;    /* written before the call */
+-    bool opens;        /* they do not all hold */
++    /* Of a call inside of a definition (carried_premise_internal.h). */
++    bool inside;
++    Premise *carried, *earlier;
++    size_t carried_count, earlier_count;
++    const char *carries; /* why not, or NULL */
++    bool *touched, *lived;
++    bool opens; /* they do not all hold */
+     size_t places, since;
+     size_t confirmed;
+     SummaryReasons wrong; /* the check of the body says something else */
+@@ -1444,7 +1450,7 @@ static const char *summary_refuses(const Check *check, const NLFunctionEntry *f,
+     return refused;
+ }
+ 
+-#include "call_premise_internal.h"
++#include "carried_premise_internal.h"
+ 
+ static void summary_call_begin(Check *check, NLCheckedNodeId id,
+                                const NLFunctionEntry *f,
+diff --git a/src/premise_door_internal.h b/src/premise_door_internal.h
+index 011a9fcb..b1c13000 100644
+--- a/src/premise_door_internal.h
++++ b/src/premise_door_internal.h
+@@ -31,6 +31,12 @@ typedef enum {
+     DOOR_DEPENDENCY, /* an argument depends on nothing */
+     DOOR_ENDED,      /* which roots are ended when a Domain is */
+     DOOR_LOOSE,      /* a rule that is weaker for a definition */
++    DOOR_CARRY,      /* a premise of the callee, by its kind */
++    DOOR_CARRY_MEET = DOOR_CARRY + 5, /* two names of the callee are one */
++    DOOR_CARRY_TWICE, /* a pointer that the caller has followed as well */
++    DOOR_CARRY_ENDED, /* which roots of the caller are ended */
++    DOOR_CARRY_LEFT,  /* what the callee does not change stays */
++    DOOR_BELOW,       /* what a callee of the callee rests on */
+     DOOR_COUNT
+ } Door;
+ #ifdef NL_PREMISE_BREAKABLE
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 0aaa3812..d02ef2b9 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -11269,13 +11269,19 @@ static bool call_body(Check *check, NLCheckedNodeId call,
+                       NLTypeId expected_parameter)
+ {
+     const NLSemanticContext *const c = check->context;
+-    if (function->body &&
+-        function->body == told_body(c, view(check, call)->function))
+-        return walk_body(check, call, function, arguments, expected_parameter,
+-                         false);
+-    if (!c->summaries || c->summaries->collecting)
+-        return run_body(check, call, function, arguments, expected_parameter);
++    const bool told =
++        function->body &&
++        function->body == told_body(c, view(check, call)->function);
+     SummaryCall audit = {0};
++    if (told || !c->summaries || c->summaries->collecting) {
++        carried_begin(check, call, function, arguments, &audit);
++        const bool passes = told ? walk_body(check, call, function, arguments,
++                                             expected_parameter, false)
++                                 : run_body(check, call, function, arguments,
++                                            expected_parameter);
++        carried_end(check, call, passes, &audit);
++        return passes;
++    }
+     summary_call_begin(check, call, function, arguments, &audit);
+     const bool passed =
+         run_body(check, call, function, arguments, expected_parameter);
+diff --git a/tests/p2596/premises.py b/tests/p2596/premises.py
+index c5434d01..e85fbaff 100644
+--- a/tests/p2596/premises.py
++++ b/tests/p2596/premises.py
+@@ -4,7 +4,8 @@ usage: premises.py NEWLANGC
+ 
+ premise-cases.json has programs in which a caller keeps or breaks one fact that the definition takes for granted. Where
+ the check of the body refuses a call, a premise that does not hold has to open the body first. Each definition also
+-passes in the world that has no more than its premises tell."""
++passes in the world that has no more than its premises tell. A function that only hands a call on takes the same for
++granted, and is opened for the same reason."""
+ import json
+ import re
+ import subprocess
+@@ -26,6 +27,34 @@ def audit(text):
+     return run.returncode == 0, [json.loads(line) for line in run.stdout.splitlines()]
+ 
+ 
++def carried(name, lines):
++    """What a definition takes for granted for its callees is all that the walk of their bodies does."""
++    for x in lines:
++        if "inside" in x:
++            assert not {"carried_lacks", "carried_changed"} & x.keys(), (name, x)
++            assert x["passed"] or x["not_carried"] or x["category"] == "precision", (name, x)
++
++
++def between(text, function):
++    """The same program, where another function hands the call on."""
++    head = re.search(rf"\bfn {function}\s*\(([^{{]*?)\)\s*->\s*([^{{]+?)\s*{{", text)
++    names, depth = [""], 0
++    for letter in head[1]:
++        depth += (letter in "<([{") - (letter in ">)]}")
++        if letter == "," and not depth:
++            names.append("")
++        else:
++            names[-1] += letter
++    given = ", ".join(n.split(":")[0].strip() for n in names if n.strip())
++    return (text[:head.start()] + f"fn {function}({head[1]}) -> {head[2]} {{ {function}_inner({given}) }}\n"
++            + head[0].replace("fn " + function, f"fn {function}_inner", 1) + text[head.end():])
++
++
++def told_of(function, lines):
++    return ([sorted(x["assumed"]) for x in lines if x.get("function") == function],
++            {x["by_premises"] for x in lines if "by_premises" in x and x["call"] == function})
++
++
+ # A call that no premise opens is one that the body does not refuse.
+ for case in json.loads((HERE / "premise-cases.json").read_text(encoding="utf-8")):
+     accepted, lines = audit(case["text"])
+@@ -42,6 +71,11 @@ for case in json.loads((HERE / "premise-cases.json").read_text(encoding="utf-8")
+             if why:
+                 opened.add((x["call"], why))
+     assert opened == {tuple(w) for w in case["opened"]}, (case["name"], opened)
++    carried(case["name"], lines)
++    for function in sorted(roots - {"main", "go"}):
++        handed, more = audit(between(case["text"], function))
++        carried(case["name"], more)
++        assert handed == accepted and told_of(function, more) == told_of(function, lines), (case["name"], function)
+ 
+ # What only an author vouches for, and what has no name, is told as such.
+ NODE = "struct N { v: u8, k: u8 }\n"
+@@ -67,6 +101,35 @@ for text, function, what in TOLD:
+     told = [a for x in lines if x.get("function") == function for a in x.get("assumed", [])]
+     assert any(what in a for a in told), (text, told)
+ 
++# What no name tells is told at a call as well if it is far below.
++BELOW = [
++    ("unchecked extern(c) fn c0(v: u8) -> u8;\nfn m(v: u8) -> u8 { c0(v) }", ["m", "promised: what a function of C does"]),
++    ("fn m(v: u8) -> u8 { assert(v < u8(9)); v }", ["m", "asserted: an assert"]),
++    ("fn m(v: u8) -> u8 { if (v == u8(0)) { v } else { m(v - u8(1)) } }", ["m", "no name: a cycle of calls"]),
++]
++for text, rests in BELOW:
++    _, lines = audit(text + "\nfn g0(v: u8) -> u8 { m(v) }\nfn g1(v: u8) -> u8 { g0(v) }\n"
++                     "fn main() -> unit { let v = g1(u8(1)); unit }\n")
++    told = [x["rests_on"] for x in lines if x.get("call") == "g1"]
++    assert told and all(rests in t for t in told), (text, told)
++
++# The check of a body stops the audit at a call that its summary decides. The
++# calls after it are asked where the definition is checked by the summaries.
++_, lines = audit("""fn f(x: usize, k: bool) -> u8 {
++    if (x < usize(8)) { if (k) {
++        let v1 = loop (i = usize(0)) {
++            if (i < x) { continue(i + usize(1)); } else { break i; }
++        };
++        let v2 = v1 / usize(2);
++        u8(usize(3) - v2)
++    } else { u8(0) } } else { u8(4) }
++}
++fn main() -> unit {
++    let a = f(usize(0), true); let b = f(usize(7), true); let c = f(usize(6), true); unit
++}
++""")
++assert len({x["at"] for x in lines if x.get("from") == "main"}) == 2
++assert len({x["at"] for x in lines if x.get("inside") == "main" and not x["not_carried"]}) == 3
+ # A loop that replaces an owner is checked again with a new one, and a premise of the pass that is thrown away is kept.
+ # What that pass or another arm knows of a value is no proof: nothing below may be read with it.
+ OWNER = """struct N { v: u8, k: u8 }
+-- 
+2.43.0
+
