@@ -79,9 +79,9 @@ def narrowed(body):
     return list(dict.fromkeys(out))
 def byhand(F, f, program, entry):
     """The steps of f, a function of the harness, that are not of the few kinds of which the machine can tell that every input comes to the program and every result is looked at as it is. Known are:
-    a local variable without a value, or one that is set once, from nondet_...() as it is or in a type that is not wider; each of them handed to the program once; a result that is set once; a claim that compares such names; __CPROVER_assume (told apart). To take an address is not among them, so nothing of this can change by another way."""
+    a local variable without a value, or one that is set once, from nondet_...() as it is or in a type that is not wider; each of them handed to the program once; a result that is set once; a claim that compares a result; __CPROVER_assume of anything but a result (told apart). To take an address is not among them, so nothing of this can change by another way."""
     b = F[f]; T = {m[1]: m[2] for x, _, _ in b if (m := re.match(r"DECL (\S+) : (.*)", x))}; bits = lambda t: int(m[1]) if (m := re.match(r"(?:un)?signedbv\[(\d+)\]$", t or "")) else 0; scalar = lambda t: bool(re.match(r"(?:unsignedbv|signedbv|c_bool|floatbv)\[[\d:]+\]$", t or ""))
-    sets = collections.Counter(m[1] for x, _, _ in b if (m := re.match(r"(?:ASSIGN|CALL) (\S+) := ", x))); once = lambda v: v in T and sets[v] == 1; used, out = set(), []
+    sets = collections.Counter(m[1] for x, _, _ in b if (m := re.match(r"(?:ASSIGN|CALL) (\S+) := ", x))); once = lambda v: v in T and sets[v] == 1; used, out = set(), []; sign = lambda t: (t or "")[:1]; wider = lambda t, v: bits(T.get(v)) > 0 and (bits(t) >= bits(T[v]) and sign(t) == sign(T[v]) or bits(t) > bits(T[v]) and sign(T[v]) == "u")
     opened = {v for v in T if scalar(T[v]) and not sets[v] and "$tmp" not in v}; results = set()
     if f == entry: opened |= {m[0] for x, _, _ in b for m in re.finditer(rf"\b{re.escape(f)}::[A-Za-z_]\w*", x)}                   # what the entry is given is open: CBMC makes it so
     def whole(e):
@@ -96,9 +96,11 @@ def byhand(F, f, program, entry):
         return [x.strip() for x in o if x.strip()]
     def plain(c):
         c = re.sub(r"cast\(-?\d+, [^()]+\)", "0", c); w = [(m[1], m[2]) for m in re.finditer(r"cast\(([\w:$.]+), ([^()]+)\)", c)]
-        return all(bits(t) >= bits(T.get(v)) > 0 for v, t in w) and bool(re.match(r"[\s\w:$.()<>=≤≥≠∧-]*$", re.sub(r"cast\(([\w:$.]+), [^()]+\)", r"\1", c)))
+        c = re.sub(r"cast\(([\w:$.]+), [^()]+\)", r"\1", c); said = [re.split(r"[<>=≤≥≠]", p) for p in re.sub("[()]", "", c).split("∧")]
+        asked = lambda n: n in results or f != entry and re.match(rf"{re.escape(f)}::[A-Za-z_]\w*$", n)                    # what came out of the program, or, in a stand-in, what the program hands in
+        return all(wider(t, v) for v, t in w) and bool(re.match(r"[\s\w:$.()<>=≤≥≠∧-]*$", c)) and any(len(s) == 2 and s[0].strip() != s[1].strip() and any(asked(n.strip()) for n in s) for s in said)
     for x, file, line in b:
-        ok = x == "END_FUNCTION" or x.startswith(("DECL ", "DEAD ", "SKIP", "LOCATION", "GOTO ", "ASSUME ")) or x.startswith("ASSERT ") and (x.startswith(FALSE) or plain(x[7:].split(" // ", 1)[0]))
+        ok = x == "END_FUNCTION" or x.startswith(("DECL ", "DEAD ", "SKIP", "LOCATION", "GOTO ")) or x.startswith("ASSUME ") and not any(r and re.search(rf"{re.escape(r)}(?![\w$:])", x) for r in results) or x.startswith("ASSERT ") and (x.startswith(FALSE) or plain(x[7:].split(" // ", 1)[0]))
         if (m := re.match(r"ASSIGN (\S+) := (.*)", x)) and once(m[1]):
             if m[2].startswith('side_effect statement="nondet"') and scalar(T[m[1]]): opened.add(m[1]); ok = True
             elif scalar(T[m[1]]) and whole(m[2]): opened.add(m[1]); ok = True
@@ -111,7 +113,7 @@ def symbols(gb):
     """{name: (type, first value)} of the types, the variables, the parameters and the constants of a model. The functions are looked at by their bodies."""
     t = subprocess.run(["goto-instrument", "--show-symbol-table", gb], capture_output=True, text=True).stdout; out = {}
     for m in re.finditer(r"^Symbol\.+: (.*)\n(?:(?!Symbol\.).*\n)*?Type\.+: ((?:.*\n)*?)Value\.+: ((?:.*\n)*?)Flags\.+:(.*)", t, re.M):
-        if not re.search(r"\)\s*$", m[2]) and not m[1].startswith("__CPROVER") and "$tmp" not in m[1] and "file <" not in t[m.end():m.end() + 30]: out[m[1]] = (m[2].strip(), m[3].strip() if "static_lifetime" in m[4] and "extern" not in m[4] else "")
+        if not re.search(r"\)\s*$", m[2]) and not m[1].startswith("__CPROVER") and "$tmp" not in m[1] and "file <" not in t[m.end():m.end() + 30]: out[m[1]] = (m[2].strip(), m[3].strip() if "static_lifetime" in m[4] and "extern" not in m[4] else "", "static_lifetime" in m[4])
     return out
 READS = """#!/bin/bash
 # what goto-cc reads, every header too; one file that it cannot tell is a gap
@@ -175,15 +177,15 @@ def reached(model, args, seconds=300):
     try: t = subprocess.run(["cbmc", model, *keep, "--cover", "assertion"], capture_output=True, text=True, timeout=seconds).stdout
     except subprocess.TimeoutExpired: return None
     return {(m[2], m[1], m[3]): m[4] == "SATISFIED" for m in re.finditer(r"^\[[^\]]+\] file \S+ line (\d+) function (\S+) (.*): (SATISFIED|FAILED|UNSATISFIABLE)$", t, re.M)} or None
-def source_text(folder, file, line, goto, nth, of):
+def source_text(folder, file, line, goto, nth, of, word="__CPROVER_assume"):
     """The words of the assumption as they are written, or what CBMC makes of them. nth, of: it is the nth of so many of that line; where the text has another number of them, a macro hides some."""
     try: t = open(os.path.join(folder, file)).read()
     except (OSError, TypeError): return goto
     at = sum(len(l) + 1 for l in t.split("\n")[:line - 1]); end = (t + "\n").index("\n", at); found = []
-    for m in re.finditer(r"__CPROVER_assume\(", t[:end]):
+    for m in re.finditer(word + r"\(", t[:end]):
         k, j = 1, m.end()
         while k and j < len(t): k += (t[j] == "(") - (t[j] == ")"); j += 1
-        if j > at: found.append(re.sub(r"\s+", " ", t[m.end():j - 1]).strip())
+        if j > at: found.append(re.sub(r"\s+", " ", t[m.end():j - 1]).strip()) if word != "__CPROVER_assert" else found.append(re.sub(r"\s+", " ", re.sub(r',\s*"(?:[^"\\]|\\.)*"\s*$', "", t[m.end():j - 1])).strip())
     if len(found) == of: return found[nth]
     return re.sub(r"\s+", " ", t[at:end]).strip() if of == 1 and not found else f"{goto} (line {line})"
 def written(folder, file, line, yes):
@@ -225,13 +227,14 @@ def collect(folder, script, source, cc=None, header=None):
     what = lambda i: "`" + i[0].split(" // ", 1)[1] + "`" if " // " in i[0] else "call of " + (calls([i]) or ["something"])[0]
     def look(n):
         p = os.path.join(log, n); name = names[n]; args = open(p + "/args").read().splitlines(); out = open(p + "/out").read()
-        F = listing(p + "/model"); A = []; places = {}; under = {}; here = lambda file, line: f"{os.path.normpath(file)}:{line}" if file else None
+        F = listing(p + "/model"); A = []; of_what = {}; claims = {}; places = {}; under = {}; here = lambda file, line: f"{os.path.normpath(file)}:{line}" if file else None
         for f, body in F.items():
             there = lambda file, line: [i for i, (x, g, l) in enumerate(body) if (g, l) == (file, line) and x.startswith("ASSUME ") and not (x in NEVER and i and body[i - 1][0].startswith(FALSE))]
             for i, (x, file, line) in enumerate(body):
                 if x.startswith("ASSUME ") and not builtin(F, f):
                     if x in NEVER and i and body[i - 1][0].startswith(FALSE): continue          # only ends a run that was already told as a failure
-                    t = f"{f}: {source_text(folder, file, line, x[7:], there(file, line).index(i), len(there(file, line)))}"; A.append(t) if t not in A else None; places.setdefault(t, here(file, line))
+                    t = f"{f}: {source_text(folder, file, line, x[7:], there(file, line).index(i), len(there(file, line)))}"; t = t if of_what.setdefault(t, x) == x else f"{t} (another one of these words: {x[7:]})"; A.append(t) if t not in A else None; places.setdefault(t, here(file, line))
+                if x.startswith("ASSERT ") and " // " in x and not x.startswith(FALSE): L_ = [j for j, (y, g, l) in enumerate(body) if (g, l) == (file, line) and y.startswith("ASSERT ") and " // " in y]; claims[f, str(line), x.split(" // ", 1)[1]] = source_text(folder, file, line, x[7:].split(" // ")[0], L_.index(i), len(L_), "__CPROVER_assert")
         first = {f: next((here(g, l) for _, g, l in b if g and l), None) for f, b in F.items()}; files_of = {(f, str(l)): g for f, b in F.items() for _, g, l in b}
         other = sorted({f"{a} -> {b}" for f, body in F.items() if f in base and base[f] for a, b in pairs(calls(base[f]), calls(body))})
         told = [(m[1], m[3], m[4], m[2]) for m in re.finditer(r"^\[([^\]]+)\] (?:line (\d+) )?(.*): (SUCCESS|FAILURE|UNKNOWN|ERROR)$", out, re.M)]; flag = lambda x: x in args; unwind = args[args.index("--unwind") + 1] if flag("--unwind") else None
@@ -250,7 +253,7 @@ def collect(folder, script, source, cc=None, header=None):
         entry = (calls([i for i in F.get("__CPROVER__start", []) if not i[0].startswith("CALL __CPROVER")]) or [None])[-1]
         for f in sorted(mine - program):
             if (h := byhand(F, f, program, entry)): ls = sorted({l for _, _, l in h}); t = f"what the machine cannot read to the end: {f}, line {', '.join(map(str, ls))}"; cut.append(t); places.setdefault(t, here(*h[0][1:])); under.setdefault(t, [x[:120] for x, _, _ in h])
-        begin = sorted(n for n, (t_, v_) in shape.items() if "::" not in n and v_ and not re.search(r"\bconst\b", t_) and any(re.search(rf"(?<![\w:$.]){re.escape(n)}(?![\w$])", re.sub(rf"^(ASSIGN|CALL) {re.escape(n)}[^:]*? :=", "", x)) for f in program for x, _, _ in F[f] if x.startswith(STEPS) and not x.startswith("DECL")))
+        begin = sorted(n for n, (t_, _, stays) in shape.items() if stays and not re.search(r"\bconst\b", t_) and any(re.search(rf"(?<![\w:$.]){re.escape(n)}(?![\w$:])", re.sub(rf"^(ASSIGN|CALL) {re.escape(n)}(?![\w$:])", "", x)) for f in program for x, _, _ in F[f] if x.startswith(STEPS) and not x.startswith("DECL")))
         cut += [f"starts at the first value of: {n}" for n in begin]
         see = reached(p + "/model", args); never_true = {(f, str(l)) for f, b in whole.items() for x, _, l in b if x.startswith(FALSE)}
         def seen(i, t, l):
@@ -261,7 +264,7 @@ def collect(folder, script, source, cc=None, header=None):
         memory = ["memory is always there"] if any(x.rsplit("$", 1)[-1] in ("malloc", "calloc", "realloc", "aligned_alloc") for b in F.values() for x in calls(b)) and not (flag("--malloc-may-fail") and flag("--malloc-fail-null")) else []
         C[name] = dict(run=int(n), arguments=[a for a in args if not a.startswith("/")], ended="VERIFICATION " in out, assumed=A, elsewhere=other, no_body=sorted(no_body | set(re.findall(r"no body for (?:callee|function) (\S+)", out))), cut=cut, memory=memory, under=under,
                        runs=sorted(f for f in F if f in base and base[f]), other_body=sorted(f for f in F if f in base and base[f] and not alike(base[f], F[f])), stands_in=sorted({c for f in F if f in base for c in calls(F[f]) if c not in base or not base[c]} & set(F) | {c for c in F if c not in base and any(f"address_of({c})" in x for b in F.values() for x, _, _ in b) or c not in base and not builtin(F, c) and (c in LIBRARY or c.startswith(("__CPROVER", "__builtin")))}), places={**places, **{"stand-in: " + f: w for f, w in first.items() if w}}, comes_to_something=bool(see) and any(see.values()),
-                       assertions=[dict(id=i, text=t, holds=h == "SUCCESS", ended=h in ("SUCCESS", "FAILURE"), reached=seen(i, t, l), at=here(files_of.get((i.rsplit(".", 2)[0], l)), l)) for i, t, h, l in told] + ([dict(id="unwinding", text=f"unwinding assertion: every loop ends within {unwind} rounds", holds=not any("unwinding assertion" in t and h != "SUCCESS" for _, t, h, _ in told), ended=True, reached="its own")] if unwind and not cut_short else []))
+                       assertions=[dict(id=i, text=t, claim=claims.get((i.rsplit(".", 2)[0], l, t)), holds=h == "SUCCESS", ended=h in ("SUCCESS", "FAILURE"), reached=seen(i, t, l), at=here(files_of.get((i.rsplit(".", 2)[0], l)), l)) for i, t, h, l in told] + ([dict(id="unwinding", text=f"unwinding assertion: every loop ends within {unwind} rounds", holds=not any("unwinding assertion" in t and h != "SUCCESS" for _, t, h, _ in told), ended=True, reached="its own")] if unwind and not cut_short else []))
     with concurrent.futures.ThreadPoolExecutor(3) as E: list(E.map(look, names))
     name = lambda t: re.sub(r"\b[\w$]+\b", lambda m: real.get(m[0], m[0]), t)
     for K in C.values():
@@ -318,6 +321,8 @@ def explain(R, M, D, source, old=None):
     for p, (state, why, _) in D.items():
         L = []; Q = D.proofs.get(p, []); fallen = [q for q in Q if q["state"] == "gone"]; name = lambda q: "コンパイラの受理" if q["checks"] == ["the compiler"] else "、".join(q["checks"])
         for k, q in enumerate(Q): L.append(f"証明{k + 1}（{name(q)}）：{SAY[q['state']] if q['state'] != 'holds' else '有効。意味を書いた人の申告では全範囲。機械は調べ切れていない' if q['byhand'] else '有効。全範囲'}" + (f"。{'、'.join(q['covers'])}" if q["state"] == "partly" else "") + f"。{q['given']}")
+        seen_ = list(dict.fromkeys(f"{c}「{a['claim']}」" + (f"（{a['at']}）" if a.get("at") else "") for by in M["grounds"][p]["by"] for c in by for a in C.get(c, {}).get("assertions", []) if a.get("claim") and re.search(M["grounds"][p]["fails"], a["id"] + " " + a["text"])))
+        if seen_: L.append("実際に確かめた文：" + "、".join(seen_[:4]) + (f"、ほか {len(seen_) - 4}（--json に全部）" if len(seen_) > 4 else ""))
         if state == "partly": L.append("次にする事：残りの範囲を示す検査を足す")
         if state == "broken" and any(q["state"] == "holds" for q in Q): L.append("矛盾：反例があるのに、別の証明は成り立つと言っている（" + "、".join(name(q) for q in Q if q["state"] == "holds") + "）。どちらかが間違っている。直す前に調べる")
         if state == "broken":
