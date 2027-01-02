@@ -53,3 +53,4 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `loopmix.py NEW [OLD] SEED COUNT`: 持ち主を運ぶくり返しを1〜3段重ねる乱数。腕の順を逆にした版と判定を比べ、受理した物はASanで動かす。`KIND=ptr`、`GOOD=1` で絞る。
 - `carried.py OUTDIR COMPILER...`: 912本。くり返しが持ち主と一緒に運ぶ数を、替えた後も入口の数だと思い込むか。`carried_types.py` は `bool`、`u32`、`i32`、入れ子の積で同じ事を見る。main `4d43f5f0` は `ptr` の持ち主で16本を誤って受理する（`carried-results.txt`）。
 - `pr2692/`: PR 2692 の判定で見つけた例。`entry-number.nl` は正しいがmainが偶然通す物、`main-accepts-wrong.nl` と `main-divides-by-zero.nl` はmainの誤受理。
+- `outerdom.py OUTDIR COMPILER...`: 135本。`LifetimeDomain` を外に残した持ち主を、くり返しで組み直す、替える、入れ替える。`ptr` の写しを取る所と使う所を軸にする（`outerdom-results.txt`）。
