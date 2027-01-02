@@ -1,0 +1,206 @@
+From 1cff07a4fa14c47edc10e59ad358f5930f0e01f7 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 16:49:02 +0000
+Subject: [PATCH] Refuse to read a bool as a range without elements (#2713)
+
+The proof about a loop of a called function asks what the caller gave for
+each value from before the loop. A bool fell through to the length of a range,
+which is 0 for a value that is none. A false relation then held on entry, no
+round and no way out of the loop was possible, and what they give was lost.
+A bool is now read as one, and only a range or a heap array has a length.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC17ALXxuxJurdXyMpf
+---
+ CMakeLists.txt      |   3 ++
+ src/integer_guard.c |  27 ++++++-----
+ tests/p2713/run.py  | 113 ++++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 132 insertions(+), 11 deletions(-)
+ create mode 100644 tests/p2713/run.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 0067a027..482913a9 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -2933,6 +2933,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     add_test(NAME p2670_same_contents.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2670/same_contents.py"
+         "$<TARGET_FILE:newlangc>" "${CMAKE_C_COMPILER}")
++    add_test(NAME p2713_loop_under_bool.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2713/run.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2663_operator_advice.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2663/advice.py"
+         "$<TARGET_FILE:newlangc>")
+diff --git a/src/integer_guard.c b/src/integer_guard.c
+index 841a0647..8819a682 100644
+--- a/src/integer_guard.c
++++ b/src/integer_guard.c
+@@ -3512,16 +3512,21 @@ static bool linear_given(NLIntegerLinear *l, const NLCheckedFragment *f,
+            linear_issued(l, f, world, value, v.type, 0, out);
+ }
+ 
+-/* The length of a heap array is the count of its allocation. The length of
+- * another open span is the evaluated extent of its own subspan. The
+- * length of a parameter, or of what a match takes out of one, is one unknown
+- * integer, the same for every Copy. */
++/* The length of a range or of a heap array; nothing else has one, and the value
++ * says 0 there. That of a heap array is the count of its allocation. The length
++ * of another open span is the evaluated extent of its own subspan. The length
++ * of a parameter, or of what a match takes out of one, is one unknown integer,
++ * the same for every Copy. */
+ static bool linear_span(NLIntegerLinear *l, const NLCheckedFragment *f,
+                         const NLSemanticContext *world, NLCheckedNodeId before,
+                         NLValueId original, size_t depth, NLLinearForm *out)
+ {
+     NLSemanticValueView span;
+-    if (!nl_semantic_value_view(world, original, &span) || span.reference_count)
++    NLSemanticTypeView type;
++    if (!nl_semantic_value_view(world, original, &span) ||
++        span.reference_count ||
++        !nl_semantic_type_view(world, span.type, &type) ||
++        (type.kind != NL_TYPE_SPAN && !nl_heap_array_type(world, span.type)))
+         return false;
+     *out = (NLLinearForm){.constant = span.span_length};
+     if (!span.span_open)
+@@ -4049,12 +4054,12 @@ static bool linear_parameter(NLIntegerLinear *l, LinearAtom atom,
+     return l->wide && atom.owner->value_caller && atom.owner != l->home &&
+            atom.value <= atom.owner->caller_values &&
+            nl_semantic_value_view(world, atom.value, &value) &&
+-           (linear_type(world, value.type)
+-                ? linear_issued(l, atom.owner, world, atom.value, value.type, 0,
+-                                out)
+-                : linear_span(l, atom.owner, world,
+-                              (NLCheckedNodeId)atom.owner->count + 1,
+-                              atom.value, 0, out)) &&
++           /* An integer or a bool, else a length. */
++           (linear_issued(l, atom.owner, world, atom.value, value.type, 0,
++                          out) ||
++            linear_span(l, atom.owner, world,
++                        (NLCheckedNodeId)atom.owner->count + 1, atom.value, 0,
++                        out)) &&
+            linear_add(l, out, &offset, 1);
+ }
+ 
+diff --git a/tests/p2713/run.py b/tests/p2713/run.py
+new file mode 100644
+index 00000000..94c1390c
+--- /dev/null
++++ b/tests/p2713/run.py
+@@ -0,0 +1,113 @@
++"""What a loop under a bool gives back is known by all of its ways out (#2713).
++
++usage: run.py NEWLANGC [--all]
++
++The proof about a loop of a called function asks what the caller gave for each
++value that was there before the loop. It took a bool for a range without
++elements, so it read 0 for it. "i + b <= 0" then held on entry, no round and no
++way out was possible, and the 9 that one of them gives was forgotten.
++
++Each program uses what the function gives as an index into four elements. The
++table below says which of them can reach 9. None of those may pass.
++"""
++
++from concurrent.futures import ThreadPoolExecutor
++from itertools import product
++from pathlib import Path
++import subprocess
++import sys
++from tempfile import TemporaryDirectory
++
++LOOP = "loop (i = u8(0)) {{ if ({test}) {{ {go} }} else {{ {stop} }} }}"
++# name: (the body around the loop, whether the loop runs)
++AROUND = {
++    "if": ("if (b) {{ {loop} }} else {{ {two} }}", lambda b, d: b),
++    "if-not": ("if (!b) {{ {two} }} else {{ {loop} }}", lambda b, d: b),
++    "both": ("if (b && d) {{ {loop} }} else {{ {two} }}", lambda b, d: b and d),
++    "two-ifs": ("if (d) {{ {two} }} else {{ if (b) {{ {loop} }} else {{ {two} }} }}",
++                lambda b, d: b and not d),
++    "name": ("let e = b || d; if (e) {{ {loop} }} else {{ {two} }}", lambda b, d: b or d),
++    "match": ("match if (b) {{ Option<bool>::Some(d) }} else {{ Option<bool>::None }} "
++              "{{ None => {{ {two} }}, Some(e) => {{ if (e) {{ {loop} }} else {{ {two} }} }}, }}",
++              lambda b, d: b and d),
++    "round": ("if (b) {{ loop (j = u8(0)) {{ if (j < u8(1)) {{ continue(j + u8(1)); }} "
++              "else {{ let r = {loop}; break r; }} }} }} else {{ {two} }}", lambda b, d: b),
++}
++# name: (a round, what follows the last one)
++WAYS = {
++    "return-after": ("continue(i + u8(1));",
++                     "if (c == u8(3)) {{ {leave} }} else {{ unit }}; break {two};"),
++    "return-within": ("if (c == u8(3)) {{ {leave} }} else {{ unit }}; continue(i + u8(1));",
++                      "break {two};"),
++    "break": ("continue(i + u8(1));", "if (c == u8(3)) {{ break {odd}; }} else {{ break {two}; }}"),
++}
++PLAIN = "let v = f({call}); usize(v)"
++# name: (type, how a number is given, how the caller gets its index)
++GIVEN = {
++    "number": ("u8", "u8({})", PLAIN),
++    "size": ("usize", "usize({})", "f({call})"),
++    "field": ("R", "R {{ m: u8(7), n: u8({}) }}", "let v = f({call}); usize(v@n)"),
++    "sum": ("Option<u8>", "Option<u8>::Some(u8({}))",
++            "match f({call}) { None => { usize(0) }, Some(v) => { usize(v) }, }"),
++    "truth": ("bool", "{}", "if (f({call})) { usize(2) } else { usize(9) }"),
++    "stored": ("unit", "store(w, u8({}))",
++               "let v = u8(0); loan_write(v) { |w| f({call}, w) }; usize(v)"),
++}
++CALLS = {"b, d, c": lambda b, d, c: (b, d, c), "true, d, c": lambda b, d, c: (True, d, c),
++         "b, b, c": lambda b, d, c: (b, b, c), "!b, d, c": lambda b, d, c: (not b, d, c),
++         "b, d, u8(3)": lambda b, d, c: (b, d, 3), "false, d, c": lambda b, d, c: (False, d, c)}
++
++
++def program(around, way, given, call, odd):
++    kind, form, index = GIVEN[given]
++
++    def number(n):
++        return form.format(str(n < 4).lower() if given == "truth" else n)
++
++    two, odd = number(2), number(odd)
++    leave = f"{odd}; return unit;" if given == "stored" else f"return {odd};"
++    go, stop = (part.format(leave=leave, two=two, odd=odd) for part in WAYS[way])
++    loop = LOOP.format(test="i < u8(2)", go=go, stop=stop)
++    body = AROUND[around][0].format(loop=loop, two=two)
++    write = ", w: ref<write, u8>" if given == "stored" else ""
++    return f"""struct R {{ m: u8, n: u8 }}
++fn f(b: bool, d: bool, c: u8{write}) -> {kind} {{ {body} }}
++fn go(b: bool, d: bool, c: u8) -> u8 {{
++    let k = {{ {index.replace("{call}", call)} }};
++    let a = Array<u8, 4> {{ u8(0), u8(1), u8(2), u8(3) }};
++    loan_read(a) {{ |s| read(element(array_span(s), k)) }} }}
++fn main() -> unit {{ let x = go(true, false, u8(3)); unit }}
++"""
++
++
++def reached(around, call):
++    """Whether the way out with the odd number can be taken."""
++    return any(given[2] == 3 and AROUND[around][1](*given[:2])
++               for b, d, c in product((False, True), (False, True), (0, 3))
++               for given in [CALLS[call](b, d, c)])
++
++
++def main(compiler, everything):
++    cells = list(product(AROUND, WAYS, GIVEN))
++    # Each cell with one call, or with all of them.
++    rows = [(*cell, call, odd) for at, cell in enumerate(cells)
++            for call in (CALLS if everything else [list(CALLS)[at % len(CALLS)]]) for odd in (3, 9)]
++    with TemporaryDirectory(prefix="p2713-") as temporary, ThreadPoolExecutor(2) as pool:
++        def check(numbered):
++            at, row = numbered
++            path = Path(temporary, f"{at}.nl")
++            path.write_text(program(*row))
++            run = subprocess.run([compiler, "--check", path], capture_output=True, text=True)
++            assert run.returncode == 0 or "[SPAN-ELEMENT-BOUNDS]" in run.stderr, (row, run.stderr)
++            return row, run.returncode == 0
++        answers = list(pool.map(check, enumerate(rows)))
++    wrong = [row for row, passed in answers if row[4] == 9 and reached(*row[:1], row[3])]
++    passed = [row for row, good in answers if good]
++    assert not set(wrong) & set(passed), sorted(set(wrong) & set(passed))[:5]
++    right = len(rows) - len(wrong)
++    print(f"{len(wrong)} wrong programs refused, {len(passed)} of {right} right ones pass")
++    assert len(passed) * 4 >= right * 3
++
++
++if __name__ == "__main__":
++    main(sys.argv[1], sys.argv[2:] == ["--all"])
+-- 
+2.43.0
+
