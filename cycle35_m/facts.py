@@ -79,7 +79,7 @@ G2=lambda A,B,post:'export(c) fn go(p: bool) -> u8 { match try_allocate_one<u8>(
 DR=lambda v:'let OneBacking { allocation: m0, raw: r0 } = '+v+'; deallocate(m0, r0); '
 show('R2','良','未初期化の確保を選んで解放する',G2(DR('h')+'g',DR('g')+'h',DR('k')+'u8(1)')%'u8')
 show('R2','悪','大きさの違う確保を選び、片方の型で始める',G2(DR('h')+'g',DR('g')+'h','let OneBacking { allocation: m, raw: r } = k; let e = into_slot<u8>(r); deallocate(m, erase_slot<u8>(e)); u8(1)')%'u64')
-show('R2','悪','別の確保のAllocationとrawを組む',G2(DR('h')+'g',DR('g')+'h',DR('k')+'u8(1)')%'u8'+'fn mix(g: OneBacking, h: OneBacking) -> unit { let OneBacking { allocation: a1, raw: r1 } = g; let OneBacking { allocation: a2, raw: r2 } = h; deallocate(a1, r2); deallocate(a2, r1) }\n')
+show('R2','悪','別の確保のAllocationとrawを組む',G2('','','').replace('let k = if (p) {  } else {  }; ','mix(g, h); u8(1)')%'u8'+'fn mix(g: OneBacking, h: OneBacking) -> unit { let OneBacking { allocation: a1, raw: r1 } = g; let OneBacking { allocation: a2, raw: r2 } = h; deallocate(a1, r2); deallocate(a2, r1) }\n')
 # --- HeapArray
 HA='''struct Buf { data: HeapArray<u8>, used: usize }
 fn span_len(b: HeapArray<u8>) -> usize { let n = loan_read(b) { |r| len(array_span(r)) }; release_heap(b); n }
