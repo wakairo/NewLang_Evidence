@@ -1,0 +1,4 @@
+unchecked extern(c) fn h() -> u8;
+struct S { a: u8, b: u8 }
+fn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); let z = read(a); z + u8(200) }
+export(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); loan_write(v) { |w| f(w, w) } }
