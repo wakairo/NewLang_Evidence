@@ -2,7 +2,7 @@
 
 `../../cycle35_m/CLASSES.md` の50行を、論拠・試作・実装・独立の検証・本体なしでの成立で書き直した物。**今の正本はこちら。** 表は `gen.py` が作る。
 
-- `ways.patch`、`ways.bundle`：行13-1、13-2、14a、19-1 の候補 `2b5cf4ccc9e4aa86d634bdeea7d4a689a79c5f2c`。親は語A `3b49c96b`。中心は `way_of`（呼ぶ所が、どの重なり方か、どの変種かを決めて頼む）と `check_way`（頼まれた形だけ、定義をもう1度検査する）。
+- `ways.patch`、`ways.bundle`：行13-1、13-2、14a、19-1 の候補 `9cd6b93f8dfdcb18db0888384ac70598e2d57b5f`。親は語A `3b49c96b`。中心は `way_of`（呼ぶ所が、どの重なり方か、どの変種かを決めて頼む）と `check_way`（頼まれた形だけ、定義をもう1度検査する）。
 - `no-bodies-with-ways.diff`：同じ候補を、本体なしの版で測る時の差分（親は `3b49c96b`。`cmake -DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always -DNEWLANG_FRONTEND_ONLY=ON`）。
 - `examples/`：`NAME_good.nl` は受理、`NAME_bad.nl` は拒否が正しい（`stage_bad` は実行時の `assert` が落ちる例で、受理が正しい）。`compare.sh` で流す。`if_*`、`ret_*` などは、#2698 で答えた壁2の例。
 - `overlap_rand.py`：正解を自分で計算する乱数。結果は全部 `results.txt`。

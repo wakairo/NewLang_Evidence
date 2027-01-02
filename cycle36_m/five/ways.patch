@@ -1,7 +1,7 @@
 From f7d4f8bf4d90a9d270cbeef40a1198633a3d365c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 14:23:10 +0000
-Subject: [PATCH 1/2] Check a definition once more for the way in which the
+Subject: [PATCH 1/3] Check a definition once more for the way in which the
  arguments of a call meet (#2596)
 
 A call whose arguments name the same storage, or lend a sum with a known variant that an effect would meet, goes by a summary for just that. Only the ways that some call has are looked at. A pointer that is made to what an argument lends is an effect with a name.
@@ -692,7 +692,7 @@ index b34926f1..2b0d8376 100644
 From 2b5cf4ccc9e4aa86d634bdeea7d4a689a79c5f2c Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 14:35:49 +0000
-Subject: [PATCH 2/2] Cases where a wrong answer about how the arguments meet
+Subject: [PATCH 2/3] Cases where a wrong answer about how the arguments meet
  is accepted (#2596)
 
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
@@ -739,6 +739,160 @@ index a0c28435..4d02e6ed 100644
 +        continue
      assert opened <= {None, "an entry, and C comes from its body", "returns a ptr"}, (case["name"], opened)
  print(len(CASES), "pairs")
+-- 
+2.43.0
+
+
+From 9cd6b93f8dfdcb18db0888384ac70598e2d57b5f Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 15:07:42 +0000
+Subject: [PATCH 3/3] Look for the way in which arguments meet only once, and
+ let an answer stand for it (#2596)
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC5ZQX6Zjszqatk4oit
+---
+ src/semantic_check.c | 97 ++++++++++++++++++++++++++++----------------
+ 1 file changed, 62 insertions(+), 35 deletions(-)
+
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index e9b346dd..f7547fbc 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -10289,9 +10289,8 @@ static bool way_holds(const NLSemanticContext *c, const NLFunctionEntry *f,
+     return true;
+ }
+ 
+-static size_t way_worlds(const NLSemanticContext *, const NLFunctionEntry *);
+-static bool way_world(const NLSemanticContext *, const NLFunctionEntry *,
+-                      size_t world, SummaryWay *);
++static bool way_met(const NLSemanticContext *, const NLFunctionEntry *,
++                    const Lent *, SummaryWay *);
+ 
+ /* The way in which the arguments of this call meet, or NULL where the plain
+  * summary will do or nothing else does. A way that was not looked at yet is
+@@ -10311,10 +10310,14 @@ static SummaryWay *way_of(Check *check, size_t function,
+         goto done;
+     bool known = false;
+     if (!arguments_apart(c, f, &call.lent)) {
+-        const size_t worlds = way_worlds(c, f);
+-        for (size_t world = 1; !known && world < worlds; ++world)
+-            known = way_world(c, f, world, &way) &&
+-                    way_holds(c, f, &way, &call.lent);
++        for (size_t i = 0; !known && i < all->way_count; ++i) {
++            const SummaryWay *const seen = &all->ways[i];
++            known = seen->function == function && !seen->lender &&
++                    way_holds(c, f, seen, &call.lent);
++            if (known)
++                memcpy(way.parts, seen->parts, sizeof(way.parts));
++        }
++        known = known || way_met(c, f, &call.lent, &way);
+     } else {
+         for (size_t i = 0; !known && i < call.lent.count; ++i) {
+             const LentPlace *const at = &call.lent.places[i];
+@@ -10373,8 +10376,9 @@ static bool call_body(Check *check, NLCheckedNodeId call,
+             *s = way->summary;
+             other.body = way->summary.body;
+             c->summaries->met = true;
+-            const bool passes =
+-                walk_body(check, call, &other, arguments, false);
++            /* The same arguments meet in the same way, so an answer does. */
++            premise_relies(c, id);
++            const bool passes = run_body(check, call, &other, arguments);
+             c->summaries->met = false;
+             *summary_of(c->summaries, id) = plain;
+             return passes;
+@@ -21807,41 +21811,64 @@ static bool check_cycle_definition(Check *registration, size_t function_id)
+     return passed;
+ }
+ 
+-/* How many ways there are in which the parameters can name the same storage. */
+-static size_t way_worlds(const NLSemanticContext *c, const NLFunctionEntry *f)
++/* Whether each place of a parameter lies in each one of another parameter. */
++static bool part_holds(const NLSemanticContext *c, const Lent *lent,
++                       size_t parameter, const CyclePart *part)
+ {
+-    size_t worlds = 1;
+-    for (size_t i = 0; i < f->count; ++i) {
+-        CycleParts parts = {0};
+-        for (size_t j = 0; j < f->count; ++j)
+-            if (i != j)
+-                (void)cycle_holds(c, f, i, j, &parts);
+-        worlds *= parts.count + 1;
+-        if (worlds > CYCLE_WORLDS)
+-            return 1;
+-    }
+-    return worlds;
++    bool any = false;
++    for (size_t i = 0; i < lent->count; ++i)
++        for (size_t j = 0; j < lent->count; ++j)
++            if (lent->places[i].parameter == parameter &&
++                lent->places[j].parameter == part->holder - 1) {
++                if (!place_lies(c, &lent->places[i], &lent->places[j], part))
++                    return false;
++                any = true;
++            }
++    return any;
+ }
+ 
+-static bool way_world(const NLSemanticContext *c, const NLFunctionEntry *f,
+-                      size_t world, SummaryWay *way)
++/* The way in which the arguments of a call meet, if it is known. */
++static bool way_met(const NLSemanticContext *c, const NLFunctionEntry *f,
++                    const Lent *lent, SummaryWay *way)
+ {
+-    memset(way->parts, 0, sizeof(way->parts));
++    CycleParts *const ways = calloc(f->count + 1, sizeof(*ways));
++    if (!ways) {
++        c->summaries->failed = true;
++        return false;
++    }
++    size_t worlds = 1;
+     for (size_t i = 0; i < f->count; ++i) {
+-        CycleParts parts = {0};
++        CycleParts *const w = &ways[i];
+         for (size_t j = 0; j < f->count; ++j)
+             if (i != j)
+-                (void)cycle_holds(c, f, i, j, &parts);
+-        const size_t k = world % (parts.count + 1);
+-        world /= parts.count + 1;
+-        if (k) {
+-            way->parts[i].holder = parts.parts[k - 1].holder;
+-            way->parts[i].depth = parts.parts[k - 1].depth;
+-            memcpy(way->parts[i].steps, parts.parts[k - 1].steps,
+-                   parts.parts[k - 1].depth * sizeof(size_t));
++                (void)cycle_holds(c, f, i, j, w);
++        size_t kept = 0;
++        for (size_t k = 0; k < w->count; ++k)
++            if (part_holds(c, lent, i, &w->parts[k]))
++                w->parts[kept++] = w->parts[k];
++        w->count = kept;
++        worlds = worlds > CYCLE_WORLDS ? worlds : worlds * (kept + 1);
++    }
++    bool met = false;
++    for (size_t world = 1; !met && worlds <= CYCLE_WORLDS && world < worlds;
++         ++world) {
++        memset(way->parts, 0, sizeof(way->parts));
++        for (size_t i = 0, rest = world; i < f->count; ++i) {
++            const size_t k = rest % (ways[i].count + 1);
++            rest /= ways[i].count + 1;
++            if (!k)
++                continue;
++            /* The ways are compared as bytes. */
++            const CyclePart *const part = &ways[i].parts[k - 1];
++            way->parts[i].holder = part->holder;
++            way->parts[i].depth = part->depth;
++            memcpy(way->parts[i].steps, part->steps,
++                   part->depth * sizeof(size_t));
+         }
++        met = !cycle_repeats(c, f, way->parts) && way_holds(c, f, way, lent);
+     }
+-    return !cycle_repeats(c, f, way->parts);
++    free(ways);
++    return met;
+ }
+ 
+ static bool ways_made(Check *);
 -- 
 2.43.0
 
