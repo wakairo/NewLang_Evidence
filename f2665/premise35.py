@@ -84,6 +84,19 @@ CL=lambda r,o,d:f'shut(Claim {{ root: {r}, room: {o}, rule: {d} }})'
 add('C3 持ち主の3つ組が、もとの組','同じ','良',SC,'',two(f'let x = {CL("ar","ao","ad")}; let y = {CL("br","bo","bd")}; x'))
 for n,x,y in(('Domain が別','"ar","ao","bd"','"br","bo","ad"'),('Allocation が別','"ar","bo","ad"','"br","ao","bd"'),('ptr が別','"br","ao","ad"','"ar","bo","bd"')):
     add('C3 持ち主の3つ組が、もとの組',n,'悪',SC,'',two(f'let x = {CL(*eval(x))}; let y = {CL(*eval(y))}; x'))
+# 定義の時だけ緩む所（custody_received_whole）：返す持ち主の3つが組かを、定義は見ない
+for T,w in (('struct で返す','Claim'),('直和で返す','Cabinet')):
+    JO='fn join(r: ptr<Letter>, o: Allocation, d: LifetimeDomain) -> '+w+' { '+('Claim { root: r, room: o, rule: d }' if w=='Claim' else 'Cabinet::Sealed(Claim { root: r, room: o, rule: d })')+' }\n'
+    en='shut' if w=='Claim' else 'close'
+    for n,ok,x,y in (('同じ組','良','ar, ao, ad','br, bo, bd'),('Allocation が別','悪','ar, bo, ad','br, ao, bd'),('Domain が別','悪','ar, ao, bd','br, bo, ad')):
+        add('C5 返す持ち主の3つ組が、もとの組',T+' '+n,ok,SC,JO,two(f'let k = join({x}); let m = join({y}); let x = {en}(k); let y = {en}(m); x'))
+# Domain の引数が1つだけなら、それが持ち主を治めるとみなす（assumed_governor と、くり返しの入口）
+LR=f'struct Seen {{ h: ptr<Node>, o: Allocation, v: u8 }}\nfn spin(h: Half, n: u8, {DR}) -> Seen {{ let k = loop (x = h, i = n) {{ if (i == u8(0)) {{ break x; }} else {{ continue(x, i - u8(1)); }} }}; let Half {{ root, room }} = k; let r = ref_from_ptr(read, root, d); Seen {{ h: root, o: room, v: read(r@seal) }} }}\n'
+LQ=LR.replace('let r = ref_from_ptr(read, root, d); ','').replace('read(r@seal)','u8(1)')
+for nm,F in (('使う',LR),('くり返しで運ぶだけ',LQ)):
+    SPN='let q = loan_read(%s) {{ |s| spin(Half {{ root: ar, room: ao }}, u8(2), s) }}; let Seen {{ h: br, o: bo, v: bv }} = q; '.replace('{{','{').replace('}}','}')
+    add('C6 1つだけの Domain が、くり返しで運ぶ持ち主を治める',nm+' 同じ','良',NODE,F,ga(SPN%'dd'+fin('br','bo','ya')+ENDG+FD+'bv'))
+    add('C6 1つだけの Domain が、くり返しで運ぶ持ち主を治める',nm+' 別の Domain','悪' if nm=='使う' else '良',NODE,F,ga(SPN%'dd'+fin('br','bo','ya','d2')+ENDG+FD+'finalize_domain(d2); bv',NO,'d2'))
 CLOSE='fn closeall(d: LifetimeDomain) -> unit { finalize_domain(d) }\n'
 add('C4 受け取った Domain は、ほかの生きた根を治めない','なし','良',NODE,CLOSE,ga(ENDA+ENDG+'closeall(dd); u8(1)'))
 add('C4 受け取った Domain は、ほかの生きた根を治めない','残る','悪',NODE,CLOSE,ga('closeall(dd); u8(1)'))
