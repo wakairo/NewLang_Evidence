@@ -10,7 +10,7 @@ import collections, concurrent.futures, difflib, hashlib, json, os, re, shutil, 
 sha = lambda p: hashlib.sha256(open(p, "rb").read()).hexdigest()
 LIBRARY = set("malloc calloc realloc free memcpy memmove memset memcmp strlen strcmp strcpy abort exit _Exit quick_exit".split())          # CBMC brings these; how they can end quietly is looked at apart
 SHIM = """#!/bin/bash
-i=1; until mkdir "$LEDGER/$(printf %06d $i)" 2>/dev/null; do i=$((i + 1)); done; n=$LEDGER/$(printf %06d $i); for a in "$@"; do printf '%s\\n' "$a" >>$n/args; [[ $a != -* && -f $a ]] && cp "$a" $n/model && basename "$a" >$n/name; done
+i=1; until mkdir "$LEDGER/$(printf %06d $i)" 2>/dev/null; do [ -d "$LEDGER" ] || exit 99; i=$((i + 1)); done; n=$LEDGER/$(printf %06d $i); for a in "$@"; do printf '%s\\n' "$a" >>$n/args; [[ $a != -* && -f $a ]] && cp "$a" $n/model && basename "$a" >$n/name; done
 PATH=$LEDGER_PATH cbmc "$@" | tee $n/out; r=${PIPESTATUS[0]}; echo $r >$n/exit; exit $r
 """
 class Bodies(dict):
@@ -32,9 +32,17 @@ def reach_from(W, i, without=None):
 def stuck(F, f):
     """The lines of f from which no way leads to its end, and no failure, though the run can come there: it goes round for ever. CBMC makes an assumption of some of these without a word."""
     W = ways(F, f); b = F[f]; return sorted({b[i][2] for i in reach_from(W, 0) if W[i] and b[i][2] and all(W[j] for j in reach_from(W, i))})
+def waits(F, f):
+    """The lines of f where a loop does nothing but ask whether to go on: CBMC takes it as given, without a word, that it ends, and so no run is left in which it does not."""
+    b = F[f]; W = ways(F, f); idle = lambda i: b[i][0].startswith(("IF ", "GOTO ", "SKIP", "LOCATION")); D = {i: w if idle(i) else [] for i, w in enumerate(W)}
+    return sorted({b[i][2] for i in D if D[i] and any(i in reach_from(D, j) for j in D[i])})
+OWN = ("__CPROVER__start", "__CPROVER_initialize")
+def builtin(F, f):
+    """Is this body CBMC's own? The name does not tell: the harness can write a `free` too."""
+    at = {g for _, g, _ in F.get(f, []) if g}; return f in OWN or bool(at) and all(g.startswith("<") for g in at)
 def looks(F, program):
     """{function of the harness: [places where something is looked at]}: an assertion, a call of the program, or a call of a function of the harness that looks at something."""
-    E = {f: [] for f in F if f not in program and f not in LIBRARY and not f.startswith("__CPROVER") and not f.startswith("malloc")}; more = True
+    E = {f: [] for f in F if f not in program and not builtin(F, f)}; more = True
     while more:
         more = False
         for f, e in E.items():
@@ -69,6 +77,36 @@ def narrowed(body):
             while (m := re.search(rf"cast\({e}, ([^()]+)\)", w)): out += [x] if width.get(r, 0) < bits(m[1]) and width.get(r, 0) else []; w = w.replace(m[0], r)
             if re.search(rf"{e}(?! ≠ 0)(?=[^,)}}]*[^\s,)}}])(?! }})", w) or re.search(rf"\w\({e}", w) or re.search(rf"[^\s,({{:]\s+{e}", re.sub(r"[.\w]+=", "", w)): out.append(x)
     return list(dict.fromkeys(out))
+def byhand(F, f, program, entry):
+    """The steps of f, a function of the harness, that are not of the few kinds of which the machine can tell that every input comes to the program and every result is looked at as it is. Known are:
+    a local variable without a value, or one that is set once, from nondet_...() as it is or in a type that is not wider; each of them handed to the program once; a result that is set once; a claim that compares such names; __CPROVER_assume (told apart). To take an address is not among them, so nothing of this can change by another way."""
+    b = F[f]; T = {m[1]: m[2] for x, _, _ in b if (m := re.match(r"DECL (\S+) : (.*)", x))}; bits = lambda t: int(m[1]) if (m := re.match(r"(?:un)?signedbv\[(\d+)\]$", t or "")) else 0; scalar = lambda t: bool(re.match(r"(?:unsignedbv|signedbv|c_bool|floatbv)\[[\d:]+\]$", t or ""))
+    sets = collections.Counter(m[1] for x, _, _ in b if (m := re.match(r"(?:ASSIGN|CALL) (\S+) := ", x))); once = lambda v: v in T and sets[v] == 1; used, out = set(), []
+    opened = {v for v in T if scalar(T[v]) and not sets[v] and "$tmp" not in v}; results = set()
+    if f == entry: opened |= {m[0] for x, _, _ in b for m in re.finditer(rf"\b{re.escape(f)}::[A-Za-z_]\w*", x)}                   # what the entry is given is open: CBMC makes it so
+    def whole(e):
+        """Is e an open value as it is? It counts once: two places that are given the same one do not get every pair."""
+        m = re.match(r"cast\(([\w:$]+), ([^()]+)\)$", e); v = m[1] if m else e
+        if v not in opened or v in used or m and not 0 < bits(m[2]) <= bits(T.get(v)): return False
+        used.add(v); return True
+    def split(a):
+        k, o = 0, [""]
+        for c in a:
+            k += (c in "({[") - (c in ")}]"); o = o + [""] if c == "," and not k else o[:-1] + [o[-1] + c]
+        return [x.strip() for x in o if x.strip()]
+    def plain(c):
+        c = re.sub(r"cast\(-?\d+, [^()]+\)", "0", c); w = [(m[1], m[2]) for m in re.finditer(r"cast\(([\w:$.]+), ([^()]+)\)", c)]
+        return all(bits(t) >= bits(T.get(v)) > 0 for v, t in w) and bool(re.match(r"[\s\w:$.()<>=≤≥≠∧-]*$", re.sub(r"cast\(([\w:$.]+), [^()]+\)", r"\1", c)))
+    for x, file, line in b:
+        ok = x == "END_FUNCTION" or x.startswith(("DECL ", "DEAD ", "SKIP", "LOCATION", "GOTO ", "ASSUME ")) or x.startswith("ASSERT ") and (x.startswith(FALSE) or plain(x[7:].split(" // ", 1)[0]))
+        if (m := re.match(r"ASSIGN (\S+) := (.*)", x)) and once(m[1]):
+            if m[2].startswith('side_effect statement="nondet"') and scalar(T[m[1]]): opened.add(m[1]); ok = True
+            elif scalar(T[m[1]]) and whole(m[2]): opened.add(m[1]); ok = True
+            elif m[2] in results: results.add(m[1]); ok = True
+        elif (m := re.match(r"CALL (?:(\S+) := )?([\w$]+)\((.*)\)$", x)) and m[2] in program and (not m[1] or once(m[1])): results.add(m[1]); ok = all([whole(a) for a in split(m[3])])
+        elif (m := re.match(r"SET RETURN VALUE (.*)", x)): ok = whole(m[1])
+        if not ok: out.append((x, file, line))
+    return out
 def symbols(gb):
     """{name: (type, first value)} of the types, the variables, the parameters and the constants of a model. The functions are looked at by their bodies."""
     t = subprocess.run(["goto-instrument", "--show-symbol-table", gb], capture_output=True, text=True).stdout; out = {}
@@ -79,7 +117,14 @@ READS = """#!/bin/bash
 # what goto-cc reads, every header too; one file that it cannot tell is a gap
 a=(); skip=; for x in "$@"; do if [ "$skip" ]; then skip=; continue; fi; case $x in -o|--function) skip=1;; -c|*.gb|*.o) ;; *) a+=("$x");; esac; done
 for x in "$@"; do [[ $x == *.c ]] && { (PATH=$LEDGER_PATH gcc -M -D__CPROVER__ "${a[@]}" 2>>$LEDGER.gap || echo "gcc -M ${a[*]}" >>$LEDGER.gap) | sed 's/^[^:]*: *//; s/\\\\$//' | tr ' ' '\\n' | grep . | while read f; do realpath "$f"; done >>$LEDGER.reads; break; }; done
-PATH=$LEDGER_PATH exec goto-cc "$@"
+for x in "$@"; do [[ $x == @* || $x == *.i ]] && echo "goto-cc $x" >>$LEDGER.gap; done
+in=(); out=a.out; take=; for x in "$@"; do if [ "$take" ]; then out=$x; take=; elif [ "$x" = -o ]; then take=1; elif [[ $x != -* && $x != *.c && -f $x ]]; then in+=("$x"); fi; done; before=; [ "$in" ] && before=$(sha256sum "${in[@]}" | cut -c1-64)
+PATH=$LEDGER_PATH goto-cc "$@"; r=$?; [ $r = 0 ] && [ -f "$out" ] && echo $(sha256sum "$out" | cut -c1-64) $before >>$LEDGER.made; exit $r
+"""
+CHANGES = """#!/bin/bash
+# which model is made out of which
+in=(); for x in "$@"; do [[ $x != -* && -f $x ]] && in+=("$x"); done; before=; [ "$in" ] && before=$(sha256sum "${in[@]}" | cut -c1-64)
+PATH=$LEDGER_PATH goto-instrument "$@"; r=$?; out=${@: -1}; [ $r = 0 ] && [ "$before" ] && [ -f "$out" ] && echo $(sha256sum "$out" | cut -c1-64) $before >>$LEDGER.made; exit $r
 """
 def listing(gb, entry=None):
     """{function: [(instruction without its place, file, line)]} of what can be reached."""
@@ -106,7 +151,9 @@ def listing(gb, entry=None):
     return F
 FALSE = ("ASSERT false", "ASSERT 0 ≠ 0"); NEVER = ("ASSUME false", "ASSUME 0 ≠ 0")
 def calls(body): return [m[1] for x, _, _ in body if (m := re.match(r"CALL (?:.*? := )?(\*?[\w$:]+)\(", x))]
-PLAIN = set("--bounds-check --pointer-check --pointer-primitive-check --pointer-overflow-check --unsigned-overflow-check --signed-overflow-check --conversion-check --div-by-zero-check --undefined-shift-check --float-overflow-check --nan-check --memory-leak-check --memory-cleanup-check --unwinding-assertions --slice-formula --malloc-may-fail --malloc-fail-null --no-malloc-may-fail --no-standard-checks --trace".split())
+PLAIN = set("--bounds-check --pointer-check --pointer-primitive-check --pointer-overflow-check --unsigned-overflow-check --signed-overflow-check --conversion-check --div-by-zero-check --undefined-shift-check --float-overflow-check --nan-check --memory-leak-check --memory-cleanup-check --unwinding-assertions --slice-formula --malloc-may-fail --malloc-fail-null --no-malloc-may-fail --no-standard-checks --trace --no-self-loops-to-assumptions".split())
+NEEDED = "--bounds-check --pointer-check --div-by-zero-check --undefined-shift-check --signed-overflow-check".split()      # without these a program can go on after what C does not define, and what is shown after that says nothing
+KINDS = [x for x in "--bounds-check --pointer-check --pointer-primitive-check --pointer-overflow-check --unsigned-overflow-check --signed-overflow-check --conversion-check --div-by-zero-check --undefined-shift-check --memory-leak-check".split()]
 VALUED = {"--unwind", "--object-bits", "--sat-solver"}
 def strange(args):
     """The arguments of CBMC that are not known here to be harmless or looked at: the list is of those that may pass, not of those that may not."""
@@ -150,7 +197,7 @@ def written(folder, file, line, yes):
     return None if k or re.search(r"\?|&&|\|\|", l[m[0].end():]) else ("not " if yes else "") + f"({l[m[0].end():j - 1]})"
 def collect(folder, script, source, cc=None, header=None):
     d = tempfile.mkdtemp(); log, bin_ = d + "/log", d + "/bin"; os.mkdir(log); os.mkdir(bin_); before = {source: sha(source)}; began = time.time(); root = os.path.dirname(source)
-    for n, t in (("cbmc", SHIM), ("goto-cc", READS)): open(f"{bin_}/{n}", "w").write(t); os.chmod(f"{bin_}/{n}", 0o755)
+    for n, t in (("cbmc", SHIM), ("goto-cc", READS), ("goto-instrument", CHANGES)): open(f"{bin_}/{n}", "w").write(t); os.chmod(f"{bin_}/{n}", 0o755)
     files = {f: sha(os.path.join(folder, f)) for f in sorted(os.listdir(folder)) if os.path.isfile(os.path.join(folder, f))}
     near = {os.path.join(x, f): sha(os.path.join(x, f)) for x in {root, folder} for f in os.listdir(x) if os.path.isfile(os.path.join(x, f))}; near |= {os.path.realpath(header): sha(header)} if header else {}
     below = {os.path.join(x, f): sha(os.path.join(x, f)) for x, _, L in os.walk(root) for f in L if os.path.isfile(os.path.join(x, f))}
@@ -160,7 +207,8 @@ def collect(folder, script, source, cc=None, header=None):
     for f in lines(".reads"):                                          # what the script made itself out of the others is made again at every run
         if f in near or f.startswith(("/usr/include/", "/usr/lib/")) or not os.path.isfile(f): continue
         if below.get(f) == sha(f) or not f.startswith(root + "/") and os.stat(f).st_mtime < began: near[f] = sha(f)
-    gap = ["what was read is not known: " + x for x in lines(".gap")[:3]]
+    gap = ["what was read is not known: " + x for x in lines(".gap")[:3]]; made, M_ = set(), [l.split() for l in lines(".made")]
+    while (more := {l[0] for l in M_ if set(l[1:]) <= made} - made): made |= more                    # a model that came about in our sight, all the way from the text; `before` of a goto-instrument that read none is never empty
     # the program as it is, for comparison
     real = {}; base, shape, why = {}, {}, None; stem = os.path.basename(source).rsplit(".", 1)[0]
     if cc:
@@ -181,32 +229,38 @@ def collect(folder, script, source, cc=None, header=None):
         for f, body in F.items():
             there = lambda file, line: [i for i, (x, g, l) in enumerate(body) if (g, l) == (file, line) and x.startswith("ASSUME ") and not (x in NEVER and i and body[i - 1][0].startswith(FALSE))]
             for i, (x, file, line) in enumerate(body):
-                if x.startswith("ASSUME ") and not (file or "").startswith("<builtin") and not f.startswith("__CPROVER"):
+                if x.startswith("ASSUME ") and not builtin(F, f):
                     if x in NEVER and i and body[i - 1][0].startswith(FALSE): continue          # only ends a run that was already told as a failure
                     t = f"{f}: {source_text(folder, file, line, x[7:], there(file, line).index(i), len(there(file, line)))}"; A.append(t) if t not in A else None; places.setdefault(t, here(file, line))
         first = {f: next((here(g, l) for _, g, l in b if g and l), None) for f, b in F.items()}; files_of = {(f, str(l)): g for f, b in F.items() for _, g, l in b}
         other = sorted({f"{a} -> {b}" for f, body in F.items() if f in base and base[f] for a, b in pairs(calls(base[f]), calls(body))})
         told = [(m[1], m[3], m[4], m[2]) for m in re.finditer(r"^\[([^\]]+)\] (?:line (\d+) )?(.*): (SUCCESS|FAILURE|UNKNOWN|ERROR)$", out, re.M)]; flag = lambda x: x in args; unwind = args[args.index("--unwind") + 1] if flag("--unwind") else None
-        cut_short = unwind and not flag("--unwinding-assertions"); cut = [f"loops end after {unwind} rounds"] if cut_short else []; cut += strange(args) + gap
+        cut_short = unwind and not flag("--unwinding-assertions"); cut = [f"loops end after {unwind} rounds"] if cut_short else []; cut += strange(args) + gap + ["what it was made of is not known: a tool was called by its place, or the model was there before"] * (sha(p + "/model") not in made if os.path.exists(p + "/model") else True)
         whole = listing(p + "/model", "all"); no_body = {c for f, b in F.items() for c in calls(b) if c[0] != "*" and not whole.get(c) and not c.startswith(("nondet", "__CPROVER", "__builtin")) and c not in LIBRARY}
         cut += sorted({"checks taken out: " + l.strip() for x in files for l in open(os.path.join(folder, x), errors="replace") if re.match(r"\s*#\s*pragma\s+CPROVER\s+check\s+(push|disable)", l) and "disable" in l})
-        cut += sorted({f"ends quietly: {f} calls {c}" for f, b in F.items() if f not in LIBRARY and not f.startswith("__CPROVER") for c in calls(b) if c in ("abort", "exit", "_Exit", "quick_exit")})
-        mine = {f for f in F if f not in LIBRARY and not f.startswith("__CPROVER")}; program = {f for f in F if base.get(f)}
-        cut += sorted({f"goes round for ever: {f}" for f in mine if stuck(F, f)}); cut += sorted({"step of a kind that is not known here: " + x.split("(")[0][:40] for f in mine for x, _, _ in F[f] if not x.startswith(STEPS)})
+        cut += sorted({f"ends quietly: {f} calls {c}" for f, b in F.items() if not builtin(F, f) for c in calls(b) if c in ("abort", "exit", "_Exit", "quick_exit")})
+        mine = {f for f in F if not builtin(F, f)}; program = {f for f in F if base.get(f)}
+        cut += sorted({f"goes round for ever: {f}" for f in mine if stuck(F, f)}); cut += [] if flag("--no-self-loops-to-assumptions") and flag("--unwinding-assertions") else sorted({f"a loop that only waits, and is taken to end: {f}" for f in mine if waits(F, f) and not stuck(F, f)})
+        cut += sorted({f"calls through a pointer: {f}" for f in mine - program for c in calls(F[f]) if c[0] == "*"}); cut += sorted({f"an input that is not left fully open: {f} has a body" for f in mine - program if "nondet" in f.lower()}); cut += sorted({"step of a kind that is not known here: " + x.split("(")[0][:40] for f in mine for x, _, _ in F[f] if not x.startswith(STEPS)})
         for f, e in looks(F, program).items():
             for q, x, file, line, yes in conditions(F, f, e): x = written(folder, file, line, yes) or x; t = f"{f}: some things are looked at only if {x}"; cut.append(t) if t not in cut else None; places.setdefault(t, here(file, line)); w = what(F[f][q]); under.setdefault(t, []).append(w) if w not in under.get(t, []) else None
         now = symbols(p + "/model"); cut += sorted({f"not as in the program: {n.replace('::', ' ')}" for n, x in shape.items() if n in now and now[n] != x})
         cut += sorted({f"an input that is not left fully open: {f}: {x[:90]}" for f in mine - program for x in narrowed(F[f])})
         cut += [] if any("nondet" in x.lower() for f, b in F.items() if f != "__CPROVER_initialize" and not f.startswith("malloc") for x, _, _ in b) else ["no input is left open"]
+        entry = (calls([i for i in F.get("__CPROVER__start", []) if not i[0].startswith("CALL __CPROVER")]) or [None])[-1]
+        for f in sorted(mine - program):
+            if (h := byhand(F, f, program, entry)): ls = sorted({l for _, _, l in h}); t = f"what the machine cannot read to the end: {f}, line {', '.join(map(str, ls))}"; cut.append(t); places.setdefault(t, here(*h[0][1:])); under.setdefault(t, [x[:120] for x, _, _ in h])
+        begin = sorted(n for n, (t_, v_) in shape.items() if "::" not in n and v_ and not re.search(r"\bconst\b", t_) and any(re.search(rf"(?<![\w:$.]){re.escape(n)}(?![\w$])", re.sub(rf"^(ASSIGN|CALL) {re.escape(n)}[^:]*? :=", "", x)) for f in program for x, _, _ in F[f] if x.startswith(STEPS) and not x.startswith("DECL")))
+        cut += [f"starts at the first value of: {n}" for n in begin]
         see = reached(p + "/model", args); never_true = {(f, str(l)) for f, b in whole.items() for x, _, l in b if x.startswith(FALSE)}
         def seen(i, t, l):
             f = i.rsplit(".", 2)[0]
-            if ".assertion." not in i or i.startswith("malloc."): return "its own"                                # a check of CBMC's own: nobody asks whether a run comes to it
+            if ".assertion." not in i or builtin(whole, f) or f not in whole: return "its own"                                # a check of CBMC's own: nobody asks whether a run comes to it
             if (f, l) in never_true: return "not to be reached"                                                     # it says that nobody comes here
             return None if see is None else see.get((f, l, t), None)
         memory = ["memory is always there"] if any(x.rsplit("$", 1)[-1] in ("malloc", "calloc", "realloc", "aligned_alloc") for b in F.values() for x in calls(b)) and not (flag("--malloc-may-fail") and flag("--malloc-fail-null")) else []
         C[name] = dict(run=int(n), arguments=[a for a in args if not a.startswith("/")], ended="VERIFICATION " in out, assumed=A, elsewhere=other, no_body=sorted(no_body | set(re.findall(r"no body for (?:callee|function) (\S+)", out))), cut=cut, memory=memory, under=under,
-                       runs=sorted(f for f in F if f in base and base[f]), other_body=sorted(f for f in F if f in base and base[f] and not alike(base[f], F[f])), stands_in=sorted({c for f in F if f in base for c in calls(F[f]) if c not in base or not base[c]} & set(F) | {c for c in F if c not in base and any(f"address_of({c})" in x for x, _, _ in F.get("__CPROVER_initialize", []))}), places={**places, **{"stand-in: " + f: w for f, w in first.items() if w}}, comes_to_something=bool(see) and any(see.values()),
+                       runs=sorted(f for f in F if f in base and base[f]), other_body=sorted(f for f in F if f in base and base[f] and not alike(base[f], F[f])), stands_in=sorted({c for f in F if f in base for c in calls(F[f]) if c not in base or not base[c]} & set(F) | {c for c in F if c not in base and any(f"address_of({c})" in x for b in F.values() for x, _, _ in b) or c not in base and not builtin(F, c) and (c in LIBRARY or c.startswith(("__CPROVER", "__builtin")))}), places={**places, **{"stand-in: " + f: w for f, w in first.items() if w}}, comes_to_something=bool(see) and any(see.values()),
                        assertions=[dict(id=i, text=t, holds=h == "SUCCESS", ended=h in ("SUCCESS", "FAILURE"), reached=seen(i, t, l), at=here(files_of.get((i.rsplit(".", 2)[0], l)), l)) for i, t, h, l in told] + ([dict(id="unwinding", text=f"unwinding assertion: every loop ends within {unwind} rounds", holds=not any("unwinding assertion" in t and h != "SUCCESS" for _, t, h, _ in told), ended=True, reached="its own")] if unwind and not cut_short else []))
     with concurrent.futures.ThreadPoolExecutor(3) as E: list(E.map(look, names))
     name = lambda t: re.sub(r"\b[\w$]+\b", lambda m: real.get(m[0], m[0]), t)
@@ -226,7 +280,7 @@ def alike(a, b):
 
 LAST = ("holds", "partly", "not known", "no ground", "gone", "old result", "broken")
 SAY = {"holds": "根拠がある", "partly": "一部だけ確認", "not known": "情報不足", "no ground": "根拠なし", "gone": "失効", "old result": "前の版の結果", "broken": "破れ"}
-UNSEEN = ["意味（MEANING.json）の正しさ", "開いた入力を後の計算で絞った事", "動かした関数の中の通らない枝", "CBMC と goto-cc とコンパイラの正しさ", "/usr/include の中のヘッダーの版"]      # no assumption was found there, because nobody looked: that is not the same as none
+UNSEEN = ["意味（MEANING.json）の正しさ", "人が引き受けた所の正しさ", "動かした関数の中の通らない枝", "CBMC と goto-cc とコンパイラの正しさ", "/usr/include の中のヘッダーの版"]      # no assumption was found there, because nobody looked: that is not the same as none
 HEAD = {**SAY, "gone": "未確認（前提が崩れ、証明は失効）", "broken": "破れている"}                          # a proof falls, a property does not: it is judged by the proofs that are left
 def functions(text):
     """{name: (the line of each word, its words)} of the functions, types and the rest at the outer level of a source in Pank or in C, by the text alone."""
@@ -263,7 +317,7 @@ def explain(R, M, D, source, old=None):
     def ran(c): return [f"{n}（{src}:{new[n]}）" for n in C.get(c, {}).get("runs", []) if new.get(n)]
     for p, (state, why, _) in D.items():
         L = []; Q = D.proofs.get(p, []); fallen = [q for q in Q if q["state"] == "gone"]; name = lambda q: "コンパイラの受理" if q["checks"] == ["the compiler"] else "、".join(q["checks"])
-        for k, q in enumerate(Q): L.append(f"証明{k + 1}（{name(q)}）：{SAY[q['state']] if q['state'] != 'holds' else '有効。全範囲'}" + (f"。{'、'.join(q['covers'])}" if q["state"] == "partly" else "") + f"。{q['given']}")
+        for k, q in enumerate(Q): L.append(f"証明{k + 1}（{name(q)}）：{SAY[q['state']] if q['state'] != 'holds' else '有効。意味を書いた人の申告では全範囲。機械は調べ切れていない' if q['byhand'] else '有効。全範囲'}" + (f"。{'、'.join(q['covers'])}" if q["state"] == "partly" else "") + f"。{q['given']}")
         if state == "partly": L.append("次にする事：残りの範囲を示す検査を足す")
         if state == "broken" and any(q["state"] == "holds" for q in Q): L.append("矛盾：反例があるのに、別の証明は成り立つと言っている（" + "、".join(name(q) for q in Q if q["state"] == "holds") + "）。どちらかが間違っている。直す前に調べる")
         if state == "broken":
@@ -286,6 +340,7 @@ def explain(R, M, D, source, old=None):
         out[p] = L
     if new: out[""] = [f"前の版から変わった所：{'、'.join(f'{n}（{src}:{l}）' if l else f'{n}（無くなった）' for n, l in new.items())}"]
     return out
+HAND = ("what the machine cannot read", "starts at the first value", "an input that is not left")
 class Answers(dict):
     """What is told of each property; `proofs` has every set of checks by itself, as one can fall while another one stands."""
     def __init__(s, *a): super().__init__(*a); s.proofs = {}
@@ -317,7 +372,9 @@ def ask(R, M, source):
             if not K or not K["ended"]: bad.append(("not known", f"{c} did not run to its end")); continue
             bad += [("not known", f"{c}: no run comes to any assertion of it, or nobody looked")] * (not K["comes_to_something"])
             bad += [("not known", f"{c}: a loop was cut short")] * any("unwinding assertion" in a["text"] and not a["holds"] for a in K["assertions"])
-            for x in [*K["assumed"], *("call " + x for x in K["elsewhere"]), *("no body: " + x for x in K["no_body"]), *("stand-in: " + x for x in K["stands_in"]), *("another body: " + x for x in K["other_body"]), *K["cut"], *K["memory"]]:
+            missing = [x[2:].removesuffix("-check") for x in NEEDED if x not in K["arguments"]]; missing = [] if re.match(r"[6-9]", R["cbmc"]) and "--no-standard-checks" not in K["arguments"] else missing
+            bad += [("not known", f"{c}: CBMC finds a fault that no property names: {a['text']}") for a in K["assertions"] if not a["holds"] and a["ended"] and ".assertion." not in a["id"] and a["id"] != "unwinding" and not any(re.search(g["fails"], a["id"] + " " + a["text"]) for g in M["grounds"].values())][:3]
+            for x in [*(["not looked for: " + ", ".join(missing)] if missing else []), *K["assumed"], *("call " + x for x in K["elsewhere"]), *("no body: " + x for x in K["no_body"]), *("stand-in: " + x for x in K["stands_in"]), *("another body: " + x for x in K["other_body"]), *K["cut"], *K["memory"]]:
                 m = M["means"].get(f"{c} / {x}") or M["means"].get(x) or {}; unknown = [q for q in m.get("is", []) if q not in M["grounds"]]
                 if not any(m.get(k) for k in ("is", "shown", "vouched", "limits")) or unknown: bad.append(("not known", f"{c}: nobody wrote what this means: {x}")); continue
                 lean += [(q, bool(m.get("earlier")), f"{c}: {x}") for q in m.get("is", [])] + [(t, bool(m.get("earlier")), f"{c}: {x}") for t in m.get("shown", [])]
@@ -365,11 +422,11 @@ def ask(R, M, source):
     def assumptions(by):
         """`found none` is not `there is none`: the second one is told only where all that could hide one is known."""
         if by == ["the compiler"]: return f"コンパイラへの約束 {len(R['believed'])}"
-        K = [R["checks"].get(c) for c in by]; whole = not R["not_compared"] and not R["same_name"] and all(k and k["ended"] and not any(x.startswith(("argument of CBMC", "CBMC was", "what was read", "step of a kind", "goes round", "loops end", "checks taken out", "an input that is")) for x in k["cut"]) for k in K); n = sum(len(k[x]) for k in K if k for x in ("assumed", "elsewhere", "no_body", "stands_in", "other_body", "cut", "memory"))
-        return (f"仮定 {n}、ほかに無いと確かめた" if n else "仮定は無いと確かめた") if whole else f"仮定 {n}、ほかは見つけなかっただけで、調べ切れていない"
+        K = [R["checks"].get(c) for c in by]; whole = not R["not_compared"] and not R["same_name"] and all(k and k["ended"] and not any(x.startswith(("argument of CBMC", "CBMC was", "what was read", "step of a kind", "goes round", "a loop that only waits", "what it was made of", "calls through", "what the machine", "starts at", "loops end", "checks taken out", "an input that is")) for x in k["cut"]) for k in K); n = sum(len(k[x]) for k in K if k for x in ("assumed", "elsewhere", "no_body", "stands_in", "other_body", "cut", "memory"))
+        return (f"仮定 {n}、ほかに無いと確かめた（初めに挙げた、見ていない物を除く）" if n else "仮定は無いと確かめた（初めに挙げた、見ていない物を除く）") if whole else f"仮定 {n}、ほかは見つけなかっただけで、調べ切れていない"
     out = Answers()
     for n in M["grounds"]:
-        out.proofs[n] = [dict(checks=by, state=now[n][k], why=[w + (f": {SAY[b]}" if b else "") for w, b in why[n][k].items()], covers=[w for s, w in S[n][k][4] if s == "partly"], leans=sorted({q for q, _, _ in S[n][k][1]}), given=assumptions(by)) for k, by in enumerate(M["grounds"][n]["by"])]
+        out.proofs[n] = [dict(checks=by, state=now[n][k], why=[w + (f": {SAY[b]}" if b else "") for w, b in why[n][k].items()], covers=[w for s, w in S[n][k][4] if s == "partly"], byhand=[f"{c}: {x}" for c in by for x in R["checks"].get(c, {}).get("cut", []) if x.startswith(HAND)], leans=sorted({q for q, _, _ in S[n][k][1]}), given=assumptions(by)) for k, by in enumerate(M["grounds"][n]["by"])]
         i = 0 if now[n][0] == "broken" else now[n].index(best(n)); out[n] = (best(n), [w + (f": {SAY[b]}" if b else "") for w, b in why[n][i].items()], S[n][i][3])
     return out
 
@@ -384,7 +441,10 @@ if __name__ == "__main__":
         else:
             for l in X.get("", []): print(l)
             print("見ていない物（「無いと確かめた」に入らない）：" + "、".join(UNSEEN))
+            for c, K in R["checks"].items():
+                off = [x[2:].removesuffix("-check") for x in KINDS if x not in K["arguments"]] if not re.match(r"[6-9]", R["cbmc"]) or "--no-standard-checks" in K["arguments"] else []
+                if off: print(f"{c} が見ていない種類の誤り：{'、'.join(off)}")
             for p, (s, w, v) in D.items():
-                print(f"{p} {HEAD[s] if s != 'holds' or all(q['state'] != 'gone' for q in D.proofs.get(p, [])) else '維持（別の証明が残る）'}（証拠は {R['said'].get(p, '無い')}）" + (f"　人が引き受けた仮定 {len(v)}" if v else ""))
+                print(f"{p} {HEAD[s] if s != 'holds' or all(q['state'] != 'gone' for q in D.proofs.get(p, [])) else '維持（別の証明が残る）'}{'（全範囲は、意味を書いた人の申告）' if s == 'holds' and not any(q['state'] == 'holds' and not q['byhand'] for q in D.proofs.get(p, [])) else ''}（証拠は {R['said'].get(p, '無い')}）" + (f"　人が引き受けた仮定 {len(v)}" if v else ""))
                 for x in X[p]: print("    " + x)
                 if "--why" in sys.argv: [print("      ・" + x) for x in w]

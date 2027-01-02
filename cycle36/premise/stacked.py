@@ -39,7 +39,7 @@ def one(V, W, K, T, g, name, k):
     shutil.copytree(f"{W}/honban/{g}-{l}/evidence/5", d + "/evidence", ignore=shutil.ignore_patterns("build")); r = subprocess.run([sys.executable, "-B", H + "/ledger.py", "collect", d + "/evidence", "verify.sh", s] + ([shutil.which("newlangc"), d + "/host.h"] if l == "pank" else []), capture_output=True, text=True)
     if r.returncode: return g, name, k, p, "?", r.stderr[-300:], {}
     open(d + ".json", "w").write(r.stdout); r = subprocess.run([sys.executable, "-B", H + "/ledger.py", "ask", d + ".json", f"{H}/meaning/{g}-{l}.json", s, "--json"], capture_output=True, text=True); D = json.loads(r.stdout) if not r.returncode else {}
-    return g, name, k, p, json.load(open(d + ".json"))["said"].get(p), r.stderr[-300:], {q: x["state"] for q, x in D.items() if q}
+    return g, name, k, p, json.load(open(d + ".json"))["said"].get(p), r.stderr[-300:], {q: x["state"] for q, x in D.items() if q and isinstance(x, dict)}
 if __name__ == "__main__":
     a = sys.argv[1:]; jobs = int(a.pop(a.index("-j") + 1)) if "-j" in a else 2; a = [x for x in a if x != "-j"]; V, W, K, T, *names = a; J = [(g, n, "given") for n in M for g in "123"]
     J = [j for j in J if not names or f"{j[0]}-{M[j[1]][0]}-{j[1]}" in names]; bad = 0
