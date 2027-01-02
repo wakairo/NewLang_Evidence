@@ -5,6 +5,7 @@ K=sys.argv[2]; T='struct Text { n: u8, cap: u8 }\n'; RAW='fn raw(t: ref<read,Tex
 MK='fn mk(n: u8, cap: u8) -> Text { Text { n: n, cap: cap } }\n'; SET='fn set(t: ref<write,Text>, v: u8) -> unit { store(t@n, v) }\n'; X='u8(4) - k % u8(5)'; U='k % u8(5)'
 EX='unchecked extern(c) fn fix(a: ref<write,Text>) -> u8;\n'
 def sub(s): return s.replace('$',U),s.replace('$',X)
+CF='struct Conf { k: u8 }\n'+MK+'fn open(c: ref<read,Conf>) -> Text { mk(read(c@k), u8(4)) }\n'; CS=sub('fn setc(c: ref<write,Conf>, k: u8) -> unit { store(c@k, $) }\n')
 C=[('自分で組み立てる（対照）',*sub('fn open(k: u8) -> Text { Text { n: $, cap: u8(4) } }\n'),None),
  ('作る関数へ渡す数だけを替える',*sub(MK+'fn open(k: u8) -> Text { mk($, u8(4)) }\n'),None),
  ('作る関数を2段はさむ',*sub(MK+'fn mid(n: u8) -> Text { mk(n, u8(4)) }\nfn open(k: u8) -> Text { mid($) }\n'),None),
@@ -17,6 +18,11 @@ C=[('自分で組み立てる（対照）',*sub('fn open(k: u8) -> Text { Text {
  ('変種：作る関数へ渡す数',*[s.replace('Text { n: n, cap: cap }','Text { n: n, cap: cap }') for s in sub(MK+'fn open(k: u8) -> Text { if (k < u8(9)) { mk($, u8(4)) } else { mk(u8(0), u8(4)) } }\n')],None),
  ('Cからの入口が、作る関数へ数を渡す。約束の文だけが替わる',*[MK+'export(c) fn in(k: u8) -> u8 { let t = mk(k, u8(4)); loan_read(t) { |r| raw(r) } }\n']*2,('in: k is the size','in: k is the room')),
  ('Cの関数が返す数を、作る関数へ渡す。約束の文だけが替わる',*['unchecked extern(c) fn len() -> u8;\n'+MK+'fn open() -> Text { mk(len(), u8(4)) }\n']*2,('len: the size','len: the room')),
+ ('2つの入口。数をCに預けて、返してもらう',*sub('unchecked extern(c) fn give(x: u8) -> unit;\nunchecked extern(c) fn back() -> u8;\n'+MK+'export(c) fn first(k: u8) -> unit { give($) }\nexport(c) fn then() -> u8 { let t = mk(back(), u8(4)); loan_read(t) { |r| raw(r) } }\n'),None),
+ ('別の型の欄を通る。main がつなぐ',*[CF+x+'fn all() -> u8 { let c = Conf { k: u8(0) }; loan_write(c) { |w| setc(w, u8(3)) }; let t = loan_read(c) { |r| open(r) }; loan_read(t) { |r| raw(r) } }\n' for x in CS],None),
+ ('別の型の欄を通る。誰もつながない',*[CF+x for x in CS],None),
+ ('別の型の欄を通る。Cからの入口がつなぐ',*[CF+x+'export(c) fn go() -> u8 { let c = Conf { k: u8(0) }; loan_write(c) { |w| setc(w, u8(3)) }; let t = loan_read(c) { |r| open(r) }; loan_read(t) { |r| raw(r) } }\n' for x in CS],None),
+ ('別の型の欄を、作る関数と入口の間の関数が読む',*[CF+x+'fn step(k: u8) -> Conf { let c = Conf { k: u8(0) }; loan_write(c) { |w| setc(w, k) }; c }\nexport(c) fn go(k: u8) -> u8 { let c = step(k); let t = loan_read(c) { |r| open(r) }; loan_read(t) { |r| raw(r) } }\n' for x in CS],None),
  ('関係ない関数（対照、same behaviour が正しい）',*['fn apart(y: u8) -> u8 { y / u8(%d) }\n'%d for d in(2,3)],None)]
 bad=0
 with tempfile.TemporaryDirectory() as d:
