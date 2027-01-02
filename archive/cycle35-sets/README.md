@@ -24,7 +24,7 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 
 段1（前提の記録）の道具です。
 
-- `premises.py NEW NEVER DIR|LIST... [--every K] [--right]`：要約だけで決まる呼出しの全部に前提の一覧が付き、呼ぶ所で聞かれたか。断られたプログラムでは、断りが通った呼出しの全部が「前提が成り立たない」と言うかを見て、言わない物を `MISS` と数えます。
+- `premises.py NEW NEVER DIR|LIST... [--every K] [--right]`：要約だけで決まる呼出しの全部に前提の一覧が付き、呼ぶ所で聞かれたか。断られたプログラムでは、断りが通った呼出しの全部が「前提が成り立たない」と言うかを見て、言わない物を `MISS` と数えます。段2の版では、呼ぶ側の本体を歩いた時の `inside` の行で聞かれた呼出しを別に数えます。
 - `breach.py NEW`（`--write DIR` で書き出す）：呼ぶ側が、本体の当たり前を1つだけ破る366本（誤り165本）。正解は、先頭の表 `NEED` です。`NEWLANG_PREMISE_WITHOUT=番号` を付けて流すと、記録を1つ切った時に気付くかが分かります。
 - `chain.py NEW DIR|LIST...`（段2）：呼び先の前提を呼ぶ側へ運ぶ記録を調べます。動かない腕の外で `carried_lacks` が出ないか、本体の中の呼出しが全部聞かれたか、`rests_on` が `relies_on` を最後までたどった答えと同じかを見ます。`--hand` は、前提をそのまま渡すだけの関数の一覧です。
 
@@ -36,3 +36,4 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `coord.py NEW COUNT`：`uintptr` の計算と関数と `assert` を一緒に使う乱数。答えを先に計算し、範囲を出る物は断ることを見ます。
 
 `deadarm.py NEW [OLD]`（段3の前に足した軸）：来ない腕の中の1つの誤りと、同じ誤りを来る腕に置いた対の146本。誤りは10種類、腕の選び方は8通り。来る腕の誤りは必ず断る。来ない腕の方は、断ってもよいので、2つの版で比べます。受理した物はsanitizerつきで動かします。約5秒。リンクを持つノードの形はFの `f2665/deadarm35.nl`（Evidence `48e8c89ef`）を使います。main `755ffe8b` では、来る腕の67本を全部断り、来ない腕は67本のうち16本を受理します。
+- `places.py NEW DIR|LIST...`（段2）：受理したプログラムの、ソースに書かれた呼出しの全部に、監査の行が場所ごとにあるかを数えます。

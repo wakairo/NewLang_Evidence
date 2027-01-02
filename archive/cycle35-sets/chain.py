@@ -1,6 +1,7 @@
 """chain.py NEWLANGC DIR|LIST... [--every K]: stage 2 of #2596, an audit that carries what a callee takes for granted to its caller.
   asked    every call that the source writes inside a definition that the audit took has an `inside` line (counted by function, callee and node; where a function further down calls the same callee the count cannot tell, and that is said)
   lacks    `carried_lacks` or `carried_changed`: walking the body needed more than what was carried, or changed what the summary does not say. Must never stand
+  unreached what only an arm that never runs needs (told apart since 68b665b0d); every one is listed, so that it can be looked at
   rests    `rests_on` of a call is empty exactly when following `relies_on` and `assumed` to the end (premises.py, stage 1) finds no promise of a person and no cycle; a difference is listed
 and breach.py's functions: a function that only hands its parameters on must take for granted exactly what the last one does (chain.py NEWLANGC --hand)."""
 import sys,os,re,json,pathlib,subprocess,collections
@@ -26,6 +27,7 @@ def one(f):
         if 'inside' in l: I[l['inside'],l['callee']].add(l['at'])
         for b in('carried_lacks','carried_changed'):
             if l.get(b): N[b.upper()]+=1; ex.append((b,f,str(l)[:200]))
+        if l.get('carried_unreached'): N['carried_unreached']+=1; ex.append(('unreached',f,l.get('inside'),l.get('callee'),l['carried_unreached'][:2]))
     P=collections.Counter(S.values()); D=collections.defaultdict(set)
     for a,b in P: D[a].add(b)
     def deep(x,seen):

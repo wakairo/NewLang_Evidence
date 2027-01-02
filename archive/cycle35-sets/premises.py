@@ -13,9 +13,10 @@ def one(f):
     t=pathlib.Path(f).read_text(errors='replace'); p=subprocess.run([K.NEW,'--check',f],capture_output=True,text=True,timeout=120); m=re.search(r':(\d+):(\d+)-\S* error\((\w+)\)\[([A-Z0-9-]+)\]',p.stderr); N=collections.Counter(); ex=[]
     S=K.sites(t)
     if not S or p.returncode not in(0,3): return N,ex
-    r=subprocess.run([K.NEW,'--audit-summaries',f],capture_output=True,text=True,timeout=300); J=[json.loads(x) for x in r.stdout.split('\n') if x[:1]=='{']; fn={l['function']:l for l in J if 'function' in l and 'SUMMARY-WRONG' not in l}; W={l['weakened']:l for l in J if 'weakened' in l}; C=collections.defaultdict(list)
+    r=subprocess.run([K.NEW,'--audit-summaries',f],capture_output=True,text=True,timeout=300); J=[json.loads(x) for x in r.stdout.split('\n') if x[:1]=='{']; fn={l['function']:l for l in J if 'function' in l and 'SUMMARY-WRONG' not in l}; W={l['weakened']:l for l in J if 'weakened' in l}; I={}; C=collections.defaultdict(list)
     for l in J:
         if 'call' in l and l.get('place'): C[l['place']].append(l)
+        if 'inside' in l and l.get('place') and 'passed' in l: I[l['place']]=l
     def vows(x,seen):   # the promises of people that x rests on, to the last function that it relies on
         if x in seen: return set()
         seen.add(x); l=fn.get(x,{}); v=set()
@@ -29,7 +30,7 @@ def one(f):
             if w[2] in('UNKNOWN','symptom'): N['calls.py cannot say: '+w[3]]+=1; ex.append(('unknown',f,w))
             if w[2]!='summary': N['not by a summary']+=1; continue
             g=C.get(w[0],[]); q=[l for l in g if 'by_premises' in l]; no=sorted({x for l in q if l['by_premises'] for x in [l['by_premises']]})
-            k='NO LIST' if 'assumed' not in fn.get(w[1],{}) else 'NOT ASKED' if not q or len(q)<len(g) else ('held, and no promise below it' if not (v:=vows(w[1],set())) else 'held, resting on '+' + '.join(sorted(v))) if not no else 'not held: '+no[0]
+            k='NO LIST' if 'assumed' not in fn.get(w[1],{}) else ('asked where the body of the caller was walked (stage 2)' if w[0] in I else 'NOT ASKED') if not q or len(q)<len(g) else ('held, and no promise below it' if not (v:=vows(w[1],set())) else 'held, resting on '+' + '.join(sorted(v))) if not no else 'not held: '+no[0]
             N['summary, '+k]+=1
             if k[:4]!='held': ex.append((k,f,w[0],w[1],[l.get('premises_not_held') for l in q][:1]))
         return N,ex
