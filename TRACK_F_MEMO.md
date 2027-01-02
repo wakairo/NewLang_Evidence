@@ -696,7 +696,7 @@ bash handover/f/setup.sh NewLang_Compilerのclone [SHA]
 
 ### 第36回の先行着手の続き（2027-01-02 の夜）
 
-- 可：保証の記録 `9de68239`（#2677 issuecomment-8304764580）、P本線 `1d2f003f`（#2596 issuecomment-8305136745）と `1e629612`、型と診断 `3ce007f3`（#2596 issuecomment-8305650900）、PR 2700 `a8a2cf47`（同PR issuecomment-8305396787）。見ていない：`62e3832c`（2つを重ねた版）、`3ce007f3` で変わる診断のうち本文が無い17本、時間とメモリ。
+- 可：保証の記録 `9de68239`（#2677 issuecomment-8304764580）、P本線 `1d2f003f`（#2596 issuecomment-8305136745）と `1e629612`、型と診断 `3ce007f3`（#2596 issuecomment-8305650900）、PR 2700 `a8a2cf47`（同PR issuecomment-8305396787）。見ていない：`62e3832c`（2つを重ねた版）、時間とメモリ。`3ce007f3` で変わる診断は全部読んだ（#2596 issuecomment-8305673520）。
 - 持ち主の語Aの候補より先に固定した表：`f2665/ownlost36.py`（80,817本、悪43,425本）。来たら全部流す。ほかに `absent36.py`、`elem36.py`、`f2698/foreign.py`。使い方は branch `claude/project-thread-rtu8lt` の README。
 - 前からmainにある不具合3つ（誤受理ではない）：`joinlink36.nl`、`noc36_return.nl`、`noc36_rewrap.nl`。担当はCが決める。
-- 次に来る物：行8-2の候補、語Aの版、第36回のPR（`src` が上の先頭と同じか）、診断17本の本文。
+- 次に来る物：行8-2の候補、語Aの版、第36回のPR（`src` が上の先頭と同じか）。
