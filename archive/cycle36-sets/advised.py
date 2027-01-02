@@ -164,6 +164,12 @@ def follow(t,err,n):
     if not w: return None,'no advice: '+re.sub(r'a\.nl:\S* ','',err.split('\n')[0])[:100]
     i=where(t,o); R=region(t,i); wide='wider bound' in w[3]; a=w[3]
     if R is None: return None,'the place is no operation of this file'
+    if w[2] and w[2].strip()=='this operation' and t.startswith('element(',i):   # the element alone, not the read around it
+        d=0
+        for k in range(i,len(t)):
+            d+=(t[k]=='(')-(t[k]==')')
+            if t[k]==')' and d==0: break
+        R=(i,k+1)
     u=lambda s:re.sub(r'\bpart(\d*)\b',lambda m:f'part{m[1]}_{n}',s)
     w0=err.split('\n')[0]; old=t[R[0]:R[1]]; P=[]   # the operands, with their marks
     got=lets(a); used=0
