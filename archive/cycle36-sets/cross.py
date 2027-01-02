@@ -2,7 +2,7 @@
 """cross.py NEW [OLD...] [--every N] [--from K] [--keep DIR] -- the product table of cycle 36 (#2596 issuecomment-8308141317, #2703):
 what a function does to the links x how it is left x when the node behind the link is reached for the first time x what is done after the call x which arguments are the same node x the link before x whose number is used afterwards x where the caller stands.
 Each program is one tree of statements; the same tree is printed as Pank and run by the interpreter here, for c = 0, 1. All numbers begin as 2, a write puts 9, and the number that is used is an index into a table of 4: right if it is 2 for both c.
---every N takes each N-th program (for a mutant), --from K begins at the K-th. --loops: the caller calls it in a loop of two rounds, or does all of it there (313,600 programs more)."""
+--every N takes each N-th program (for a mutant), --from K begins at the K-th. --loops: the caller calls it in a loop of two rounds, or does all of it there (313,600 programs more). --wrapped: a function between the caller and it (235,200 more)."""
 import collections,itertools,os,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
 DOM='d: ref<read,LifetimeDomain>'; PS='y: ptr<N>, x: ptr<N>, z: ptr<N>, c: bool, '+DOM
@@ -60,6 +60,7 @@ AFTER=['nothing','a function writes behind the link','written behind the link','
 SAME={'three nodes':('y','x','z'),'x and z the same':('y','x','x'),'y and z the same':('y','x','y'),'y and x the same':('y','y','z')}
 STYLES=('in a function of its own','in the entry')
 LOOPS=('called in a loop of a function','called in a loop of the entry','all of it in a loop of a function','all of it in a loop of the entry')
+WRAPPED=('through one more function, in a function of its own','through one more function, in the entry','through one more function, in a loop of the entry')
 def programs(every=1,start=0,styles=STYLES):
     N=0
     for a,x,r,w,same,ini,style,who in itertools.product(ACT,EXIT,REACH,AFTER,SAME,('x','z',None),styles,'xyz'):
@@ -69,6 +70,9 @@ def programs(every=1,start=0,styles=STYLES):
         B=EXIT[x](ACT[a],SEE if r=='on one way' else []); B=(SEE if r=='in the function, before it parts' else [])+B
         F={'set':(Y3,B),'put':(['t'],[('num','t')]),'putl':(['t'],[('if',[],[('ret',)]),('num','t')]),'far':(['y'],[('follow','y','t',[('call','put',['t'])])])}
         W=(SEE if r=='before the call' else [])+[('call','set',Y3)]+after(w); 
+        if style.startswith('through'):
+            F['via']=(Y3,[('call','set',Y3)]); W=[('call','via',Y3) if s[:2]==('call','set') else s for s in W]
+            if 'loop' in style: W=[('loop',[s]) if s[:2]==('call','via') else s for s in W]
         if style.startswith('called'): W=[('loop',[s]) if s[:2]==('call','set') else s for s in W]
         if style.startswith('all'): W=[('loop',W)]
         F['f']=(Y3,W); names=SAME[same]; out=[]
@@ -77,7 +81,8 @@ def programs(every=1,start=0,styles=STYLES):
         yield (a,x,r,w,same,f'y to {ini}',style,f'the number of {who}'),(F,W,names,ini,style,who),out
 def source(p):
     F,W,names,ini,style,who=p; t='struct N { k: u8, next: Option<ptr<N>> }\n'; used=text(F['f'][1])+text(F['far'][1])
-    for n in('put','putl','far','set','f'):
+    for n in('put','putl','far','set','via','f'):
+        if n not in F: continue
         if n=='f' and style.endswith('the entry') or n in('putl','far') and n+'(' not in text(F['f'][1]): continue
         P,B=F[n]; t+=f'fn {n}({", ".join(a+": ptr<N>" for a in P)}, c: bool, {DOM}) -> unit {{ {arm(B,[0])} }}\n'
     E=lambda n:f'let e_{n} = loan_exclusive_read(dd) {{ |t| destroy({n}, t) }}; deallocate(m{n}, erase_slot<N>(e_{n})); '
@@ -104,6 +109,7 @@ if __name__=='__main__':
     O=dict(keep=None,every=1); A=sys.argv[1:]; O['from']=0
     styles=STYLES
     if '--loops' in A: A.remove('--loops'); styles=LOOPS
+    if '--wrapped' in A: A.remove('--wrapped'); styles=WRAPPED
     for k in('keep','every','from'):
         if '--'+k in A: i=A.index('--'+k); O[k]=A[i+1]; del A[i:i+2]
     keep=O['keep']; keep and os.makedirs(keep,exist_ok=True)

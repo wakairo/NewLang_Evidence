@@ -9,7 +9,7 @@ def wrong():
     r=random.Random(36); W=collections.OrderedDict()
     W['leaves']=[t for n,t,v in leaves.programs() if n[-1]=='wrong']; W['stale']=[t for n,t,v in stale.programs() if not v]
     W['overlap']=[t for n,t,v in itertools.chain(overlap.part1(),overlap.part3(),overlap.pairs(5,4000)) if None in v]
-    for k,s in(('cross',cross.STYLES),('cross in a loop',cross.LOOPS)): W[k]=[p for n,p,v in cross.programs(29,7,s) if v!=[2,2]]
+    for k,s in(('cross',cross.STYLES),('cross in a loop',cross.LOOPS),('cross wrapped',cross.WRAPPED)): W[k]=[p for n,p,v in cross.programs(29,7,s) if v!=[2,2]]
     return [(k,t if isinstance(t,str) else cross.source(t)) for k,L in W.items() for t in r.sample(L,min(N,len(L)))]
 D='-DNL_REUSE_ANSWERS=1 -DNL_SUMMARY_ENTRIES=ENTRIES_NEEDED -DNL_SUMMARY_RETURN=RETURN_NEEDED'.split()
 def sh(*a): subprocess.run(a,check=True)
