@@ -1,0 +1,459 @@
+diff --git a/src/carried_premise_internal.h b/src/carried_premise_internal.h
+index c5c03e19..2074872d 100644
+--- a/src/carried_premise_internal.h
++++ b/src/carried_premise_internal.h
+@@ -22,8 +22,14 @@ typedef struct {
+ 
+ static size_t name_known(const NLSemanticContext *c, NLValueId value)
+ {
+-    const size_t named = value ? c->values[value - 1].reference.named : 0;
+-    return named ? named : name_of_value(c, value);
++    if (!value)
++        return 0;
++    const NLSemanticValueView v = c->values[value - 1];
++    const size_t named =
++        v.reference.place && c->types[v.type - 1].view.kind == NL_TYPE_PTR
++            ? c->places[v.reference.place - 1].named
++            : v.reference.named;
++    return named ? named : v.entry_name;
+ }
+ 
+ /* The name of a part of something that has a name. The caller can know nothing
+diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
+index e6824478..55330bff 100644
+--- a/src/entry_premise_internal.h
++++ b/src/entry_premise_internal.h
+@@ -408,6 +408,17 @@ static bool premises_suffice(const NLSemanticContext *c,
+     if (!s->walked || s->more || s->effects.unknown || f->summary ||
+         f->body->foreign || !summarized_value_type(c, f->result))
+         return false;
++    /* Nobody has looked yet at what else a signature can leave out. C, which
++     * shows nothing, has neither of these two to pass. */
++    bool follows = false;
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLSemanticTypeView t = c->types[f->parameters[i] - 1].view;
++        follows |=
++            t.kind == NL_TYPE_PTR ||
++            (t.kind == NL_TYPE_REF && t.target == nl_semantic_domain_type(c));
++    }
++    if (!follows)
++        return false;
+     for (size_t i = 0; i < s->premise_count; ++i) {
+         const Premise *const p = &s->premises[i];
+         if (p->kind != PREMISE_ASSERT &&
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index b940dccb..2cadcba6 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -15,6 +15,7 @@ typedef struct {
+     /* The partner of each value, newer fact, and payload place, or 0. */
+     size_t *values[2], *facts[2], *payloads[2];
+     size_t depth;
++    bool renamed; /* the names that a definition gives differ */
+ } Pairing;
+ 
+ /* A member that is added to these views has to be compared below. The reading
+@@ -33,6 +34,14 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticContext) == 256),
+                "compare the new member of a semantic view");
+ 
++/* What a definition calls an object of its entry decides nothing here. But the
++ * world that goes on has one of the two names. */
++static bool named(Pairing *p, size_t a, size_t b)
++{
++    p->renamed |= a != b;
++    return true;
++}
++
+ static bool same_id(size_t entry, size_t a, size_t b)
+ {
+     return a == b && a <= entry;
+@@ -55,15 +64,14 @@ static bool same_fact(Pairing *p, NLValueFactId a, NLValueFactId b)
+                                     : paired(p->facts, a - entry, b - entry);
+ }
+ 
+-static bool same_reference(const Pairing *p, NLReferenceFacts a,
+-                           NLReferenceFacts b)
++static bool same_reference(Pairing *p, NLReferenceFacts a, NLReferenceFacts b)
+ {
+     return same_id(p->entry->place_count, a.place, b.place) &&
+            a.incarnation == b.incarnation &&
+            same_id(p->entry->scope_count, a.scope, b.scope) &&
+            a.provenance == b.provenance && a.readable == b.readable &&
+            a.writable == b.writable && a.assumed == b.assumed &&
+-           a.named == b.named &&
++           named(p, a.named, b.named) &&
+            same_id(p->entry->occurrence_count, a.occurrence_dependency,
+                    b.occurrence_dependency);
+ }
+@@ -132,7 +140,7 @@ static bool same_value_facts(Pairing *p, const NLSemanticValueView *a,
+         !same_range(p, a->occupancy, b->occupancy) ||
+         a->field_count != b->field_count || a->variant != b->variant ||
+         !same_scalar(a, b) || a->absent_variants != b->absent_variants ||
+-        a->entry_name != b->entry_name)
++        !named(p, a->entry_name, b->entry_name))
+         return false;
+     for (size_t i = 0; i < a->value_dependency_count; ++i)
+         if (!same_id(p->entry->place_count, a->value_dependencies[i].place,
+@@ -245,7 +253,8 @@ static bool same_payload(Pairing *p, NLOccurrenceId left, NLOccurrenceId right)
+                                          &p->b->places[y->payload_place - 1];
+     return a->live && b->live && !a->unreached && !b->unreached &&
+            !a->independent_root && !b->independent_root &&
+-           a->named == b->named && a->implicit_local == b->implicit_local &&
++           named(p, a->named, b->named) &&
++           a->implicit_local == b->implicit_local &&
+            same_id(p->entry->type_count, a->type, b->type) &&
+            same_id(p->entry->domain_count, a->governing_domain,
+                    b->governing_domain) &&
+@@ -275,7 +284,7 @@ static bool same_place(Pairing *p, NLPlaceId id)
+         return true;
+     if (!same_id(p->entry->type_count, a->type, b->type) ||
+         a->live != b->live || a->independent_root != b->independent_root ||
+-        a->unreached != b->unreached || a->named != b->named ||
++        a->unreached != b->unreached || !named(p, a->named, b->named) ||
+         a->implicit_local != b->implicit_local ||
+         !same_id(p->entry->domain_count, a->governing_domain,
+                  b->governing_domain) ||
+@@ -301,7 +310,7 @@ static bool same_region(Pairing *p, const NLRawRegionEntry *a,
+                         const NLRawRegionEntry *b)
+ {
+     if (!same_value(p, a->definition_allocation, b->definition_allocation) ||
+-        a->named != b->named || a->view.live != b->view.live ||
++        !named(p, a->named, b->named) || a->view.live != b->view.live ||
+         a->view.size != b->view.size ||
+         a->view.alignment != b->view.alignment ||
+         a->view.ordinary_read != b->view.ordinary_read ||
+@@ -424,7 +433,7 @@ static bool same_world(Pairing *p, NLValueId left, NLValueId right)
+             return false;
+     for (size_t i = 0; i < entry->domain_count; ++i)
+         if (a->domains[i].live != b->domains[i].live ||
+-            a->domains[i].entry_name != b->domains[i].entry_name ||
++            !named(p, a->domains[i].entry_name, b->domains[i].entry_name) ||
+             !same_value(p, a->domains[i].value, b->domains[i].value))
+             return false;
+     for (size_t i = 0; i < entry->scope_count; ++i)
+@@ -444,11 +453,9 @@ static bool same_world(Pairing *p, NLValueId left, NLValueId right)
+            newer_ended(entry, b, p->values[1], p->payloads[1]);
+ }
+ 
+-NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
+-                                       const NLSemanticContext *a,
+-                                       NLValueId left,
+-                                       const NLSemanticContext *b,
+-                                       NLValueId right, bool *same)
++NLCheckStatus nl_sem_same_continuation(
++    const NLSemanticContext *entry, const NLSemanticContext *a, NLValueId left,
++    const NLSemanticContext *b, NLValueId right, bool *same, bool *renamed)
+ {
+     *same = false;
+     const NLSemanticContext *const worlds[] = {a, b};
+@@ -478,6 +485,7 @@ NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
+         }
+     }
+     *same = same_world(&p, left, right);
++    *renamed |= *same && p.renamed;
+ done:
+     for (size_t i = 0; i < 2; ++i) {
+         free(p.values[i]);
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index ca15383b..ca23ee4c 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -8038,6 +8038,7 @@ static bool closed_trial(Check *check, const NLSyntaxView *node,
+     branch.context = NULL;
+     branch.artifact = calloc(1, sizeof(*branch.artifact));
+     *closed = false;
++    bool renamed = false;
+     NLCheckStatus status =
+         branch.artifact ? NL_CHECK_OK : NL_CHECK_OUT_OF_MEMORY;
+     if (status == NL_CHECK_OK)
+@@ -8067,7 +8068,7 @@ static bool closed_trial(Check *check, const NLSyntaxView *node,
+             if (*first) {
+                 status = nl_sem_same_continuation(check->context, *first,
+                                                   result->value, branch.context,
+-                                                  left.value, closed);
++                                                  left.value, closed, &renamed);
+                 *closed &= result->type == left.type;
+             } else {
+                 *result = left;
+@@ -8076,6 +8077,8 @@ static bool closed_trial(Check *check, const NLSyntaxView *node,
+             }
+         }
+     }
++    if (renamed)
++        premise_unnamed(check->context, DOOR_ROUTE, "two ways through a call");
+     nl_h_custody_discard(check->artifact, branch.artifact, &mark);
+     return host(check, status, node->span);
+ }
+@@ -8152,12 +8155,12 @@ static NLCheckedNodeId closed_call(Check *check, const NLSyntaxView *node,
+         goto done;
+     /* The world that goes on is the one that the others were compared with. */
+     const NLCheckedNodeView *const node_end = view(check, id);
+-    bool same = false;
++    bool same = false, renamed = false;
+     if (!host(check,
+               nl_sem_same_continuation(
+                   entry, end, result.value, check->context,
+                   node_end->result_count ? node_end->results[0].value : 0,
+-                  &same),
++                  &same, &renamed),
+               node->span)) {
+         id = 0;
+     } else if (!same || first.limited || first.used != first.known) {
+@@ -8166,6 +8169,8 @@ static NLCheckedNodeId closed_call(Check *check, const NLSyntaxView *node,
+              "CONTROL-PATH-LIMIT", "a repeated call ends differently");
+         id = 0;
+     }
++    if (renamed)
++        premise_unnamed(check->context, DOOR_ROUTE, "two ways through a call");
+ done:
+     check->closing_call = closing;
+     nl_semantic_destroy(entry);
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index f40e5906..4dcd7991 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -51,13 +51,15 @@ _Static_assert(sizeof(NLReferenceFacts) - sizeof(size_t) ==
+                        2 * sizeof(bool) + sizeof(uint16_t) +
+                        sizeof(NLOccurrenceId),
+                "compare each member of a reference");
++/* The name that an entry gives to a pointer decides nothing where the root is
++ * known. Where it is not, two names can be two roots. */
+ static inline bool nl_same_reference(NLReferenceFacts a, NLReferenceFacts b)
+ {
+     return a.place == b.place && a.incarnation == b.incarnation &&
+            a.scope == b.scope && a.provenance == b.provenance &&
+            a.readable == b.readable && a.writable == b.writable &&
+            a.occurrence_dependency == b.occurrence_dependency &&
+-           a.assumed == b.assumed && a.named == b.named;
++           a.assumed == b.assumed && (a.place || a.named == b.named);
+ }
+ 
+ /* The members of a value, the parts of a place and the alternatives of a
+@@ -555,12 +557,11 @@ NLCheckStatus nl_sem_extend_types(NLSemanticContext *,
+ NLCheckStatus nl_sem_clone(const NLSemanticContext *, NLSemanticContext **);
+ void nl_sem_commit(NLSemanticContext *, NLSemanticContext *);
+ /* Do two worlds that one expression left behind from the same entry, each with
+- * its result or 0, go on in the same way? False where that is not shown. */
+-NLCheckStatus nl_sem_same_continuation(const NLSemanticContext *entry,
+-                                       const NLSemanticContext *a,
+-                                       NLValueId left,
+-                                       const NLSemanticContext *b,
+-                                       NLValueId right, bool *same);
++ * its result or 0, go on in the same way? False where that is not shown. Says
++ * as well whether what a definition calls something differs between them. */
++NLCheckStatus nl_sem_same_continuation(
++    const NLSemanticContext *entry, const NLSemanticContext *a, NLValueId left,
++    const NLSemanticContext *b, NLValueId right, bool *same, bool *renamed);
+ NLCheckStatus nl_sem_compound(NLSemanticContext *, NLSemanticTypeKind, NLTypeId,
+                               NLAccessSyntax, bool, NLTypeId *);
+ NLCheckStatus nl_sem_new_value(NLSemanticContext *, NLSemanticValueView,
+diff --git a/tests/p2476/references/test.c b/tests/p2476/references/test.c
+index a70cc0a5..1d56e736 100644
+--- a/tests/p2476/references/test.c
++++ b/tests/p2476/references/test.c
+@@ -1,5 +1,6 @@
+ /* Two references that differ in one member are two references, also where
+- * lists are shared and where the worlds after two arms are compared. */
++ * lists are shared and where the worlds after two arms are compared. What a
++ * definition calls a root tells none apart. */
+ #include "../../../src/semantic_internal.h"
+ 
+ #include <stdio.h>
+@@ -50,15 +51,17 @@ static NLReferenceFacts other(NLReferenceFacts r, size_t member)
+ 
+ /* Whether the worlds go on alike if one ends in each of these values. */
+ static int alike(const NLSemanticContext *entry, NLSemanticValueView left,
+-                 NLSemanticValueView right, bool *same)
++                 NLSemanticValueView right, bool *same, bool *renamed)
+ {
+     NLSemanticContext *a = NULL, *b = NULL;
+     NLValueId x, y;
++    *renamed = false;
+     CHECK(nl_sem_clone(entry, &a) == NL_CHECK_OK &&
+           nl_sem_clone(entry, &b) == NL_CHECK_OK &&
+           nl_sem_new_value(a, left, &x) == NL_CHECK_OK &&
+           nl_sem_new_value(b, right, &y) == NL_CHECK_OK &&
+-          nl_sem_same_continuation(entry, a, x, b, y, same) == NL_CHECK_OK);
++          nl_sem_same_continuation(entry, a, x, b, y, same, renamed) ==
++              NL_CHECK_OK);
+     nl_semantic_destroy(a);
+     nl_semantic_destroy(b);
+     return 0;
+@@ -87,9 +90,9 @@ int main(void)
+                               joined = {.type = type,
+                                         .reference_count = 1,
+                                         .references = list};
+-    bool same = false;
+-    CHECK(!alike(c, single, single, &same) && same);
+-    CHECK(!alike(c, joined, joined, &same) && same);
++    bool same = false, renamed = false;
++    CHECK(!alike(c, single, single, &same, &renamed) && same);
++    CHECK(!alike(c, joined, joined, &same, &renamed) && same);
+     for (size_t i = 0; i < MEMBERS; ++i) {
+         const NLReferenceFacts two = other(one, i);
+         CHECK(!nl_same_reference(one, two));
+@@ -97,11 +100,19 @@ int main(void)
+               again != list);
+         NLSemanticValueView changed = single;
+         changed.reference = two;
+-        CHECK(!alike(c, single, changed, &same) && !same);
++        CHECK(!alike(c, single, changed, &same, &renamed) && !same);
+         changed = joined;
+         changed.references = again;
+-        CHECK(!alike(c, joined, changed, &same) && !same);
++        CHECK(!alike(c, joined, changed, &same, &renamed) && !same);
+     }
++    NLSemanticValueView called = single;
++    called.reference.named = 1;
++    CHECK(nl_same_reference(one, called.reference));
++    CHECK(!alike(c, single, single, &same, &renamed) && same && !renamed);
++    CHECK(!alike(c, single, called, &same, &renamed) && same && renamed);
++    /* Nobody knows the root, so the names say whether it can be another. */
++    called.reference.place = 0;
++    CHECK(!nl_same_reference(other(one, 0), called.reference));
+     nl_semantic_destroy(c);
+     puts("8 members tell references apart");
+     return 0;
+diff --git a/tests/p2596/shown.py b/tests/p2596/shown.py
+index e0f047b2..b14ba7e3 100644
+--- a/tests/p2596/shown.py
++++ b/tests/p2596/shown.py
+@@ -146,6 +146,85 @@ for name, call, p, q in (("set", "let o = set(p, n, d)", "x", "x"), ("set_far",
+     REFUSED[f"{name} changes {q}, which is not asked again"] = (
+         program(asks(f"g({p}, {q}, usize(9), s)", 0), functions=ALL + g(call, STALE)), "USIZE-SUBTRACTION-UNDERFLOW")
+ 
++# A ref to write and a pointer: the function takes it for granted that they lead to two roots.
++TWO = (f"fn two(k: ref<write,Node>, p: ptr<Node>, {READ}) -> usize {{ store(k@a, usize(2)); "
++       "let r = ref_from_ptr(write, p, d); store(r@a, usize(9)); usize(3) - read(k@a) }\n")
++TWO_AT = TWO.replace("ref<write,Node>", "ref<write,usize>").replace("k@a", "k")
++for functions, part in ((TWO, "k"), (TWO_AT, "k@a")):
++    call = f"let k = ref_from_ptr(write, %s, s); two({part}, x, s)"
++    ACCEPTED[f"{part} is lent, and the pointer leads elsewhere"] = program(
++        asks(call % "y", 1), functions=ALL + functions)
++    REFUSED[f"{part} is lent, and the pointer leads there too"] = (
++        program(asks(call % "x", 1), functions=ALL + functions), "INTEGER-ARITHMETIC-RANGE")
++# What the check calls a pointer decides nothing: an owner that the function received leaves through the same place as a
++# new one, or as itself put together again.
++OWNERS = ALL + """struct Claim { root: ptr<Node>, room: Allocation, life: LifetimeDomain }
++fn shut(c: Claim) -> usize {
++    let Claim { root, room, life } = c; let v = loan_read(life) { |s| at(root, s) };
++    let gone = loan_exclusive_read(life) { |w| destroy(root, w) }; let raw = erase_slot<Node>(gone);
++    finalize_domain(life); deallocate(room, raw); v
++}
++fn kept(a: Claim, c: bool, d: bool) -> Claim {
++    if (d) { if (c) { a } else { let Claim { root, room, life } = a; Claim { root: root, room: room, life: life } } }
++    else { a }
++}
++fn pick(a: Claim, b: Claim, c: bool) -> Claim {
++    let k = loop (o = a, i = u8(0)) { if (i < u8(3)) { continue(o, i + u8(1)); } else { break o; } };
++    if (c) { let v = shut(k); b } else {
++        let w = shut(b); let Claim { root, room, life } = k;
++        let o = loan_read(life) { |s| set(root, usize(9), s) }; Claim { root: root, room: room, life: life }
++    }
++}
++"""
++# The same under a Domain that the owner does not carry.
++SHARED = ALL + """struct Box { root: ptr<Node>, room: Allocation }
++fn renew(a: Box, c: bool, d: bool, life: LifetimeDomain) -> usize {
++    let Box { root: p, room: m } = a; let o = loan_read(life) { |s| set(p, usize(1), s) };
++    let x = Box { root: p, room: m };
++    let y = if (c) { let Box { root: q, room: n } = x; Box { root: q, room: n } } else { x };
++    let z = if (d) {
++        match try_allocate_one<Node>() {
++            None => { y },
++            Some(g) => {
++                let OneBacking { allocation: room, raw } = g; let place = into_slot<Node>(raw);
++                let root = loan_read(life) { |s| initialize(place, Node { a: usize(2), next: NONE }, s) };
++                let Box { root: q, room: n } = y;
++                let gone = loan_exclusive_read(life) { |w| destroy(q, w) };
++                deallocate(n, erase_slot<Node>(gone)); Box { root: root, room: room }
++            },
++        }
++    } else { y };
++    let Box { root: e, room: k } = z; let v = loan_read(life) { |s| at(e, s) };
++    let gone = loan_exclusive_read(life) { |w| destroy(e, w) };
++    deallocate(k, erase_slot<Node>(gone)); finalize_domain(life); v
++}
++""".replace("NONE", NONE)
++
++
++def claim(name, value, without, rest):
++    return (f"match try_allocate_one<Node>() {{ None => {{ {without} unit }}, Some(g) => {{ let OneBacking {{ "
++            "allocation: room, raw } = g; let place = into_slot<Node>(raw); let life = lifetime_domain(); "
++            f"let root = {under(f'initialize(place, Node {{ a: usize({value}), next: {NONE} }}, s)', 'life')}; "
++            f"let {name} = Claim {{ root: root, room: room, life: life }}; {rest} }}, }}")
++
++
++for how, value in (("true", 2), ("false", 9)):
++    ACCEPTED[f"an owner is picked, {how}"] = OWNERS + "fn main() -> unit { " + claim("a", 1, "", claim(
++        "b", 2, "let v = shut(a);", f"let k = pick(kept(a, {how}, true), b, {how}); let v = shut(k); "
++        f"assert(v == usize({value})); unit")) + " }\n"
++for how, value in (("true", 2), ("false", 1)):
++    ACCEPTED[f"an owner is renewed, {how}"] = SHARED + (
++        "fn main() -> unit { let life = lifetime_domain(); match try_allocate_one<Node>() { "
++        "None => { finalize_domain(life) }, Some(g) => { let OneBacking { allocation: room, raw } = g; "
++        "let place = into_slot<Node>(raw); "
++        f"let root = {under(f'initialize(place, Node {{ a: usize(3), next: {NONE} }}, s)', 'life')}; "
++        f"let v = renew(Box {{ root: root, room: room }}, true, {how}, life); "
++        f"assert(v == usize({value})); unit }}, }} }}\n")
++# These premises are of a function that receives a pointer to follow, or a Domain. C has neither to hand on.
++BYTES = """export(c) fn count(nonnull s: span<read,byte>) -> usize { len(s) }
++export(c) fn write(nonnull s: ref<write,byte>) -> unit { store(s, byte(u8(1))) }
++"""
++
+ if __name__ == "__main__":
+     flags = [] if sanitizer == "none" else [f"-fsanitize={sanitizer}", "-fno-sanitize-recover=all"]
+     with tempfile.TemporaryDirectory(prefix="p2596-shown-") as directory:
+@@ -169,8 +248,8 @@ if __name__ == "__main__":
+             for name, (text, code) in REFUSED.items():
+                 checked = compile_(newlangc, text, "--check")
+                 assert checked.returncode == 3 and f"[{code}]" in checked.stderr, (name, checked)
+-        told = compile_(compilers[0], ALL + BOTH + "fn main() -> unit { unit }\n", "--audit-summaries")
++        told = compile_(compilers[0], ALL + BOTH + BYTES + "fn main() -> unit { unit }\n", "--audit-summaries")
+         shown = {x["function"]: x["shown"] for x in map(json.loads, told.stdout.splitlines()) if "function" in x}
+-        assert shown == {"main": False} | dict.fromkeys(
++        assert shown == dict.fromkeys(("main", "count", "write"), False) | dict.fromkeys(
+             ("at", "set", "far", "set_far", "maybe", "join", "both"), True), shown
+     print("PASS", len(ACCEPTED), "programs run,", len(REFUSED), "refused")
+diff --git a/tests/unit/function_source_test.c b/tests/unit/function_source_test.c
+index 40a7ca7b..d10a5fb1 100644
+--- a/tests/unit/function_source_test.c
++++ b/tests/unit/function_source_test.c
+@@ -525,15 +525,16 @@ static bool limits(void)
+     nl_syntax_tree_destroy(tree);
+     nl_source_destroy(source);
+     static char chain[NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS * 40];
+-    /* The body of each function is checked again for a call with a pointer. */
++    /* The body of each function is checked again for a call that gives back a
++     * pointer. */
+     for (size_t i = 0; i < NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS; ++i) {
+         char declaration[80];
+         if (i + 1 == NL_SEMANTIC_MAX_FUNCTION_DECLARATIONS)
+             (void)snprintf(declaration, sizeof(declaration),
+-                           "fn f%zu(p:ptr<u8>)->unit{}", i);
++                           "fn f%zu(p:ptr<u8>)->ptr<u8>{p}", i);
+         else
+             (void)snprintf(declaration, sizeof(declaration),
+-                           "fn f%zu(p:ptr<u8>)->unit{f%zu(p)}", i, i + 1);
++                           "fn f%zu(p:ptr<u8>)->ptr<u8>{f%zu(p)}", i, i + 1);
+         strcat(chain, declaration);
+     }
+     CHECK(unit_register(f.context, chain, NL_CHECK_RESOURCE_LIMIT,
+@@ -541,13 +542,13 @@ static bool limits(void)
+     chain[0] = 0;
+     for (size_t i = 0; i < 14; ++i) {
+         char declaration[100];
+-        /* A call with a pointer checks the body of its function again. */
++        /* Such a call checks the body of its function again. */
+         if (i == 13)
+             (void)snprintf(declaration, sizeof(declaration),
+-                           "fn w%zu(p:ptr<u8>)->unit{}", i);
++                           "fn w%zu(p:ptr<u8>)->ptr<u8>{p}", i);
+         else
+             (void)snprintf(declaration, sizeof(declaration),
+-                           "fn w%zu(p:ptr<u8>)->unit{w%zu(p);w%zu(p);}", i,
++                           "fn w%zu(p:ptr<u8>)->ptr<u8>{w%zu(p);w%zu(p)}", i,
+                            i + 1, i + 1);
+         strcat(chain, declaration);
+     }
