@@ -4,10 +4,9 @@
 
 どれもmainに入れていません。入口は #2596 と #2701 の投稿、親は main `7d3e04ad`。
 
-- `candidates.bundle`：commitそのもの。`7d3e04ad` を持つ写しの中で `git fetch candidates.bundle cand-2701 cand-2701-with-owners cand-old-records`。
-  - `cand-2701`（`798f7c6e`）：古い道を消す `3ce007f3` の上に、#2701 の4つ。枝 `claude/project-thread-rlupfl` の先頭と同じ。
-  - `cand-2701-with-owners`：その中身に、P本線の4つ（`1e629612` まで）を重ねた物。
-  - `cand-old-records`：`cand-2701` の上に、読まれない記録4,766個を消すcommit 1つ。
+- `candidates.bundle`：commitそのもの。`7d3e04ad` を持つ写しの中で `git fetch candidates.bundle cand-places cand-old-records`。
+  - `cand-places`（`4963ddd5`）：順1の PR 2705（`30fad84e`）の上の5つ。値の出る所の全部にCを出す直し、`if` で選んだ `ptr`、要素の案内、#2696 の見張り。第36回の順3のPRに入れる。
+  - `cand-old-records`：`798f7c6e` の上に、読まれない記録4,766個を消すcommit 1つ。順4で、その時のmainの上に作り直す。
 - `records.tar.xz`：消す物のうち、issueか文書がパスで名指ししている506個（58 MB）。残りは、mainの履歴の `7d3e04ad` から `git show 7d3e04ad:<パス>` で読める。
 - `named.tsv`：その506個の、パス、大きさ、名指ししている所（5つまで）、所の数。
 - `deleted.tsv`：消す全部の、パスと大きさ。
