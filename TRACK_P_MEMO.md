@@ -11,6 +11,7 @@
 - **`main` の無いソース**に実行するCを頼むと、 `C17-ENTRY-SIGNATURE` （終了コード4）が `--emit-c-library` を案内する。受理は変えていない。
 - **試験の分割**：ASanで45秒を超える物を分けた（ [一覧](https://github.com/wakairo/NewLang_Compiler/issues/2689#issuecomment-8299507799) ）。凍結した `tests/p1123/safety.c` はハッシュを照合する試験があるので変えない。CMakeが写しを作って分ける。
 - 残り：`take` を関数の中で使う形と、読んでから終える関数。Fが足した、外しても違いが出ない守り3個（「まだ分からない」）。深い入れ子で、コンパイラがスタック8 MBを使い切る件（gcc 14のReleaseの `p11_limits` ）。
+- 残り（遅い試験）：ASanの `p2567_deep_pairs-2` の最後の2つの部分。1つのプログラムを1回検査するだけで、手元で19秒と27秒かかる。例を小さくすると弱くなるので、分けるのではなく検査の方を速くする。
 - 道具： branch `claude/project-thread-rlupfl` の `p2557_recursion/cycle35-guards/` 。
 
 ## 第34回の型と診断 #2676（2027-01-01 JST）
