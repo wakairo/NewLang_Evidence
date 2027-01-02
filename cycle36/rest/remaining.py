@@ -116,11 +116,12 @@ def find(s, F):
                     a, b = s.w[i][0], s.w[i + len(t) - 1][0] + len(t[-1]); E = [(a, b, f"{{ {first}assert({asserts[0]}); {new} }}")]; n = s.check([e for f in F for e in f["edits"]] + E)
                     if n is None or (n[0], n[3]) != (r[0], r[3]) and not (n[2] and n[0] == a): found = (a, E); break
                 break
-            E = [(where, where, first + "".join(f"assert({a}); " for a in asserts))]; lost = False
+            if any(bound(s, s.function(r[0]), n, where) != bound(s, s.function(r[0]), n, r[0]) for x in [a for a in asserts] + [e for _, e in swap] for n in names(s, x) if n not in dict(swap)): break       # a name means another value there
+            E = [(where, where, first + "".join(f"assert({a}); " for a in asserts))]; lost, twice = False, len({e for _, e in swap}) < len(swap)            # the same words on both sides: the first name is the left one
             for new, e in swap:                                     # the use that is nearest to the refused place
                 t = [x for _, x in words(e)]; c = [i for i in range(len(s.w) - len(t) + 1) if s.w[i][0] >= where and [x for _, x in s.w[i:i + len(t)]] == t]
                 if not c: lost = True; break
-                i = min(c, key=lambda i: abs(s.w[i][0] - r[0])); E.append((s.w[i][0], s.w[i + len(t) - 1][0] + len(t[-1]), new))
+                i = min(c, key=lambda i: (twice and new == swap[0][0] and s.w[i][0] > r[0], abs(s.w[i][0] - r[0]))); E.append((s.w[i][0], s.w[i + len(t) - 1][0] + len(t[-1]), new))
             if lost: continue
             n = s.check([e for f in F for e in f["edits"]] + E)
             if n is None or (n[0], n[3]) != (r[0], r[3]) and not (n[2] and n[0] == where): found = (where, E); break
@@ -203,19 +204,52 @@ def around(s, f):
     return L, C
 
 def text_of(s, i, j): return s.text[s.w[i][0]:s.w[j - 1][0] + len(s.w[j - 1][1])] if j > i else ""
-def origin(s, fn, name, byte, depth=0):
-    """Where the value of a local comes from, by the text: (where, whose, place in the source, tokens of its definition)."""
-    d = s.f[fn]; w = s.w; i = max(j for j, (a, _) in enumerate(w) if a <= byte)
+def bound(s, fn, name, byte):
+    """The place that gives the name its meaning at byte: (kind, token). Kinds: let, loop, memory, pattern (an arm or a let that takes a value apart), parameter, None."""
+    d = s.f[fn]; w = s.w; i = max(j for j, (a, _) in enumerate(w) if a <= byte); up = []                                     # the blocks around byte
+    for a, b in s.close.items():
+        if a < i < b or a < i == b: up.append((a, b))
+    def until(j, stop):
+        k = 0
+        while j < len(w) and (k or w[j][1] not in stop) and k >= 0: k += (w[j][1] in "({") - (w[j][1] in ")}"); j += 1
+        return j
+    def has(a, b):
+        """Whether the pattern between the tokens gives this name. A label before ":" inside it gives none."""
+        k = 0
+        for j in range(a, b):
+            k += (w[j][1] in "({") - (w[j][1] in ")}")
+            if w[j][1] == name and w[j + 1][1] not in ("(", "{", "::") and w[j - 1][1] != "::" and not (k and w[j + 1][1] == ":"): return True
+        return False
     for j in range(i, d["body"], -1):
         x = w[j][1]
-        if x in ("let", "|") and any(a < j < b < i or a < j < b == i for a, b in s.close.items() if w[a][1] == "{"): continue      # its block has ended
-        if x == "let" and w[j + 1][1] == name and w[j + 2][1] == "=":
-            k, z = 0, j + 3
-            while z < len(w) and (k or w[z][1] != ";"): k += (w[z][1] in "({") - (w[z][1] in ")}"); z += 1
-            if w[z][0] <= byte: return source(s, fn, j + 3, z, w[j][0], depth, name)
-        if x == "loop" and w[j + 1][1] == "(" and w[s.close[s.close[j + 1] + 1]][0] > byte and any(w[q][1] == name and w[q + 1][1] == "=" for q in range(j, s.close[j + 1])): return "loop", name, w[j][0], None
-        if x == "|" and w[j - 1][1] == name: return "memory", name, w[j][0], None
-    return ("parameter", name, d["at"], None) if name in d["parameters"] else ("unknown", name, byte, None)
+        if x not in ("let", "|", "loop", "=>"): continue
+        if any(a < j < b and (a, b) not in up for a, b in s.close.items() if w[a][1] == "{"): continue                      # its block has ended
+        if x == "let":
+            e = until(j + 1, ("=",)); z = until(e + 1, (";",))
+            if w[z][0] <= byte and has(j + 1, e): return ("let" if w[j + 1][1] == name else "pattern"), j
+        elif x == "loop":
+            if w[j + 1][1] == "(" and w[s.close[j + 1] + 1][0] <= byte < w[s.close[s.close[j + 1] + 1]][0] and any(w[q][1] == name and w[q + 1][1] in ("=", ":") and w[q - 1][1] in ("(", ",") for q in range(j + 2, s.close[j + 1])): return "loop", j
+        elif x == "|":
+            if w[j - 1][1] == name and not (w[j + 1][1] == "{" and s.close[j + 1] < i): return "memory", j
+        else:
+            # the pattern may have commas and braces of its own, so look on from the head of the match
+            m = max((q for q, b in up if w[q][1] == "{" and q < j < b), default=d["body"]); q = m + 1; a = q
+            while q < j:
+                if w[q][1] in "({" : q = s.close.get(q, q) + 1; continue
+                if w[q][1] == "," or w[q][1] == "=>" and w[q + 1][1] == "{": a = q + 1 if w[q][1] == "," else s.close[q + 1] + 1; q = a; continue
+                q += 1
+            if has(a, j) and i < until(j + 1, (",",)): return "pattern", j
+    return ("parameter", -1) if name in d["parameters"] else (None, None)
+def origin(s, fn, name, byte, depth=0):
+    """Where the value of a local comes from, by the text: (where, whose, place in the source, tokens of its definition)."""
+    w = s.w; kind, j = bound(s, fn, name, byte)
+    if kind == "let":
+        e = j + 2
+        while w[e][1] != "=": e += 1
+        k, z = 0, e + 1
+        while z < len(w) and (k or w[z][1] != ";"): k += (w[z][1] in "({") - (w[z][1] in ")}"); z += 1
+        return source(s, fn, e + 1, z, w[j][0], depth, name)
+    return (kind, name, s.f[fn]["at"], None) if kind == "parameter" else (kind if kind in ("loop", "memory") else "unknown", name, w[j][0] if kind else byte, None)
 def source(s, fn, i, z, byte, depth=0, name=None):
     w = s.w
     if w[i][1] in ("if", "match"): return "join", name or w[i][1], w[i][0], (i, z)
@@ -236,20 +270,22 @@ def breaks(s, F, f):
     else: where, whose, at, tokens = "unknown", e, f["byte"], None
     out = dict(where=where, whose=whose, at=s.at(at))
     if where == "join" and tokens and s.w[tokens[0]][1] == "if":    # which arm does not have it
-        i = tokens[0]; a = s.close[i + 1] + 1; arms = []
+        i = tokens[0]; a = s.close[i + 1] + 1; arms = []; at_let = next((j for j in range(i, max(i - 6, 0), -1) if s.w[j][1] == "let"), None)
         while True:
             b = s.close[a]; arms.append((a, b)); i = b + 1
             if i < tokens[1] and s.w[i][1] == "else": a = i + 1 if s.w[i + 1][1] == "{" else s.close[i + 2] + 1
             else: break
-        out["arms"] = []
+        out["arms"] = []; need = [plain(f, x) for x in f["asserts"] if whose in names(s, plain(f, x))]; l, op, r = sides(need[0]) if need else (None, None, None)       # all that is needed of this value
+        out["need"] = " && ".join(need)
+        here = lambda a: all(bound(s, f["function"], n, f["where"]) == (("let", at_let) if n == whose else bound(s, f["function"], n, s.w[a + 1][0])) for n in {n for x in f["asserts"] for n in names(s, plain(f, x))})    # a name that was given anew asks of another value
         for a, b in arms:
-            q = s.w[a][0]; z = s.w[b][0]; c2 = re.sub(rf"\b{whose}\b", "z_v", plain(f, c)); ok = None
-            for c3 in (c for c in (c2, *([re.sub(rf"\b{whose}\b", "z_v", plain(f, f"{l} {op} {f['low'][r]}"))] if op in ("<", "<=") and r in f.get("low", {}) else [])) if s.stable(f["function"], c)):        # the other side may be unknown in the arm; then its least value
+            q = s.w[a][0]; z = s.w[b][0]; c2 = re.sub(rf"\b{whose}\b", "z_v", " && ".join(need)); ok = None
+            for c3 in (c for c in (c2, *([re.sub(rf"\b{whose}\b", "z_v", plain(f, f"{l} {op} {f['low'][r]}"))] if len(need) == 1 and op in ("<", "<=") and r in f.get("low", {}) else [])) if need and here(a) and s.stable(f["function"], c)):        # the other side may be unknown in the arm; then its least value
                 r2 = s.check(given + [(q, q, "{ let z_v = "), (z + 1, z + 1, "; " + TRY.format(c3) + "z_v }")]); ok = True if r2 is None else False if r2[2] and r2[3] == "INTEGER-ARITHMETIC-PRECISION" and r2[8] == "/" else None
                 if ok is not None: break
             out["arms"].append([s.at(s.w[a][0]), re.sub(r"\s+", " ", text_of(s, a + 1, b)), ok])
     if where == "parameter":
-        c1 = [plain(f, x) for x in f["asserts"]]; P = s.f[f["function"]]["parameters"]; used = {n for x in c1 for n in names(s, x)}; out["callers"] = []; here = all(s.stable(f["function"], x) for x in c1) and all(origin(s, f["function"], n, f["where"])[0] == "parameter" and n in P and not any(s.w[j][1] == "let" and s.w[j + 1][1] == n for j in range(s.f[f["function"]]["body"], s.f[f["function"]]["end"])) for n in used)
+        c1 = [plain(f, x) for x in f["asserts"]]; P = s.f[f["function"]]["parameters"]; used = {n for x in c1 for n in names(s, x)}; out["callers"] = []; here = all(s.stable(f["function"], x) for x in c1) and all(bound(s, f["function"], n, f["where"])[0] == "parameter" for n in used)
         for j in range(len(s.w) - 1):
             g = s.function(s.w[j][0])
             if s.w[j][1] != f["function"] or s.w[j + 1][1] != "(" or s.w[j - 1][1] == "fn" or g is None: continue
@@ -275,7 +311,7 @@ def steps(f):
     if b["where"] == "result": S.append(("proof", f"{w} の式を、結果が必ず {c} を満たす形にする"))
     if b["where"] == "join":
         bad = [a for a in b.get("arms", []) if a[2] is False]
-        if bad: S.append(("proof", "、".join(f"{a[0]} の腕「{a[1]}」" for a in bad) + f" でも {c} が言える式にする"))
+        if bad: S.append(("proof", "、".join(f"{a[0]} の腕「{a[1]}」" for a in bad) + f" でも {b['need']} が言える式にする"))
     if b["where"] == "memory": S.append(("proof", f"{w} は読むたびに別の値と見る。let で1度読み、確かめたその名前を使う"))
     S.append(("branch", f"if ({c}) で分ける" + ("。else は break などで抜ける" if b["where"] == "loop" else ""))); S.append(("assert", ("assert で止める。その場で、値の代わりに書く（文の前へ動かすと、メモリの読み書きの順が変わる）：" if f["inplace"] else "assert で止める：") + f["text"])); return [dict(kind=k, text=t, who=WHO[k], tried=k == "assert") for k, t in S]
 
@@ -316,7 +352,7 @@ def show(D):
     for n, f in enumerate(D["failures"], 1):
         b = f["breaks"]; c = " && ".join(f["condition"]); print(f"\n{n}. {f['function']} {f['at']}「{f['operation']}」　要る事：{c}" + "".join(f"（{k} は、ここで使う {v} の、その時の値）" for k, v in f["names"].items()))
         print("   分かっている事：" + ("調べていない（ほかの誤りが残る）" if f["known"] is None else "、".join(f["known"]) or "この値について、型のほかに言える事は見つからない")); print(f"   切れた所：{b['at']} " + SAY[b["where"]].format(b["whose"]))
-        for a in b.get("arms", []): print(f"     腕 {a[0]}「{a[1]}」：" + {True: "言える", False: "言えない", None: "調べられない"}[a[2]])
+        for a in b.get("arms", []): print(f"     腕 {a[0]}「{a[1]}」で {b['need']}：" + {True: "言える", False: "言えない", None: "調べられない"}[a[2]])
         for g in b.get("callers", []): print(f"     呼ぶ側 {g[0]} {g[1]}：" + {True: "もう言えている。渡す所で失う", False: "ここでも言えない", None: "調べられない"}[g[2]])
         if f["waits"]: print("   これを待つ関数：" + "、".join(f["waits"]))
         for x in f["next"]: print(f"   次の一手：{x['text']}（{x['who']}）")
