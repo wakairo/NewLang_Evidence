@@ -5,8 +5,8 @@
 どれもmainに入れていません。入口は #2596 と #2701 の投稿、親は main `7d3e04ad`。
 
 - `candidates.bundle`：commitそのもの。`7d3e04ad` を持つ写しの中で `git fetch candidates.bundle cand-places cand-old-records`。
-  - `cand-places`（`eb43ac83`）：順1の PR 2705（`30fad84e`）の上の6つ。値の出る所の全部にCを出す直し、`if` で選んだ `ptr`、要素の案内、#2696 の見張り。第36回の順3のPRに入れる。
-  - `cand-old-records`（`70ebc98c`）：`30fad84e` の上に、読まれない記録4,766個を消すcommitと、文書2つに行き先を書くcommit。順4で、その時のmainの上に載せ直す。
+  - `cand-places`（`c8a2959a`）：順1の PR 2705（`24d8c33e`）の上の7つ。値の出る所の全部にCを出す直し、`if` で選んだ `ptr`、要素の案内、#2696 の見張り。第36回の順3のPRに入れる。
+  - `cand-old-records`（`54e8daa0`）：`24d8c33e` の上に、読まれない記録4,766個を消すcommitと、文書2つに行き先を書くcommit。順4で、その時のmainの上に載せ直す。
 - `records.tar.xz`：消す物のうち、issueか文書がパスで名指ししている506個（58 MB）。残りは、mainの履歴の `7d3e04ad` から `git show 7d3e04ad:<パス>` で読める。
 - `named.tsv`：その506個の、パス、大きさ、名指ししている所（5つまで）、所の数。
 - `deleted.tsv`：消す全部の、パスと大きさ。
