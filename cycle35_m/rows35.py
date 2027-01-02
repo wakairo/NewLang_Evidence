@@ -55,7 +55,8 @@ two2=lambda b:E+'match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => 
 OPN='let O { at, mem, life } = %s; '
 READ='let v = loan_read(life) { |s| let r = ref_from_ptr(read, old, s); read(r@v) }; '
 BK_='O { at: at, mem: mem, life: life }'
-two('8b 取り出した持ち主は、入口に有った物',"fn f(s: ref<write,H>, h: H) -> H { replace(s, h) }",two2(OPN%'k'+'let old = at; let h = H::F('+BK_+'); let o = loan_write(h) { |w| f(w, H::E) }; let z = match h { E => { u8(0) }, F(q) => { fin(q) }, }; match o { E => { u8(0) }, F(k2) => { let O { at, mem, life } = k2; '+READ+'let y = fin('+BK_+'); v }, }'),two2(OPN%'k'+'let old = at; let h = H::F('+BK_+'); let o = loan_write(h) { |w| f(w, H::E) }; let z = match h { E => { u8(0) }, F(q) => { fin(q) }, }; match o { E => { u8(0) }, F(k2) => { u8(1) }, }'),OW_)
+D8='match try_allocate_one<Node>() { None => { let w = fin(O { at: at, mem: mem, life: life }); w }, Some(g2) => { let n2 = mk(g2, u8(2)); let h = H::F(O { at: at, mem: mem, life: life }); let o = loan_write(h) { |w| f(w, n2) }; let z = match h { E => { u8(0) }, F(q) => { fin(q) }, }; match o { E => { u8(0) }, F(k2) => { '
+two('8 取り出した持ち主は、入口に有った物',"fn f(s: ref<write,H>, x: O) -> H { replace(s, H::F(x)) }",two2(OPN%'k'+'let old = at; '+D8+'let O { at: a3, mem: m3, life: l3 } = k2; let v = loan_read(l3) { |s| let r = ref_from_ptr(read, old, s); read(r@v) }; let y = fin(O { at: a3, mem: m3, life: l3 }); v }, } }, }'),two2(OPN%'k'+'let old = at; '+D8+'u8(1) }, } }, }'),OW_)
 REN='fn f(o: O, a: u8) -> O { if (a < u8(50)) { o } else { let O { at, mem, life } = o; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; let n = loan_read(life) { |s| initialize(e, Node { next: Option<ptr<Node>>::None, v: u8(7) }, s) }; O { at: n, mem: mem, life: life } } }'
 CAL=lambda x,u:two2(OPN%'k'+'let old = at; let k2 = f('+BK_+', '+x+'); let O { at: at2, mem: mem2, life: life2 } = k2; '+READ.replace('old',u).replace('life','life2')+'let y = fin(O { at: at2, mem: mem2, life: life2 }); v')
 two('14c 数の条件で作り直す。定数で呼び、前のptrを使う',REN,CAL('u8(3)','old'),CAL('u8(60)','old'),OW_)
@@ -70,3 +71,12 @@ two('13 範囲の一部が重なる',OV,OC%(3,3),OC%(3,4))
 FOUR='fn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(8)); store(c, u8(7)); read(d) }'
 FC=E+'let v = u8(1); let u = u8(3); loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } } + u8(%d) }'
 two('13 引数4個、2組が同じ場所',FOUR,FC%248,FC%249)
+# 「出口ごとの場合」の語だけを本体にした版（hb は知らない選択、h は知らない値）
+HZ='unchecked extern(c) fn hz() -> usize;\n'
+U='fn use_it(a: usize, b: usize, c: bool) -> usize { if (a > usize(50) || b > usize(60)) { return usize(0); } else { }; usize(%d) - pick(a, b, c) }\nfn main() -> unit { let g = use_it(usize(9), usize(4), false); unit }'
+two('32 出口ごとの上限（a以下、b以下）','fn pick(a: usize, b: usize, c: bool) -> usize { if (hb()) { return a; } else { }; if (hb()) { return b; } else { }; let d = hz(); assert(d <= a); d }',U%60,U%59,HZ)
+V='fn f(x: usize) -> usize { if (x < usize(8)) { let v2 = step2(x); usize(%d) - v2 } else { usize(4) } }\nfn main() -> unit { let m = f(usize(7)); unit }'
+two('7-2 出口ごとの差（a-1、又は0）','fn step2(a: usize) -> usize { if (hb()) { assert(a > usize(0)); a - usize(1) } else { assert(a == usize(0)); a } }',V%6,V%5)
+FW4='fn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, h()); store(b, h()); store(c, h()); h() }'
+F4=E+'let v = u8(1); let u = u8(3); let o = loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } }; %s }'
+two('13-2 重なりを決めない版と、後の確かめ',FW4,F4%'if (o <= u8(7)) { o + u8(248) } else { u8(0) }',F4%'o + u8(248)')
