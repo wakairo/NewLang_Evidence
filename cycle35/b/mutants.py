@@ -25,6 +25,7 @@ M = {"all locals look alike": ('number.setdefault(x, len(number))', '0'),
  "assert: what C keeps does not count": ('if any(s.f[y]["foreign"] for x in bodies for y in (x, *s.down[x])):', 'if False:'),
  "assert: a function runs once": ('again |= len(ways) > len(set(ways))', 'again |= False'),
  "assert: memory does not count": ('if any(not s.values(b) for b in bodies): return None', ''),
+ "assert: whether C calls an entry does not count": ('given = {g for g in chain if s.f[g]["exported"]}', 'given = set()'),
  "a promise of a single function is for nobody": ('sorted([x, P[x]] for x in names)', '0'),
  "the other lines of a contract do not count": ('[bool(files), P[""],', '[bool(files),')}
 for k, (a, b) in M.items():

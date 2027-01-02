@@ -188,7 +188,7 @@ class Unit:
             conditions, source, calls = s.flow(g); W = s.f[g]["words"]; to = [s.close(W, at + 1) for c, at, args in calls if c in chain] + ([s.close(w, i + 1)] if g == n else [])
             last = len(W) if again or g in s.down[g] or "loop" in W else max(to)   # what comes after the last way there tells nothing of it
             todo += [(g, r) for r in conditions if r[0] < last] + [(g, (at, s.close(W, at + 1))) for c, at, args in calls if at < last and c not in chain and s.stops(c)]
-        todo.append((n, (i + 2, s.close(w, i + 1) - 1))); given = set()
+        todo.append((n, (i + 2, s.close(w, i + 1) - 1))); given = {g for g in chain if s.f[g]["exported"]}   # C promises also when it calls them, and whether
         while todo:
             g, (a, z) = todo.pop()
             if (g, a, z) in seen: continue
@@ -202,7 +202,6 @@ class Unit:
                     if x in d["parameters"] and x not in wanted[g]:
                         wanted[g].add(x); p = d["parameters"].index(x)
                         for h in chain: todo += [(h, args[p]) for c, at, args in s.flow(h)[2] if c == g]
-                        if d["exported"]: given.add(g)
                 elif x not in s.PLAIN and not x[0].isdigit(): return None
         if any(not s.values(b) for b in bodies): return None
         if any(s.f[y]["foreign"] for x in bodies for y in (x, *s.down[x])):    # what C promises may speak of all calls of its functions
@@ -280,9 +279,9 @@ def record(cc, path, contracts, files, c=None, also=None):
         given = dict(premises=needs, depends=depends)
         for o in d["rows"]:
             if o["operation"] == "loop": add(n, "loop", "stop", "unverified", [u.deep(n), held], o["index"], o["at"], claim="it ends, for every input that the signature allows", premises=[x for x in needs], depends=dict(functions={c: "body" for c in u.down[n]}, types=types, outside=bool(outside)))
-            elif not o["unchecked"] and o["operation"] != "assert": add(n, o["operation"], o["guarantee"], "static", rests, o["index"], o["at"], claim="a call gives what the function wants" if o["operation"] in u.f else None, **given)
-        add(n, "every value", "access", "static", rests, -1, d["at"], claim="it is used only while it is there", **given)
-        add(n, "every owner", "release", "static", rests, -2, d["at"], claim="it is ended or handed on once, on every way out", **given)
+            elif not o["unchecked"] and o["operation"] != "assert": add(n, o["operation"], o["guarantee"], "static", rests, o["index"], o["at"], claim="a call gives what the function wants, if the callers give what the types say" if o["operation"] in u.f else "it is right here, if the callers give what the types say", **given)
+        add(n, "every value", "access", "static", rests, -1, d["at"], claim="it is used only while it is there, if the callers give what the types say", **given)
+        add(n, "every owner", "release", "static", rests, -2, d["at"], claim="it is ended or handed on once, on every way out, if the callers give what the types say", **given)
         under = dict(premises=needs, depends=dict(functions={c: "body" for c in u.down[n]}, types=types, outside=bool(outside)))
         if n in u.down[n]: add(n, "recursion", "stop", "unverified", [u.deep(n), held], -3, d["at"], claim="it ends, for every input that the signature allows", **under)
         add(n, "result", "answer", "unverified", [u.deep(n), held], -4, d["at"], claim="it does what is wanted, for every input that the signature allows", **under)
@@ -301,7 +300,7 @@ def record(cc, path, contracts, files, c=None, also=None):
             b = start.get((r["function"], r["index"]))
             if b is not None and (x := find(r["function"], b)): r["c"] = x
             elif b is None and r["function"] in R["c"].get("functions", {}): r["c"] = [[f["c_name"], *f["lines"]] for f in R["c"]["functions"][r["function"]] if "lines" in f]
-    R["limits"] = ["a premise is named for every row that it could bear on, also where the proof does not need it", "`unverified` means that nobody has shown it"]
+    R["limits"] = ["a line `NAME: ...` of a contract is read as true for every single call of that function; an order of calls cannot be told", "a premise is named for every row that it could bear on, also where the proof does not need it", "`unverified` means that nobody has shown it"]
     R["record"] = sha(R); return R
 
 def follows(R, rows, r, name=lambda f: f):
@@ -403,7 +402,7 @@ def show(D, N):
     if not D["accepted"]:
         P("新しい版は断られました。この版の根拠は、まだ1つもありません。前の版の記録は、前の版には今も使えます。"); [P("  " + l) for l in D["refused"]]; return
     WHAT = {"function": "関数", "type": "型", "world": "土台", "other": "ほか"}; WORLDS = {"the compiler": "コンパイラ", "--contracts": "assert の扱い（--contracts）", "the C compiler": "Cコンパイラ", "what C promises": "Cとの約束の文"}
-    SAY = {"boundary": "Cとの約束", "access": "作者が引き受けた参照", "stop": "くり返しや再帰が終わる事", "answer": "答え"}; total = 0
+    SAY = {"boundary": "Cとの約束（どの1回の呼出しでも成り立つ事）", "access": "作者が引き受けた参照", "stop": "くり返しや再帰が終わる事", "answer": "答え"}; total = 0
     for what, name, at, R in D["work"]:
         P(f"{WHAT[what]} {WORLDS.get(name, name)}" + (f"（{at}）" if at else "") + (" が変わった。" if what != "other" else "：") + ("" if R else "人が確かめ直す物は無い。")); groups = {}; total += len(R)
         for i, why, more in R: groups.setdefault(("assert が偽にならない事" if now[i]["operation"] == "assert" else SAY[now[i]["guarantee"]], why, tuple(more)), []).append(now[i])
@@ -413,6 +412,7 @@ def show(D, N):
     wait = [r for r in rows if r["own"] == "same" and r["after"] != "continues"]; say = lambda k: sum(r["after"] == k for r in rows)
     P(f"\n人が確かめ直す行 {total}。待つだけの行 {len(wait)}（自分の根拠は同じ。頼る約束を確かめ直せば、そのまま続く）。続く行 {say('continues')}。機械が示し直した行 {sum(r['ground'] == 'static' and r['own'] != 'same' for r in rows)}。無くなった行 {len(D['lost'])}。")
     for p in D.get("proofs", []): P(f"証明 {p['name']}：{p['after']}" + "".join(f"（{t}：{', '.join(x)}）" for t, x in (("行が変わった", p["late"]), ("証明の中身が変わった", p["other_proof"]), ("理由", p["because"])) if x))
+    if N["outside"]: P("Cとの約束の文：どの1回の呼出しでも成り立つ事として読んだ。「最初の呼出しでは」「1度しか呼ばない」は、この道具では言えない。")
     P("信用しているだけの物：" + "; ".join(N["trusted"]))
 
 def main():

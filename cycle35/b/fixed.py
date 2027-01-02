@@ -90,6 +90,9 @@ KEEPS = "unchecked extern(c) fn next(k: u8) -> u8;\nexport(c) fn feed(k: u8) -> 
 case("C keeps what another entry gave it", KEEPS, KEEPS.replace("k / u8(2)", "k / u8(3)"), {("go", "stop"): "expired"})
 STORE = "fn get(n: ref<read,u8>) -> u8 { read(n) }\nexport(c) fn init(nonnull n: ref<write,u8>) -> unit { store(n, u8(4)); }\nexport(c) fn go(nonnull n: ref<read,u8>) -> u8 { let v = get(n); assert(v < u8(8)); v }\n"
 case("memory that another entry wrote, read by a function", STORE, STORE.replace("u8(4)", "u8(40)"), {("go", "stop"): "expired"})
+CALLED = "fn stop(x: u8) -> u8 { assert(x < u8(4)); x }\nexport(c) fn go() -> u8 { stop(u8(9)) }\nexport(c) fn apart(y: u8) -> u8 { assert(y < u8(4)); y }\n"
+for m in ("check", "assume"):
+    case("C promised never to call an entry, " + m, CALLED, CALLED, {("stop", "stop"): "expired", ("apart", "stop"): "continues"} if m == "check" else {("stop", "stop"): "expired"}, (m, ["go: C never calls this.\n"]), (m, ["go: C may call this at any time.\n"]))
 OTHER = "struct P { i: u8 }\nstruct Q { i: u8 }\nfn f(p: P) -> P { p }\nfn g(q: Q) -> Q { q }\n"
 case("a type of the same shape takes the place", OTHER, OTHER.replace("(p: P) -> P", "(p: Q) -> Q"), {("f", "*"): NOT, ("g", "*"): "continues"})
 case("the same one level down", "struct O { in: P }\n" + OTHER + "fn h(o: O) -> O { o }\n", "struct O { in: Q }\n" + OTHER + "fn h(o: O) -> O { o }\n", {("h", "*"): NOT, ("f", "*"): "continues"})
