@@ -1,0 +1,123 @@
+--- wstack/src/function_summary_internal.h	2027-01-02 12:48:54.621159429 +0000
++++ fsrc2/src/function_summary_internal.h	2027-01-02 12:50:34.913026913 +0000
+@@ -1321,6 +1321,112 @@
+     }
+ }
+ 
++/* MEASUREMENT ONLY: what becomes of each owner of the entry at one exit. */
++static void fate_path(FILE *o, const NLSemanticContext *c, NLTypeId root, const EffectPath *p)
++{
++    NLTypeId t = root;
++    fputc('r', o);
++    for (size_t i = 0; i < p->depth; ++i) {
++        const NLTypeEntry *const e = &c->types[t - 1];
++        const size_t k = p->steps[i];
++        if (e->view.kind == NL_TYPE_SUM) { fprintf(o, "?%s", e->variant_names[k] ? e->variant_names[k] : "Some"); t = e->variant_types[k]; }
++        else if (e->view.kind == NL_TYPE_ARRAY) { fprintf(o, "[%zu]", k); t = e->view.target; }
++        else { fprintf(o, ".%s", e->field_names[k]); t = e->field_types[k]; }
++    }
++}
++static size_t fate_same(const NLSemanticContext *c, const FunctionSummary *s, NLValueId id, size_t *kindp)
++{
++    const NLSemanticValueView v = c->values[id - 1];
++    const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++    for (size_t k = 0; k < s->name_count; ++k) {
++        const NLValueId e = s->names[k].value;
++        if (!e || e > c->value_count || c->values[e - 1].entry_name != k + 1) continue;
++        const NLSemanticValueView w = c->values[e - 1];
++        if (e == id) return k + 1;
++        const NLSemanticTypeKind wk = c->types[w.type - 1].view.kind;
++        if (kind == NL_TYPE_PTR && wk == NL_TYPE_PTR && w.reference.place && w.reference.place == v.reference.place && w.reference.incarnation == v.reference.incarnation) return k + 1;
++        if (kind == NL_TYPE_ALLOCATION && wk == kind && w.allocation_region && w.allocation_region == v.allocation_region) return k + 1;
++        if (kind == NL_TYPE_STORAGE && wk == kind && w.occupancy.region && w.occupancy.region == v.occupancy.region) return k + 1;
++        if (v.domain && wk != NL_TYPE_REF && w.domain == v.domain) return k + 1;
++    }
++    (void)kindp;
++    return 0;
++}
++static void fate_result(FILE *o, const NLSemanticContext *c, const NLFunctionEntry *f, const FunctionSummary *s, NLValueId id, EffectPath *p, NLTypeId root, size_t links)
++{
++    if (!id || p->depth >= EFFECT_DEPTH) return;
++    const NLSemanticValueView v = c->values[id - 1];
++    const NLTypeEntry *const e = &c->types[v.type - 1];
++    const NLSemanticTypeKind kind = e->view.kind;
++    const bool leaf = kind == NL_TYPE_PTR || kind == NL_TYPE_ALLOCATION || kind == NL_TYPE_STORAGE || v.type == nl_semantic_domain_type(c) || kind == NL_TYPE_SLOT;
++    if (leaf) {
++        size_t z; const size_t n = fate_same(c, s, id, &z);
++        fputc(' ', o); for (size_t i = 0; i < links; ++i) fputs("*", o);
++        fate_path(o, c, root, p); fputc('=', o);
++        if (n) name_write(o, c, f, s, n);
++        else if (kind == NL_TYPE_PTR && !v.reference.place) fprintf(o, "%s", v.reference_count ? "ONE-OF" : "UNKNOWN");
++        else if (kind == NL_TYPE_PTR) {
++            const NLSemanticPlaceView pl = c->places[v.reference.place - 1];
++            size_t dn = 0, an = 0, sn = 0;
++            for (size_t k = 0; k < s->name_count; ++k) {
++                const NLValueId e2 = s->names[k].value;
++                if (!e2 || e2 > c->value_count || c->values[e2 - 1].entry_name != k + 1) continue;
++                const NLSemanticValueView w = c->values[e2 - 1];
++                const NLSemanticTypeKind wk = c->types[w.type - 1].view.kind;
++                if (!dn && pl.governing_domain && w.domain == pl.governing_domain && wk != NL_TYPE_REF) dn = k + 1;
++                if (!an && pl.placement.region && wk == NL_TYPE_ALLOCATION && w.allocation_region == pl.placement.region) an = k + 1;
++                if (!sn && wk == NL_TYPE_PTR && w.reference.place == v.reference.place) sn = k + 1;
++            }
++            fprintf(o, "NEWP(%s,%s,live%d,%s)", pl.governing_domain ? dn ? "recvD" : "newD" : "noD", pl.placement.region ? an ? "recvA" : sn ? "recvSlot" : "newA" : sn ? "recvSlot" : "noA", (int)pl.live, v.reference.writable ? "rw" : "ro");
++        }
++        else fprintf(o, "NEW:%c", kind == NL_TYPE_ALLOCATION ? 'a' : kind == NL_TYPE_STORAGE ? 's' : kind == NL_TYPE_SLOT ? 't' : 'd');
++        if (kind == NL_TYPE_PTR && v.reference.place && links < 2 && c->places[v.reference.place - 1].live) {
++            EffectPath q = {0};
++            fate_result(o, c, f, s, c->places[v.reference.place - 1].current_value, &q, e->view.target, links + 1);
++        }
++        return;
++    }
++    if (kind == NL_TYPE_SUM) {
++        if (!p->depth || v.variant) { }
++        for (size_t i = 0; i < e->view.variant_count; ++i) {
++            const NLValueId part = v.variant ? (v.variant == i + 1 ? v.sum_payload : 0) : nl_sem_payload_bounds(&v, i + 1);
++            p->steps[p->depth++] = i;
++            if (v.variant == i + 1 && !links) { fputc(' ', o); fate_path(o, c, root, p); fputs("!", o); }
++            fate_result(o, c, f, s, part, p, root, links);
++            --p->depth;
++        }
++        return;
++    }
++    for (size_t i = 0; i < v.field_count; ++i) { p->steps[p->depth++] = i; fate_result(o, c, f, s, v.fields[i], p, root, links); --p->depth; }
++}
++static void fate(const Check *check, const SummaryDraft *draft, NLValueId given, bool ends, bool breaks)
++{
++    const char *const to = getenv("FATE");
++    const NLSemanticContext *const c = check->context;
++    const FunctionSummary *const s = premises_of(c);
++    if (!to || !s || c->summaries->weakened) return;
++    FILE *const o = fopen(to, "a");
++    if (!o) return;
++    const NLFunctionEntry *const f = &c->functions[draft->function - 1];
++    fprintf(o, "%s\t%s\t", f->name, breaks ? "break" : ends ? "end" : "return");
++    for (size_t k = 0; k < s->name_count; ++k) {
++        const NLValueId e = s->names[k].value;
++        if (!e || e > c->value_count || c->values[e - 1].entry_name != k + 1) continue;
++        const NLSemanticValueView w = c->values[e - 1];
++        const NLSemanticTypeKind wk = c->types[w.type - 1].view.kind;
++        int live = -1;
++        if (wk == NL_TYPE_PTR && w.reference.place) live = c->places[w.reference.place - 1].live && c->places[w.reference.place - 1].incarnation == w.reference.incarnation;
++        else if (wk == NL_TYPE_ALLOCATION && w.allocation_region) live = c->regions[w.allocation_region - 1].view.live;
++        else if (w.type == nl_semantic_domain_type(c) && w.domain) live = c->domains[w.domain - 1].live;
++        if (live < 0) continue;
++        name_write(o, c, f, s, k + 1); fprintf(o, ":%s ", live ? "live" : "ended");
++    }
++    fputc('\t', o);
++    EffectPath p = {0};
++    if (given) fate_result(o, c, f, s, given, &p, f->result, 0);
++    fputc('\n', o);
++    fclose(o);
++}
+ /* Every Return and the end of the body tell what they give back. The order of
+  * two numbers can be known at an exit and not at the join behind it. */
+ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+@@ -1348,6 +1454,7 @@
+     }
+     if (!breaks)
+         words_exit(check, draft, given);
++    fate(check, draft, given.value, ends, breaks);
+     bool *const failed = &c->summaries->failed;
+     /* These questions are not the program's. An arm that one of them finds to
+      * be never entered is not told about. */
