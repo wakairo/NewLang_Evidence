@@ -60,6 +60,8 @@ REN='fn f(o: O, a: u8) -> O { if (a < u8(50)) { o } else { let O { at, mem, life
 CAL=lambda x,u:two2(OPN%'k'+'let old = at; let k2 = f('+BK_+', '+x+'); let O { at: at2, mem: mem2, life: life2 } = k2; '+READ.replace('old',u).replace('life','life2')+'let y = fin(O { at: at2, mem: mem2, life: life2 }); v')
 two('14c 数の条件で作り直す。定数で呼び、前のptrを使う',REN,CAL('u8(3)','old'),CAL('u8(60)','old'),OW_)
 two('14c 同じ。結果のptrを使う',REN,CAL('a','at2'),CAL('a','old'),OW_)
+REB=REN.replace('a: u8','a: bool').replace('a < u8(50)','a')
+two('14c boolで作り直す。trueで呼び、前のptrを使う',REB,CAL('true','old'),CAL('false','old'),OW_)
 # 範囲の一部の重なり
 OV='fn f(w: span<write,u8>, r: span<read,u8>) -> unit { if (usize(0) < len(w)) { if (usize(0) < len(r)) { store(element(w, usize(0)), read(element(r, usize(0)))) } else { unit } } else { unit } }'
 OC='export(c) fn go(a: u8, c: bool) -> u8 { let v = Array<u8,4>{u8(1),u8(2),u8(3),u8(4)}; loan_write(v) { |w| let s = array_span(w); f(subspan(s, usize(0), usize(3)), subspan(s, usize(1), usize(%d))); read(element(s, usize(%d))) } }'
