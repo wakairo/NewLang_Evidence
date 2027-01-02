@@ -28,3 +28,4 @@
 `origin.py newlangc`：要約の「引数のどれかの写し」の印を、生成したCの答えと比べる。`origin_call.py newlangc…`：その印から呼ぶ側が作る事実の負例33本と対照17本。くり返しの先頭で印を消す守りを外すと、`ずらす` の形で誤受理になる。
 - 第35回の段2・段3の準備：`premheap35.py`（HeapArray と Storage の深い呼出し、`stage35.py` の集合 `heap:種:本数`）、`refusal35.py`（本体の断りを、意味・値・記憶・形に分ける。元の一覧は `codes35.py` が作る `codes35.tsv`）、`ordinary35.py`（段0b）、`internal35.nl`（main の `P3-INTERNAL` の再現）。
 - `line35.py 基準 候補 集合…`：段3の合格の線を当てる（書換え、動かす、対の例）。
+- 第35回の後半：`carry35.py`（隣の数が変わった積の渡り道、#2693）、`delay35.py`・`lenshift35.py`（何周も遅れて外れる数と長さ）、`outer35.py`（外のDomain）、`nestkey35.py 前 後`（入れ子の乱数で、受理・診断・生成Cを比べる）、`heaploop35.py`、`ending35.py`・`endhand35.py`（終える権利の仮引数）、`guards35.py`・`guardtest35.py`（守りの棚卸し）、`mutheap35.py`（PR 2692 の守りを外す。場所は中で決め打ち）、`shrink35.py`（2つの版の違いを残して縮める）、`lost35c.nl`。
