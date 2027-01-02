@@ -2,6 +2,12 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第36回（2027-01-02〜）
+
+- 次の比較試験の設計: `cycle36/v/DESIGN.md`、採点の規則 `GRADING.md`（`0c4d03da`）。#2568 issuecomment-8308329894 で裁定待ち。有償の試験は流していない。
+- 試作Cの例（6項目と対照1本）: `cycle36/v/refused/`、#2704 issuecomment-8308330164。
+- 題材の下書きは公開しない（場所はプロジェクトのメモリ）。
+
 ## 比較試験の結果（第34回の設計、2027-01-02に完了）
 
 - 3組 × 2言語 × 変更5回。「成立／破れ」の答えに誤りなし。証拠が全部の入力に届いたのは C 100、Pank 89（105項目ずつ）、一部だけなのに「全部」と答えたのは C 5、Pank 10、「分からない」は Pank 6。費用は C 4.20、Pank 4.24ドル。題材1つ、3組なので一般化しない。 [報告](https://github.com/wakairo/NewLang_Evidence/blob/4c9a56c260c3cb94c3e363c076e47dd580ea5935/cycle34/v/results/REPORT.md) 、[投稿](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8306210031)
