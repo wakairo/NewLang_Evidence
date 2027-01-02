@@ -111,6 +111,12 @@ KIND = "sum S { Held(u8), Gone }\nfn make(x: u8) -> S { S::Held(%s) }\nfn look(s
 case("a case of a sum holds something else", KIND % "x", KIND % "x / u8(2)", {("look", "answer"): "unknown", ("look", "static"): "continues", ("apart", "*"): "continues"})
 CPUTS = "struct T { all: u8, n: u8 }\nunchecked extern(c) fn fill(p: ref<write,u8>) -> unit;\nfn put(t: ref<write,T>) -> unit { fill(t@n) }\nfn raw(t: ref<read,T>) -> u8 { read(t@n) }\n"
 case("C puts something else in", CPUTS, CPUTS, {("raw", "answer"): "unknown"}, told("fill: n is the length\n"), told("fill: n is the room\n"))
+HAND = "struct T { all: u8, n: u8 }\nfn mk(all: u8, n: u8) -> T { T { all: all, n: n } }\nfn mid(n: u8) -> T { mk(u8(4), n) }\nfn open(k: u8) -> T { mid(%s) }\nfn raw(t: ref<read,T>) -> u8 { read(t@n) }\nfn apart(y: u8) -> u8 { y / u8(2) }\n"
+case("what is handed down to the one that puts it in", HAND % "k % u8(5)", HAND % "u8(4) - k % u8(5)", {("raw", "answer"): "unknown", ("mk", "answer"): "unknown", ("raw", "static"): "continues", ("apart", "*"): "continues"})
+KEPT = "struct T { all: u8, n: u8 }\nunchecked extern(c) fn give(x: u8) -> unit;\nunchecked extern(c) fn back() -> u8;\nexport(c) fn first(k: u8) -> unit { give(%s) }\nexport(c) fn then() -> u8 { let t = T { all: u8(4), n: back() }; loan_read(t) { |r| raw(r) } }\nfn raw(t: ref<read,T>) -> u8 { read(t@n) }\nfn apart(y: u8) -> u8 { y / u8(2) }\n"
+case("what C keeps in between and gives back", KEPT % "k % u8(5)", KEPT % "u8(4) - k % u8(5)", {("raw", "answer"): "unknown", ("raw", "static"): "continues", ("apart", "answer"): "continues"})
+PLACE = "struct T { all: u8, n: u8 }\nexport(c) fn first(nonnull p: ref<write,u8>, k: u8) -> unit { store(p, %s); }\nexport(c) fn then(nonnull p: ref<read,u8>) -> u8 { let t = T { all: u8(4), n: read(p) }; loan_read(t) { |r| raw(r) } }\nfn raw(t: ref<read,T>) -> u8 { read(t@n) }\n"
+case("what waits in a place of C", PLACE % "k % u8(5)", PLACE % "u8(4) - k % u8(5)", {("raw", "answer"): "unknown", ("raw", "static"): "continues"})
 ENTRY = "struct T { all: u8, n: u8 }\nfn raw(t: T) -> u8 { let T { all, n } = t; n }\nexport(c) fn go(k: u8) -> u8 { raw(T { all: u8(9), n: k }) }\nfn apart(y: u8) -> u8 { y / u8(2) }\n"
 case("C gives something else to an entry that makes one", ENTRY, ENTRY, {("raw", "answer"): "unknown", ("apart", "*"): "continues"}, told("go: k is the length\n"), told("go: k is the room\n"))
 OTHER = "struct P { i: u8 }\nstruct Q { i: u8 }\nfn f(p: P) -> P { p }\nfn g(q: Q) -> Q { q }\n"

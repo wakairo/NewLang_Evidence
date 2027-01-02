@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Asks the tool of today (../../cycle35/b/assurance.py) the questions of cases.py. usage: today.py NEWLANGC ASSURANCE.py > ANSWERS"""
+"""Asks the tool of today (../../cycle35/b/assurance.py) the questions of cases.py. usage: today.py NEWLANGC ASSURANCE.py [more] [--cases2] > ANSWERS"""
 import json, os, subprocess, sys, tempfile
 import cases as X
+if "--cases2" in sys.argv: sys.argv.remove("--cases2"); import cases2
 cc, tool = map(os.path.abspath, sys.argv[1:3]); d = tempfile.mkdtemp()
 def run(*a): return json.loads(subprocess.run([sys.executable, "-B", tool, *a], cwd=d, capture_output=True, text=True, check=True).stdout)
 SAY = {"continues": X.K, "reestablished": X.R, "expired": X.R, "unknown": X.U, "same behaviour": "same behaviour"}; J = {}

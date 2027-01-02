@@ -300,7 +300,8 @@ def record(cc, path, contracts, files, c=None, also=None):
         if r.get("outside"): r["depends"] = dict(functions={}, types=u.named(u.f[r["function"]]["words"]), outside=bool(outside)); continue
         r.setdefault("depends", dict(functions={c: "body" for c in u.run[r["function"]]}, types=sorted(u.types), outside=bool(outside)))
     # What the parts of a type mean is told by the functions that put something into them. An answer goes by it for the types that it looks into.
-    into = {n: u.inside(n) for n in u.f}; R["means"] = {t: {n: sha([u.deep(n), promised(sorted(c for c in (n, *u.down[n]) if u.f[c]["foreign"] or c == n and u.f[c]["exported"]))]) for n in u.f if into[n].get(t)} for t in u.types}
+    # What they put in may come from any function that can run with them: from one that hands it down, or from one that gave it to C before.
+    into = {n: u.inside(n) for n in u.f}; near = {t: {c for n in u.f if into[n].get(t) for c in u.run[n]} for t in u.types}; R["means"] = {t: {n: sha([u.deep(n), promised(sorted(c for c in (n, *u.down[n]) if u.f[c]["foreign"] or c == n and u.f[c]["exported"]))]) for n in u.f if n in near[t]} for t in u.types}
     for r in rows:
         if r["guarantee"] == "answer": r["looks_into"] = sorted({t for c in (r["function"], *u.down[r["function"]]) for t in into[c]})
     T = {r["id"]: r for r in rows}
@@ -364,11 +365,14 @@ def diff(O, N):
         """The functions, new and old, that put something into t and have no counterpart in the other version."""
         o = old_type(t); a = collections.Counter(O["means"].get(o, {}).values()); b = collections.Counter(N["means"][t].values())
         return sorted({n for n, h in N["means"][t].items() if a[h] != b[h]} | {n + " (old)" for n, h in O["means"].get(o, {}).items() if a[h] != b[h] and n not in N["means"][t]})
-    meant = {t: others(t) for t in N["means"]}
+    def root(names):
+        """Of these the ones that changed themselves, if there are any. The rest only call them."""
+        return [n for n in names if n.endswith(" (old)") or n in changed or O["promised"].get(was.get(n)) != N["promised"].get(n)] or names
+    meant = {t: root(others(t)) for t in N["means"]}
     for r in N["rows"]:
         if r["guarantee"] == "answer" and r["after"] == "continues":
             r["meaning"] = sorted({n for t in r["looks_into"] for n in meant[t]})
-            r["after"], r["because"] = ("unknown", [f"{', '.join(r['meaning'])}: not the same, and puts something into a type that this looks into; whether its parts mean the same is not shown"]) if r["meaning"] else ("same behaviour", [])
+            r["after"], r["because"] = ("unknown", [f"{', '.join(r['meaning'])}: not the same, and can have a part in what is put into a type that this looks into; whether its parts mean the same is not shown"]) if r["meaning"] else ("same behaviour", [])
     for r in N["rows"]: r["own"] = "same" if r["after"] in ("continues", "same behaviour") else "changed"     # what follows only waits for others
     # An assert that is evaluated holds wherever the program goes on. What a person answers for does not. Premises may wait for each other.
     moved = True
@@ -394,7 +398,7 @@ def proofs(O, D, N, path):
         out.append(dict(name=p["name"], after="expired" if late or lost or not p["of"] else "continues" if p.get("files") else "unknown", late=late, other_proof=lost, because=[] if p.get("files") else ["no file of the proof is pinned, so nobody can tell whether it is the same proof"]))
     return out
 
-OWN, WAY, VALUE, ALL, REF, BELOW, MEANS = "自分の文が変わった", "ここへ来る道と引数が、この関数で決まる", "条件の値か、ここへ着くかが、この関数で決まる", "メモリを通して決まるので、一緒に動く関数は全部効く", "参照の先が生きているかは、一緒に動く関数の全部で決まる", "この関数を呼ぶので、答えと停止がこれに頼る", "動きは前と同じだが、この関数が同じ型の欄を書くので、欄の意味が前と同じかは分からない"
+OWN, WAY, VALUE, ALL, REF, BELOW, MEANS = "自分の文が変わった", "ここへ来る道と引数が、この関数で決まる", "条件の値か、ここへ着くかが、この関数で決まる", "メモリを通して決まるので、一緒に動く関数は全部効く", "参照の先が生きているかは、一緒に動く関数の全部で決まる", "この関数を呼ぶので、答えと停止がこれに頼る", "動きは前と同じだが、読む欄に入る値をこの関数が決め得るので、欄の意味が前と同じかは分からない"
 TYPE, WORLD, OTHER, NEW = "この型を使う", "どの根拠も、この上にある", "呼ぶ関数か、頼る約束が入れ替わった", "前の版には無かった"
 
 def work(O, D, N):
@@ -411,7 +415,7 @@ def work(O, D, N):
         for w in D["world"]:
             if w != "what C promises" or not why and (r["depends"]["outside"] or r.get("outside")): why.append((("world", w), WORLD if w != "what C promises" else "Cがする約束に頼る"))
         for m in r.get("meaning", []):
-            m = m.replace(" (old)", ""); why.append((("function", m) if m in D["changed"] else ("other", m + "（型の欄を書く関数。下で呼ぶ物か、約束が替わった、または無くなった）"), MEANS))
+            m = m.replace(" (old)", ""); why.append((("function", m) if m in D["changed"] else ("other", m + "（読む欄に入る値を決め得る関数。下で呼ぶ物か、約束が替わった、または無くなった）"), MEANS))
         if not why: why = [(("other", "ほか"), OTHER if n not in D["renamed"] and n in O["functions"] else NEW)]
         out.setdefault(why[0][0], []).append([r["id"], why[0][1], [x[1] for x, _ in why[1:]]])
     return [[k, n, F[n]["at"] if k == "function" else None, R] for (k, n), R in out.items()]
