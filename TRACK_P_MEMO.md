@@ -4,7 +4,7 @@
 
 ## 第35回の型と診断、守りの試験 #2687、#2689、#2557（2027-01-02 JST）
 
-- [PR 2694](https://github.com/wakairo/NewLang_Compiler/pull/2694) 。採否は、そのPRで確かめる。F、Tは可。
+- [PR 2694](https://github.com/wakairo/NewLang_Compiler/pull/2694) は main `58115127` に入った。F、Tは可。診断を変えたら、pushの前に `ci/minimum/corpus.py` も流す（手元のCTestには無く、CIを1回落とした）。
 - **気付けない守り**：第34回の2つの規則で、外しても試験が気付かない守り15個を調べた（ [表](https://github.com/wakairo/NewLang_Compiler/issues/2687#issuecomment-8299412179) ）。12個は `tests/p2657/guards.py` が狙いの理由で落ちる。L7は外しても答えが同じ、L8は到達しない、L14は呼ぶ所の検査が先に見る。この3個も「要らない」とは言えない。
 - **守りの試験の作り方**：(1) 守りに来たら言う版で、来る例を先に探す。(2) その例を小さくする。(3) 呼ぶ側やCの生成が先に断らない形にする。L13は定義だけが誤って通り、Cの生成が断る。
 - **終える権利の仮引数**：関数が `loan_exclusive_read` の中から受け取った排他の `ref` を `destroy` できる（§18.1c）。型は `ending_domain_ref` 、Cは `copy_call_ending_type` 。呼出しは全部、本体を開く。
