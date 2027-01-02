@@ -1,0 +1,202 @@
+diff --git a/src/allocated_node.c b/src/allocated_node.c
+index bda3ae9f..5898321a 100644
+--- a/src/allocated_node.c
++++ b/src/allocated_node.c
+@@ -190,7 +190,7 @@ bool nl_owner_choice_signature(const NLSemanticContext *c,
+                                const NLTypeId *parameters, size_t count,
+                                NLTypeId result)
+ {
+-    if (count < 2 || !nl_transport_target(c, result) ||
++    if ((getenv("NOSHAPE") && (atoi(getenv("NOSHAPE")) & 2)) || count < 2 || !nl_transport_target(c, result) ||
+         !c->types[result - 1].one_backing_target)
+         return false;
+     size_t owners = 0;
+diff --git a/src/captured_closure.c b/src/captured_closure.c
+index fa3f79ad..96099e40 100644
+--- a/src/captured_closure.c
++++ b/src/captured_closure.c
+@@ -461,7 +461,7 @@ bool nl_five_tail_writer_signature(const NLSemanticContext *c,
+                                    const NLTypeId *parameters, size_t count,
+                                    NLTypeId result)
+ {
+-    if (count != 2 || parameters == NULL || parameters[0] == 0 ||
++    if ((getenv("NOSHAPE") && (atoi(getenv("NOSHAPE")) & 4)) || count != 2 || parameters == NULL || parameters[0] == 0 ||
+         parameters[0] > c->type_count || parameters[1] == 0 ||
+         parameters[1] > c->type_count || result == 0 || result > c->type_count)
+         return false;
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index a57ccfba..4337e464 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -1032,6 +1032,99 @@ static void relations_also(Relations *known, const Relations *more,
+     }
+ }
+ 
++
++/* MEASUREMENT ONLY: what becomes of each owner of the entry at one exit. */
++static void fate_path(FILE *o, const NLSemanticContext *c, NLTypeId root, const EffectPath *p)
++{
++    NLTypeId t = root;
++    fputc('r', o);
++    for (size_t i = 0; i < p->depth; ++i) {
++        const NLTypeEntry *const e = &c->types[t - 1];
++        const size_t k = p->steps[i];
++        if (e->view.kind == NL_TYPE_SUM) { fprintf(o, "?%s", e->variant_names[k] ? e->variant_names[k] : "Some"); t = e->variant_types[k]; }
++        else if (e->view.kind == NL_TYPE_ARRAY) { fprintf(o, "[%zu]", k); t = e->view.target; }
++        else { fprintf(o, ".%s", e->field_names[k]); t = e->field_types[k]; }
++    }
++}
++static size_t fate_same(const NLSemanticContext *c, const FunctionSummary *s, NLValueId id, size_t *kindp)
++{
++    const NLSemanticValueView v = c->values[id - 1];
++    const NLSemanticTypeKind kind = c->types[v.type - 1].view.kind;
++    for (size_t k = 0; k < s->name_count; ++k) {
++        const NLValueId e = s->names[k].value;
++        if (!e || e > c->value_count || c->values[e - 1].entry_name != k + 1) continue;
++        const NLSemanticValueView w = c->values[e - 1];
++        if (e == id) return k + 1;
++        const NLSemanticTypeKind wk = c->types[w.type - 1].view.kind;
++        if (kind == NL_TYPE_PTR && wk == NL_TYPE_PTR && w.reference.place && w.reference.place == v.reference.place && w.reference.incarnation == v.reference.incarnation) return k + 1;
++        if (kind == NL_TYPE_ALLOCATION && wk == kind && w.allocation_region && w.allocation_region == v.allocation_region) return k + 1;
++        if (kind == NL_TYPE_STORAGE && wk == kind && w.occupancy.region && w.occupancy.region == v.occupancy.region) return k + 1;
++        if (v.domain && wk != NL_TYPE_REF && w.domain == v.domain) return k + 1;
++    }
++    (void)kindp;
++    return 0;
++}
++static void fate_result(FILE *o, const NLSemanticContext *c, const NLFunctionEntry *f, const FunctionSummary *s, NLValueId id, EffectPath *p, NLTypeId root, size_t links)
++{
++    if (!id || p->depth >= EFFECT_DEPTH) return;
++    const NLSemanticValueView v = c->values[id - 1];
++    const NLTypeEntry *const e = &c->types[v.type - 1];
++    const NLSemanticTypeKind kind = e->view.kind;
++    const bool leaf = kind == NL_TYPE_PTR || kind == NL_TYPE_ALLOCATION || kind == NL_TYPE_STORAGE || v.type == nl_semantic_domain_type(c) || kind == NL_TYPE_SLOT;
++    if (leaf) {
++        size_t z; const size_t n = fate_same(c, s, id, &z);
++        fputc(' ', o); for (size_t i = 0; i < links; ++i) fputs("*", o);
++        fate_path(o, c, root, p); fputc('=', o);
++        if (n) name_write(o, c, f, s, n);
++        else if (kind == NL_TYPE_PTR && !v.reference.place) fprintf(o, "%s", v.reference_count ? "ONE-OF" : "UNKNOWN");
++        else fprintf(o, "NEW:%c%zu", kind == NL_TYPE_PTR ? 'p' : kind == NL_TYPE_ALLOCATION ? 'a' : kind == NL_TYPE_STORAGE ? 's' : kind == NL_TYPE_SLOT ? 't' : 'd', (size_t)0);
++        if (kind == NL_TYPE_PTR && v.reference.place && links < 2 && c->places[v.reference.place - 1].live) {
++            EffectPath q = {0};
++            fate_result(o, c, f, s, c->places[v.reference.place - 1].current_value, &q, e->view.target, links + 1);
++        }
++        return;
++    }
++    if (kind == NL_TYPE_SUM) {
++        if (!p->depth || v.variant) { }
++        for (size_t i = 0; i < e->view.variant_count; ++i) {
++            const NLValueId part = v.variant ? (v.variant == i + 1 ? v.sum_payload : 0) : nl_sem_payload_bounds(&v, i + 1);
++            p->steps[p->depth++] = i;
++            if (v.variant == i + 1 && !links) { fputc(' ', o); fate_path(o, c, root, p); fputs("!", o); }
++            fate_result(o, c, f, s, part, p, root, links);
++            --p->depth;
++        }
++        return;
++    }
++    for (size_t i = 0; i < v.field_count; ++i) { p->steps[p->depth++] = i; fate_result(o, c, f, s, v.fields[i], p, root, links); --p->depth; }
++}
++static void fate(const Check *check, const SummaryDraft *draft, NLValueId given, bool ends, bool breaks)
++{
++    const char *const to = getenv("FATE");
++    const NLSemanticContext *const c = check->context;
++    const FunctionSummary *const s = premises_of(c);
++    if (!to || !s || c->summaries->weakened) return;
++    FILE *const o = fopen(to, "a");
++    if (!o) return;
++    const NLFunctionEntry *const f = &c->functions[draft->function - 1];
++    fprintf(o, "%s\t%s\t", f->name, breaks ? "break" : ends ? "end" : "return");
++    for (size_t k = 0; k < s->name_count; ++k) {
++        const NLValueId e = s->names[k].value;
++        if (!e || e > c->value_count || c->values[e - 1].entry_name != k + 1) continue;
++        const NLSemanticValueView w = c->values[e - 1];
++        const NLSemanticTypeKind wk = c->types[w.type - 1].view.kind;
++        int live = -1;
++        if (wk == NL_TYPE_PTR && w.reference.place) live = c->places[w.reference.place - 1].live && c->places[w.reference.place - 1].incarnation == w.reference.incarnation;
++        else if (wk == NL_TYPE_ALLOCATION && w.allocation_region) live = c->regions[w.allocation_region - 1].view.live;
++        else if (w.type == nl_semantic_domain_type(c) && w.domain) live = c->domains[w.domain - 1].live;
++        if (live < 0) continue;
++        name_write(o, c, f, s, k + 1); fprintf(o, ":%s ", live ? "live" : "ended");
++    }
++    fputc('\t', o);
++    EffectPath p = {0};
++    if (given) fate_result(o, c, f, s, given, &p, f->result, 0);
++    fputc('\n', o);
++    fclose(o);
++}
+ /* Every Return and the end of the body tell what they give back. The order of
+  * two numbers can be known at an exit and not at the join behind it. */
+ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+@@ -1055,6 +1148,7 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+         note_unnamed_effect(check);
+         return;
+     }
++    fate(check, draft, given.value, ends, breaks);
+     bool *const failed = &c->summaries->failed;
+     /* These questions are not the program's. An arm that one of them finds to
+      * be never entered is not told about. */
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 47492f82..b4f5bfb3 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -312,6 +312,7 @@ typedef struct Check {
+     /* Only the isolated definition world has symbolic Domain formals. */
+     size_t symbolic_domains;
+     size_t symbolic_owner_values, symbolic_owner_places;
++    NLIncarnationId symbolic_owner_roots;
+     NLCheckedResult
+         returned;      /* compatibility summary, never exit classification */
+     LoopControl *loop; /* synchronous borrowed nearest-loop context */
+@@ -1698,6 +1699,7 @@ static bool symbolic_owner_pointer(const Check *check,
+ {
+     return check->definition && pointer->reference.place &&
+            pointer->reference.place <= check->symbolic_owner_places &&
++           pointer->reference.incarnation <= check->symbolic_owner_roots &&
+            nl_ordinary_copy_member_type(
+                check->context,
+                check->context->types[pointer->type - 1].view.target);
+@@ -4624,7 +4626,7 @@ static bool affine_sum_relay_signature(const NLSemanticContext *c,
+                                        const NLTypeId *parameters, size_t count,
+                                        NLTypeId result)
+ {
+-    return count == 1 && parameters[0] == result &&
++    return !(getenv("NOSHAPE") && (atoi(getenv("NOSHAPE")) & 16)) && count == 1 && parameters[0] == result &&
+            nl_ordinary_sum_type(c, result) &&
+            !c->types[result - 1].view.is_copy &&
+            !c->types[result - 1].view.owns_heap;
+@@ -11347,6 +11349,8 @@ static bool walk_body(Check *caller, NLCheckedNodeId call_id,
+             caller->definition ? caller->symbolic_owner_values : 0,
+         .symbolic_owner_places =
+             caller->definition ? caller->symbolic_owner_places : 0,
++        .symbolic_owner_roots =
++            caller->definition ? caller->symbolic_owner_roots : 0,
+         .closure_probe = caller->closure_probe,
+         .iterating = caller->iterating,
+         .caller_guard_path = caller->integer_guard_path,
+@@ -24551,7 +24555,7 @@ static bool custody_replace_signature(const NLSemanticContext *c,
+                                       const NLTypeId *parameters, size_t count,
+                                       NLTypeId result)
+ {
+-    if (!count || count > 2 || !nl_custody_sum_type(c, result) ||
++    if ((getenv("NOSHAPE") && (atoi(getenv("NOSHAPE")) & 8)) || !count || count > 2 || !nl_custody_sum_type(c, result) ||
+         (count == 2 && !nl_custody_owner_type(c, parameters[1])))
+         return false;
+     const NLSemanticTypeView ref = c->types[parameters[0] - 1].view;
+@@ -25056,6 +25060,7 @@ static bool check_definition_path(Check *registration, size_t function_id,
+         definition.symbolic_owner_values = c->value_count;
+         c->definition_owner_values = c->value_count;
+         definition.symbolic_owner_places = place_floor;
++        definition.symbolic_owner_roots = c->last_incarnation;
+         const FormalGovernors *const g = definition.governors;
+         for (size_t i = 0; g && i < g->count; ++i)
+             if (!c->places[g->known[i].root - 1].governing_domain)
+@@ -27647,7 +27652,7 @@ register_function_unit(NLSemanticContext *context,
+                     !host(&check, layout, s->span))
+                     goto failure;
+             }
+-        check.context->functions[d->function - 1].owner_receiver = owner;
++        check.context->functions[d->function - 1].owner_receiver = owner && !(getenv("NOSHAPE") && (atoi(getenv("NOSHAPE")) & 1));
+         continue;
+     duplicate:
+         fail(&check, NL_CHECK_SEMANTIC_ERROR, s->data.function.name,
