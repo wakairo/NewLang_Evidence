@@ -3,10 +3,12 @@
   how    keep (never replaced) | slot (destroyed and initialized again in the same storage) | swap (two owners are carried and exchanged) | once (the second one waits outside in a sum and is taken at most once)
   carry  struct | sum;  form  cont (each arm continues) | let (the arms give the owner, one continue);  side  which arm replaces;  nest  one loop | two (the inner loop carries it, the outer one too) | fn (the loop is a function that is given the owners)
   use    where: arm (the arm that does not replace) | head (before the choice) | end (after the loop);  by: write | poke (a function that takes the owner, writes and gives it back) | read
-Every condition is a parameter, so every path counts: the program is wrong if, on some path, the use writes and the ptr there has the right `read`. Truth is computed here by following the rights, not by a compiler."""
+--known: the choice is `i == 0` instead of a parameter and the first round always replaces, so the other arm only ever sees the second owner; where the first one is `read` and the second one not, the program is right, and C ruled that it may be refused (#2684, issuecomment-8295096068).
+Otherwise every condition is a parameter, so every path counts: the program is wrong if, on some path, the use writes and the ptr there has the right `read`. Truth is computed here by following the rights, not by a compiler."""
 import sys,os,re,itertools,pathlib,subprocess,tempfile,collections,hashlib
 from concurrent.futures import ThreadPoolExecutor
 AX=dict(first=('init','write','read'),other=('init','write','read'),how=('keep','slot','swap','once'),carry=('struct','sum'),form=('cont','let'),side=(0,1),nest=('one','two','fn'),where=('arm','head','end'),by=('write','poke','read'))
+KNOWN='--known' in sys.argv
 TOP='''struct Page { no: u8 }
 struct Keep { at: ptr<Page>, mem: Allocation, life: LifetimeDomain }
 sum Slot { Empty, Full(Keep), }
@@ -64,16 +66,19 @@ def every():
         if a[2]=='keep' and (a[1]!='init' or a[5]): continue
         if a[2] in('swap','once') and (a[4]=='let' or a[6]=='two'): continue   # a struct of two owners is not in the language, so the two cannot be given together
         yield a
+def known():
+    for a in every():
+        if a[2]!='keep' and a[5]==0 and a[6]!='two' and a[7]=='arm' and a[8]!='read': yield a
 def one(j):
     a,C=j; R=[]
     with tempfile.TemporaryDirectory() as d:
-        pathlib.Path(d,'a.nl').write_text(make(a))
+        pathlib.Path(d,'a.nl').write_text(make(a).replace('if (c)','if (i == usize(0))') if KNOWN else make(a))
         for c in C:
             for e in(['--check','a.nl'],['--emit-c-library','l','a.nl']):
                 p=subprocess.run([c,*e],cwd=d,capture_output=True,text=True); m=re.search(r'\[([A-Z0-9-]+)\]',p.stderr); R.append('ok' if p.returncode==0 else m[1] if m and p.returncode in(3,4) else f'exit {p.returncode}')
-    return a,good(a),R
+    return a,a[1]!='read' if KNOWN else good(a),R
 if __name__=='__main__':
-    ids='--ids' in sys.argv; C=[os.path.abspath(x) for x in sys.argv[1:] if x[:2]!='--']; L=[*every()]; N=collections.Counter; K=list(AX)
+    ids='--ids' in sys.argv; C=[os.path.abspath(x) for x in sys.argv[1:] if x[:2]!='--']; L=[*(known() if KNOWN else every())]; good=(lambda a:a[1]!='read') if KNOWN else globals()['good']; N=collections.Counter; K=list(AX)
     print('right',sum(map(good,L)),'wrong',sum(not good(a) for a in L),'sha256',hashlib.sha256(''.join(map(make,L)).encode()).hexdigest()); T=[*ThreadPoolExecutor(4).map(one,[(a,C) for a in L])]
     for v,c in enumerate(C):
         r=lambda t:t[2][2*v:2*v+2]; B=[t for t in T if not t[1]]; G=[t for t in T if t[1]]; w=[t for t in B if 'ok' in r(t)]; no=[t for t in G if r(t)[0]!='ok']
