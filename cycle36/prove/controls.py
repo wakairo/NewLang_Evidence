@@ -37,8 +37,9 @@ def go(job, start):
     for i in own:
         a = A[i]
         if a["answer"] != "refuted": continue
-        for what, premises in (("the condition itself as its premise", [prove.key(a)]), ("a requires that nobody gave", ["requires `%s`" % a["needs"]]), ("no word of its premises", None)):
-            b = copy.deepcopy(A); b[i] = {**{x: a[x] for x in ("function", "kind", "at", "byte", "needs", "through") if x in a}, "answer": "proved", "basis": {"solver": "z3", **({} if premises is None else {"premises": premises})}}
+        for what, premises in (("the condition itself as its premise", [prove.key(a)]), ("a requires that nobody gave", ["requires `%s`" % a["needs"]]), ("no word of its premises", None), ("the compiler's word for an assert", "by-check")):
+            if premises == "by-check" and a["kind"] != "assert": continue
+            b = copy.deepcopy(A); b[i] = {**{x: a[x] for x in ("function", "kind", "at", "byte", "needs", "through") if x in a}, "answer": premises if premises == "by-check" else "proved", "basis": {"solver": "z3", **({} if premises is None else {"premises": premises})}}
             must(what, {name(d): d["state"] for d in look(dict(rec, answers=b))}, lambda S: S[name(a)] not in GOOD)
         later = [x for x in D if x["function"] == a["function"] and x["byte"][0] > a["byte"][1] and x["kind"] == "assert" and "through" not in x and "through" not in a]
         # An argument stands before its operation in the run, so take what does not have the later one as its premise.

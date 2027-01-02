@@ -216,6 +216,10 @@ def judge(unit, rules, d, a, states):
     if a["answer"] == "refuted":
         return "failed", "with " + json.dumps(a["input"])
     if a["answer"] == "by-check":
+        # CHECK shows that an operation is safe. It shows no assert and no
+        # contract.
+        if d["kind"] != "operation":
+            return "rejected", "the compiler does not show a duty of this kind"
         return ("confirmed", "by the compiler") if unit.accepted else (
             "rejected", "the compiler refuses this source")
     if a["answer"] not in SOLID + ("conditional",):
@@ -233,6 +237,14 @@ def judge(unit, rules, d, a, states):
                 why = "for the runs that pass %s at %s in a call" % (p[0],
                                                                      p[1])
                 continue
+            n = re.fullmatch("the contract `(.*)` of (.*)", p[0])
+            if n and p != key(d):
+                # Left out of the list on purpose: its duties are the callee's.
+                if states.get(("contract", n[2], n[1])) and ["call", p[1], [],
+                                                     ""] in d["premises"]:
+                    return "open", "the call at %s does not show what %s " \
+                        "requires" % (p[1], n[2])
+                return "open", "it rests on %s, which is not confirmed" % p[0]
             if p == key(d) or p not in d["premises"]:
                 return "rejected", ("it rests on %s at %s, which does not come "
                                     "before it" % (p[0], p[1]))
@@ -303,11 +315,15 @@ def main():
     for d in duties:
         x = d.get("state", "duties")
         count[x] = count.get(x, 0) + 1
-    print("total: %s; the list is %s" % (", ".join(
-        "%d %s" % (n, k) for k, n in sorted(count.items())) or "no duty",
-        "NOT whole (%d places)" % len(gaps) if gaps else "whole"))
-    return 0 if a.answers and not gaps and all(
-        d["state"] == "confirmed" for d in duties) else 1
+    done = bool(a.answers) and not gaps and all(
+        d["state"] == "confirmed" for d in duties)
+    print("%s: %s; %s" % (
+        "ALL CONFIRMED" if done else "NOT FINISHED" if a.answers
+        else "NOBODY WAS ASKED YET", ", ".join(
+            "%d %s" % (n, k) for k, n in sorted(count.items())) or "no duty",
+        "the list stops short at %d places" % len(gaps) if gaps
+        else "no duty is left out of the list"))
+    return 0 if done else 1
 
 
 if __name__ == "__main__":
