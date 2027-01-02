@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""rest.py HIDDEN [NORMAL] [--all] -- the 416 right programs that the version without bodies refused at main 5c39e197 (#2596).
+"""rest.py HIDDEN [NORMAL] [--all] -- the 418 right programs that the version without bodies refused at main 5c39e197 (#2596).
 HIDDEN: newlangc that gives no body of another function. NORMAL: the same source without that patch; every program must stay accepted there.
-Counts what is still refused, by row of Track M's table. The set is fixed: nothing is added or taken away. `t/` 351 of Track T, `repo/` 65 of the repository.
+Counts what is still refused, by row of Track M's table. The set is fixed: nothing is added or taken away. `t/` 353 of Track T, `repo/` 65 of the repository.
 --unpack DIR writes the programs and stops."""
 import sys,tarfile,tempfile,pathlib,subprocess,hashlib,collections
 from concurrent.futures import ThreadPoolExecutor
