@@ -1,5 +1,5 @@
 """premnest35.py の本の、None を渡す呼出しを、None の腕だけにした関数の呼出しに書き換える（意味は同じ）。来ない腕のせいの警報や断りなら消える。
-usage: deadarm35.py newlangc 初め 本数"""
+usage: deadarm35.py newlangc 初め 本数 [premrec35]"""
 import re,sys,collections
 NO='Option<ptr<Node>>::None'
 def close(s,i):  # s[i] は '{'
@@ -19,7 +19,7 @@ def rewrite(t):
         else: o.append(calls(l))
     return '\n'.join(o)
 if __name__=='__main__':
-    K,lo,n=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); sys.argv=['x',K]; import stage35,premnest35
+    K,lo,n=sys.argv[1],int(sys.argv[2]),int(sys.argv[3]); M=(sys.argv+['premnest35'])[4]; sys.argv=['x',K]; import stage35,importlib; premnest35=importlib.import_module(M)
     from concurrent.futures import ThreadPoolExecutor as E
     def bad(L):
         k=set()

@@ -14,6 +14,8 @@ def load(w):
     if k=='rand': m=importlib.import_module('premrand35'); return [(f'rand{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
     if k=='nest': m=importlib.import_module('premnest35'); return [(f'nest{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
     if k=='fin': m=importlib.import_module('premfin35'); return [(f'fin{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
+    if k=='rec': m=importlib.import_module('premrec35'); return [(f'rec{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
+    if k=='own': m=importlib.import_module('premown35'); return [(f'own{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
     if k=='heap': m=importlib.import_module('premheap35'); return [(f'heap{a[0]}+{i}',m.prog(int(a[0])+i)) for i in range(int(a[1]))]
     if k=='dir': return [(f,open(f).read()) for f in sorted(glob.glob(a[0]+'/**/*.nl',recursive=True))]
     if k=='py': return [(f'{r[0]}/{r[1]}/{r[2]}',r[3]+r[4]) for r in importlib.import_module(a[0]).L]
