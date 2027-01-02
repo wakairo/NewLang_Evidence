@@ -11,6 +11,9 @@ import collections,json,os,random,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
 T8='let t_ = Array<u8,8>{u8(2), u8(7), u8(1), u8(8), u8(2), u8(8), u8(1), u8(8)}; '
 AT=lambda i:f'{T8}loan_read(t_) {{ |q| #read(element(array_span(q), usize({i}))) }}'
+B='fn bump@(w: ref<write,u8>, v: u8) -> u8 { store(w, v); v }\nfn two@(x: u8, y: u8) -> u8 { x / u8(2) + y / u8(2) }\n'
+GO='fn g@(a: u8, b: u8) -> u8 { let z = u8(1); loan_write(z) { |w| f@(w, a, b) } }\n'
+# a site in « » is an expression: its asserts and facts are put in a block there, where the value is used
 # name: (text with @ for the number of the piece, entry expression of a and b, [(function, {where answers}, {whose answers} or None, {caller: truth or None}, [must be told])], other fault)
 PIECE={
 'sum of parameters':('fn f@(x: u8, y: u8) -> u8 { #x + y }\nfn g@(a: u8, b: u8) -> u8 { f@(a % u8(100), b % u8(100)) }\nfn h@(a: u8, b: u8) -> u8 { f@(a, b) }\n','g@(a, b) / u8(2) + h@(a, b) / u8(4)',[('f',{'parameter'},{'x','y'},{'g':True,'h':False},[])]),
@@ -45,20 +48,41 @@ PIECE={
 'the name of a loan that is over':('fn f@(n: u8, k: u8) -> u8 { let z = k; let m = loan_read(z) { |q| let n = read(q); n }; #let r = n + u8(100); if (m < r) { m } else { r } }\n','f@(a, b)',[('f',{'parameter'},{'n'},{'go':None},[])]),
 'the same name in the arm before':('fn f@(c: bool, k: u8, j: u8) -> u8 { if (c) { let n = k / u8(2); n } else { let n = j; #n + u8(100) } }\n','f@(a < b, a, b)',[('f',{'parameter'},{'j'},{'go':None},[])]),
 'the same name in another function':('fn o@(n: u8) -> u8 { let x = n / u8(2); x }\nfn f@(x: u8, n: u8) -> u8 { #x + n }\nfn g@(a: u8) -> u8 { f@(o@(a), u8(100)) }\n','g@(a)',[('f',{'parameter'},{'x','n'},{'g':True},[])]),
+'an argument before it writes':(B+'fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, u8(1)); two@(bump@(n, x), «read(n) + u8(1)») }\n'+GO,'g@(a, b)',[('f',{'memory'},None,{'g':None},[])]),
+'an argument after it writes':(B+'fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, a); two@(«read(n) + u8(1)», bump@(n, x)) }\n'+GO,'g@(a, b)',[('f',{'memory','parameter'},None,{'g':None},[])]),
+'the callee writes before it adds':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, x); «a + read(n)» }\nfn g@(b: u8) -> u8 { let z = u8(1); loan_write(z) { |w| f@(w, u8(100), b) } }\n','g@(b)',[('f',{'memory','parameter'},None,{'g':False},[])]),
+'the callee writes what always fails':('fn f@(n: ref<write,u8>, a: u8) -> u8 { if (a < u8(100)) { u8(0) } else { store(n, u8(200)); «a + read(n)» } }\nfn g@(b: u8) -> u8 { let z = u8(1); loan_write(z) { |w| f@(w, b) } }\nfn h@(b: u8) -> u8 { let z = u8(1); loan_write(z) { |w| f@(w, b / u8(4)) } }\n','g@(b) / u8(2) + h@(a) / u8(2)',[('f',{'memory','parameter'},None,{'g':False,'h':True},['u8(100) <= a'])]),
+'the caller writes in the argument before':(B+'fn low@(y: u8) -> u8 { #y + u8(100) }\nfn g@(n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); two@(bump@(n, x), low@(read(n))) }\nfn h@(a: u8) -> u8 { let z = u8(0); loan_write(z) { |w| g@(w, a) } }\n','h@(a)',[('low',{'parameter'},{'y'},{'g':False},[])]),
+'the caller writes in the argument after':(B+'fn low@(y: u8, k: u8) -> u8 { #y + u8(100) }\nfn g@(n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); low@(read(n), bump@(n, x)) }\nfn h@(a: u8) -> u8 { let z = u8(0); loan_write(z) { |w| g@(w, a) } }\n','h@(a)',[('low',{'parameter'},{'y'},{'g':True},[])]),
+'the caller writes in one argument of the same call':(B+'fn low@(k: u8, y: u8) -> u8 { #y + u8(100) }\nfn g@(n: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); low@(bump@(n, x), read(n)) }\nfn h@(a: u8) -> u8 { let z = u8(0); loan_write(z) { |w| g@(w, a) } }\n','h@(a)',[('low',{'parameter'},{'y'},{'g':False},[])]),
+'arms meet, then it writes':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, u8(1)); let k = if (a < u8(9)) { u8(100) } else { u8(50) }; store(n, x); «k + read(n)» }\n'+GO,'g@(a, b)',[('f',{'memory','join'},None,{'g':None},[])]),
+'read, written, then used':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, a); let i = read(n); store(n, u8(2)); '+'#i + u8(100)'+' }\n'+GO,'g@(a, b)',[('f',{'memory','parameter'},None,{'g':None},[])]),
+'a check of the memory, then it writes':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { if (read(n) < u8(9)) { store(n, x); «read(n) + u8(1)» } else { a } }\n'+GO,'g@(a, b)',[('f',{'memory','parameter'},None,{'g':None},[])]),
+'a name of the memory, checked, then it writes':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { let i = read(n); if (i < u8(9)) { store(n, x); «i + read(n)» } else { a } }\n'+GO,'g@(a, b)',[('f',{'memory','parameter'},None,{'g':None},['i < u8(9)'])]),
+'the memory turns':('fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, u8(0)); loop (i = u8(0)) { if (i < a) { store(n, «read(n) + u8(3)»); #continue(i + u8(1)); } else { break read(n); } } }\n'.replace('#','')+GO,'g@(a, b)',[('f',{'memory','loop'},None,{'g':None},['i < a'])]),
+'another reference may be the same':('fn f@(n: ref<write,u8>, m: ref<write,u8>, x: u8) -> u8 { store(n, u8(1)); store(m, x); «read(n) + u8(1)» }\nfn g@(a: u8) -> u8 { let z = u8(1); loan_write(z) { |w| f@(w, w, a) } }\n','g@(a)',[],'other'),
+'a helper writes':(B+'fn f@(n: ref<write,u8>, a: u8, x: u8) -> u8 { store(n, u8(1)); let q = bump@(n, x); «read(n) + u8(1)» }\n'+GO,'g@(a, b)',[('f',{'memory','parameter','result'},None,{'g':None},[])]),
+'an element is written, by a number':('fn f@(s: span<write,u8>, i: usize, x: u8) -> u8 { if (i < len(s)) { if (usize(0) < len(s)) { store(element(s, usize(0)), u8(1)); store(element(s, i), x); «read(element(s, usize(0))) + u8(1)» } else { x } } else { x } }\nfn g@(a: u8, b: u8) -> u8 { let z = Array<u8,4>{u8(1), a, a, a}; loan_write(z) { |r| f@(array_span(r), usize(a % u8(4)), b) } }\n','g@(a, b)',[('f',{'memory','parameter'},None,{'g':None},[])]),
+'an element of a heap array':('fn g@(a: u8, b: u8) -> u8 { match try_heap_array<u8>(usize(4)) { None => { u8(0) }, Some(h) => { loan_write(h) { |r| store(element(array_span(r), usize(a % u8(4))), b); }; let v = loan_read(h) { |r| read(element(array_span(r), usize(1))) }; release_heap(h); #v + u8(1) }, } }\n','g@(a, b)',[('g',{'memory'},None,{},[])]),
+'an index from a heap array':('fn g@(a: u8, b: u8) -> u8 { match try_heap_array<u8>(usize(4)) { None => { u8(0) }, Some(h) => { loan_write(h) { |r| store(element(array_span(r), usize(1)), b); }; let v = loan_read(h) { |r| let k = usize(read(element(array_span(r), usize(1)))); #read(element(array_span(r), k)) }; release_heap(h); v }, } }\n','g@(a, b)',[('g',{'memory'},None,{},[])]),
+'right of &&':('fn low@(x: u8) -> u8 { #x + u8(100) }\nfn g@(x: u8) -> u8 { if (x < u8(8) && low@(x) > u8(1)) { x } else { u8(0) } }\n','g@(a)',[('low',{'parameter'},{'x'},{'g':True},[])]),
+'right of ||':('fn low@(x: u8) -> u8 { #x + u8(100) }\nfn g@(x: u8) -> u8 { if (x > u8(8) || low@(x) > u8(1)) { x } else { u8(0) } }\n','g@(a)',[('low',{'parameter'},{'x'},{'g':True},[])]),
+'right of &&, the site':('fn f@(x: u8, y: u8) -> u8 { if (x < u8(8) && «y + x» > u8(1)) { x } else { u8(0) } }\n','f@(a, b)',[],'other'),
+'an assert of the author before':('fn f@(x: u8, y: u8) -> u8 { assert(x <= u8(200)); let p = x + u8(50); assert(y <= u8(200)); #p + y }\n','f@(a % u8(99), b % u8(99))',[('f',{'parameter','result','unknown'},None,{},['y <= u8(200)'])]),
 'nothing lacks (control)':('fn f@(x: u8) -> u8 { if (x < u8(8)) { '+AT('x').replace('#','')+' } else { u8(0) } }\n','f@(a)',[]),
 'a fault of another kind':('struct Box@ { h: HeapArray<u8> }\nfn f@(a: u8) -> u8 { match try_heap_array<u8>(usize(4)) { None => { u8(0) }, Some(h) => { a }, } }\n','f@(a)',[],'other'),
 'a fault of types':('fn f@(a: u8) -> u8 { let k = usize(a); k }\n','f@(a)',[],'other')}
-MARK=re.compile('#')
+MARK=re.compile('[#«»]')
 def build(seed):
     r=random.Random(f'left {seed}'); names=r.sample(list(PIECE),r.choice([1,1,2,2,3,4])); t='unchecked extern(c) fn from_c(x: u8) -> u8;\nunchecked extern(c) fn mark(k: usize) -> unit;\n'; S=[]; e=[]; other=False
     for i,n in enumerate(names):
-        p=PIECE[n]; t+=p[0].replace('@',str(i)).replace(f'r{i}b',f'r@b'); e.append(p[1].replace('@',str(i))); other|=len(p)>3
+        p=PIECE[n]; t+=(p[0] if p[2] else MARK.sub('',p[0])).replace('@',str(i)).replace(f'r{i}b',f'r@b'); e.append(p[1].replace('@',str(i))); other|=len(p)>3
         for f,w,o,c,k in p[2]: S.append(dict(piece=n,f=f'{f}{i}',where=w,whose=o and {x.replace('@',str(i)) for x in o},callers={x if x=='go' else f'{x}{i}':v for x,v in c.items()},must=k))
     t+='export(c) fn go(a: u8, b: u8) -> u8 { '+' '.join(f'let e{i} = {x};' for i,x in enumerate(e))+' e0 }\n'; return names,t,S,other
 def sh(*c,d=None): return subprocess.run(list(map(str,c)),cwd=d,capture_output=True,text=True,timeout=300)
 def one(seed):
     names,t,S,other=build(seed); B=[]; n=collections.Counter(programs=1)
-    at=[m.start() for m in MARK.finditer(t)]; clean=t.replace('#',''); at=[x-i for i,x in enumerate(at)]   # offsets in the clean text
+    M=[(m.start()-i,m[0]) for i,m in enumerate(MARK.finditer(t))]; clean=MARK.sub('',t); at=[x for x,c in M if c!='»']; end=[next((y for y,d in M[i:] if d=='»'),None) if c=='«' else None for i,(x,c) in enumerate(M) if c!='»']   # offsets in the clean text
     line=[0]+[m.end() for m in re.finditer('\n',clean)]; off=lambda s:line[int(s.split(':')[0])-1]+int(s.split(':')[1])-1; fn=lambda o:re.findall(r'\bfn (\w+)\(',clean[:o+1])[-1]
     with tempfile.TemporaryDirectory() as d:
         open(d+'/a.nl','w').write(clean); c=sh(K,'--check',d+'/a.nl'); q=sh(sys.executable,TOOL,K,d+'/a.nl','--json')
@@ -103,10 +127,10 @@ def one(seed):
                 n['must']+=1; x=re.sub(r'(\w+) < (\w+)\((\d+)\)',lambda m:f'{m[1]} <= {m[2]}({int(m[3])-1})',k)
                 if k not in (f['known'] or []) and x not in (f['known'] or []): B.append(('omitted',s['piece'],k,f['known']))
             z=''.join(f'if ({k}) {{ unit }} else {{ mark(usize({len(facts)+j})) }}; ' for j,k in enumerate(f['known'] or [])); facts+=[(s['piece'],k) for k in f['known'] or []]
-            E.append((at[i],z,next((x['text'].split('：',1)[1].replace('part',f'part{i}x')+' ' for x in f['next'] if x['kind']=='assert'),''.join(f'assert({k}); ' for k in f['condition']))))
+            E.append((at[i],end[i],z,next((re.sub(r'^\{ (.*) part \}$',r'\1',x['text'].split('：')[-1]).replace('part',f'part{i}x')+' ' for x in f['next'] if x['kind']=='assert'),''.join(f'assert({k}); ' for k in f['condition']))))
         def put(facts_too):
             x=clean
-            for o,z,a in sorted(E,reverse=True): x=x[:o]+(z if facts_too else '')+a+x[o:]
+            for o,e,z,a in sorted(E,key=lambda y:y[0],reverse=True): b=(z if facts_too else '')+a; x=x[:o]+(b+x[o:] if e is None else '{ '+b+x[o:e]+' }'+x[e:])
             return x
         if F and not other:
             open(d+'/b.nl','w').write(put(0)); q=sh(K,'--check',d+'/b.nl'); n['own asserts accepted']+=q.returncode==0
