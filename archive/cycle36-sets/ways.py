@@ -10,6 +10,7 @@ if '--run' in a: i=a.index('--run'); nrun=int(a[i+1]); del a[i:i+2]
 if '--keep' in a: a.remove('--keep'); keep=True
 CS=a; N=lambda k:f'usize({k})'
 class Ret(Exception): pass
+op=lambda t:'{ '+t[1:]+' }' if t[0]=='~' else t      # some steps in a row: as an operand they need a block
 class G:
     def __init__(s,sd): s.r=random.Random(sd); s.n=0; s.kind=s.r.choice(['number','number','struct','option','ref']); s.L=s.r.choice([3,4,4,5]); s.ways=s.r.choice([0,1,1,2,3]); s.budget=s.r.choice([2,3,4,5]); s.loops=0
     def name(s,p): s.n+=1; return f'{p}{s.n}'
@@ -49,17 +50,17 @@ class G:
             c,f=s.cond(V,B); (m,mf),(n,nf)=s.maybe(V,B),s.maybe(V,B); (t,tf),(u,uf)=s.ex(V,B),s.ex(V,B)
             return f'if ({c}) {{ {m}{t} }} else {{ {n}{u} }}',lambda e:(mf(e),tf(e))[1] if f(e) else (nf(e),uf(e))[1]
         if k=='let':
-            x=s.name('v'); (t,tf),(u,uf)=s.ex(V,B),s.ex(V+[x],B); return f'let {x} = {t}; {u}',lambda e:uf({**e,x:tf(e)})
-        if k=='early': (m,mf),(t,tf)=s.maybe(V,B),s.ex(V,B); return m+t,lambda e:(mf(e),tf(e))[1]
+            x=s.name('v'); (t,tf),(u,uf)=s.ex(V,B),s.ex(V+[x],B); return f'~let {x} = {op(t)}; {u}',lambda e:uf({**e,x:tf(e)})
+        if k=='early': (m,mf),(t,tf)=s.maybe(V,B),s.ex(V,B); return '~'*bool(m)+m+t,lambda e:(mf(e),tf(e))[1]
         if k=='match':
             x=s.name('o'); (m,mf),(n,nf)=s.maybe(V,B),s.maybe(V,B); (t,tf),(u,uf)=s.ex(V,B),s.ex(V,B+[(x,lambda e:e[x])])
             return f'match o {{ None => {{ {m}{t} }}, Some({x}) => {{ {n}{u} }}, }}',lambda e:(mf(e),tf(e))[1] if e['o'] is None else (lambda d:(nf(d),uf(d))[1])({**e,x:e['o']})
-        s.loops+=1; i=s.name('i'); lo,hi=r.choice([0,0,0,1]),r.choice([1,2,2,3,4]); two=r.choice([None,None,'bool','number']); j=s.name('j'); W=V+[i]; C=list(B); st=''; nx=''; first=lambda e:None; nextj=lambda e:None
+        s.loops+=1; i=s.name('n'); lo,hi=r.choice([0,0,0,1]),r.choice([1,2,2,3,4]); two=r.choice([None,None,'bool','number']); j=s.name('j'); W=V+[i]; C=list(B); st=''; nx=''; first=lambda e:None; nextj=lambda e:None
         if two=='bool':
             q=r.choice(B); C.append((j,lambda e:e[j])); st=f', {j} = {q[0]}'; first=q[1]; z=r.choice(['same','turn','other']); q2=r.choice(B); nx=', '+{'same':j,'turn':'!'+j,'other':q2[0]}[z]; nextj=lambda e:{'same':e[j],'turn':not e[j],'other':q2[1](e)}[z]
         if two=='number': W=W+[j]; t0,first=s.leaf(V); st=f', {j} = {t0}'; t1,nextj=s.leaf(W); nx=', '+t1
         (m,mf),(n,nf)=s.maybe(W,C),s.maybe(W,C); mid,midf='',lambda e:None
-        if r.random()<.2: y=s.name('y'); t,tf=s.ex(W,C); mid=f'let {y} = {t}; '; midf=tf
+        if r.random()<.2: y=s.name('y'); t,tf=s.ex(W,C); mid=f'let {y} = {op(t)}; '; midf=tf
         t,tf=s.ex(W,C) if r.random()<.3 else s.leaf(W)
         def go(e):
             e={**e,i:lo}; 
@@ -67,11 +68,11 @@ class G:
             while True:
                 if e[i]<hi: midf(e); mf(e); q=nextj(e); e={**e,i:e[i]+1,**({j:q} if two else {})}
                 else: nf(e); return tf(e)
-        return f'loop ({i} = {N(lo)}{st}) {{ if ({i} < {N(hi)}) {{ {mid}{m}continue({i} + {N(1)}{nx}); }} else {{ {n}break {t}; }} }}',go
+        return f'loop ({i} = {N(lo)}{st}) {{ if ({i} < {N(hi)}) {{ {mid}{m}continue({i} + {N(1)}{nx}); }} else {{ {n}break {op(t)}; }} }}',go
 def make(sd):
     g=G(sd); B=[('b',lambda e:e['b']),('b',lambda e:e['b']),('d',lambda e:e['d']),('h',lambda e:e['h'])]
     t,f=g.ex([],B); x='r_'; k=g.kind; ty={'number':'usize','struct':'P','option':'Option<usize>','ref':'unit'}[k]
-    fn=f'fn f(b: bool, d: bool, c: usize, s: S, o: Option<bool>{", w: ref<write,usize>" if k=="ref" else ""}) -> {ty} {{ let S {{ k: k0, t: h }} = s; let {x} = {t}; {g.wrap(x,False)} }}\n'
+    fn=f'fn f(b: bool, d: bool, c: usize, s: S, o: Option<bool>{", w: ref<write,usize>" if k=="ref" else ""}) -> {ty} {{ let S {{ k: k0, t: h }} = s; let {x} = {op(t)}; {g.wrap(x,False)} }}\n'
     arg=g.r.choice(['b, d, c, s, o']*4+['true, d, c, s, o','b, b, c, s, o','false, b, c, s, o','d, b, c, s, Option<bool>::Some(b)'])
     def truth(b,d,c,h,o):
         A={'true, d, c, s, o':(True,d,o),'b, b, c, s, o':(b,b,o),'false, b, c, s, o':(False,b,o),'d, b, c, s, Option<bool>::Some(b)':(d,b,b)}.get(arg,(b,d,o))
@@ -79,6 +80,7 @@ def make(sd):
         except Ret as q: return q.args[0]
     I=list(itertools.product((False,True),(False,True),range(6),(False,True),(None,False,True))); R=[truth(*q) for q in I]
     look=f'let t_ = Array<u8,{g.L}>{{{", ".join("u8(%d)"%(10+i) for i in range(g.L))}}}; loan_read(t_) {{ |q_| read(element(array_span(q_), v_)) }}'
+    fn=fn.replace('~','')
     call={'number':f'let v_ = f({arg}); ','struct':f'let P {{ k: k_, v: v_ }} = f({arg}); ','option':f'let v_ = match f({arg}) {{ None => {{ usize(0) }}, Some(u_) => {{ u_ }}, }}; ','ref':f'let n_ = usize(0); loan_write(n_) {{ |w| f({arg}, w) }}; let v_ = n_; '}[k]
     src='struct S { k: u8, t: bool }\nstruct P { k: u8, v: usize }\n'+fn+f'export(c) fn go(b: bool, d: bool, c: usize, h: bool, y: u8) -> u8 {{ let s = S {{ k: u8(0), t: h }}; let o = if (y == u8(0)) {{ Option<bool>::None }} else {{ Option<bool>::Some(y == u8(2)) }}; {call}{look} }}\n'
     return src,max(R)>=g.L,[10+v for v in R],k
