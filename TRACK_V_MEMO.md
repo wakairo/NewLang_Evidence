@@ -2,6 +2,14 @@
 
 実在するOSSのCとPankを比べ、製品の価値がどこにあるかを確かめた記録。**独立Rは、このメモを読まない。**
 
+## 第35回：時間の差の中身と、本番の後の再検査（2027-01-02）
+
+- **予備は済み**（各言語1組、変更2回）。判定は両言語とも全部正しく、費用は C 0.50ドル、Pank 0.61ドル。優劣は言わない。本番は3組のまま、上限25ドル、見込み約10.5ドル（7〜16）。キットは main `755ffe8b` のまま替えない。1月2日の昼からオーナーが流している。 [報告](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8296534520)
+- **確かめ1回の「C 約30秒、Pank 約3秒」は、言語の差ではなく、証拠の書き方の差。** くり返しの確かめの書き方を入れ替えると、時間も入れ替わる（C 2.3秒、Pank 28〜39秒）。コンパイラが引き受けた分の寄与は小さい。予備の報告に書いた理由は誤りで、訂正した。速さの理由は、1つずつ入れ替えて測ってから書く。 [測定と訂正](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8298050153)
+- **操作ごとに作り直して持ち替える `ptr` の形は、main `f0115b33` から書ける。** 動く例は [recreate](https://github.com/wakairo/NewLang_Evidence/tree/43a31ce0e/cycle34/v/recreate) 。次の題材の候補。前に断られた6つの形のうち、残りは「くり返しで選んだ `ptr` の先へ書く」だけ。1月1日の表は、古い版で流した物に `5b1a13b0` と書いていたので直した。 [walls](https://github.com/wakairo/NewLang_Evidence/tree/43a31ce0e/cycle34/v/walls)
+- **本番の後の再検査は main `5c39e197` で行う。** 受理されたPankの版と、AIの証拠を、全部流し直す。断られる物があれば、機能の採点は残し、受理を根拠にした保証は「根拠が失効」と別に数える。決まりは [DESIGN.md の追記2](https://github.com/wakairo/NewLang_Evidence/blob/43a31ce0e/cycle34/v/DESIGN.md) 。#2684 と #2688 の誤受理に当たる形は、主催者の版と予備には無い。
+- 残り：本番の結果の分析、#2675 へ渡す資料（予備と本番をまとめる）、測定の道具の公開（本番の後）、次の題材の相談。
+
 ## 第34回の比較（変更を重ねた時に、確かめ直す費用。2027-01-01〜）
 
 - AIは「保守を確かめる第三者」。プログラムは変えられず、証拠だけを直す。題材は「経路の切替え」（`ptr` の記録を別々に確保し、役割を入れ替え、最後に1つを残す）、変更5回、性質7つ、両言語とも起点は全範囲の機械の証拠。Claude Opus 5.6、予備10ドル、本番70ドル、留保20ドル。 [設計](https://github.com/wakairo/NewLang_Evidence/blob/dc9a6d198/cycle34/v/DESIGN.md) 、[裁定](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8281681553) 、[キットの状態](https://github.com/wakairo/NewLang_Compiler/issues/2568#issuecomment-8282990140)
