@@ -637,3 +637,10 @@ bash handover/f/setup.sh NewLang_Compilerのclone [SHA]
 - 教訓：負例は「呼ぶ側が悪い」だけでなく「関数の側だけが悪い」も作る。監査の `SUMMARY-WRONG` が、開いていない呼出しに出たら見逃し。
 - 段3の前に：`relies_on` は直接呼ぶ物だけのことがある。使う側が最後までたどる。
 - 未確認：UBSan、`Storage`・`HeapArray` を中に持つ根の乱数、公開の `PROOF-SEARCH-LIMIT` の1本ずつ。
+
+## 段2（前提を呼ぶ側へ運ぶ）の審査（2027-01-02）
+
+- 判定：本当の漏れは0。動かない腕だけで `carried_lacks` が出る誤った警報があり、直してから入れる（https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8296910763）。見た版は Evidence `b291f1610`。
+- 道具：`f2665/premnest35.py`（2〜5段の ptr とリンク）、`premfin35.py`（Domainを閉じる関数）、`deadarm35.py`（None の腕だけに書き換えて、警報が消えるかを見る）。`stage35.py` の集合 `nest:`、`fin:`。
+- 教訓：乱数を流す前に、試したい所を実際に通った回数（運んだ前提の数）を見る。`premrand35.py` は段2では0だった。
+- 段3の候補を見る時：動かない腕の奥で断る正しいプログラム（`deadarm35.nl`）が通るか。
