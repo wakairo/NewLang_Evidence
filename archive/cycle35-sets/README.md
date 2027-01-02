@@ -48,3 +48,8 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `memruns.py NEWLANGC ASSURANCE.py SEED PROGRAMS EDITS`：保証の記録（#2677）のための乱数。`assert` の値が、参照、span、配列、`HeapArray` の中身を通って来ます。正解は、両方の版をCにして動かし、どの `assert` で止まったかで決めます。
 - `changes35.py`（`pairs35/`）：#2677 のための独立の208組。Bの新しい版（`4abe879a`）を判定するまで公開しませんでした。`--b`、`--judge`、`--check` は `../cycle34-sets/changes.py` と同じです。
 - `zends.py NEW OLD SEED COUNT`：`exclusive ref<read,LifetimeDomain>` を受け取って根を終える関数（#2557）の乱数。同じ処理を、呼出しと、その場に書いた形の2通りで作り、その場に書いた方の古い版の答えを正解にします。
+
+- `nb.py NORMAL HIDDEN ONLY LIST|DIR`: 本体を渡さない版の答えを、ふつうの版と、要約だけの版に比べる。
+- `loopmix.py NEW [OLD] SEED COUNT`: 持ち主を運ぶくり返しを1〜3段重ねる乱数。腕の順を逆にした版と判定を比べ、受理した物はASanで動かす。`KIND=ptr`、`GOOD=1` で絞る。
+- `carried.py OUTDIR COMPILER...`: 912本。くり返しが持ち主と一緒に運ぶ数を、替えた後も入口の数だと思い込むか。`carried_types.py` は `bool`、`u32`、`i32`、入れ子の積で同じ事を見る。main `4d43f5f0` は `ptr` の持ち主で16本を誤って受理する（`carried-results.txt`）。
+- `pr2692/`: PR 2692 の判定で見つけた例。`entry-number.nl` は正しいがmainが偶然通す物、`main-accepts-wrong.nl` と `main-divides-by-zero.nl` はmainの誤受理。

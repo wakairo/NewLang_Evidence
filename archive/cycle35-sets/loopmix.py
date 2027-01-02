@@ -12,7 +12,7 @@ struct Own { at: ptr<Page>, mem: Allocation, life: LifetimeDomain, n: u8 }
 fn end(o: Own) -> u32 { let Own { at, mem, life, n } = o; let v = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r@v) }; let e = loan_exclusive_read(life) { |x| destroy(at, x) }; deallocate(mem, erase_slot<Page>(e)); finalize_domain(life); u32(v) + u32(n) }
 '''
 def program(seed):
-    R=random.Random(seed); K=[0]; kind=R.choice(['heap','heap','ptr']); heap=kind=='heap'; bad=R.random()<.45 and not os.environ.get('GOOD'); slip=lambda p:bad and R.random()<p
+    R=random.Random(seed); K=[0]; kind=os.environ.get('KIND') or R.choice(['heap','heap','ptr']); heap=kind=='heap'; bad=R.random()<.45 and not os.environ.get('GOOD'); slip=lambda p:bad and R.random()<p
     F=('data','n') if heap else('at','mem','life','n'); depth=R.choice([1,2,2,3]); lens=[R.choice([4,8])]+[R.choice([4,8,9]) for _ in range(3)]
     if slip(.35): lens[R.randrange(4)]=2
     top=3; 
