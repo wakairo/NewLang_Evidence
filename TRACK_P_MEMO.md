@@ -2,6 +2,14 @@
 
 **独立Rは、このメモを読まない。**
 
+## 第36回の型と診断（古い専用のCの道、#2701、#2696、2027-01-03 JST）
+
+- **mainに入った物**： 古い専用のCの道を消す変更と、 #2701 の最初の直し（ [PR 2705](https://github.com/wakairo/NewLang_Compiler/pull/2705) 、 [PR 2708](https://github.com/wakairo/NewLang_Compiler/pull/2708) にまとめて `c28f1939` ）。
+- **順3の [PR 2709](https://github.com/wakairo/NewLang_Compiler/pull/2709) に組み込んだ物**： 受理した `ref` と `ptr` の出る所の全部にCを出す直し、案内のくり返しの直し、深い呼出しの見張り。 F・Tとも可。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2701#issuecomment-8309598457) 。
+- **記録4,766個を消すPR**： [PR 2712](https://github.com/wakairo/NewLang_Compiler/pull/2712) 。順3の後に入れる。
+- **深い呼出しで落ちた原因**（ [#2696](https://github.com/wakairo/NewLang_Compiler/issues/2696#issuecomment-8310122701) ）： 1回だけ要る4,096個の配列を、コンパイラが、開いている呼出しの枠の全部に入れていた。Clangの Release が一番多く使う。大きな配列を持つ補助の関数には `NL_OFF_THE_STACK` を付ける。 `-Rpass-analysis=stack-frame-layout` で、どの変数が大きいかが分かる。
+- **CIで6回落ちて分かった、pushの前に見る物**： (1) Clangで組む。(2) `ctest` の外で名指しされた試験（workflowと `ci/minimum/` ）。(3) 遅いCIでの90秒の上限。(4) 知らないファイルが入っていないか。(5) mainを取り込んだ後か。mainは「枝が最新である事」を求める。
+
 ## 第36回の前の型と診断 #2596 の4（古い専用のCの道を消す、2027-01-02 JST）
 
 - **候補は組めた、mainには入れていない**。枝 `claude/project-thread-rlupfl` の `3ce007f3` （4つのcommit、親 main `7d3e04ad` ）。[報告](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8305318814) 。F・Tとも可（Tは43,224本で差0）。第36回で単独のPRにする。
