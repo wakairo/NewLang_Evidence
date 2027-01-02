@@ -37,11 +37,11 @@ def sim(P,c):
                 if K[at(o[1])]<4: run(o[2],i); use(o[3])
             else: run(o[2] if {'c':c,'!c':not c,'i':i==0}[o[1]] else o[3],i)
     try:
-        for i in range(P['n']):
+        for i in range(P['n'] if c or not P.get('zero') else 0):
             run(P['body'],i)
             if P['brk'] and c: break
             q=at(P['carry']); t=q or t
-        pass
+        run(P.get('after',[]),9)
     except Bad: return True
     return False
 def text(P):
@@ -67,7 +67,7 @@ def text(P):
     if P['brk']: go=f'if (c) {{ break unit; }} else {{ unit }}; '+go
     body=f'{{ let d = d0; unit }}' if 0 else ''
     w=' '.join(f'set({v}, Option<ptr<N>>::Some({P["init"][j]}), d);' for j,v in enumerate(N) if P['init'][j])
-    lp=f'loop (i = u8(0), t = {P["start"]}) {{ if (i < u8({P["n"]})) {{ {" ".join(one(o)+";" for o in P["body"])} {go} }} else {{ break unit; }} }}; unit'
+    lp=('let m = if (c) { u8(%d) } else { u8(0) }; '%P['n'] if P.get('zero') else '')+f'loop (i = u8(0), t = {P["start"]}) {{ if (i < {"m" if P.get("zero") else "u8(%d)"%P["n"]}) {{ {" ".join(one(o)+";" for o in P["body"])} {go} }} else {{ break unit; }} }}; {" ".join(one(o)+";" for o in P.get("after",[]))} unit'
     s='struct N { k: u8, next: Option<ptr<N>> }\nfn set(a: ptr<N>, b: Option<ptr<N>>, d: ref<read,LifetimeDomain>) -> unit { let w = ref_from_ptr(write, a, d); store(w@next, b) }\nfn put(a: ptr<N>, v: u8, d: ref<read,LifetimeDomain>) -> unit { let w = ref_from_ptr(write, a, d); store(w@k, v) }\n'
     if P['fn']: s+=f'fn work(x: ptr<N>, y: ptr<N>, z: ptr<N>, c: bool, d: ref<read,LifetimeDomain>) -> unit {{ {lp} }}\n'
     inner='loan_read(dm) { |d| '+w+(' work(x, y, z, c, d)' if P['fn'] else ' '+lp)+' };'
