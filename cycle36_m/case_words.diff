@@ -1,0 +1,1211 @@
+diff -ruN '--exclude=*.orig' src/exit_case_internal.h b/src/exit_case_internal.h
+--- a/src/exit_case_internal.h	1970-01-01 00:00:00.000000000 +0000
++++ b/src/exit_case_internal.h	2027-01-02 09:35:22.639945716 +0000
+@@ -0,0 +1,976 @@
++#ifndef NEWLANG_EXIT_CASE_INTERNAL_H
++#define NEWLANG_EXIT_CASE_INTERNAL_H
++
++/* ---- Prototype (#2596): one case for each way out of a definition ----
++ *
++ * A case tells how its way is entered (the variants and the bools of the
++ * arguments) and the range of the difference between two names. A name is an
++ * integer of an argument at the entry, what a lent integer holds at the entry
++ * or the exit, the length of a span, a part of the result, or zero. Each case
++ * is written down as a block of the body that the calls walk. */
++enum { CASES = 8, CASE_NAMES = 16, CASE_WAYS = 16, CASE_LITERALS = 24 };
++
++typedef struct {
++    char text[24];
++    NLTypeId type;   /* of the integer */
++    NLValueId value; /* the number, or the span whose length it is */
++    bool length, out;
++} CaseName;
++typedef struct {
++    Check *check; /* of the fragment that the questions are asked in */
++    SummaryDraft *draft;
++    CaseName names[CASE_NAMES];
++    size_t count;
++    int64_t literals[CASE_LITERALS];
++    size_t literal_count;
++    size_t variant[NL_SEMANTIC_MAX_PARAMETERS]; /* entered with this one */
++    size_t depth;
++} CaseWay;
++
++static void case_name(CaseWay *w, const char *text, NLTypeId type, NLValueId id,
++                      bool length, bool out)
++{
++    if (!id || w->count == CASE_NAMES)
++        return;
++    CaseName *const n = &w->names[w->count++];
++    *n = (CaseName){.type = type, .value = id, .length = length, .out = out};
++    (void)snprintf(n->text, sizeof(n->text), "%s", text);
++}
++
++static bool case_node(CaseWay *w, const CaseName *n, NLCheckedNodeId *out)
++{
++    *out = 0;
++    if (!n)
++        return true;
++    const NLSemanticContext *const c = w->check->context;
++    const NLTypeId type = c->values[n->value - 1].type;
++    const NLCheckedNodeView view = {.kind = NL_CHECKED_IDENTIFIER,
++                                    .type = type,
++                                    .result_count = 1,
++                                    .results = {{type, n->value}}};
++    return nl_checked_add(w->check->artifact, view, out) == NL_CHECK_OK;
++}
++
++/* Whether high - low is never above this. */
++static bool case_bound(CaseWay *w, const CaseName *high, const CaseName *low,
++                       int64_t most)
++{
++    Check *const check = w->check;
++    const size_t count = check->artifact->count;
++    NLCheckedNodeId a, b;
++    bool holds = false;
++    Check probe = *check;
++    probe.reads_only = !getenv("FINDS");
++    if (case_node(w, high, &a) && case_node(w, low, &b) &&
++        !nl_integer_difference(check->artifact, check->context,
++                               high && !high->length ? a : 0,
++                               low && !low->length ? b : 0,
++                               high && high->length ? a : 0,
++                               low && low->length ? b : 0, -most,
++                               checked_path(&probe), &holds))
++        holds = false;
++    nl_checked_drop(check->artifact, count);
++    return holds;
++}
++
++static int case_order(const void *a, const void *b)
++{
++    const int64_t x = *(const int64_t *)a, y = *(const int64_t *)b;
++    return (x > y) - (x < y);
++}
++
++static void case_literal(CaseWay *w, int64_t k)
++{
++    for (size_t i = 0; i < w->literal_count; ++i)
++        if (w->literals[i] == k)
++            return;
++    if (w->literal_count < CASE_LITERALS)
++        w->literals[w->literal_count++] = k;
++}
++
++/* The numbers that the source of the definition names, and their neighbours. */
++static void case_literals(CaseWay *w, const NLFunctionEntry *f)
++{
++    NLSourceView text;
++    const NLSyntaxView *const root =
++        nl_syntax_node_view(nl_syntax_tree_root(f->body->syntax));
++    case_literal(w, 0);
++    case_literal(w, 1);
++    case_literal(w, -1);
++    if (!nl_source_view(f->body->source, root->span, &text))
++        return;
++    for (size_t i = 0; i < text.length; ++i) {
++        const unsigned char before = i ? text.bytes[i - 1] : ' ';
++        if (!isdigit(text.bytes[i]) || isalnum(before) || before == '_')
++            continue;
++        int64_t k = 0;
++        for (; i < text.length && isdigit(text.bytes[i]); ++i)
++            k = k < INT64_MAX / 20 ? k * 10 + (text.bytes[i] - '0') : INT64_MAX;
++        if (k == INT64_MAX)
++            continue;
++        for (int s = -1; s < 2; s += 2)
++            for (int d = -1; d < 2; ++d)
++                case_literal(w, s * (k + d));
++    }
++    qsort(w->literals, w->literal_count, sizeof(int64_t), case_order);
++}
++
++/* The least of these bounds that holds. */
++static bool case_least(CaseWay *w, const CaseName *high, const CaseName *low,
++                       int64_t *out)
++{
++    size_t from = 0, to = w->literal_count;
++    while (from < to) {
++        const size_t middle = from + (to - from) / 2;
++        if (case_bound(w, high, low, w->literals[middle]))
++            to = middle;
++        else
++            from = middle + 1;
++    }
++    if (from == w->literal_count)
++        return false;
++    *out = w->literals[from];
++    return true;
++}
++
++static void case_when(BodyText *out, BodyText *close, const char *otherwise,
++                      const char *format, ...)
++{
++    char test[256];
++    va_list arguments;
++    va_start(arguments, format);
++    (void)vsnprintf(test, sizeof(test), format, arguments);
++    va_end(arguments);
++    body_write(out, "if(%s){", test);
++    body_write(close, "}else{assert(false);%s}", otherwise);
++}
++
++static uint64_t case_most(const NLSemanticContext *c, NLTypeId type)
++{
++    const NLIntegerType *const t =
++        nl_integer_kind(c->types[type - 1].view.kind);
++    return UINT64_MAX >> (64 - t->bits + (t->family == NL_INTEGER_SIGNED));
++}
++
++/* Tells every bound between two of the names, where `out` tells whether the
++ * first or the second is known at the exit only. */
++static void case_facts(CaseWay *w, BodyText *out, BodyText *close, bool exits,
++                       const char *otherwise, const bool *skip)
++{
++    const NLSemanticContext *const c = w->check->context;
++    for (size_t i = 0; i <= w->count; ++i)
++        for (size_t j = 0; j <= w->count; ++j) {
++            const CaseName *const a = i ? &w->names[i - 1] : NULL,
++                                  *const b = j ? &w->names[j - 1] : NULL;
++            if (i == j || (a && b && a->type != b->type) ||
++                ((a && a->out) || (b && b->out)) != exits ||
++                (a && skip[i - 1]) || (b && skip[j - 1]))
++                continue;
++            const NLIntegerType *const t = nl_integer_kind(
++                c->types[(a ? a : b)->type - 1].view.kind);
++            const bool sign = t->family == NL_INTEGER_SIGNED;
++            if (t->family == NL_INTEGER_MODULAR || (sign && a && b))
++                continue;
++            int64_t k;
++            if (!case_least(w, a, b, &k) ||
++                (k < 0 ? (uint64_t)-k : (uint64_t)k) >=
++                    case_most(c, (a ? a : b)->type))
++                continue;
++            if (!b) {
++                if (k < 0 && sign)
++                    case_when(out, close, otherwise, "%s<=%s(0)-%s(%lld)", a->text, t->name,
++                              t->name, (long long)-k);
++                else if (k >= 0)
++                    case_when(out, close, otherwise, "%s<=%s(%lld)", a->text,
++                              t->name, (long long)k);
++            } else if (!a) {
++                if (k < 0)
++                    case_when(out, close, otherwise, "%s>=%s(%lld)", b->text,
++                              t->name, (long long)-k);
++            } else if (k == 0) {
++                case_when(out, close, otherwise, "%s<=%s", a->text, b->text);
++            } else if (k == -1) {
++                case_when(out, close, otherwise, "%s<%s", a->text, b->text);
++            } else if (k < 0) {
++                case_when(out, close, otherwise, "%s>=%s(%lld)", b->text,
++                          t->name, (long long)-k);
++                case_when(out, close, otherwise, "%s<=%s-%s(%lld)", a->text,
++                          b->text, t->name, (long long)-k);
++            } else {
++                case_when(out, close, otherwise, "%s<%s(%lld)||%s-%s(%lld)<=%s",
++                          a->text, t->name, (long long)k, a->text, t->name,
++                          (long long)k, b->text);
++            }
++        }
++}
++
++/* A number that is another name and a constant. */
++static bool case_exact(CaseWay *w, size_t of, char out[96], char room[96])
++{
++    const NLSemanticContext *const c = w->check->context;
++    const CaseName *const n = &w->names[of];
++    const NLIntegerType *const t =
++        nl_integer_kind(c->types[n->type - 1].view.kind);
++    if (t->family != NL_INTEGER_UNSIGNED)
++        return false;
++    for (size_t j = 0; j <= w->count; ++j) {
++        const CaseName *const b = j ? &w->names[j - 1] : NULL;
++        int64_t k;
++        if (b && (b->out || b->type != n->type))
++            continue;
++        if (!case_least(w, n, b, &k) || (!b && k < 0) ||
++            !case_bound(w, b, n, -k) ||
++            (k < 0 ? (uint64_t)-k : (uint64_t)k) > case_most(c, n->type))
++            continue;
++        if (!b)
++            (void)snprintf(out, 96, "%s(%lld)", t->name, (long long)k);
++        else if (!k)
++            (void)snprintf(out, 96, "%s", b->text);
++        else
++            (void)snprintf(out, 96, "%s%c%s(%lld)", b->text, k < 0 ? '-' : '+',
++                           t->name, (long long)(k < 0 ? -k : k));
++        if (k > 0 && b)
++            (void)snprintf(room, 96, "%s<=%s(%llu)", b->text, t->name,
++                           (unsigned long long)(case_most(c, n->type) -
++                                                (uint64_t)k));
++        return true;
++    }
++    return false;
++}
++
++static bool case_number(const NLSemanticContext *c, NLTypeId type)
++{
++    const NLIntegerType *const t = nl_integer_kind(c->types[type - 1].view.kind);
++    return t && t->family != NL_INTEGER_MODULAR;
++}
++
++/* The end of an arm that is never entered. A variant with nothing in it keeps
++ * what the other arms say of a payload. */
++static void case_wrong(const NLSemanticContext *c, const NLFunctionEntry *f,
++                       char out[256])
++{
++    const NLTypeEntry *const t = &c->types[f->result - 1];
++    char name[128];
++    (void)snprintf(out, 256, "%s",
++                   f->result == nl_semantic_unit_type(c) ? "unit" : "r0");
++    if (!getenv("NONE") || t->view.kind != NL_TYPE_SUM || !t->view.is_copy ||
++        !type_named(c, f->result, name, sizeof(name)))
++        return;
++    for (size_t i = t->view.variant_count; i-- > 0;)
++        if (!t->variant_types[i])
++            (void)snprintf(out, 256, "%s::%s", name, t->variant_names[i]);
++}
++
++/* What the function gives back on this way. */
++static void case_parts(const NLSemanticContext *, NLTypeId, size_t,
++                       const char *, BodyText *);
++static void case_result(CaseWay *w, NLValueId id, BodyText *out)
++{
++    const NLSemanticContext *const c = w->check->context;
++    const NLFunctionEntry *const f = &c->functions[w->draft->function - 1];
++    const bool unit = f->result == nl_semantic_unit_type(c);
++    const char *const r = unit ? "unit" : "r0";
++    char wrong[256];
++    case_wrong(c, f, wrong);
++    const NLSemanticValueView v = id ? c->values[id - 1]
++                                     : (NLSemanticValueView){0};
++    const NLTypeEntry *const t = &c->types[f->result - 1];
++    BodyText *const shut = calloc(1, sizeof(BodyText));
++    BodyText *const give = calloc(1, sizeof(BodyText));
++    if (!shut || !give) {
++        out->full = true;
++        free(shut);
++        free(give);
++        return;
++    }
++    bool skip[CASE_NAMES] = {0};
++    char exact[CASE_NAMES][96] = {{0}}, name[128];
++    const size_t given = w->count;
++    /* the parts of the result */
++    size_t parts[NL_SEMANTIC_MAX_FIELDS + 1] = {0};
++    bool whole = false, built = false;
++    uint64_t truths = 0;
++    if (!unit && id && case_number(c, f->result)) {
++        case_name(w, "r0", f->result, id, false, true);
++        whole = w->count > given;
++    } else if (!unit && id && type_named(c, f->result, name, sizeof(name)) &&
++               t->view.is_copy && t->view.is_discardable) {
++        if (t->view.kind == NL_TYPE_SUM && v.variant) {
++            built = true;
++            const NLTypeId held = t->variant_types[v.variant - 1];
++            if (held && v.sum_payload && case_number(c, held)) {
++                case_name(w, "z0", held, v.sum_payload, false, true);
++                parts[0] = w->count > given ? w->count : 0;
++            }
++        } else if (t->view.field_count && v.field_count) {
++            built = true;
++            for (size_t i = 0; i < t->view.field_count; ++i)
++                if (case_number(c, t->field_types[i])) {
++                    (void)snprintf(name, sizeof(name), "z%zu", i);
++                    const size_t before = w->count;
++                    case_name(w, name, t->field_types[i], v.fields[i], false,
++                              true);
++                    parts[i] = w->count > before ? w->count : 0;
++                }
++        }
++    }
++    char owner[NL_SEMANTIC_MAX_FIELDS][24];
++    if (id && nl_heap_array_type(c, f->result)) {
++        body_write(out, "let h0=loan_read(r0){|x|len(array_span(x))};");
++        case_name(w, "h0", nl_semantic_core_type(c, NL_TYPE_USIZE),
++                  v.length_value, false, true);
++    } else if (id && !built && t->view.owns_heap && t->view.field_count &&
++               v.field_count && t->view.kind != NL_TYPE_SUM) {
++        for (size_t i = 0; i < t->view.field_count; ++i) {
++            const NLValueId part = v.fields[i];
++            if (!part)
++                continue;
++            if (nl_heap_array_type(c, t->field_types[i])) {
++                (void)snprintf(owner[i], 24, "h%zu", i);
++                body_write(
++                    out, "let h%zu=loan_read(r0@%s){|x|len(array_span(x))};", i,
++                    t->field_names[i]);
++                case_name(w, owner[i], nl_semantic_core_type(c, NL_TYPE_USIZE),
++                          c->values[part - 1].length_value, false, true);
++            } else if (case_number(c, t->field_types[i])) {
++                (void)snprintf(owner[i], 24, "z%zu", i);
++                body_write(out, "let z%zu=r0@%s;", i, t->field_names[i]);
++                case_name(w, owner[i], t->field_types[i], part, false, true);
++            } else if (c->types[t->field_types[i] - 1].view.kind ==
++                           NL_TYPE_BOOL &&
++                       c->values[part - 1].scalar_known) {
++                truths |= UINT64_C(1) << i;
++            }
++        }
++    }
++    if (built)
++        (void)type_named(c, f->result, name, sizeof(name));
++    if (built && t->view.kind != NL_TYPE_SUM)
++        for (size_t i = 0; i < t->view.field_count; ++i)
++            body_write(out, "let z%zu=r0@%s;", i, t->field_names[i]);
++    if (built && t->view.kind == NL_TYPE_SUM &&
++        t->variant_types[v.variant - 1]) {
++        for (size_t i = 0; i < t->view.variant_count; ++i) {
++            const bool is = i + 1 == v.variant;
++            if (is)
++                continue;
++            body_write(shut, t->variant_types[i]
++                                 ? "%s(y)=>{assert(false);%s},"
++                                 : "%s=>{assert(false);%s},",
++                       t->variant_names[i], wrong);
++        }
++        body_write(shut, "}");
++        body_write(out, "match r0{%s(z0)=>{", t->variant_names[v.variant - 1]);
++        BodyText *const last = calloc(1, sizeof(BodyText));
++        if (last) {
++            body_write(last, "},%s", shut->text);
++            *shut = *last;
++        }
++        free(last);
++    }
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLSemanticTypeView p = c->types[f->parameters[i] - 1].view;
++        if (p.kind != NL_TYPE_REF || p.access != NL_ACCESS_WRITE ||
++            c->types[p.target - 1].view.kind == NL_TYPE_SUM ||
++            nl_fixed_array_type(c, p.target) || !w->draft->values[i])
++            continue;
++        const NLPlaceId place =
++            c->values[w->draft->values[i] - 1].reference.place;
++        const NLValueId now = place ? c->places[place - 1].current_value : 0;
++        const NLTypeEntry *const held = &c->types[p.target - 1];
++        if (!now || c->values[now - 1].field_count != held->view.field_count ||
++            !held->view.field_count)
++            continue;
++        case_parts(c, p.target, i, "y", out);
++        for (size_t k = 0; k < held->view.field_count; ++k) {
++            const NLValueId part = c->values[now - 1].fields[k];
++            const bool array = nl_heap_array_type(c, held->field_types[k]);
++            char at[24];
++            (void)snprintf(at, sizeof(at), "y%zuf%zu", i, k);
++            if (part && (array || case_number(c, held->field_types[k])))
++                case_name(w, at,
++                          array ? nl_semantic_core_type(c, NL_TYPE_USIZE)
++                                : held->field_types[k],
++                          array ? c->values[part - 1].length_value : part,
++                          false, true);
++        }
++    }
++    BodyText *const ends = calloc(1, sizeof(BodyText));
++    if (!ends) {
++        out->full = true;
++        goto done;
++    }
++#define FACTS(exits)                                                           \
++    do {                                                                       \
++        BodyText *const more = calloc(1, sizeof(BodyText));                    \
++        if (!more) {                                                           \
++            out->full = true;                                                  \
++            break;                                                             \
++        }                                                                      \
++        case_facts(w, out, more, exits, wrong, skip);                              \
++        /* every test shuts in the same way */                                 \
++        body_write(more, "%s", ends->text);                                    \
++        *ends = *more;                                                         \
++        free(more);                                                            \
++    } while (0)
++#define TEST(...)                                                              \
++    do {                                                                       \
++        BodyText *const more = calloc(1, sizeof(BodyText));                    \
++        if (!more) {                                                           \
++            out->full = true;                                                  \
++            break;                                                             \
++        }                                                                      \
++        case_when(out, more, wrong, __VA_ARGS__);                                  \
++        body_write(more, "%s", ends->text);                                    \
++        *ends = *more;                                                         \
++        free(more);                                                            \
++    } while (0)
++    for (size_t i = 0; i < 64; ++i)
++        if (truths >> i & 1)
++            TEST("%sr0@%s",
++                 c->values[v.fields[i] - 1].scalar_value ? "" : "!",
++                 t->field_names[i]);
++    if (!(built && t->view.kind == NL_TYPE_SUM &&
++          !t->variant_types[v.variant - 1]))
++        FACTS(false);
++    for (size_t i = given; i < w->count; ++i) {
++        char room[96] = {0};
++        skip[i] = (whole || built) && w->names[i].text[0] != 'y' &&
++                  case_exact(w, i, exact[i], room);
++        if (*room)
++            TEST("%s", room);
++    }
++    /* A number that a part holds now is put there again. */
++    for (size_t i = given; i < w->count; ++i) {
++        size_t p = 0, k = 0;
++        char value[96], room[96] = {0};
++        if (sscanf(w->names[i].text, "y%zuf%zu", &p, &k) != 2 ||
++            w->names[i].length)
++            continue;
++        const NLTypeEntry *const held =
++            &c->types[c->types[f->parameters[p] - 1].view.target - 1];
++        if (nl_heap_array_type(c, held->field_types[k]) ||
++            !case_exact(w, i, value, room))
++            continue;
++        if (*room)
++            TEST("%s", room);
++        char before[24];
++        (void)snprintf(before, sizeof(before), "e%zuf%zu", p, k);
++        if (strcmp(before, value) != 0) /* or the call left it alone */
++            body_write(out, "store(p%zu@%s,%s);", p, held->field_names[k],
++                       value);
++        skip[i] = true;
++    }
++    FACTS(true);
++#undef FACTS
++#define PART(k, otherwise)                                                     \
++    ((k) ? (skip[(k)-1] ? exact[(k)-1] : w->names[(k)-1].text) : (otherwise))
++    if (whole)
++        body_write(give, "%s", PART(given + 1, "r0"));
++    else if (!unit && f->result == nl_semantic_core_type(c, NL_TYPE_BOOL) &&
++             (v.scalar_known || w->draft->truth))
++        body_write(give, "%s",
++                   (w->draft->truth ? w->draft->truth == 2 : v.scalar_value != 0)
++                       ? "true"
++                       : "false");
++    else if (built && t->view.kind == NL_TYPE_SUM)
++        body_write(give, t->variant_types[v.variant - 1] ? "%s::%s(%s)"
++                                                         : "%s::%s",
++                   name, t->variant_names[v.variant - 1], PART(parts[0], "z0"));
++    else if (built) {
++        body_write(give, "%s{", name);
++        for (size_t i = 0; i < t->view.field_count; ++i) {
++            char z[32];
++            (void)snprintf(z, sizeof(z), "z%zu", i);
++            const NLSemanticValueView part =
++                v.fields[i] ? c->values[v.fields[i] - 1]
++                            : (NLSemanticValueView){0};
++            const bool truth =
++                c->types[t->field_types[i] - 1].view.kind == NL_TYPE_BOOL &&
++                part.scalar_known;
++            body_write(give, "%s%s:%s", i ? "," : "", t->field_names[i],
++                       truth ? (part.scalar_value ? "true" : "false")
++                             : PART(parts[i], z));
++        }
++        body_write(give, "}");
++    } else
++        body_write(give, "%s", r);
++    /* what the parts of a lent product hold now */
++    /* what the lent integers hold now */
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLSemanticTypeView p = c->types[f->parameters[i] - 1].view;
++        if (p.kind != NL_TYPE_REF || p.access != NL_ACCESS_WRITE ||
++            !case_number(c, p.target) || !w->draft->values[i])
++            continue;
++        const NLPlaceId place =
++            c->values[w->draft->values[i] - 1].reference.place;
++        const NLValueId now = place ? c->places[place - 1].current_value : 0;
++        if (!now)
++            continue;
++        const size_t before = w->count;
++        char x[24], value[96];
++        (void)snprintf(x, sizeof(x), "x%zu", i);
++        case_name(w, x, p.target, now, false, true);
++        if (w->count == before)
++            continue;
++        char room[96] = {0};
++        if (case_exact(w, before, value, room) && !*room)
++            body_write(out, "store(p%zu,%s);", i, value);
++        --w->count;
++    }
++    body_write(out, "%s%s%s", give->text, ends->text, shut->text);
++done:
++    out->full |= shut->full || give->full || (ends && ends->full);
++    free(ends);
++    free(shut);
++    free(give);
++    w->count = given;
++#undef PART
++}
++
++/* Writes the case of the way that the check is on. */
++static void case_end(CaseWay *w, NLValueId id)
++{
++    SummaryDraft *const draft = w->draft;
++    Check *const check = w->check;
++    const NLSemanticContext *const c = check->context;
++    const NLFunctionEntry *const f = &c->functions[draft->function - 1];
++    Check probe = *check;
++    bool never = false;
++    NLIntegerPath path = checked_path(&probe);
++    path.finds = false;
++    if (nl_integer_linear_unentered(check->artifact, c, path, &never) && never)
++        return;
++    BodyText *const out = calloc(1, sizeof(BodyText));
++    if (!out) {
++        draft->cases_out = true;
++        return;
++    }
++    BodyText *const shut = calloc(1, sizeof(BodyText));
++    char r[256];
++    case_wrong(c, f, r);
++    size_t key = 0;
++    for (size_t i = 0; i < f->count; ++i)
++        if (w->variant[i])
++            key = key ? SIZE_MAX : i * 64 + w->variant[i];
++    for (size_t i = 0; shut && i < f->count; ++i) {
++        if (!w->variant[i] || key != SIZE_MAX)
++            continue;
++        const NLTypeEntry *const t = &c->types[f->parameters[i] - 1];
++        BodyText *const more = calloc(1, sizeof(BodyText));
++        if (!more)
++            continue;
++        body_write(more, "},");
++        for (size_t k = 0; k < t->view.variant_count; ++k)
++            if (k + 1 != w->variant[i])
++                body_write(more, t->variant_types[k]
++                                     ? "%s(y)=>{assert(false);%s},"
++                                     : "%s=>{assert(false);%s},",
++                           t->variant_names[k], r);
++        body_write(more, "}%s", shut->text);
++        *shut = *more;
++        free(more);
++        body_write(out, t->variant_types[w->variant[i] - 1]
++                            ? "match p%zu{%s(v%zu)=>{"
++                            : "match p%zu{%s=>{",
++                   i, t->variant_names[w->variant[i] - 1], i);
++    }
++    /* the bools of the arguments */
++    for (size_t i = 0; shut && i < f->count; ++i) {
++        if (c->types[f->parameters[i] - 1].view.kind != NL_TYPE_BOOL ||
++            !draft->values[i])
++            continue;
++        bool no[2] = {false, false};
++        for (const IntegerGuardPath *p = check->integer_guard_path; p;
++             p = p->outer) {
++            const NLCheckedNodeView *const at =
++                nl_checked_node_view(p->guard.owner, p->guard.site);
++            if (!at || at->kind != NL_CHECKED_IF || p->guard.arm > 1)
++                continue;
++            size_t arm = p->guard.arm;
++            const NLCheckedNodeView *on =
++                nl_checked_node_view(p->guard.owner, at->initializer);
++            while (on && on->kind == NL_CHECKED_BOOL_NEGATION) {
++                arm = 1 - arm;
++                on = nl_checked_node_view(p->guard.owner, on->first_argument);
++            }
++            if (on && on->result_count == 1 &&
++                (on->results[0].value == draft->values[i] ||
++                 on->copied_from == draft->values[i]))
++                no[1 - arm] = true;
++        }
++        if (no[0] == no[1])
++            continue;
++        char test[32];
++        (void)snprintf(test, sizeof(test), no[1] ? "p%zu" : "!p%zu", i);
++        BodyText *const more = calloc(1, sizeof(BodyText));
++        if (!more)
++            continue;
++        case_when(out, more, r, "%s", test);
++        body_write(more, "%s", shut->text);
++        *shut = *more;
++        free(more);
++    }
++    case_result(w, id, out);
++    if (shut)
++        body_write(out, "%s", shut->text);
++    bool known = false;
++    for (size_t i = 0; i < draft->case_count; ++i)
++        known |= draft->case_key[i] == key &&
++                 !strcmp(draft->cases[i], out->text);
++    if (known)
++        ;
++    else if (!shut || out->full || draft->case_count == CASES)
++        draft->cases_out = true;
++    else if ((draft->cases[draft->case_count] = malloc(out->size + 1)))
++        draft->case_key[draft->case_count] = key,
++        strcpy(draft->cases[draft->case_count++], out->text);
++    else
++        draft->cases_out = true;
++    free(shut);
++    free(out);
++}
++
++/* The parameter of which this expression is a Copy, or zero. */
++static size_t case_parameter(const CaseWay *w, NLValueId id)
++{
++    const NLFunctionEntry *const f =
++        &w->check->context->functions[w->draft->function - 1];
++    for (size_t i = 0; i < f->count; ++i)
++        if (id && id == w->draft->values[i])
++            return i + 1;
++    return 0;
++}
++
++static size_t case_input(const CaseWay *w, const NLCheckedNodeView *n)
++{
++    const NLSemanticContext *const c = w->check->context;
++    size_t whole = case_parameter(w, n->results[0].value);
++    whole = whole ? whole : case_parameter(w, n->copied_from);
++    /* a call that takes an owner leaves nothing to match */
++    return whole &&
++                   c->types[c->values[w->draft->values[whole - 1] - 1].type - 1]
++                       .view.is_copy
++               ? whole
++               : 0;
++}
++
++static void case_ways(CaseWay *w, NLCheckedNodeId expression)
++{
++    Check *const check = w->check;
++    const NLCheckedNodeView *n = view(check, expression);
++    while (n->kind == NL_CHECKED_BLOCK && n->tail && !n->terminates)
++        n = view(check, expression = n->tail);
++    const bool match = n->kind == NL_CHECKED_MATCH;
++    if (w->depth < 4 && !n->allocation_trial &&
++        (match || n->kind == NL_CHECKED_IF)) {
++        const size_t arms = match ? n->item_count : 2;
++        bool all = arms > 0;
++        for (size_t i = 0; i < arms; ++i)
++            all &= (match ? nl_checked_match_arm(check->artifact, expression, i)
++                          : nl_checked_if_arm(check->artifact, expression, i)) !=
++                   NULL;
++        const size_t input =
++            match && !n->borrowed_match && n->initializer
++                ? case_input(w, view(check, n->initializer))
++                : 0;
++        for (size_t i = 0; all && i < arms; ++i) {
++            const NLCheckedFragment *const arm =
++                match ? nl_checked_match_arm(check->artifact, expression, i)
++                      : nl_checked_if_arm(check->artifact, expression, i);
++            const NLCheckedNodeView *const root =
++                nl_checked_node_view(arm, arm->root);
++            if (root->terminates)
++                continue;
++            const size_t entry = match ? root->variant : i;
++            IntegerGuardPath way = {.guard = {.owner = check->artifact,
++                                              .site = expression,
++                                              .arm = entry},
++                                    .world = check->context,
++                                    .outer = check->integer_guard_path};
++            Check inner = *check;
++            inner.artifact = (NLCheckedFragment *)arm;
++            inner.context = (NLSemanticContext *)arm->context;
++            inner.integer_guard_path = &way;
++            NLCheckedNodeId at = root->initializer;
++            const NLCheckedNodeView *const block =
++                at ? nl_checked_node_view(arm, at) : NULL;
++            IntegerGuardPath items = {
++                .guard = {.owner = arm, .site = at, .arm = 0},
++                .world = arm->context,
++                .outer = &way};
++            if (block && block->kind == NL_CHECKED_BLOCK)
++                inner.integer_guard_path = &items;
++            CaseWay more = *w;
++            more.check = &inner;
++            ++more.depth;
++            if (input) {
++                more.variant[input - 1] = entry;
++                const NLTypeId held =
++                    check->context
++                        ->types[check->context->values[w->draft->values[input - 1] -
++                                                       1]
++                                    .type -
++                                1]
++                        .variant_types[entry - 1];
++                char name[24];
++                (void)snprintf(name, sizeof(name), "v%zu", input - 1);
++                if (held && case_number(inner.context, held))
++                    case_name(&more, name, held, arm->result_match_payload,
++                              false, false);
++            }
++            if (at)
++                case_ways(&more, at);
++            else
++                w->draft->cases_out = true;
++        }
++        if (all)
++            return;
++    }
++    const NLValueId id = n->result_count == 1 ? n->results[0].value : 0;
++    const NLSemanticContext *const c = check->context;
++    if (id && c->types[c->values[id - 1].type - 1].view.kind == NL_TYPE_BOOL &&
++        !c->values[id - 1].scalar_known) {
++        /* A bool is true on one way and false on the other. */
++        const size_t count = check->artifact->count;
++        NLCheckedNodeId site;
++        if (nl_checked_add(check->artifact,
++                           (NLCheckedNodeView){.kind = NL_CHECKED_IF,
++                                               .initializer = expression},
++                           &site) != NL_CHECK_OK) {
++            w->draft->cases_out = true;
++            return;
++        }
++        for (size_t arm = 0; arm < 2; ++arm) {
++            IntegerGuardPath way = {
++                .guard = {.owner = check->artifact, .site = site, .arm = arm},
++                .world = c,
++                .outer = check->integer_guard_path};
++            Check inner = *check;
++            inner.integer_guard_path = &way;
++            CaseWay more = *w;
++            more.check = &inner;
++            w->draft->truth = arm ? 1 : 2;
++            case_end(&more, id);
++            w->draft->truth = 0;
++        }
++        nl_checked_drop(check->artifact, count);
++        return;
++    }
++    case_end(w, id);
++}
++
++static void case_exit(Check *check, SummaryDraft *draft,
++                      NLCheckedNodeId expression)
++{
++    const NLSemanticContext *const c = check->context;
++    const NLFunctionEntry *const f = &c->functions[draft->function - 1];
++    if (draft->cases_out || (check->paths && check->paths->used)) {
++        draft->cases_out = true;
++        return;
++    }
++    CaseWay w = {.check = check, .draft = draft};
++    case_literals(&w, f);
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLTypeId type = f->parameters[i];
++        const NLSemanticTypeView t = c->types[type - 1].view;
++        const NLValueId id = draft->values[i];
++        char name[64], field[64];
++        (void)snprintf(name, sizeof(name), "p%zu", i);
++        if (!id)
++            continue;
++        if (case_number(c, type)) {
++            case_name(&w, name, type, id, false, false);
++        } else if (t.kind == NL_TYPE_SPAN) {
++            (void)snprintf(name, sizeof(name), "l%zu", i);
++            case_name(&w, name, nl_semantic_core_type(c, NL_TYPE_USIZE), id,
++                      true, false);
++        } else if (t.kind == NL_TYPE_REF && case_number(c, t.target) &&
++                   draft->entry[i]) {
++            (void)snprintf(name, sizeof(name), "e%zu", i);
++            case_name(&w, name, t.target, draft->entry[i], false, false);
++        } else if (t.kind == NL_TYPE_REF && draft->entry[i] &&
++                   c->values[draft->entry[i] - 1].field_count &&
++                   c->types[t.target - 1].view.kind != NL_TYPE_SUM &&
++                   !nl_fixed_array_type(c, t.target)) {
++            const NLTypeEntry *const held = &c->types[t.target - 1];
++            for (size_t k = 0; k < held->view.field_count; ++k) {
++                const NLValueId part =
++                    c->values[draft->entry[i] - 1].fields[k];
++                const bool array = nl_heap_array_type(c, held->field_types[k]);
++                (void)snprintf(name, sizeof(name), "e%zuf%zu", i, k);
++                if (part && (array || case_number(c, held->field_types[k])))
++                    case_name(&w, name,
++                              array ? nl_semantic_core_type(c, NL_TYPE_USIZE)
++                                    : held->field_types[k],
++                              array ? c->values[part - 1].length_value : part,
++                              false, false);
++            }
++        } else if (nl_heap_array_type(c, type)) {
++            (void)snprintf(name, sizeof(name), "g%zu", i);
++            case_name(&w, name, nl_semantic_core_type(c, NL_TYPE_USIZE),
++                      c->values[id - 1].length_value, false, false);
++        } else if (t.owns_heap && t.kind != NL_TYPE_SUM &&
++                   c->values[id - 1].field_count == t.field_count) {
++            for (size_t k = 0; k < t.field_count; ++k) {
++                const NLTypeId part = c->types[type - 1].field_types[k];
++                const NLValueId held = c->values[id - 1].fields[k];
++                (void)snprintf(field, sizeof(field), "g%zuf%zu", i, k);
++                if (held && nl_heap_array_type(c, part))
++                    case_name(&w, field,
++                              nl_semantic_core_type(c, NL_TYPE_USIZE),
++                              c->values[held - 1].length_value, false, false);
++            }
++        } else if (t.is_copy && t.kind != NL_TYPE_SUM &&
++                   c->values[id - 1].field_count == t.field_count) {
++            for (size_t k = 0; k < t.field_count; ++k)
++                if (case_number(c, c->types[type - 1].field_types[k])) {
++                    (void)snprintf(field, sizeof(field), "%s@%s", name,
++                                   c->types[type - 1].field_names[k]);
++                    if (strlen(field) < 24)
++                        case_name(&w, field, c->types[type - 1].field_types[k],
++                                  c->values[id - 1].fields[k], false, false);
++                }
++        }
++    }
++    NLUnenteredArms *const unentered = c->unentered;
++    check->context->unentered = NULL;
++    NLCheckedFragment *const first = nl_checked_first_fragment(check->artifact);
++    const size_t work = first->proof_work, limit = first->proof_limit;
++    size_t *const room = first->proof_room;
++    first->proof_limit = 0;
++    size_t left = 200000;
++    first->proof_room = &left;
++    case_ways(&w, expression);
++    first->proof_work = work;
++    first->proof_limit = limit;
++    first->proof_room = room;
++    check->context->unentered = unentered;
++}
++
++static void cases_free(SummaryDraft *draft)
++{
++    for (size_t i = 0; i < draft->case_count; ++i)
++        free(draft->cases[i]);
++    draft->case_count = 0;
++}
++
++/* Names the numbers and the lengths in a lent product. */
++static void case_parts(const NLSemanticContext *c, NLTypeId type, size_t i,
++                       const char *letter, BodyText *out)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    if (t->view.kind == NL_TYPE_SUM || nl_fixed_array_type(c, type))
++        return;
++    for (size_t k = 0; k < t->view.field_count; ++k)
++        if (nl_heap_array_type(c, t->field_types[k]))
++            body_write(out, "let %s%zuf%zu=len(array_span(p%zu@%s));", letter,
++                       i, k, i, t->field_names[k]);
++        else if (case_number(c, t->field_types[k]))
++            body_write(out, "let %s%zuf%zu=read(p%zu@%s);", letter, i, k, i,
++                       t->field_names[k]);
++}
++
++/* One of the cases that are entered in this way. */
++static void case_list(const NLSemanticContext *c, const NLFunctionEntry *f,
++                      const FunctionSummary *s, bool number, size_t key,
++                      BodyText *out)
++{
++    size_t left = 0, open = 0;
++#define MINE(i) (key == SIZE_MAX || s->case_key[i] == key)
++    for (size_t i = 0; i < s->case_count; ++i)
++        left += MINE(i);
++    if (!left) {
++        char wrong[256];
++        case_wrong(c, f, wrong);
++        body_write(out, "assert(false);%s", wrong);
++    }
++    for (size_t i = 0; i < s->case_count; ++i) {
++        if (!MINE(i))
++            continue;
++        const bool last = !--left;
++        body_write(out, last     ? "%s"
++                        : number ? "if(b()){return {%s};}else{};"
++                                 : "if(b()){%s}else{",
++                   s->cases[i]);
++        open += !last && !number;
++    }
++    while (open--)
++        body_write(out, "}");
++#undef MINE
++}
++
++/* The whole body: what each case needs of the entry, and then one of them. */
++static bool case_body(const NLSemanticContext *c, const NLFunctionEntry *f,
++                      const FunctionSummary *s, const char *told,
++                      BodyText *out)
++{
++    const bool unit = f->result == nl_semantic_unit_type(c);
++    const bool number =
++        unit || nl_integer_kind(c->types[f->result - 1].view.kind);
++    if (s->cases_out || !s->case_count || length_named(c))
++        return false;
++    out->size = 0;
++    out->full = false;
++    body_write(out, "{");
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLSemanticTypeView t = c->types[f->parameters[i] - 1].view;
++        if (t.kind == NL_TYPE_SPAN)
++            body_write(out, "let l%zu=len(p%zu);", i, i);
++        else if (t.kind == NL_TYPE_REF && case_number(c, t.target))
++            body_write(out, "let e%zu=read(p%zu);", i, i);
++        else if (t.kind == NL_TYPE_REF)
++            case_parts(c, t.target, i, "e", out);
++        else if (nl_heap_array_type(c, f->parameters[i]))
++            body_write(out, "let g%zu=loan_read(p%zu){|x|len(array_span(x))};",
++                       i, i);
++        else if (t.owns_heap && t.kind != NL_TYPE_SUM)
++            for (size_t k = 0; k < t.field_count; ++k)
++                if (nl_heap_array_type(
++                        c, c->types[f->parameters[i] - 1].field_types[k]))
++                    body_write(
++                        out,
++                        "let g%zuf%zu=loan_read(p%zu@%s){|x|len(array_span(x))};",
++                        i, k, i, c->types[f->parameters[i] - 1].field_names[k]);
++    }
++    /* What holds on every way was told before: its r is a w here. */
++    char *const every = malloc(strlen(told) + 1);
++    if (!every)
++        return false;
++    strcpy(every, told);
++    for (char *x = every; *x; ++x)
++        if (*x == 'r' && isdigit((unsigned char)x[1]) &&
++            (x == every ||
++             (!isalnum((unsigned char)x[-1]) && x[-1] != '_' && x[-1] != '@')))
++            *x = 'w';
++    body_write(out, unit ? "%s;" : "let r0=%s;", every);
++    free(every);
++    /* Cases that are all entered by a variant of one parameter are its arms:
++     * the caller knows which one it is. */
++    const size_t over = s->case_key[0] && s->case_key[0] != SIZE_MAX
++                            ? s->case_key[0] / 64 + 1
++                            : 0;
++    bool arms = over;
++    for (size_t i = 0; arms && i < s->case_count; ++i)
++        arms = s->case_key[i] && s->case_key[i] != SIZE_MAX &&
++               s->case_key[i] / 64 + 1 == over;
++    if (arms) {
++        const NLTypeEntry *const t = &c->types[f->parameters[over - 1] - 1];
++        body_write(out, "match p%zu{", over - 1);
++        for (size_t k = 1; k <= t->view.variant_count; ++k) {
++            body_write(out, t->variant_types[k - 1] ? "%s(v%zu)=>{" : "%s=>{",
++                       t->variant_names[k - 1], over - 1);
++            case_list(c, f, s, number, (over - 1) * 64 + k, out);
++            body_write(out, "},");
++        }
++        body_write(out, "}");
++    } else {
++        for (size_t i = 0; i < s->case_count; ++i)
++            if (s->case_key[i] && s->case_key[i] != SIZE_MAX)
++                return false;
++        case_list(c, f, s, number, SIZE_MAX, out);
++    }
++    body_write(out, "}");
++    return !out->full;
++}
++#endif
+diff -ruN '--exclude=*.orig' src/function_summary_internal.h b/src/function_summary_internal.h
+--- a/src/function_summary_internal.h	2027-01-02 08:07:42.000000000 +0000
++++ b/src/function_summary_internal.h	2027-01-02 09:29:50.281127346 +0000
+@@ -93,6 +93,10 @@
+     bool returns;
+     EffectSet effects;
+     Relations relations;
++    char *cases[8];
++    size_t case_key[8]; /* the variant that it is entered with */
++    size_t case_count;
++    bool cases_out;
+     /* Does what the summary tells, for the calls that go by it. */
+     NLFunctionBody *body;
+     bool by_bodies; /* the summaries of its callees do not prove it */
+@@ -150,6 +154,12 @@
+     /* What holds at every Break out of the loop that is the whole result. */
+     Relations breaks;
+     bool breaks_out;
++    NLValueId entry[NL_SEMANTIC_MAX_PARAMETERS]; /* what the lent integers hold */
++    char *cases[8];
++    size_t case_key[8]; /* the variant that it is entered with */
++    size_t case_count;
++    bool cases_out; /* they do not tell of every way out */
++    int truth;      /* of a bool result on this way: 1 false, 2 true */
+ } SummaryDraft;
+ 
+ struct NLSummaries {
+@@ -536,7 +546,9 @@
+                                  : "takes another owner or link";
+         if (t.is_exclusive)
+             return "takes an exclusive ref";
+-        if (!lent_data(c, t.target, 0) && !c->types[t.target - 1].foreign)
++        if (!lent_data(c, t.target, 0) && !c->types[t.target - 1].foreign &&
++            (!getenv("LINK") || c->types[t.target - 1].view.owns_heap ||
++             c->types[t.target - 1].view.kind == NL_TYPE_PTR))
+             return c->types[t.target - 1].view.owns_heap ? "lends another owner"
+                                                          : "lends a link";
+     }
+@@ -825,6 +837,8 @@
+ }
+ 
+ #include "entry_premise_internal.h"
++static void case_exit(Check *, SummaryDraft *, NLCheckedNodeId);
++static void cases_free(SummaryDraft *);
+ 
+ static void summary_begin(Check *definition, size_t function,
+                           const NLValueId *values, size_t places,
+@@ -852,6 +866,13 @@
+         if (id)
+             c->values[id - 1].scalar_bounds.from = UINT32_C(1) << i;
+     }
++    for (size_t i = 0; i < f->count; ++i)
++        if (values[i] &&
++            c->types[f->parameters[i] - 1].view.kind == NL_TYPE_REF &&
++            c->values[values[i] - 1].reference.place)
++            draft->entry[i] =
++                c->places[c->values[values[i] - 1].reference.place - 1]
++                    .current_value;
+     c->summaries->draft = draft;
+ }
+ 
+@@ -862,6 +883,7 @@
+     free(draft->lent.places);
+     free(draft->exits.parts);
+     free(draft->breaks.parts);
++    cases_free(draft);
+ }
+ 
+ /* Whether the first of two unsigned numbers is not above the second. */
+@@ -1063,6 +1085,8 @@
+     Relations found = {0};
+     EffectPath path = {0};
+     const NLFunctionEntry *const f = &c->functions[draft->function - 1];
++    if (!(ends && draft->breaks_out))
++        case_exit(check, draft, expression);
+     relations_of(check, given.value, f->parameters, draft->values, f->count,
+                  &path, &found, failed);
+     parts_order(check, draft, given.value, ends, &path, &found);
+@@ -1117,6 +1141,13 @@
+         s->relations = found;
+     }
+     s->returns = true;
++    s->cases_out |= draft->cases_out || s->case_count;
++    if (!s->cases_out) {
++        memcpy(s->cases, draft->cases, sizeof(s->cases));
++        memcpy(s->case_key, draft->case_key, sizeof(s->case_key));
++        s->case_count = draft->case_count;
++        draft->case_count = 0;
++    }
+ }
+ 
+ /* The definition took every two arguments for different places, except spans of
+diff -ruN '--exclude=*.orig' src/integer_guard.c b/src/integer_guard.c
+--- a/src/integer_guard.c	2027-01-02 08:07:42.000000000 +0000
++++ b/src/integer_guard.c	2027-01-02 08:23:05.327141168 +0000
+@@ -5118,6 +5118,22 @@
+     return done;
+ }
+ 
++bool nl_integer_difference(const NLCheckedFragment *f,
++                           const NLSemanticContext *world,
++                           NLCheckedNodeId added, NLCheckedNodeId subtracted,
++                           NLCheckedNodeId extent, NLCheckedNodeId taken,
++                           int64_t constant, NLIntegerPath path, bool *holds)
++{
++    const LinearGoal goal = {.fragment = f,
++                             .world = world,
++                             .added = added,
++                             .subtracted = subtracted,
++                             .extent = extent,
++                             .length = taken,
++                             .constant = constant};
++    return linear_proved(&goal, path, holds);
++}
++
+ bool nl_integer_same_length(const NLCheckedFragment *f,
+                             const NLSemanticContext *world,
+                             NLCheckedNodeId left, NLCheckedNodeId right,
+diff -ruN '--exclude=*.orig' src/integer_guard_internal.h b/src/integer_guard_internal.h
+--- a/src/integer_guard_internal.h	2027-01-02 08:07:42.000000000 +0000
++++ b/src/integer_guard_internal.h	2027-01-02 08:23:05.324904527 +0000
+@@ -278,6 +278,12 @@
+ bool nl_integer_in_length(const NLCheckedFragment *, const NLSemanticContext *,
+                           NLCheckedNodeId number, NLCheckedNodeId span,
+                           bool below, bool widely, NLIntegerPath, bool *holds);
++/* Prototype (#2596): prove that added + length of extent - subtracted - length
++ * of taken + constant is not above zero. Zero stands for no operand. */
++bool nl_integer_difference(const NLCheckedFragment *, const NLSemanticContext *,
++                           NLCheckedNodeId added, NLCheckedNodeId subtracted,
++                           NLCheckedNodeId extent, NLCheckedNodeId taken,
++                           int64_t constant, NLIntegerPath, bool *holds);
+ /* Prove that two spans have one length. False signals workspace OOM. */
+ bool nl_integer_same_length(const NLCheckedFragment *,
+                             const NLSemanticContext *, NLCheckedNodeId left,
+diff -ruN '--exclude=*.orig' src/semantic_check.c b/src/semantic_check.c
+--- a/src/semantic_check.c	2027-01-02 09:40:49.209645874 +0000
++++ b/src/semantic_check.c	2027-01-02 08:23:05.333258393 +0000
+@@ -7702,6 +7702,21 @@
+     const size_t function = check->body_function;
+     const size_t count = s->data.call.argument_count;
+     const NLTypeId type = c->functions[function - 1].result;
++    NLSourceView callee;
++    if (nl_source_view(check->source, s->data.call.callee, &callee) &&
++        callee.length == 1 && callee.bytes[0] == 'b') {
++        const NLTypeId truth = nl_semantic_core_type(c, NL_TYPE_BOOL);
++        const NLValueId any = unknown_product_member(check, truth, s->span, 0);
++        return any ? add(check, (NLCheckedNodeView){
++                                    .kind = NL_CHECKED_FOREIGN_CALL,
++                                    .name = s->data.call.callee,
++                                    .span = s->span,
++                                    .type = truth,
++                                    .function = function,
++                                    .result_count = 1,
++                                    .results = {{truth, any}}})
++                   : 0;
++    }
+     NLCheckedNodeId first = 0, last = 0;
+     NLValueId values[NL_SEMANTIC_MAX_PARAMETERS] = {0};
+     const NLSyntaxNode *n = s->data.call.arguments;
+diff -ruN '--exclude=*.orig' src/told_call_internal.h b/src/told_call_internal.h
+--- a/src/told_call_internal.h	2027-01-02 08:07:42.000000000 +0000
++++ b/src/told_call_internal.h	2027-01-02 09:26:05.338622428 +0000
+@@ -23,11 +23,13 @@
+     free(s->effects.effects);
+     free(s->relations.parts);
+     nl_body_release(s->body);
++    for (size_t i = 0; i < s->case_count; ++i)
++        free(s->cases[i]);
+     *s = (FunctionSummary){0};
+ }
+ 
+ typedef struct {
+-    char text[NL_SEMANTIC_MAX_PARAMETERS * 256];
++    char text[32768];
+     size_t size;
+     bool full; /* it has no room for all */
+ } BodyText;
+@@ -69,6 +71,7 @@
+ {
+     for (size_t i = 0; i < c->function_count; ++i)
+         if (strcmp(c->functions[i].name, "len") == 0 ||
++            strcmp(c->functions[i].name, "array_span") == 0 ||
+             strcmp(c->functions[i].name, "assert") == 0)
+             return true;
+     return false;
+@@ -150,11 +153,23 @@
+         }
+ }
+ 
++#include "exit_case_internal.h"
++
+ /* Writes the body for the calls. A function with no return or with an effect
+  * that the summary cannot apply needs its own body. */
+ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+                          FunctionSummary *s)
+ {
++    if (!getenv("NO_CASES") && s->collected && !s->returns && !s->unused) {
++        char own[NL_SEMANTIC_MAX_PARAMETERS][24];
++        NLFunctionParameter takes[NL_SEMANTIC_MAX_PARAMETERS];
++        for (size_t i = 0; i < f->count; ++i) {
++            (void)snprintf(own[i], sizeof(own[i]), "p%zu", i);
++            takes[i] = (NLFunctionParameter){own[i], f->parameters[i]};
++        }
++        return nl_body_create_told("{loop(z=usize(0)){continue(z);}}", takes,
++                                   f->count, &s->body) == NL_CHECK_OK;
++    }
+     if ((s->unused && !s->shown) || !s->returns)
+         return true;
+     for (size_t i = 0; i < s->effects.count; ++i)
+@@ -192,6 +207,21 @@
+     }
+     if (out.full)
+         return true;
++    BodyText *const more = calloc(1, sizeof(BodyText));
++    if (!getenv("NO_CASES") && more && case_body(c, f, s, out.text, more)) {
++        if (getenv("SHOW"))
++            fprintf(stderr, "TOLD %s %zu: %s\n", f->name, s->case_count,
++                    more->text);
++        const NLCheckStatus status =
++            nl_body_create_told(more->text, parameters, f->count, &s->body);
++        if (status != NL_CHECK_OK && getenv("SHOW"))
++            fprintf(stderr, "NO BODY %s %d\n", f->name, (int)status);
++        if (status == NL_CHECK_OK) {
++            free(more);
++            return true;
++        }
++    }
++    free(more);
+     if (nl_body_create_told(out.text, parameters, f->count, &s->body) !=
+         NL_CHECK_OK)
+         return false;
