@@ -7,6 +7,6 @@
 | `told-again.diff` | 要約で決めた呼出しも、同じ引数なら答えを使い回す。2ファイル。`many300.py`（8通りの重なり方を300回）で、この回の始めのmain `7d3e04ad` に対し 1.54倍から約1.2倍へ |
 | `cdiff.py`、`same_machine_code.py` | 2つの版の判定、診断、Cを比べる。Cの文字が違う物は、`gcc-14 -O2 -S` の結果で比べる |
 | `rowx.py` | 行8-1と12aの形を少しずつ替えた、正しい例と誤った例 |
-| `span_length.nl` | 正しいのに、ふつうの版も断る。固定 Array から作った範囲を関数へ渡すと、長さが伝わらない（`src/array.c` の `nl_formal_span` が長さを消す）。その場に書けば通る（`span_length_in_place.nl`） |
+| `span_length.nl` | 正しいのに、ふつうの版も断る。固定 Array や `HeapArray`（`span_length_heap.nl`）から作った範囲を関数へ渡すと、長さが伝わらない（`src/array.c` の `nl_formal_span` が長さを消す）。その場に書けば通る（`span_length_in_place.nl`） |
 
 **直しの要点**：答えを使い回した呼出しは、本体を持たない。Cを作る側は「ほかの入口が本体を持つはず」と待ち、無ければ本体を開く道へ戻っていた。それで `p2557_unchecked` の大きい例が作業量の上限に当たった。要約で決めた関数は自分の本体を別に持つので、待たずにそちらへ回す。
