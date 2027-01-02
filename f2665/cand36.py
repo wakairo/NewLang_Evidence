@@ -62,6 +62,17 @@ for mk_,st_ in MKS.items():   # 確保は呼ぶ側。関数は、受け取った
     for us in('読む','書く'):
         t('悪','P3 置いた新しい物を終えた後でたどる',us,nfin+use+'v9'); t('良','P3 対',us,use+nfin+'v9')
         t('悪','P4 返った持ち主を終え忘れる',us,use+'v9')
+# R 前の link は None。「たどらないから前提は要らない」と言えたのは、置く前だけ
+for lk in LN:
+    if lk in C.LN2: continue
+    f=C.ln(lk)
+    for us in('linkの先と引数','引数とlinkの先'):
+        g=lambda b_:f'let n0 = loan_read(d1) {{ |s| ln(xr, yr, yr, s, c) }}; let o = loan_read(d1) {{ |s| us(xr, {b_}, s, c) }}; '
+        raw('悪','R 前は None、置いた候補が引数と同じ根',lk+'・'+us,f+U[us],g('yr')); raw('良','R 対',lk+'・'+us,f+U[us],g('vr'))
+    for us in('読む','書く'):
+        g='let n0 = loan_read(d1) { |s| ln(xr, vr, vr, s, c) }; %slet o = loan_read(d1) { |s| us(xr, yr, s, c) }; '
+        raw('悪','R2 前は None、置いた候補が終わっている',lk+'・'+us,f+U[us],g%FIN('v'),live='xyz'); raw('良','R2 対',lk+'・'+us,f+U[us],g%FIN('y'),live='xzv')
+        raw('悪','R3 前は None、置いた候補が別の Domain',lk+'・'+us,f+U[us],g%'',vd='d2')
 # Q 2つの変数から選んだ ptr（P02）。loan_read_ptr で借り直す
 def loc(mark,shape,name,body,more=''): L.append((mark,shape,name,'struct S { k: u8, j: u8 }\n'+more+f'export(c) fn go(c: bool, e: bool) -> u8 {{ {body} }}\nfn main() -> unit {{ unit }}\n',''))
 PT=lambda x,m='write':f'loan_{m}({x}) {{ |r| ptr_from_ref(r) }}'
