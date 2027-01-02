@@ -265,7 +265,7 @@ def breaks(s, F, f):
     given = [e for g in F for e in g["edits"]]; l, op, r = sides(f["asserts"][0]); e = plain(f, l if names(s, plain(f, l)) or "(" in plain(f, l) and not names(s, plain(f, r or "")) else r or l); t = Source.__new__(Source); ws = words(e)
     hit = next(((n, k) for k, (_, n) in enumerate(ws) if n in s.f or n == "read" or is_name(n) and not (k + 1 < len(ws) and ws[k + 1][1] == "(")), (None, 0)); n = hit[0]; c = f["asserts"][0]
     if n in s.f: where, whose, at, tokens = "C" if s.f[n]["foreign"] else "result", n, s.f[n]["at"], None
-    elif n == "read": m = re.match(r"(?:\w+\()*read\((.*?)\)", e); where, whose, at, tokens = "memory", re.sub(r"\s", "", m[1]) if m else e, f["byte"], None
+    elif n == "read": k = e.index("read(") + 5; where, whose, at, tokens = "memory", re.sub(r"\s", "", next(e[k:z] for z in range(k, len(e) + 1) if e[z:z + 1] in (")", "") and balanced(e[k:z]))), f["byte"], None
     elif n: where, whose, at, tokens = origin(s, f["function"], n, f["where"])
     else: where, whose, at, tokens = "unknown", e, f["byte"], None
     out = dict(where=where, whose=whose, at=s.at(at))

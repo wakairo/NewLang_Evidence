@@ -30,4 +30,6 @@ F = [
  ("the same words on both sides", "fn low(x: u8) -> u8 { x % u8(9) }\nexport(c) fn go(a: u8) -> u8 { low(a) - low(a) }\n", lambda D: D["complete"] and D["left"] == 1),
  ("two things are needed and the arm has one", "export(c) fn go(a: u8, b: u8) -> u8 { let k = if (a < u8(9)) { u8(4) } else { u8(99) }; k * b }\n", lambda D: FAIL(D)["breaks"]["need"] == "k <= u8(15)" and [a[2] for a in FAIL(D)["breaks"]["arms"]] == [True, False]),
  ("both bounds are asked of an arm", "export(c) fn go(a: i8) -> i8 { let k = if (a < i8(9)) { i8(4) } else { i8(-99) }; k * i8(3) }\n", lambda D: [a[2] for a in FAIL(D)["breaks"]["arms"]] == [True, False]),
+ ("the place in memory is told whole", "fn go(s: span<read,u8>, k: u8) -> u8 { if (usize(0) < len(s)) { k + read(element(s, usize(0))) } else { u8(0) } }\n", lambda D: FAIL(D)["breaks"]["whose"] in ("element(s,usize(0))", "k")),
+ ("the same as the first operand", "fn go(s: span<read,u8>, k: u8) -> u8 { if (usize(0) < len(s)) { read(element(s, usize(0))) + k } else { u8(0) } }\n", lambda D: FAIL(D)["breaks"]["whose"] == "element(s,usize(0))"),
 ]
