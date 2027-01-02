@@ -48,3 +48,5 @@
 `armreturn.py NEWLANGC...`：腕から早く `return` する関数と、その結果を使う呼ぶ側（#2710、3,568本）。正解は表の作りから決まる。`looplink.py NEW [OLD..] [--random SEED COUNT]`：くり返しが運ぶlinkの乱数。`ways.py NEWLANGC... [--random SEED COUNT]`：出口を全部混ぜた関数の乱数。全部の入力をPythonの模型で流した答えと比べる（#2713）。3つとも、古い版の答えを正解にしない。
 
 `makers.py NEWLANGC... [--loops] [--random SEED COUNT] [--run N]`：持ち主を作る、作り直す、終える、選ぶ関数（早い `return` つき）と、古い `ptr` やlinkを使う呼ぶ側の乱数（語B〜D）。ヒープの模型で、`c` の5通り × 確保の失敗8通りを流した答えが正解。
+
+**`truth.py NEWLANGC [--seed S] [--size K]`**：正解と比べる9つの表の短い組（約1分）。誤受理が1本でもあれば終了1。#2710、#2713、行8-2の穴のある版に気付く事を確かめた（#2596 issuecomment-8314032186）。新しい候補には、まずこれを流す。

@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""armreturn.py NEWLANGC... [--keep] -- a function that returns early out of an arm, and what its caller then believes (#2710, a wrong acceptance of main that no differential judgement saw).
+"""armreturn.py NEWLANGC... [--every N] [--keep] -- a function that returns early out of an arm, and what its caller then believes (#2710, a wrong acceptance of main that no differential judgement saw).
 Right and wrong are known from the program alone, never from an older compiler: the early way leaves 9 where the normal one leaves 2, and the caller looks up a table of 4. Programs that every version gets wrong are printed for each version.
 The arm is of: a sum with one owner or none, a sum with two owners, three variants, a copied Option, an allocation, an `if`, a loop, and an owner sum within an if, a loop or another match. What the early way leaves: the result, a number behind a ptr, a link, the field of a ref<write>."""
 import collections,itertools,os,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
-keep='--keep' in sys.argv; CS=[x for x in sys.argv[1:] if x!='--keep']
+a=sys.argv[1:]; every=1
+if '--every' in a: i=a.index('--every'); every=int(a[i+1]); del a[i:i+2]
+keep='--keep' in a; CS=[x for x in a if x!='--keep']
 L='Option<ptr<Node>>'
 H=f'struct Node {{ a: usize, next: {L} }}\nstruct Hold {{ at: ptr<Node>, mem: Allocation, life: LifetimeDomain }}\nsum Maybe {{ No, Got(Hold) }}\nsum Two {{ One(Hold), Other(Hold) }}\nsum Three {{ Zero, Left(Hold), Right(Hold) }}\n'
 OPEN=lambda h,i:f'let Hold {{ at: p{i}, mem: m{i}, life: l{i} }} = {h}; '
@@ -26,16 +28,17 @@ END3='let e3 = loan_exclusive_read(l2) { |k| destroy(p3, k) }; deallocate(m3, er
 KINDS={ # parameter, its arms: (pattern, what has to be ended)
 'one owner or none':('h: Maybe',[('No',''),('Got(x)','end(x); ')]),'two owners':('h: Two',[('One(x)','end(x); '),('Other(x)','end(x); ')]),
 'three':('h: Three',[('Zero',''),('Left(x)','end(x); '),('Right(x)','end(x); ')]),'copied':('h: Option<u8>',[('None',''),('Some(x)','')]),
-'allocation':('',[('None',''),('Some(g)','let OneBacking { allocation, raw } = g; deallocate(allocation, raw); ')]),'if':('h: bool',None),'loop':('n: u8',None)}
+'allocation':('',[('None',''),('Some(g)','let OneBacking { allocation, raw } = g; deallocate(allocation, raw); ')]),'made by a function':('',[('No',''),('Got(x)','end(x); ')]),'if':('h: bool',None),'loop':('n: u8',None)}
+WHAT={'allocation':'try_allocate_one<Node>()','made by a function':'make(usize(1))'}
 def callee(kind,pos,eff,v,nest,sure):
     E=early(eff,v); par,arms=KINDS[kind]
     def arm(i,e):
         if i not in pos: return e+'usize(2)'
-        if sure and i==pos[0]: return e+E
+        if sure and (i==pos[0] or sure=='all'): return e+E
         return (e+f'if (c == u8(0)) {{ {E}}} else {{ unit }}; usize(2)') if i%2 else f'if (c == u8(0)) {{ {e}{E}}} else {{ unit }}; {e}usize(2)'
     if kind=='if': b=f'if (h) {{ {arm(0,"")} }} else {{ {arm(1,"")} }}'
     elif kind=='loop': b=f'loop (i = u8(0)) {{ if (i < n) {{ if (c == i) {{ {E}}} else {{ unit }}; continue(i + u8(1)); }} else {{ break usize(2); }} }}'
-    else: b=f'match {"try_allocate_one<Node>()" if kind=="allocation" else "h"} {{ '+' '.join(f'{p} => {{ {arm(i,e)} }},' for i,(p,e) in enumerate(arms))+' }'
+    else: b=f'match {WHAT.get(kind,"h")} {{ '+' '.join(f'{p} => {{ {arm(i,e)} }},' for i,(p,e) in enumerate(arms))+' }'
     if nest=='in an if': b=f'if (c < u8(200)) {{ {b} }} else {{ '+('match h { '+' '.join(f'{p} => {{ {e}usize(2) }},' for p,e in arms)+' }' if 'sum' not in kind and arms and par and kind!='copied' else 'usize(2)')+' }'
     if nest=='let, then more': b=f'let k_ = {b}; let j_ = if (c == u8(7)) {{ usize(1) }} else {{ k_ }}; j_'
     return f'fn f({par+", " if par else ""}c: u8, {SIG}) -> usize {{ {b} }}\n'
@@ -59,13 +62,13 @@ def programs():
     for kind,(par,arms) in KINDS.items():
         n=len(arms) if arms else 2
         for pos in ([(0,)] if kind=='loop' else [(i,) for i in range(n)]+[tuple(range(n))]):
-            for eff,v,nest,sure in itertools.product(SEE,(9,1),('plain','let, then more','in an if'),(False,True)):
-                if kind=='loop' and (sure or nest!='plain'): continue
-                hows=[('unknown',),('wrapped',)]+([('known',i) for i in range(n)] if kind not in('loop','allocation') else [])
+            for eff,v,nest,sure in itertools.product(SEE,(9,1),('plain','let, then more','in an if'),(False,True,'all')):
+                if kind=='loop' and (sure or nest!='plain') or sure=='all' and len(pos)<2: continue
+                hows=[('unknown',),('wrapped',)]+([('known',i) for i in range(n)] if kind not in('loop','allocation','made by a function') else [])
                 for how in hows:
                     ok=v==1 or how[0]=='known' and how[1] not in pos
-                    yield f'{kind}/{pos}/{eff}/{v}/{nest}/{"sure" if sure else "if c"}/{" ".join(map(str,how))}',H+callee(kind,pos,eff,v,nest,sure)+caller(kind,how,eff,v),ok
-P=list(programs())
+                    yield f'{kind}/{pos}/{eff}/{v}/{nest}/{"all sure" if sure=="all" else "sure" if sure else "if c"}/{" ".join(map(str,how))}',H+callee(kind,pos,eff,v,nest,sure)+caller(kind,how,eff,v),ok
+P=list(programs())[::every]
 if __name__=='__main__':
     W=tempfile.mkdtemp(prefix='armreturn-')
     for i,(n,t,ok) in enumerate(P): open(f'{W}/{i}.nl','w').write(t)

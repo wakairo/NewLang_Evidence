@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""looplink.py NEW [OLD..] [--random SEED COUNT] [--keep] -- a loop that changes links, and what is known after it (order 3 of cycle 36: the links at the end of a round may be SOME of those assumed at the start of it).
+"""looplink.py NEW [OLD..] [--random SEED COUNT] [--run N] [--keep] -- a loop that changes links, and what is known after it (order 3 of cycle 36: the links at the end of a round may be SOME of those assumed at the start of it).
 Three nodes; a round sets, clears, follows or hands on links, here or in a function, always, one way of c, or in the first round only. After the loop, or within it, a link is followed: the number found there is an index, or the node is used after one of the nodes has ended.
 Right and wrong are found by running a small model for n = 0..5 and both c: wrong means that one of these runs breaks. Accepted right programs (200 of them) are run under ASan, and the values are compared."""
 import collections,os,random,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
 a=sys.argv[1:]; seed,count=(int(a[a.index('--random')+1]),int(a[a.index('--random')+2])) if '--random' in a else (1,3000)
 if '--random' in a: i=a.index('--random'); del a[i:i+3]
+nrun=200
+if '--run' in a: i=a.index('--run'); nrun=int(a[i+1]); del a[i:i+2]
 keep='--keep' in a; CS=[x for x in a if x!='--keep']; R=random.Random(seed); K={'x':2,'z':5,'y':3}
 T='Option<ptr<N>>'
 F=f'''struct N {{ k: u8, next: {T} }}
@@ -86,6 +88,6 @@ with ThreadPoolExecutor(3) as E:
         for w,g in((False,'right'),(True,'wrong')): print(n,g,dict(collections.Counter(r[i] for i,p in enumerate(P) if p[1]==w).most_common()))
         print(n,'WRONG ACCEPTED',len(bad),bad[:8])
         if c!=CS[0]: l=[i for i,p in enumerate(P) if not p[1] and r[i]=='accepted'!=A[CS[0]][i]]; print('  LOST against it',len(l),l[:8],'gained',sum(not p[1] and r[i]!='accepted'==A[CS[0]][i] for i,p in enumerate(P)))
-    ok=[i for i,p in enumerate(P) if not p[1] and A[CS[0]][i]=='accepted']; ok.sort(key=lambda i:len(CS)>1 and A[CS[1]][i]=='accepted'); q=list(E.map(run,ok[:200])); print('run',dict(collections.Counter(x[0] for x in q)),[x for x in q if x[0]!='ran'][:4])
+    ok=[i for i,p in enumerate(P) if not p[1] and A[CS[0]][i]=='accepted']; ok.sort(key=lambda i:len(CS)>1 and A[CS[1]][i]=='accepted'); q=list(E.map(run,ok[:nrun])); print('run',dict(collections.Counter(x[0] for x in q)),[x for x in q if x[0]!='ran'][:4])
 if keep: print(W)
 else: subprocess.run(['rm','-rf',W])

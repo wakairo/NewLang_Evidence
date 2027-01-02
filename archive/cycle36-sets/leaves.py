@@ -52,7 +52,7 @@ def one(x):
 if __name__=='__main__':
     keep=None; A=sys.argv[1:]
     if '--keep' in A: i=A.index('--keep'); keep=A[i+1]; del A[i:i+2]; os.makedirs(keep,exist_ok=True)
-    C=list(map(os.path.abspath,A)); RUN=int(os.environ.get('RUN','20')); X=list(ThreadPoolExecutor(4).map(one,programs())); print('programs',len(X),'right',sum(x[2] for x in X))
+    C=list(map(os.path.abspath,A)); RUN=int(os.environ.get('RUN','20')); X=list(ThreadPoolExecutor(4).map(one,list(programs())[::int(os.environ.get('EVERY','1'))])); print('programs',len(X),'right',sum(x[2] for x in X))
     for i,c in enumerate(C):
         W=[x for x in X if not x[2] and x[1][i]=='accepted']; print(os.path.basename(c),'right',dict(collections.Counter(x[1][i] for x in X if x[2])),'| WRONG ACCEPTED',len(W),[dict(collections.Counter(x[0][j] for x in W)) for j in range(6)] if W else '')
         if keep and W: open(f'{keep}/{os.path.basename(c)}.nl','w').write(min(W,key=lambda x:len(x[4]))[4])
