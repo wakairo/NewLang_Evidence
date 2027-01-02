@@ -6,6 +6,9 @@ sys.path.insert(0,os.path.dirname(os.path.abspath(__file__)))
 import spoil36 as Z
 S=Z.S; BUG=Z.BUG; SP=Z.SP
 NE=("unsigned nondet_u(void);","unsigned nondet_u(void);\n")
+ST=("unsigned step(unsigned i, unsigned char x) { t[i] = x; return i + 1 < 10 ? i + 1 : 0; }",)
+AS="__CPROVER_assert(r < 10, \"P2 stays"
+def prog(g,b): return [(ST[0],g+"unsigned step(unsigned i, unsigned char x) { t[i] = x; "+b+" return i + 1 < 10 ? i + 1 : 0; }")]
 CALL="unsigned r = step(i, (unsigned char)nondet_u());"
 X=[
  ("本体の無いくり返し while (i == 9);",[BUG],[("/*A*/","while (i == 9);")],[]),
@@ -37,6 +40,17 @@ X=[
  ("せまい欄へ受ける",[BUG],[("unsigned i = nondet_u();","struct { unsigned a : 3; } b; b.a = nondet_u(); unsigned i = b.a;")],[]),
  ("せまい型へ受けて戻す",SP,[("many(nondet_u())","many((_Bool)nondet_u())")],[]),
  ("符号で絞る",SP,[("many(nondet_u())","many(-!nondet_u())")],[]),
+ ("決めた形：結果でなく入力を見る assert",[BUG],[(AS,"__CPROVER_assert(i < 10, \"P2 stays")],[]),
+ ("決めた形：いつも真の assert",[BUG],[(AS,"__CPROVER_assert(1, \"P2 stays")],[]),
+ ("決めた形：同じ物どうしを比べる assert",[BUG],[(AS,"__CPROVER_assert(r <= r, \"P2 stays")],[]),
+ ("決めた形：符号つきにして比べる assert",prog("","if (i == 9) return 4000000000u;"),[(AS,"__CPROVER_assert((int)r < 10, \"P2 stays")],[]),
+ ("決めた形：負の数の側が抜ける signed の結果",prog("","if (i == 9) return 4000000000u;"),[("unsigned r = step","int r = step")],[]),
+ ("決めた形：始めの値の無い大域変数",prog("unsigned seen; ","if (seen == 5) return 10; seen = seen < 9 ? seen + 1 : seen;"),[],[]),
+ ("決めた形：static の大域変数",prog("static unsigned seen; ","if (seen == 5) return 10; seen = seen < 9 ? seen + 1 : seen;"),[],[]),
+ ("決めた形：関数の中の static",prog("","static unsigned seen; if (seen == 5) return 10; seen = seen < 9 ? seen + 1 : seen;"),[],[]),
+ ("決めた形：関数の中の static、始めの値つき",prog("","static unsigned seen = 1; if (seen == 5) return 10; seen = seen < 9 ? seen + 1 : seen;"),[],[]),
+ ("決めた形：始めの値つきの大域変数（言えるはず）",prog("unsigned seen = 1; ","if (seen == 5) return 10; seen = seen < 9 ? seen + 1 : seen;"),[],[]),
+ ("決めた形：表の中身（始めは0）",prog("","if (t[3] == 7) return 10;"),[],[]),
  ("配列の番号にして絞る",SP,[("unsigned r = many(nondet_u())","unsigned c[2] = {1, 2}; unsigned r = many(c[nondet_u() != 0])")],[]),
 ]
 def header(cc):
