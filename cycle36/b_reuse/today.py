@@ -4,7 +4,7 @@ import json, os, subprocess, sys, tempfile
 import cases as X
 cc, tool = map(os.path.abspath, sys.argv[1:3]); d = tempfile.mkdtemp()
 def run(*a): return json.loads(subprocess.run([sys.executable, "-B", tool, *a], cwd=d, capture_output=True, text=True, check=True).stdout)
-SAY = {"continues": X.K, "reestablished": X.R, "expired": X.R, "unknown": X.U}; J = {}
+SAY = {"continues": X.K, "reestablished": X.R, "expired": X.R, "unknown": X.U, "same behaviour": "same behaviour"}; J = {}
 for n, (a, b, x, y, mode, _) in X.PAIRS.items():
     for name, t in (("a.nl", a), ("b.nl", b), ("a.h", x), ("b.h", y)): open(f"{d}/{name}", "w").write(t or "")
     with_ = lambda h: ["--contracts", mode] + (["--contract", h] if x else [])
@@ -15,7 +15,7 @@ for c, q, e, _, _ in X.ROWS:
     f, what = q.split("/"); g = "cannot ask"
     if e in ("", X.NO):                                             # it takes nothing that was shown elsewhere of a new version
         R = [SAY[r["after"]] for r in J[c] if r["function"] == f and (r["ground"] == "static" if what == "safe" else r["operation"] == "assert" if what == "assert" else r["guarantee"] == "answer")]
-        assert R, (c, q); g = X.R if X.R in R else X.U if X.U in R else X.K
+        assert R, (c, q); g = X.R if X.R in R else X.U if X.U in R else "same behaviour" if "same behaviour" in R else X.K
     print(c, q + (" | " + e if e else ""), g, sep="\t")
 for c, _, _, q, _, _ in X.ASKS: print(c, q, "cannot ask", sep="\t")      # it has no way to ask for an effect
 if len(sys.argv) > 3:                                               # and what it says where it cannot be given what was shown
