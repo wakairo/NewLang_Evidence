@@ -177,6 +177,14 @@ def reached(model, args, seconds=300):
     try: t = subprocess.run(["cbmc", model, *keep, "--cover", "assertion"], capture_output=True, text=True, timeout=seconds).stdout
     except subprocess.TimeoutExpired: return None
     return {(m[2], m[1], m[3]): m[4] == "SATISFIED" for m in re.finditer(r"^\[[^\]]+\] file \S+ line (\d+) function (\S+) (.*): (SATISFIED|FAILED|UNSATISFIABLE)$", t, re.M)} or None
+def about(body, i):
+    """The variables that an assumption speaks of, with their blocks: two of one name are two. What came through a helper is followed back to what the helper was given."""
+    out, todo, done = set(), [body[i][0]], set()
+    while todo:
+        for n in re.findall(r"[\w$]+(?:::[\w$]+)+", todo.pop()):
+            if "$tmp" not in n and "return_value" not in n: out.add(n)
+            elif n not in done: done.add(n); todo += [x.split(" := ", 1)[1] for x, _, _ in body[:i] if x.startswith((f"ASSIGN {n} := ", f"CALL {n} := "))]
+    return sorted(out)
 def source_text(folder, file, line, goto, nth, of, word="__CPROVER_assume"):
     """The words of the assumption as they are written, or what CBMC makes of them. nth, of: it is the nth of so many of that line; where the text has another number of them, a macro hides some."""
     try: t = open(os.path.join(folder, file)).read()
@@ -227,13 +235,13 @@ def collect(folder, script, source, cc=None, header=None):
     what = lambda i: "`" + i[0].split(" // ", 1)[1] + "`" if " // " in i[0] else "call of " + (calls([i]) or ["something"])[0]
     def look(n):
         p = os.path.join(log, n); name = names[n]; args = open(p + "/args").read().splitlines(); out = open(p + "/out").read()
-        F = listing(p + "/model"); A = []; of_what = {}; claims = {}; places = {}; under = {}; here = lambda file, line: f"{os.path.normpath(file)}:{line}" if file else None
+        F = listing(p + "/model"); A = []; claims = {}; places = {}; under = {}; here = lambda file, line: f"{os.path.normpath(file)}:{line}" if file else None
         for f, body in F.items():
             there = lambda file, line: [i for i, (x, g, l) in enumerate(body) if (g, l) == (file, line) and x.startswith("ASSUME ") and not (x in NEVER and i and body[i - 1][0].startswith(FALSE))]
             for i, (x, file, line) in enumerate(body):
                 if x.startswith("ASSUME ") and not builtin(F, f):
                     if x in NEVER and i and body[i - 1][0].startswith(FALSE): continue          # only ends a run that was already told as a failure
-                    t = f"{f}: {source_text(folder, file, line, x[7:], there(file, line).index(i), len(there(file, line)))}"; t = t if of_what.setdefault(t, x) == x else f"{t} (another one of these words: {x[7:]})"; A.append(t) if t not in A else None; places.setdefault(t, here(file, line))
+                    t = f"{f}: {source_text(folder, file, line, x[7:], there(file, line).index(i), len(there(file, line)))}"; t += f" [{', '.join(v_)}]" if (v_ := about(body, i)) else ""; A.append(t) if t not in A else None; places.setdefault(t, here(file, line))
                 if x.startswith("ASSERT ") and " // " in x and not x.startswith(FALSE): L_ = [j for j, (y, g, l) in enumerate(body) if (g, l) == (file, line) and y.startswith("ASSERT ") and " // " in y]; claims[f, str(line), x.split(" // ", 1)[1]] = source_text(folder, file, line, x[7:].split(" // ")[0], L_.index(i), len(L_), "__CPROVER_assert")
         first = {f: next((here(g, l) for _, g, l in b if g and l), None) for f, b in F.items()}; files_of = {(f, str(l)): g for f, b in F.items() for _, g, l in b}
         other = sorted({f"{a} -> {b}" for f, body in F.items() if f in base and base[f] for a, b in pairs(calls(base[f]), calls(body))})
@@ -281,10 +289,10 @@ def pairs(a, b):
 def alike(a, b):
     w = lambda x: [re.sub(r"\b(CALL (?:.*? := )?)[\w$]+\(", r"\1f(", i) for i, _, _ in x]; clean = lambda L: [re.sub(r"\$link\d+|#\w+|return_value_[\w$]+", "", i) for i in L]; return clean(w(a)) == clean(w(b))
 
-LAST = ("holds", "partly", "not known", "no ground", "gone", "old result", "broken")
-SAY = {"holds": "根拠がある", "partly": "一部だけ確認", "not known": "情報不足", "no ground": "根拠なし", "gone": "失効", "old result": "前の版の結果", "broken": "破れ"}
-UNSEEN = ["意味（MEANING.json）の正しさ", "人が引き受けた所の正しさ", "動かした関数の中の通らない枝", "CBMC と goto-cc とコンパイラの正しさ", "/usr/include の中のヘッダーの版"]      # no assumption was found there, because nobody looked: that is not the same as none
-HEAD = {**SAY, "gone": "未確認（前提が崩れ、証明は失効）", "broken": "破れている"}                          # a proof falls, a property does not: it is judged by the proofs that are left
+LAST = ("holds", "taken", "partly", "not known", "no ground", "gone", "old result", "broken")
+SAY = {"holds": "根拠がある（コンパイラの受理）", "taken": "人が引き受けた", "partly": "一部だけ、人が引き受けた", "not known": "情報不足。意味は人が引き受ける", "no ground": "根拠なし", "gone": "失効", "old result": "前の版の結果", "broken": "破れ"}
+UNSEEN = ["入力が全部来るか", "人が書いた意味（MEANING.json）の正しさ", "動かした関数の中の通らない枝", "CBMC と goto-cc とコンパイラの正しさ", "/usr/include の中のヘッダーの版"]      # of what a person wrote the machine tells facts only: it never says that there is a ground (#2677, 8311220174)
+HEAD = {**SAY, "taken": "情報不足。意味は人が引き受けた", "partly": "情報不足。人が引き受けたのも、一部だけ", "gone": "未確認（前提が崩れ、証明は失効）", "broken": "破れている"}                          # a proof falls, a property does not: it is judged by the proofs that are left
 def functions(text):
     """{name: (the line of each word, its words)} of the functions, types and the rest at the outer level of a source in Pank or in C, by the text alone."""
     blank = lambda m: re.sub(r"[^\n]", " ", m[0]); t = re.sub(r"//[^\n]*|/\*.*?\*/|^[ \t]*#[^\n]*", blank, text, flags=re.S | re.M); out, k, at = {}, 0, 0
@@ -320,11 +328,15 @@ def explain(R, M, D, source, old=None):
     def ran(c): return [f"{n}（{src}:{new[n]}）" for n in C.get(c, {}).get("runs", []) if new.get(n)]
     for p, (state, why, _) in D.items():
         L = []; Q = D.proofs.get(p, []); fallen = [q for q in Q if q["state"] == "gone"]; name = lambda q: "コンパイラの受理" if q["checks"] == ["the compiler"] else "、".join(q["checks"])
-        for k, q in enumerate(Q): L.append(f"証明{k + 1}（{name(q)}）：{SAY[q['state']] if q['state'] != 'holds' else '有効。意味を書いた人の申告では全範囲。機械は調べ切れていない' if q['byhand'] else '有効。全範囲'}" + (f"。{'、'.join(q['covers'])}" if q["state"] == "partly" else "") + f"。{q['given']}")
+        for k, q in enumerate(Q): L.append(f"証明{k + 1}（{name(q)}）：{SAY[q['state']]}" + (f"（{M['by']}）" if q["state"] in ("taken", "partly") else "") + (f"。{'、'.join(q['covers'])}" if q["state"] == "partly" else "") + f"。{q['given']}")
         seen_ = list(dict.fromkeys(f"{c}「{a['claim']}」" + (f"（{a['at']}）" if a.get("at") else "") for by in M["grounds"][p]["by"] for c in by for a in C.get(c, {}).get("assertions", []) if a.get("claim") and re.search(M["grounds"][p]["fails"], a["id"] + " " + a["text"])))
         if seen_: L.append("実際に確かめた文：" + "、".join(seen_[:4]) + (f"、ほか {len(seen_) - 4}（--json に全部）" if len(seen_) > 4 else ""))
+        mine = list(dict.fromkeys(c for by in M["grounds"][p]["by"] for c in by)) if Q and [q["checks"] for q in Q] != [["the compiler"]] else []; of = lambda w: [(c, x) for c in mine for x in C.get(c, {}).get("cut", []) if x.startswith(w)]
+        if (x := [f"{c}「{y.partition(': ')[2]}」{at(c, y)}" for c in mine for y in C.get(c, {}).get("assumed", [])]): L.append("仮定の文と、それが指す変数：" + "、".join(x))
+        if (x := dict.fromkeys(y.partition(": ")[2] for _, y in of("starts at the first"))): L.append("始めの値からだけ調べた変数：" + "、".join(x))
+        if (x := dict.fromkeys(y.partition(": ")[2].replace(", line", " 行") for _, y in of("what the machine"))): L.append("機械が読み切れない行：" + "、".join(x))
         if state == "partly": L.append("次にする事：残りの範囲を示す検査を足す")
-        if state == "broken" and any(q["state"] == "holds" for q in Q): L.append("矛盾：反例があるのに、別の証明は成り立つと言っている（" + "、".join(name(q) for q in Q if q["state"] == "holds") + "）。どちらかが間違っている。直す前に調べる")
+        if state == "broken" and any(q["state"] in LAST[:2] for q in Q): L.append("矛盾：反例があるのに、別の証明は成り立つと言っている（" + "、".join(name(q) for q in Q if q["state"] in LAST[:2]) + "）。どちらかが間違っている。直す前に調べる")
         if state == "broken":
             for c, a in faults(p)[:3]: L.append(f"破れた所：{c} の「{a['text']}」" + (f"（{a['at']}）" if a.get("at") else "") + (f"。この検査が動かす、前の版から変わった所：{'、'.join(ran(c))}" if ran(c) else ""))
             L.append("次にする事：ここを直し、証拠を流し直す")
@@ -338,6 +350,10 @@ def explain(R, M, D, source, old=None):
                 for c, a in faults(r)[:1]: L.append(f"崩れた前提：{r}。{c} の「{a['text']}」" + (f"（{a['at']}）" if a.get("at") else "") + "に反例がある" + (f"。この検査が動かす、前の版から変わった所：{'、'.join(ran(c))}" if ran(c) else ""))
             L.append(f"次にする事：前提を直して、証拠を全部流し直す。前提を直さないなら、上の仮定を外した検査で {p} を示す")
         elif state == "no ground": L.append("次にする事：互いに仮定している検査の片方を、その仮定なしで示す")
+        elif state == "taken":
+            G_ = collections.defaultdict(list)
+            for w in _: a_, _s, b_ = w.rpartition(": "); G_[b_].append(a_)
+            for b_, a_ in G_.items(): L.append(f"引き受けた文（{M['by']}）：{b_}　〔{'、'.join(dict.fromkeys(a_[:3]))}{f'、ほか {len(a_) - 3}' if len(a_) > 3 else ''}〕")
         elif state == "old result": L.append("次にする事：今のプログラムで collect を流し直す")
         elif state == "not known":
             for w in why[:6]: L.append("足りない物：" + w)
@@ -345,7 +361,6 @@ def explain(R, M, D, source, old=None):
         out[p] = L
     if new: out[""] = [f"前の版から変わった所：{'、'.join(f'{n}（{src}:{l}）' if l else f'{n}（無くなった）' for n, l in new.items())}"]
     return out
-HAND = ("what the machine cannot read", "starts at the first value", "an input that is not left")
 class Answers(dict):
     """What is told of each property; `proofs` has every set of checks by itself, as one can fall while another one stands."""
     def __init__(s, *a): super().__init__(*a); s.proofs = {}
@@ -355,6 +370,7 @@ def ask(R, M, source):
                the check "the compiler" is its acceptance of the source
       means    {what was collected, or "check / " and that, or "P / never run": {"is": [P, ...], "earlier": bool, "shown": ["check / text of an assertion"], "vouched": why, "limits": what is looked at only, and what is left}}
       files    the files of the evidence that the meanings were written for (`seal` writes them): a macro or a rule of the harness can change without the words that use it
+      by       who takes on that the meanings are right, and that every input comes: without a name nothing that a person wrote is more than `not known`
       beside   {check: why what it says of a property does not count}
     `earlier`: it is assumed of a point before the one that it is shown for, as in an induction. An assertion that is named under `shown` leans on all that its own check assumes."""
     if sha(source) != R["source"]: return Answers({p: ("old result", ["this was run on another program"], []) for p in M["grounds"]})
@@ -424,14 +440,17 @@ def ask(R, M, source):
                     b = best(q)
                     if b == "holds": continue
                     s = max(now[n][i], "not known" if b == "partly" else b if b in ("not known", "no ground") else "gone", key=LAST.index); moved |= s != now[n][i]; now[n][i] = s; why[n][i][f"{x}: that is {q}"] = b
+    for n in M["grounds"]:                                           # a green check, and all of it with a meaning: even then it is a person who says so, and one who gives a name
+        for k, by in enumerate(M["grounds"][n]["by"]):
+            if by != ["the compiler"] and now[n][k] in ("holds", "partly"): now[n][k] = ("taken" if now[n][k] == "holds" else "partly") if M.get("by") else "not known"; why[n][k].update({} if M.get("by") else {"nobody gives a name for the meanings": None})
     def assumptions(by):
-        """`found none` is not `there is none`: the second one is told only where all that could hide one is known."""
+        """How much is taken as given, as a number; what it is stands in the record."""
         if by == ["the compiler"]: return f"コンパイラへの約束 {len(R['believed'])}"
-        K = [R["checks"].get(c) for c in by]; whole = not R["not_compared"] and not R["same_name"] and all(k and k["ended"] and not any(x.startswith(("argument of CBMC", "CBMC was", "what was read", "step of a kind", "goes round", "a loop that only waits", "what it was made of", "calls through", "what the machine", "starts at", "loops end", "checks taken out", "an input that is")) for x in k["cut"]) for k in K); n = sum(len(k[x]) for k in K if k for x in ("assumed", "elsewhere", "no_body", "stands_in", "other_body", "cut", "memory"))
-        return (f"仮定 {n}、ほかに無いと確かめた（初めに挙げた、見ていない物を除く）" if n else "仮定は無いと確かめた（初めに挙げた、見ていない物を除く）") if whole else f"仮定 {n}、ほかは見つけなかっただけで、調べ切れていない"
+        K = [R["checks"].get(c) for c in by]
+        return f"仮定 {sum(len(k['assumed']) for k in K if k)}、そのほかに人が意味を書く物 {sum(len(k[x]) for k in K if k for x in ('elsewhere', 'no_body', 'stands_in', 'other_body', 'cut', 'memory'))}"
     out = Answers()
     for n in M["grounds"]:
-        out.proofs[n] = [dict(checks=by, state=now[n][k], why=[w + (f": {SAY[b]}" if b else "") for w, b in why[n][k].items()], covers=[w for s, w in S[n][k][4] if s == "partly"], byhand=[f"{c}: {x}" for c in by for x in R["checks"].get(c, {}).get("cut", []) if x.startswith(HAND)], leans=sorted({q for q, _, _ in S[n][k][1]}), given=assumptions(by)) for k, by in enumerate(M["grounds"][n]["by"])]
+        out.proofs[n] = [dict(checks=by, state=now[n][k], why=[w + (f": {SAY[b]}" if b else "") for w, b in why[n][k].items()], covers=[w for s, w in S[n][k][4] if s == "partly"], leans=sorted({q for q, _, _ in S[n][k][1]}), given=assumptions(by)) for k, by in enumerate(M["grounds"][n]["by"])]
         i = 0 if now[n][0] == "broken" else now[n].index(best(n)); out[n] = (best(n), [w + (f": {SAY[b]}" if b else "") for w, b in why[n][i].items()], S[n][i][3])
     return out
 
@@ -445,11 +464,11 @@ if __name__ == "__main__":
         if "--json" in sys.argv: print(json.dumps({**{p: dict(state=s, why=w, vouched=v, told=X[p], proofs=D.proofs.get(p, [])) for p, (s, w, v) in D.items()}, "not looked at": UNSEEN}, indent=1, ensure_ascii=False))
         else:
             for l in X.get("", []): print(l)
-            print("見ていない物（「無いと確かめた」に入らない）：" + "、".join(UNSEEN))
+            print("この道具が言わない物：" + "、".join(UNSEEN))
             for c, K in R["checks"].items():
                 off = [x[2:].removesuffix("-check") for x in KINDS if x not in K["arguments"]] if not re.match(r"[6-9]", R["cbmc"]) or "--no-standard-checks" in K["arguments"] else []
                 if off: print(f"{c} が見ていない種類の誤り：{'、'.join(off)}")
             for p, (s, w, v) in D.items():
-                print(f"{p} {HEAD[s] if s != 'holds' or all(q['state'] != 'gone' for q in D.proofs.get(p, [])) else '維持（別の証明が残る）'}{'（全範囲は、意味を書いた人の申告）' if s == 'holds' and not any(q['state'] == 'holds' and not q['byhand'] for q in D.proofs.get(p, [])) else ''}（証拠は {R['said'].get(p, '無い')}）" + (f"　人が引き受けた仮定 {len(v)}" if v else ""))
+                print(f"{p} {HEAD[s]}" + (f"（{M['by']}）" if s in ("taken", "partly") else "") + ("。ほかの証明は失効" if s in LAST[:3] and any(q["state"] == "gone" for q in D.proofs.get(p, [])) else "") + f"（証拠は {R['said'].get(p, '無い')}）" + (f"　人が引き受けた文 {len(v)}" if v else ""))
                 for x in X[p]: print("    " + x)
                 if "--why" in sys.argv: [print("      ・" + x) for x in w]

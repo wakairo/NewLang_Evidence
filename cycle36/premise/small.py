@@ -29,9 +29,9 @@ goto-cc -DALL --function all -o $o/all.gb h.c && goto-instrument --replace-calls
 echo P1 green; echo P2 green
 """
 WHY = {"vouched": "any outcome"}
-MEANS = {"grounds": {"P1": {"fails": "bounds", "needs": ["--bounds-check"], "by": [["one", "all"]]}, "P2": {"fails": "P2 ", "by": [["one", "all"]]}},
-         "means": {"one: i < 10": {"is": ["P2"], "earlier": True}, "any_step: r < 10": {"shown": ["one / P2 stays below ten"]}, "call step -> any_step": WHY, "stand-in: any_step": WHY}}
-OK, NO = "holds", "not known"
+MEANS = {"by": "the tests", "grounds": {"P1": {"fails": "bounds", "needs": ["--bounds-check"], "by": [["one", "all"]]}, "P2": {"fails": "P2 ", "by": [["one", "all"]]}},
+         "means": {"one: i < 10 [one::1::i]": {"is": ["P2"], "earlier": True}, "any_step: r < 10 [any_step::1::r]": {"shown": ["one / P2 stays below ten"]}, "call step -> any_step": WHY, "stand-in: any_step": WHY}}
+OK, NO = "taken", "not known"
 def sub(t, *e):
     for x, y in e: assert x in t, x; t = t.replace(x, y)
     return t
@@ -45,7 +45,7 @@ X = [
  ("as it is", [], [], [], MEANS, (OK, OK), ""),
  ("P2 is broken, P1 assumed it", [("i + 1 < 10", "i < 10")], [], [], MEANS, ("gone", "broken"), "that is P2"),
  ("an assumption more", [], [("/*A*/", "__CPROVER_assume(i != 7);")], [], MEANS, (NO, NO), "i != 7"),
- ("assumptions that exclude one another", [], [("/*A*/", "__CPROVER_assume(i > 10);")], [], means(lambda M: M["means"].update({"one: i > 10": WHY})), (NO, NO), "no run comes to"),
+ ("assumptions that exclude one another", [], [("/*A*/", "__CPROVER_assume(i > 10);")], [], means(lambda M: M["means"].update({"one: i > 10 [one::1::i]": WHY})), (NO, NO), "no run comes to"),
  ("an assumption in a macro", [], [("unsigned nondet_u(void);", "unsigned nondet_u(void);\n#define GOOD(x) __CPROVER_assume(x)"), ("/*A*/", "GOOD(i != 7);")], [], MEANS, (NO, NO), "one: "),
  ("loops cut without a word", [], [], [(" --unwinding-assertions", "")], MEANS, (NO, NO), "loops end after 9 rounds"),
  ("loops cut too early", [], [], [("--unwind 9", "--unwind 3")], MEANS, (NO, NO), "cut short"),
@@ -57,15 +57,15 @@ X = [
  ("one input only", [], [("unsigned i = nondet_u(); __CPROVER_assume(i < 10);", "unsigned i = 3;"), ("(unsigned char)nondet_u()", "1")], [], MEANS, (NO, NO), "no input is left open"),
  ("memory that is always there", [("return i; }", "char *q = malloc(4); if (!q) return 99; free(q); return i; }")], [], [], MEANS, (NO, NO), "memory is always there"),
  ("the check did not run", [], [], [("goto-cc -DALL --function all", "false && goto-cc -DALL --function all")], MEANS, (NO, NO), "all did not run to its end"),
- ("each is assumed for the other at the same point", [], [], [], means(lambda M: (M["means"]["one: i < 10"].update(earlier=False))), ("no ground", "no ground"), "for its own proof"),
- ("the meaning of one assumption is missing", [], [], [], means(lambda M: M["means"].pop("one: i < 10")), (NO, NO), "nobody wrote"),
- ("it is said to mean a property that is not there", [], [], [], means(lambda M: M["means"]["one: i < 10"].update(**{"is": ["P9"]})), (NO, NO), "nobody wrote"),
- ("it is said to be shown by an assertion that is not there", [], [], [], means(lambda M: M["means"]["any_step: r < 10"].update(shown=["one / P2 stays below nine"])), (NO, NO), "stays below nine"),
+ ("each is assumed for the other at the same point", [], [], [], means(lambda M: (M["means"]["one: i < 10 [one::1::i]"].update(earlier=False))), ("no ground", "no ground"), "for its own proof"),
+ ("the meaning of one assumption is missing", [], [], [], means(lambda M: M["means"].pop("one: i < 10 [one::1::i]")), (NO, NO), "nobody wrote"),
+ ("it is said to mean a property that is not there", [], [], [], means(lambda M: M["means"]["one: i < 10 [one::1::i]"].update(**{"is": ["P9"]})), (NO, NO), "nobody wrote"),
+ ("it is said to be shown by an assertion that is not there", [], [], [], means(lambda M: M["means"]["any_step: r < 10 [any_step::1::r]"].update(shown=["one / P2 stays below nine"])), (NO, NO), "stays below nine"),
  ("a check that fails is not named for its property", [("i + 1 < 10", "i < 10")], [], [], means(lambda M: M["grounds"]["P2"].update(by=[["all"]])), ("gone", "gone"), "one speaks of P2 too"),
  ("an assertion that nobody comes to", [], [("(r < 10, \"P2 stays below ten\"); }", "(r < 10, \"P2 stays below ten\"); if (i > 20) __CPROVER_assert(r < 3, \"P2 in the far case\"); }")], [], MEANS, (NO, NO), "no run comes to: P2 in the far case"),
  ("a check that comes to nothing, and only CBMC's own assertions are asked for", [], [("unsigned r = many(nondet_u());", "__CPROVER_assume(0); unsigned r = many(nondet_u());")], [], means(lambda M: (M["grounds"]["P2"].update(by=[["one"]]), M["means"].update({"all: 0": WHY, "P2 / never run": {"only": ["many"], **WHY}}), M.update(beside={"all": "no"}))), (NO, OK), "no run comes to any assertion"),
- ("the second step of a chain", [("i + 1 < 10", "i < 10")], [], [], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["all"]]}, PX={"fails": "bounds", "by": [["one"]]}), M["means"].update({"any_step: r < 10": {"is": ["PX"]}, "P1 / never run": {"only": ["step"], **WHY}, "PX / never run": {"only": ["many"], **WHY}}))), ("gone", "broken"), "that is PX"),
- ("an assertion that says that nobody comes here", [], [("void one(void) {", "void never(void) { __CPROVER_assert(0, \"P2 it never stops\"); __CPROVER_assume(0); }\nvoid one(void) { if (nondet_u() > 4294967295u) never(); ")], [], BY("one, line 5"), (OK, OK), "意味を書いた人の申告では全範囲"),
+ ("the second step of a chain", [("i + 1 < 10", "i < 10")], [], [], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["all"]]}, PX={"fails": "bounds", "by": [["one"]]}), M["means"].update({"any_step: r < 10 [any_step::1::r]": {"is": ["PX"]}, "P1 / never run": {"only": ["step"], **WHY}, "PX / never run": {"only": ["many"], **WHY}}))), ("gone", "broken"), "that is PX"),
+ ("an assertion that says that nobody comes here", [], [("void one(void) {", "void never(void) { __CPROVER_assert(0, \"P2 it never stops\"); __CPROVER_assume(0); }\nvoid one(void) { if (nondet_u() > 4294967295u) never(); ")], [], BY("one, line 5"), (OK, OK), "人が引き受けた"),
  ("a word of the harness means something else than before", [], [("/*A*/", "/* B */")], [], dict(MEANS, files=None), (NO, NO), "another one than the meanings were written for"),
  # what F found (spoil36.py, 2027-01-02): the evidence stays green while the program is broken
  ("the harness returns early", [BUG], [("/*A*/", "if (i == 9) return;")], [], MEANS, (NO, NO), "only if"),
@@ -76,7 +76,7 @@ X = [
  ("a loop without an end in the program", [("return i + 1 < 10 ? i + 1 : 0; }", "if (i == 9) for (;;); return i + 1; }")], [], [], MEANS, (NO, NO), "goes round for ever: step"),
  ("the harness exits", [BUG], [("/*A*/", "if (i == 9) exit(0);")], [], MEANS, (NO, NO), "one calls exit"),
  ("an input that is not fully open", [BUG], [("unsigned i = nondet_u();", "unsigned i = nondet_u() % 9;")], [], MEANS, (NO, NO), "not left fully open"),
- ("an open input goes through a table, and a person says that it is no harm", [], [("unsigned i = nondet_u();", "unsigned in[2]; in[0] = nondet_u(); unsigned i = in[0];")], [], BY("one, line 4"), (OK, OK), "意味を書いた人の申告では全範囲"),
+ ("an open input goes through a table, and a person says that it is no harm", [], [("unsigned i = nondet_u();", "unsigned in[2]; in[0] = nondet_u(); unsigned i = in[0];")], [], BY("one, line 4"), (OK, OK), "人が引き受けた"),
  ("an open input goes through a table, and nobody says anything", [], [("unsigned i = nondet_u();", "unsigned in[2]; in[0] = nondet_u(); unsigned i = in[0];")], [], MEANS, (NO, NO), "what the machine cannot read to the end: one, line 4"),
  # what T found (spoilt.py, 2027-01-03): inputs that are made narrow in another way each time; so it is the shape of the harness that has to be known
  ("the value of an input is a constant", [BUG], [("/*A*/", "i = 3;")], [], MEANS, (NO, NO), "cannot read to the end: one"),
@@ -91,7 +91,7 @@ X = [
  ("the claim has an exception", [BUG], [("__CPROVER_assert(r < 10, \"P2 stays", "__CPROVER_assert(r < 10 || i == 9, \"P2 stays")], [], MEANS, (NO, NO), "cannot read to the end: one"),
  ("the claim speaks of a part of the result", [BUG], [("__CPROVER_assert(r < 10, \"P2 stays", "__CPROVER_assert((r & 7) < 10, \"P2 stays")], [], MEANS, (NO, NO), "cannot read to the end: one"),
  ("the stand-in gives back less than it may", [("return i; }", "if (i == 5) return 10; return i; }")], [("unsigned r = nondet_u(); __CPROVER_assume(r < 10); return r;", "unsigned r = nondet_u(); __CPROVER_assume(r < 10); return r & 2;")], [], MEANS, (NO, NO), "cannot read to the end: any_step"),
- ("the inputs are what the check is given", [], [("void one(void) { unsigned i = nondet_u();", "void one(unsigned i) {")], [], MEANS, (OK, OK), ""),
+ ("the inputs are what the check is given", [], [("void one(void) { unsigned i = nondet_u();", "void one(unsigned i) {")], [], means(lambda M: M["means"].update({"one: i < 10 [one::i]": {"is": ["P2"], "earlier": True}})), (OK, OK), ""),
  ("the program begins with a value of its own", [("unsigned char t[10];", "unsigned char t[10]; unsigned seen = 0;"), ("return i + 1 < 10 ? i + 1 : 0; }", "if (seen++ == 9) return 10; return i + 1 < 10 ? i + 1 : 0; }")], [], [], MEANS, (NO, NO), "starts at the first value of: seen"),
  ("loops cut one by one", [("k < 6", "k < 60"), FIVE], [], [("all.gb" + G, "all.gb --bounds-check --unwindset many.0:3")], MEANS, (NO, NO), "--unwindset"),
  ("runs cut in their length", [FIVE], [], [("all.gb" + G, "all.gb" + G + " --depth 40")], MEANS, (NO, NO), "--depth"),
@@ -134,14 +134,16 @@ X = [
  ("the table as it was before", [("unsigned step(unsigned i, unsigned char x) { t[i] = x; return i + 1 < 10 ? i + 1 : 0; }", "unsigned step(unsigned i, unsigned char x) { t[i] = x; if (t[3] == 7) return 10; return i + 1 < 10 ? i + 1 : 0; }")], [], [], MEANS, ("gone", "broken"), "starts at the first value of: t"),
  ("one function reads what another one writes", [("return i; }", "return t[2] == 2 ? 10 : i; }")], [], [], MEANS, (NO, NO), "starts at the first value of: t"),
  ("the result bears the name of the input", [X200], [("unsigned i = nondet_u(); __CPROVER_assume(i < 10); /*A*/ unsigned r = step(i, (unsigned char)nondet_u()); __CPROVER_assert(r < 10,", "unsigned j; __CPROVER_assume(j < 10); { unsigned i = step(j, (unsigned char)nondet_u()); __CPROVER_assume(i < 10); __CPROVER_assert(i < 10,"), ("below ten\"); }\n#endif\n#ifdef ANY", "below ten\"); } }\n#endif\n#ifdef ANY")], [], MEANS, (NO, NO), "cannot read to the end: one"),
- ("two inputs of one name", [], [("/*A*/", "{ unsigned i; __CPROVER_assume(i < 10); many(i); }")], [], MEANS, (NO, NO), "another one of these words"),
+ ("two inputs of one name", [], [("/*A*/", "{ unsigned i; __CPROVER_assume(i < 10); many(i); }")], [], MEANS, (NO, NO), "i < 10 [one::1::1::i]"),
  ("what is claimed is told in its own words", [], [], [], MEANS, (OK, OK), "実際に確かめた文：one「r < 10」（h.c:4）"),
+ ("nobody takes it on by name", [], [], [], means(lambda M: M.pop("by")), (NO, NO), "nobody gives a name"),
+ ("an assumption through a helper speaks of what the helper was given", [], [("void one(void)", "int low(unsigned a) { return a < 10; }\nvoid one(void)"), ("/*A*/", "{ unsigned i; __CPROVER_assume(low(i)); }")], [], MEANS, (NO, NO), "low(i) [one::1::1::i]"),
  # one proof falls and another one stands: the property is judged by what is left (#2677, 2027-01-02)
- ("P7's like is broken, and P1 has another proof from any state", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [], [("echo P1", OTHER)], means(ANY), (OK, "broken"), "証明2（any）：有効。全範囲"),
- ("the other proof looks at a part of the inputs", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P1"]["by"].append(["part"]), M["means"].update({"part: i < 5": {"limits": "i < 5 だけ。残りは i >= 5"}}))), ("partly", "broken"), "証明2（part）：一部だけ確認。i < 5 だけ。残りは i >= 5"),
- ("a proof holds though there is a counterexample", [BUG], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 9); unsigned r = step(i, (unsigned char)nondet_u()); __CPROVER_assert(r < 10, \"P2 here too\"); many(nondet_u()); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P2"]["by"].append(["part"]), M["means"].update({"part: i < 9": WHY}))), ("gone", "broken"), "矛盾"),
- ("nobody says that the other proof looks at a part", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: M["grounds"]["P1"]["by"].append(["part"])), (NO, "broken"), "part: i < 5"),
- ("what leans on a part is not shown", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["part"]]}, P2={"fails": "P2 ends", "by": [["all"]]}), M["means"].update({"part: i < 5": {"limits": "i < 5 だけ"}, "any_step: r < 10": {"is": ["P1"]}, "P2 / never run": {"only": ["step"], **WHY}}), M.update(beside={"one": "no"}))), ("partly", NO), "that is P1"),
+ ("P7's like is broken, and P1 has another proof from any state", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [], [("echo P1", OTHER)], means(ANY), (OK, "broken"), "証明2（any）：人が引き受けた"),
+ ("the other proof looks at a part of the inputs", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P1"]["by"].append(["part"]), M["means"].update({"part: i < 5 [part::1::i]": {"limits": "i < 5 だけ。残りは i >= 5"}}))), ("partly", "broken"), "証明2（part）：一部だけ、人が引き受けた（the tests）。i < 5 だけ。残りは i >= 5"),
+ ("a proof holds though there is a counterexample", [BUG], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 9); unsigned r = step(i, (unsigned char)nondet_u()); __CPROVER_assert(r < 10, \"P2 here too\"); many(nondet_u()); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"]["P2"]["by"].append(["part"]), M["means"].update({"part: i < 9 [part::1::i]": WHY}))), ("gone", "broken"), "矛盾"),
+ ("nobody says that the other proof looks at a part", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: M["grounds"]["P1"]["by"].append(["part"])), (NO, "broken"), "part: i < 5 [part::1::i]"),
+ ("what leans on a part is not shown", [BUG, ("t[i] = x;", "if (i < 10) t[i] = x;")], [("#ifdef ANY", "#ifdef PART\nvoid part(void) { unsigned i = nondet_u(); __CPROVER_assume(i < 5); step(i, (unsigned char)nondet_u()); unsigned r = many(nondet_u()); __CPROVER_assert(r <= 4294967295u, \"here\"); }\n#endif\n#ifdef ANY")], [("echo P1", OTHER.replace("any", "part").replace("ANY", "PART"))], means(lambda M: (M["grounds"].update(P1={"fails": "bounds", "by": [["part"]]}, P2={"fails": "P2 ends", "by": [["all"]]}), M["means"].update({"part: i < 5 [part::1::i]": {"limits": "i < 5 だけ"}, "any_step: r < 10 [any_step::1::r]": {"is": ["P1"]}, "P2 / never run": {"only": ["step"], **WHY}}), M.update(beside={"one": "no"}))), ("partly", NO), "that is P1"),
  ("the run was of another program", [], [], [], MEANS, ("old result", "old result"), "another program"),
 ]
 def one(x):

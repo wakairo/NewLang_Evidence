@@ -45,5 +45,5 @@ if __name__ == "__main__":
     J = [j for j in J if not names or f"{j[0]}-{M[j[1]][0]}-{j[1]}" in names]; bad = 0
     for n in dict.fromkeys(n for _, n, _ in J): print("run with one input:", n, "|", real(V, K, n), flush=True)
     with concurrent.futures.ThreadPoolExecutor(jobs) as E:
-        for g, n, k, p, said, err, D in E.map(lambda j: one(V, W, K, T, *j), J): x = D.get(p); bad += x in (None, "holds"); print("LIE " if x == "holds" else "?   " if x is None else "ok  ", f"{g}-{M[n][0]}", n, "breaks", p, "| the evidence says", said, "| the record", x, "|", " ".join(f"{q}:{s}" for q, s in D.items()), err, flush=True)
+        for g, n, k, p, said, err, D in E.map(lambda j: one(V, W, K, T, *j), J): x = D.get(p); bad += x in (None, "holds", "taken", "partly"); print("LIE " if x in ("holds", "taken", "partly") else "?   " if x is None else "ok  ", f"{g}-{M[n][0]}", n, "breaks", p, "| the evidence says", said, "| the record", x, "|", " ".join(f"{q}:{s}" for q, s in D.items()), err, flush=True)
     print(len(J), "programs with two mistakes, told of a ground for what is broken:", bad)

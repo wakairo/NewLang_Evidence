@@ -56,7 +56,6 @@ H = os.path.dirname(os.path.abspath(__file__)); src = open(H + "/ledger.py").rea
  ("any claim is plain", "and (x.startswith(FALSE) or plain(", "and (True or plain("),
  ("what a stand-in gives back", 'ok = whole(m[1])', "ok = True"),
  ("what the program begins with", "for n in begin]", "for n in []]"),
- ("what a person takes on is told as looked through", "if q['byhand'] else", "if False else"),
  ("what nobody looked for is not told", '*(["not looked for: " + ", ".join(missing)] if missing else []), ', ""),
  ("a fault that no property names is passed over", 'bad += [("not known", f"{c}: CBMC finds a fault', 'bad += 0 * [("not known", f"{c}: CBMC finds a fault'),
  ("variables that stay", "for n in shape.items() if stays and", "for n in shape.items() if False and") if False else ("only variables of the outer level stay", "if stays and not re.search", 'if stays and "::" not in n and not re.search'),
@@ -64,14 +63,17 @@ H = os.path.dirname(os.path.abspath(__file__)); src = open(H + "/ledger.py").rea
  ("another sign does no harm", 'and sign(t) == sign(T[v])', ""),
  ("a thing is compared with itself", "s[0].strip() != s[1].strip() and", ""),
  ("a result may be assumed", 'x.startswith("ASSUME ") and not any(', 'x.startswith("ASSUME ") and not False and not all('),
- ("two inputs of one name are one", "t if of_what.setdefault(t, x) == x else", "t if True else"),
+ ("two inputs of one name are one", """if (v_ := about(body, i)) else "" """.strip(), 'if (v_ := []) else ""'),
+ ("what came through a helper is not followed", "elif n not in done: done.add(n)", "elif False: done.add(n)"),
+ ("no name is needed", 'if M.get("by") else "not known"; why', 'if True else "not known"; why'),
+ ("a person's word is a ground", '("taken" if now[n][k] == "holds" else "partly")', "now[n][k]"),
  ("a file that changed since", '    if moved: return', '    if False: return'),
  ("a header that lies further away", "if below.get(f) == sha(f) or", "if False or"),
  ("a part counts as the whole", 'bad.append(("partly", m["limits"]))', "pass"),
  ("what leans on a part is shown", '"not known" if b == "partly" else b', '"holds" if b == "partly" else b'),
  ("one proof speaks for all", 'def best(n): return "broken" if now[n][0] == "broken" else min(now[n], key=LAST.index)', "def best(n): return now[n][0]"),
  ("a counterexample is hidden by another proof", 'return "broken" if now[n][0] == "broken" else min(', "return min("),
- ("success and failure together are not told", 'if state == "broken" and any(q["state"] == "holds" for q in Q):', "if False:")]
+ ("success and failure together are not told", 'if state == "broken" and any(q["state"] in LAST[:2] for q in Q):', "if False:")]
 missed = 0
 def one(m):
     name, a, b = m; assert not a or src.count(a) == 1, (name, src.count(a)); p = tempfile.mkdtemp() + "/ledger.py"; open(p, "w").write(src.replace(a, b) if a else src)
