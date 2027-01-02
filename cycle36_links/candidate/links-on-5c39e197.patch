@@ -1,0 +1,2250 @@
+diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
+index 27b0f48e..52f67f2d 100644
+--- a/src/c17_copy_call_internal.h
++++ b/src/c17_copy_call_internal.h
+@@ -1013,6 +1013,20 @@ static bool copy_call_reference_copy(NLSemanticValueView original,
+     return nl_node_value_same(original, copy);
+ }
+ 
++/* The link that an arm takes. An arm that no execution enters may have given it
++ * a root to lead to. */
++static bool copy_call_arm_link(const NLSemanticContext *c,
++                               NLSemanticValueView original,
++                               NLSemanticValueView copy)
++{
++    NLSemanticPlaceView root;
++    if (original.reference.provenance == NL_PROVENANCE_UNKNOWN &&
++        nl_semantic_place_view(c, copy.reference.place, &root) &&
++        root.unreached)
++        copy.reference = original.reference;
++    return copy_call_reference_copy(original, copy);
++}
++
+ /* What CHECK binds for a span that the caller passes. */
+ static bool copy_call_formal_span(const NLSemanticContext *c,
+                                   NLSemanticValueView given,
+@@ -2852,7 +2866,7 @@ static bool copy_call_sum_match(CopyCallPlan *plan, CopyCallFrame *frame,
+                                                &binding) ||
+                      !nl_semantic_value_view(arm->context, binding.value,
+                                              &used) ||
+-                     !copy_call_reference_copy(assumed, used)))
++                     !copy_call_arm_link(arm->context, assumed, used)))
+                     return false;
+             }
+             if (borrowed)
+diff --git a/src/call_premise_internal.h b/src/call_premise_internal.h
+index 51ed054d..1e846014 100644
+--- a/src/call_premise_internal.h
++++ b/src/call_premise_internal.h
+@@ -26,10 +26,11 @@ static NLValueId named_value(const NLSemanticContext *c,
+         return v.variant == n.step + 1 ? v.sum_payload
+                : v.variant             ? 0
+                                        : nl_sem_payload_bounds(&v, n.step + 1);
+-    if (!v.reference.place)
++    const NLReferenceFacts ref = pointer_target(c, id, 0);
++    if (!ref.place)
+         return 0;
+-    const NLSemanticPlaceView p = c->places[v.reference.place - 1];
+-    if (!p.live || p.incarnation != v.reference.incarnation) {
++    const NLSemanticPlaceView p = c->places[ref.place - 1];
++    if (!p.live || p.incarnation != ref.incarnation) {
+         *gone = true;
+         return 0;
+     }
+@@ -54,6 +55,24 @@ static bool name_absent(const NLSemanticContext *c, const FunctionSummary *s,
+     return false;
+ }
+ 
++/* Whether this call is known to have every variant that the name is a part of.
++ * Else what the callee wrote behind it, it can as well not have written. */
++static bool name_present(const NLSemanticContext *c, const FunctionSummary *s,
++                         const NLValueId *values, size_t name)
++{
++    bool gone = false;
++    for (; name; name = s->names[name - 1].parent) {
++        const Named n = s->names[name - 1];
++        const NLValueId id = n.how == NAMED_VARIANT
++                                 ? named_value(c, s, values, n.parent, &gone)
++                                 : 0;
++        if (n.how == NAMED_VARIANT &&
++            (!id || c->values[id - 1].variant != n.step + 1))
++            return false;
++    }
++    return true;
++}
++
+ static NLDomainId domain_in(const NLSemanticContext *c, NLValueId id)
+ {
+     if (!id)
+@@ -73,7 +92,23 @@ static NLPlaceId named_root(const NLSemanticContext *c,
+ {
+     bool gone = false;
+     const NLValueId id = named_value(c, s, values, name, &gone);
+-    return id ? c->values[id - 1].reference.place : 0;
++    return id ? pointer_target(c, id, 0).place : 0;
++}
++
++/* Whether a pointer can lead to a place that overlaps this root. */
++static bool pointer_meets(const NLSemanticContext *c, NLValueId pointer,
++                          NLPlaceId root)
++{
++    const NLSemanticValueView *const v =
++        pointer ? &c->values[pointer - 1] : NULL;
++    for (size_t i = 0; v && i < nl_sem_ref_count(*v); ++i) {
++        const NLPlaceId place = v->reference_count
++                                    ? v->references[i].place
++                                    : pointer_target(c, pointer, 0).place;
++        if (place && nl_fixed_overlap(c, place, root))
++            return true;
++    }
++    return false;
+ }
+ 
+ /* Some ref or span that is in use sees a part of this place. */
+@@ -105,13 +140,10 @@ static bool place_used(const NLSemanticContext *c, NLPlaceId place,
+ 
+ /* NULL: it holds. Else why it does not, and `*open` where nothing is known to
+  * deny it. What the caller is `given` itself, it cannot know more of. */
+-static const char *premise_root_broken(const NLSemanticContext *c,
+-                                       const FunctionSummary *s,
+-                                       const Premise *p, NLValueId pointer,
+-                                       NLValueId domain, bool given, bool *open)
++static const char *target_broken(const NLSemanticContext *c, const Premise *p,
++                                 NLReferenceFacts ref, NLValueId domain,
++                                 bool given, bool *open)
+ {
+-    const NLReferenceFacts ref = c->values[pointer - 1].reference;
+-    (void)s;
+     *open = true;
+     if (!ref.place || ref.assumed)
+         return "it is not known where the pointer leads";
+@@ -148,6 +180,26 @@ static const char *premise_root_broken(const NLSemanticContext *c,
+     return NULL;
+ }
+ 
++/* A pointer that can lead to more than one root needs it of all of them. None
++ * of them is changed through it. */
++static const char *premise_root_broken(const NLSemanticContext *c,
++                                       const Premise *p, NLValueId pointer,
++                                       NLValueId domain, bool given, bool *open)
++{
++    const NLSemanticValueView v = c->values[pointer - 1];
++    if (!v.reference_count)
++        return target_broken(c, p, pointer_target(c, pointer, 0), domain, given,
++                             open);
++    *open = true;
++    if (p->write || p->ends)
++        return "the pointer can lead to more than one root";
++    const char *why = NULL;
++    *open = false;
++    for (size_t i = 0; !why && i < v.reference_count; ++i)
++        why = target_broken(c, p, v.references[i], domain, given, open);
++    return why;
++}
++
+ static const char *premise_alone_broken(const NLSemanticContext *c,
+                                         const FunctionSummary *s,
+                                         const NLValueId *values,
+@@ -199,7 +251,7 @@ static const char *premise_broken(const NLSemanticContext *c,
+         return "the caller does not know it";
+     }
+     if (p->kind == PREMISE_LIVE)
+-        return premise_root_broken(c, s, p, a, b, false, open);
++        return premise_root_broken(c, p, a, b, false, open);
+     if (p->kind == PREMISE_ALONE || p->kind == PREMISE_QUIET) {
+         const NLDomainId domain = domain_in(c, a);
+         if (!domain) {
+@@ -244,14 +296,21 @@ static size_t premise_meets(const NLSemanticContext *c,
+ {
+     if (p->kind != PREMISE_LIVE || !p->a || !door(DOOR_APART))
+         return 0;
+-    const NLPlaceId root = named_root(c, s, values, p->a);
+-    for (const Premise *q = s->premises; root && q != p; ++q) {
++    bool gone = false;
++    const NLValueId one = named_value(c, s, values, p->a, &gone);
++    for (const Premise *q = s->premises; one && q != p; ++q) {
+         if (q->kind != PREMISE_LIVE || !q->a || q->a == p->a ||
+             !(q->write || q->ends || p->write || p->ends))
+             continue;
+-        const NLPlaceId other = named_root(c, s, values, q->a);
+-        if (other && nl_fixed_overlap(c, root, other))
+-            return q->a;
++        const NLValueId other = named_value(c, s, values, q->a, &gone);
++        for (size_t i = 0; other && i < nl_sem_ref_count(c->values[other - 1]);
++             ++i) {
++            const NLPlaceId at = c->values[other - 1].reference_count
++                                     ? c->values[other - 1].references[i].place
++                                     : pointer_target(c, other, 0).place;
++            if (at && pointer_meets(c, one, at))
++                return q->a;
++        }
+     }
+     return 0;
+ }
+@@ -320,11 +379,11 @@ static const char *lent_broken(Check *probe, const NLFunctionEntry *f,
+             return "the caller still uses what an argument lends";
+         for (size_t k = 0; door(DOOR_LENT) && k < s->premise_count; ++k) {
+             const Premise *const p = &s->premises[k];
+-            const NLPlaceId root = p->kind == PREMISE_LIVE
+-                                       ? named_root(c, s, call->values, p->a)
+-                                       : 0;
+-            if (root && (at->writable || p->write || p->ends) &&
+-                nl_fixed_overlap(c, root, at->place))
++            bool gone = false;
++            if (p->kind == PREMISE_LIVE &&
++                (at->writable || p->write || p->ends) &&
++                pointer_meets(c, named_value(c, s, call->values, p->a, &gone),
++                              at->place))
+                 return "an argument lends a part of a root";
+         }
+     }
+@@ -441,4 +500,90 @@ static void call_premises(const Check *check, const NLFunctionEntry *f,
+     reason_write(out, "by_premises", first);
+ }
+ 
++/* What a name of the callee is for the caller: a value, and the name that the
++ * entry of the caller has for it. Each can be zero. */
++typedef struct {
++    NLValueId value;
++    size_t name;
++} Carried;
++
++static size_t name_known(const NLSemanticContext *c, NLValueId value)
++{
++    if (!value)
++        return 0;
++    const NLSemanticValueView v = c->values[value - 1];
++    const size_t named =
++        v.reference.place && c->types[v.type - 1].view.kind == NL_TYPE_PTR
++            ? c->places[v.reference.place - 1].named
++            : v.reference.named;
++    return named ? named : v.entry_name;
++}
++
++/* The name of a part of something that has a name. The caller can know nothing
++ * of the part yet. */
++static size_t name_part(NLSemanticContext *c, FunctionSummary *s, Named n)
++{
++    for (size_t i = 0; i < s->name_count; ++i)
++        if (s->names[i].how == n.how && s->names[i].parent == n.parent &&
++            s->names[i].step == n.step)
++            return i + 1;
++    return name_add(c, s, n);
++}
++
++static Carried carried_name(NLSemanticContext *c, FunctionSummary *mine,
++                            const FunctionSummary *s, const NLValueId *values,
++                            size_t name)
++{
++    if (!name)
++        return (Carried){0};
++    const Named n = s->names[name - 1];
++    if (n.how == NAMED_PARAMETER)
++        return (Carried){values[n.step], name_known(c, values[n.step])};
++    const Carried whole = carried_name(c, mine, s, values, n.parent);
++    Carried part = {0};
++    if (whole.value) {
++        const NLSemanticValueView v = c->values[whole.value - 1];
++        if (n.how == NAMED_FIELD)
++            part.value = n.step < v.field_count ? v.fields[n.step] : 0;
++        else if (n.how == NAMED_VARIANT)
++            part.value = v.variant == n.step + 1 ? v.sum_payload
++                         : v.variant ? 0
++                                     : nl_sem_payload_bounds(&v, n.step + 1);
++        else if (pointer_target(c, whole.value, 0).place)
++            part.value = c->places[pointer_target(c, whole.value, 0).place - 1]
++                             .current_value;
++    }
++    if (part.value)
++        part.name = name_known(c, part.value);
++    else if (whole.name &&
++             !(n.how == NAMED_TARGET && name_changed(c, whole.name)))
++        part.name = name_part(c, mine,
++                              (Named){.how = n.how,
++                                      .parent = whole.name,
++                                      .step = n.step,
++                                      .type = n.type});
++    return part;
++}
++
++/* Whether the caller has the one name only where the callee has the other. Then
++ * what is written wherever the callee has it, is written wherever the caller
++ * has it. */
++static bool name_carried_whole(NLSemanticContext *c, FunctionSummary *mine,
++                               const FunctionSummary *s,
++                               const NLValueId *values, size_t name)
++{
++    for (; name; name = s->names[name - 1].parent) {
++        const Named n = s->names[name - 1];
++        if (n.how != NAMED_VARIANT || name_present(c, s, values, name))
++            continue;
++        const size_t part = carried_name(c, mine, s, values, name).name,
++                     whole = carried_name(c, mine, s, values, n.parent).name;
++        if (!part || !whole || mine->names[part - 1].how != NAMED_VARIANT ||
++            mine->names[part - 1].parent != whole ||
++            mine->names[part - 1].step != n.step)
++            return false;
++    }
++    return true;
++}
++
+ #endif
+diff --git a/src/carried_premise_internal.h b/src/carried_premise_internal.h
+index 2074872d..96d98745 100644
+--- a/src/carried_premise_internal.h
++++ b/src/carried_premise_internal.h
+@@ -1,7 +1,7 @@
+ #ifndef NEWLANG_CARRIED_PREMISE_INTERNAL_H
+ #define NEWLANG_CARRIED_PREMISE_INTERNAL_H
+ 
+-#include "call_premise_internal.h"
++#include "stored_link_internal.h"
+ 
+ /* ---- What a caller takes for granted for its callee (#2596) ----
+  *
+@@ -13,69 +13,6 @@
+  * The body is walked all the same. What the walk takes for granted or changes,
+  * and the premises of the callee do not tell, is written down: none may be. */
+ 
+-/* What a name of the callee is for the caller: a value, and the name that the
+- * entry of the caller has for it. Each can be zero. */
+-typedef struct {
+-    NLValueId value;
+-    size_t name;
+-} Carried;
+-
+-static size_t name_known(const NLSemanticContext *c, NLValueId value)
+-{
+-    if (!value)
+-        return 0;
+-    const NLSemanticValueView v = c->values[value - 1];
+-    const size_t named =
+-        v.reference.place && c->types[v.type - 1].view.kind == NL_TYPE_PTR
+-            ? c->places[v.reference.place - 1].named
+-            : v.reference.named;
+-    return named ? named : v.entry_name;
+-}
+-
+-/* The name of a part of something that has a name. The caller can know nothing
+- * of the part yet. */
+-static size_t name_part(NLSemanticContext *c, FunctionSummary *s, Named n)
+-{
+-    for (size_t i = 0; i < s->name_count; ++i)
+-        if (s->names[i].how == n.how && s->names[i].parent == n.parent &&
+-            s->names[i].step == n.step)
+-            return i + 1;
+-    return name_add(c, s, n);
+-}
+-
+-static Carried carried_name(NLSemanticContext *c, FunctionSummary *mine,
+-                            const FunctionSummary *s, const NLValueId *values,
+-                            size_t name)
+-{
+-    if (!name)
+-        return (Carried){0};
+-    const Named n = s->names[name - 1];
+-    if (n.how == NAMED_PARAMETER)
+-        return (Carried){values[n.step], name_known(c, values[n.step])};
+-    const Carried whole = carried_name(c, mine, s, values, n.parent);
+-    Carried part = {0};
+-    if (whole.value) {
+-        const NLSemanticValueView v = c->values[whole.value - 1];
+-        if (n.how == NAMED_FIELD)
+-            part.value = n.step < v.field_count ? v.fields[n.step] : 0;
+-        else if (n.how == NAMED_VARIANT)
+-            part.value = v.variant == n.step + 1 ? v.sum_payload
+-                         : v.variant ? 0
+-                                     : nl_sem_payload_bounds(&v, n.step + 1);
+-        else if (v.reference.place)
+-            part.value = c->places[v.reference.place - 1].current_value;
+-    }
+-    if (part.value)
+-        part.name = name_known(c, part.value);
+-    else if (whole.name)
+-        part.name = name_part(c, mine,
+-                              (Named){.how = n.how,
+-                                      .parent = whole.name,
+-                                      .step = n.step,
+-                                      .type = n.type});
+-    return part;
+-}
+-
+ /* A Domain of the callee, as the caller names it. */
+ static size_t carried_domain(const NLSemanticContext *c, Carried domain)
+ {
+@@ -95,12 +32,11 @@ static void carry(NLSemanticContext *c, SummaryCall *call, Premise p)
+ 
+ /* Why the caller neither shows this nor can take it for granted, or NULL. */
+ static const char *carry_root(NLSemanticContext *c, const FunctionSummary *mine,
+-                              const FunctionSummary *s, const Premise *p,
+-                              Carried pointer, Carried domain,
++                              const Premise *p, Carried pointer, Carried domain,
+                               SummaryCall *call)
+ {
+     const NLReferenceFacts ref = pointer.value
+-                                     ? c->values[pointer.value - 1].reference
++                                     ? pointer_target(c, pointer.value, 0)
+                                      : (NLReferenceFacts){0};
+     const size_t name =
+         ref.place ? c->places[ref.place - 1].named : pointer.name;
+@@ -121,7 +57,7 @@ static const char *carry_root(NLSemanticContext *c, const FunctionSummary *mine,
+     }
+     bool open = false;
+     return pointer.value && domain.value
+-               ? premise_root_broken(c, s, p, pointer.value, domain.value,
++               ? premise_root_broken(c, p, pointer.value, domain.value,
+                                      name != 0, &open)
+                : "the caller does not know it";
+ }
+@@ -145,7 +81,7 @@ static const char *carry_premise(NLSemanticContext *c, FunctionSummary *mine,
+         (!p->b && (p->kind == PREMISE_LIVE || p->kind == PREMISE_BACKS)))
+         return "there is no name for it";
+     if (p->kind == PREMISE_LIVE)
+-        return carry_root(c, mine, s, p, a, b, call);
++        return carry_root(c, mine, p, a, b, call);
+     Premise q = *p;
+     if (p->kind == PREMISE_ALONE || p->kind == PREMISE_QUIET) {
+         q.a = carried_domain(c, a);
+@@ -362,6 +298,9 @@ static void carried_begin(Check *check, NLCheckedNodeId id,
+         call->before[i] = c->places[i].current_value;
+     call->inside = true;
+     call->carries = carry_all(check, f, s, call, span);
++    if (!call->carries)
++        links_expect(c, s, call->values, &call->lent, &call->links,
++                     &call->link_count);
+     /* Which places the callee can change. */
+     call->touched = calloc(c->place_count + 1, sizeof(*call->touched));
+     call->lived = calloc(c->place_count + 1, sizeof(*call->lived));
+@@ -458,6 +397,7 @@ static void carried_end(Check *check, NLCheckedNodeId id, bool passed,
+             fputc(']', out);
+         missing += written;
+     }
++    links_write(c, call->links, call->link_count, passed);
+     size_t changed = 0;
+     for (size_t i = 0;
+          passed && !call->carries && !c->summaries->failed && i < call->places;
+@@ -478,6 +418,7 @@ static void carried_end(Check *check, NLCheckedNodeId id, bool passed,
+     fputs("}\n", out);
+     free(walk);
+ done:
++    free(call->links);
+     free(call->lent.places);
+     free(call->before);
+     free(call->carried);
+diff --git a/src/effect_log_internal.h b/src/effect_log_internal.h
+index 05c8e886..032f8489 100644
+--- a/src/effect_log_internal.h
++++ b/src/effect_log_internal.h
+@@ -1,6 +1,7 @@
+ #ifndef NEWLANG_EFFECT_LOG_INTERNAL_H
+ #define NEWLANG_EFFECT_LOG_INTERNAL_H
+ 
++#include "ordinary_integer_internal.h"
+ #include "semantic_internal.h"
+ 
+ #include <stdlib.h>
+@@ -28,19 +29,43 @@ typedef struct {
+     size_t steps[EFFECT_DEPTH]; /* a field, or one of the above */
+     size_t depth;
+ } EffectPath;
++/* What a Change can have left in a place. A link is told by the names of the
++ * values that the definition received: one bit is for the name of the same
++ * number. What the place held before the Change is possible as well, unless
++ * every way through the definition has the Change. */
++typedef struct {
++    uint64_t values; /* a Copy of the value */
++    uint64_t some;   /* the variant that holds a pointer, around this one */
++    bool none;       /* the variant that holds nothing */
++    bool other;      /* something that has no name */
++    /* Or an integer in this range, and the integers of the arguments that it
++     * is a Copy of one of, as for a result. */
++    bool number;
++    NLTypeId type;
++    NLIntegerRange range;
++    uint32_t from;
++} Stored;
+ typedef struct Effect {
+     struct Effect *newer, *older; /* by the last time that it was noted */
+     NLPlaceId root;
+     size_t name; /* what the entry of the definition calls the root, or zero */
+     EffectPath path;
+     EffectKind kind;
++    Stored stored;
+     size_t last;
+ } Effect;
+ typedef struct {
+     Effect *newest;
+     size_t clock;
++    /* When the definition began whose values the names are of. */
++    size_t began;
+     /* The last time that an effect could not be named. */
+     size_t unknown;
++    /* What the effect of a call leaves, while it is taken, or NULL. */
++    const Stored *told;
++    /* What the call of this function wrote on every way, if it was told. */
++    size_t told_function;
++    uint64_t told_written;
+     bool failed; /* no memory */
+ } EffectLog;
+ 
+@@ -51,6 +76,9 @@ typedef struct {
+     size_t name;     /* or zero. Then the parameter says nothing */
+     EffectPath path; /* from what the ref names, or from the Array of a span */
+     EffectKind kind;
++    Stored stored;
++    size_t slot; /* of the place among those that the definition writes */
++    bool always; /* whoever has the place finds it written after the call */
+ } SummaryEffect;
+ typedef struct {
+     SummaryEffect *effects;
+@@ -64,6 +92,26 @@ static inline bool effect_same_path(const EffectPath *a, const EffectPath *b)
+            !memcmp(a->steps, b->steps, a->depth * sizeof(*a->steps));
+ }
+ 
++static const Stored stored_unknown = {.other = true};
++
++static inline void stored_add(Stored *all, const Stored *more)
++{
++    if (more->number) {
++        all->from = !all->number              ? more->from
++                    : all->from && more->from ? all->from | more->from
++                                              : 0;
++        all->range = all->number
++                         ? nl_integer_range_hull(all->range, more->range)
++                         : more->range;
++        all->type = more->type;
++        all->number = true;
++    }
++    all->values |= more->values;
++    all->some |= more->some;
++    all->none |= more->none;
++    all->other |= more->other;
++}
++
+ /* The outermost place around this one, and the way back to it. */
+ static bool effect_locate(const NLSemanticContext *c, NLPlaceId place,
+                           NLPlaceId *root, EffectPath *path)
+@@ -92,7 +140,8 @@ static bool effect_locate(const NLSemanticContext *c, NLPlaceId place,
+ }
+ 
+ static void effect_note_path(EffectLog *log, NLPlaceId root, size_t name,
+-                             const EffectPath *path, EffectKind kind)
++                             const EffectPath *path, EffectKind kind,
++                             const Stored *stored)
+ {
+     ++log->clock;
+     Effect *e = log->newest;
+@@ -115,6 +164,9 @@ static void effect_note_path(EffectLog *log, NLPlaceId root, size_t name,
+         e->path = *path;
+         e->kind = kind;
+     }
++    if (e->last <= log->began)
++        e->stored = (Stored){0};
++    stored_add(&e->stored, stored);
+     if (e != log->newest) {
+         e->newer = NULL;
+         e->older = log->newest;
+@@ -126,12 +178,13 @@ static void effect_note_path(EffectLog *log, NLPlaceId root, size_t name,
+ }
+ 
+ static void effect_note(EffectLog *log, const NLSemanticContext *c,
+-                        NLPlaceId place, EffectKind kind)
++                        NLPlaceId place, EffectKind kind, const Stored *stored)
+ {
+     NLPlaceId root;
+     EffectPath path;
+     if (effect_locate(c, place, &root, &path))
+-        effect_note_path(log, root, c->places[root - 1].named, &path, kind);
++        effect_note_path(log, root, c->places[root - 1].named, &path, kind,
++                         stored);
+     else
+         log->unknown = ++log->clock;
+ }
+diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
+index 55330bff..d760cd6e 100644
+--- a/src/entry_premise_internal.h
++++ b/src/entry_premise_internal.h
+@@ -20,13 +20,6 @@
+  *
+  * A call that shows all of them goes by the summary (told_call_internal.h). */
+ 
+-static FunctionSummary *premises_of(const NLSemanticContext *c)
+-{
+-    return c->summaries && c->summaries->collecting && c->summaries->draft
+-               ? summary_of(c->summaries, c->summaries->draft->function)
+-               : NULL;
+-}
+-
+ /* The arms of a match on a known variant are all checked. What only another arm
+  * than the one that runs asks for is kept, and told apart. Returns what was. */
+ static bool premises_unreached(const NLSemanticContext *c, bool unreached)
+@@ -187,6 +180,105 @@ static size_t name_of_value(const NLSemanticContext *c, NLValueId value)
+     return value ? c->values[value - 1].entry_name : 0;
+ }
+ 
++/* The name of the pointer that this is a Copy of, or zero. One that gives less
++ * rights, or that was made from a ref, is no Copy. */
++static size_t name_of_pointer(const NLSemanticContext *c, NLValueId id)
++{
++    const FunctionSummary *const s = premises_of(c);
++    const NLSemanticValueView *const v = &c->values[id - 1];
++    const size_t name = v->reference.named;
++    if (!s || !name || name > 64 || s->names[name - 1].type != v->type)
++        return 0;
++    const NLValueId entry = s->names[name - 1].value;
++    const NLReferenceFacts none = {.named = name},
++                           given =
++                               entry && entry <= c->value_count &&
++                                       c->values[entry - 1].entry_name == name
++                                   ? c->values[entry - 1].reference
++                                   : none,
++                           now = v->reference;
++    return now.place == given.place && now.incarnation == given.incarnation &&
++                   now.scope == given.scope && now.assumed == given.assumed &&
++                   now.provenance == given.provenance &&
++                   now.readable == given.readable &&
++                   now.writable == given.writable && !v->reference_count
++               ? name
++               : 0;
++}
++
++/* A sum of two variants, of which one holds a pointer and the other nothing. */
++static bool link_variants(const NLSemanticContext *c, NLTypeId type,
++                          size_t *some, size_t *none)
++{
++    const NLTypeEntry *const t = &c->types[type - 1];
++    *some = *none = 0;
++    for (size_t i = 0; t->view.kind == NL_TYPE_SUM && i < t->view.variant_count;
++         ++i)
++        if (!t->variant_types[i])
++            *none = i + 1;
++        else if (nl_root_pointer_type(c, t->variant_types[i]))
++            *some = i + 1;
++    return t->view.variant_count == 2 && *some && *none;
++}
++
++static Stored stored_number(const NLSemanticContext *c, NLValueId id)
++{
++    const NLSemanticValueView *const v = &c->values[id - 1];
++    const NLIntegerType *const type =
++        nl_integer_kind(c->types[v->type - 1].view.kind);
++    if (!type || nl_integer_unentered(*v))
++        return stored_unknown;
++    return (Stored){
++        .number = true,
++        .type = v->type,
++        .range = nl_integer_value_range(
++            type, *v,
++            nl_integer_carried_range(*v, nl_integer_type_range(type))),
++        .from = v->scalar_bounds.from};
++}
++
++/* What is stored here, by the names of the entry. A sum keeps its name when its
++ * payload changes, so one whose variant is known is told by its payload. */
++static Stored stored_of(const NLSemanticContext *c, NLValueId id)
++{
++    const FunctionSummary *const s = premises_of(c);
++    const NLSemanticValueView *const v = &c->values[id - 1];
++    size_t some, none;
++    if (!s)
++        return stored_unknown;
++    if (c->types[v->type - 1].view.kind == NL_TYPE_PTR) {
++        const size_t name = name_of_pointer(c, id);
++        return name ? (Stored){.values = UINT64_C(1) << (name - 1)}
++                    : stored_unknown;
++    }
++    if (!link_variants(c, v->type, &some, &none))
++        return stored_number(c, id);
++    if (v->variant == none)
++        return (Stored){.none = true};
++    if (v->variant == some) {
++        const size_t name =
++            v->sum_payload ? name_of_pointer(c, v->sum_payload) : 0;
++        return name ? (Stored){.some = UINT64_C(1) << (name - 1)}
++                    : stored_unknown;
++    }
++    const size_t name = v->reference.named;
++    return name && name <= 64 && s->names[name - 1].type == v->type
++               ? (Stored){.values = UINT64_C(1) << (name - 1)}
++               : stored_unknown;
++}
++
++/* The arm of this variant. The other one would hold the pointer. */
++static void arm_without_link(NLSemanticContext *c, NLValueId sum,
++                             size_t variant)
++{
++    const NLSemanticValueView *const v = &c->values[sum - 1];
++    size_t some, none;
++    if (premises_of(c) && !v->variant && v->reference.named &&
++        v->reference.named <= 64 && link_variants(c, v->type, &some, &none) &&
++        variant == none)
++        c->absent |= UINT64_C(1) << (v->reference.named - 1);
++}
++
+ /* A parameter whose parts all have a name, a fact that is unknown, or a rule
+  * of its own at a call. Every other type is refused here, so that a new one
+  * cannot pass unseen. */
+@@ -318,6 +410,60 @@ static void premise_quiet(const NLSemanticContext *c, NLDomainId domain)
+                                  .a = name_of_domain(c, domain)});
+ }
+ 
++/* The root that this pointer was found to lead to before, or zero. Both times
++ * it is the same pointer of the entry, and so the same root. */
++static NLPlaceId named_link_root(const NLSemanticContext *c, NLValueId pointer,
++                                 NLDomainId domain)
++{
++    return c->values[pointer - 1].reference.place
++               ? 0
++               : pointer_target(c, pointer, domain).place;
++}
++
++/* Whether this definition changed, on some way, what the pointer leads to. */
++static bool name_changed(const NLSemanticContext *c, size_t name)
++{
++    const EffectLog *const log = &c->summaries->log;
++    const Effect *e = log->newest;
++    while (e && e->last > log->began && e->name != name)
++        e = e->older;
++    return e && e->last > log->began;
++}
++
++static void entry_forgotten(NLSemanticContext *c, NLValueId id)
++{
++    NLSemanticValueView *const v = id ? &c->values[id - 1] : NULL;
++    if (!v)
++        return;
++    v->entry_name = 0;
++    v->scalar_bounds.from = 0;
++    if (!v->reference.place)
++        v->reference.named = 0;
++    entry_forgotten(c, v->sum_payload);
++    entry_forgotten(c, v->length_value);
++    for (size_t i = 0; i < v->field_count; ++i)
++        entry_forgotten(c, v->fields[i]);
++}
++
++/* A root can be new here, and was known in an arm that ended, or to a call.
++ * What the definition has changed there, on some way, is not what the entry
++ * had. */
++static void changes_forgotten(NLSemanticContext *c, size_t name, NLPlaceId root)
++{
++    const EffectLog *const log = &c->summaries->log;
++    for (const Effect *e = log->newest; e && e->last > log->began; e = e->older)
++        if (e->name == name) {
++            NLValueId id = c->places[root - 1].current_value;
++            for (size_t i = 0; id && i < e->path.depth; ++i) {
++                const NLSemanticValueView *const v = &c->values[id - 1];
++                if (e->path.steps[i] >= v->field_count)
++                    break;
++                id = v->fields[e->path.steps[i]];
++            }
++            entry_forgotten(c, id);
++        }
++}
++
+ /* `pointer` leads to this new root, which only the caller knows. */
+ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+                          NLDomainId domain, bool write, NLPlaceId root)
+@@ -330,12 +476,17 @@ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+     premise_root(c, root, domain, DOOR_LINK);
+     if (write)
+         premise_root(c, root, domain, DOOR_WRITE);
++    if (name && s->names[name - 1].how == NAMED_PARAMETER &&
++        !root_again(c, s, name, root, true))
++        target_marked(c, s->names[name - 1].step, root);
+     if (name)
+         name_parts(c, s,
+                    (Named){.how = NAMED_TARGET,
+                            .parent = name,
+                            .value = c->places[root - 1].current_value},
+                    0);
++    if (name)
++        changes_forgotten(c, name, root);
+ }
+ 
+ static void premise_backs(const NLSemanticContext *c, NLValueId allocation,
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index a57ccfba..46d154eb 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -78,6 +78,19 @@ typedef struct {
+     const char *what; /* of the last three kinds */
+ } Premise;
+ 
++/* A place that the definition writes, and what one end of it knows. */
++enum {
++    WRITTEN_PLACES = 64,
++    WRITTEN_ENDS = 32
++};
++typedef struct {
++    size_t name;
++    EffectPath path;
++} WrittenPlace;
++typedef struct {
++    uint64_t written, absent;
++} WrittenEnd;
++
+ typedef struct {
+     Named *names;
+     size_t name_count;
+@@ -92,6 +105,11 @@ typedef struct {
+     bool collected;     /* the definition and all that it calls are checked */
+     bool returns;
+     EffectSet effects;
++    WrittenPlace written[WRITTEN_PLACES];
++    size_t written_count;
++    WrittenEnd ends[WRITTEN_ENDS]; /* each Return, and the end of the body */
++    size_t end_count;
++    bool ends_open; /* there are more */
+     Relations relations;
+     /* Does what the summary tells, for the calls that go by it. */
+     NLFunctionBody *body;
+@@ -152,14 +170,25 @@ typedef struct {
+     bool breaks_out;
+ } SummaryDraft;
+ 
++/* An integer of an argument, or the length of a heap array in it. */
++typedef struct {
++    NLValueId value; /* zero if this package does not tell it */
++    size_t parameter;
++    bool target; /* of what the argument, a ref or a pointer, leads to */
++    EffectPath path;
++} ArgumentInteger;
++
+ struct NLSummaries {
+     /* Where a definition is checked again with no more than these premises. */
+     const FunctionSummary *weakened;
+     EffectLog log;
+-    bool collecting;     /* no call is compared yet */
+-    bool unreached;      /* in an arm that no execution enters */
+-    bool specialized;    /* a loop took its own route */
+-    bool telling;        /* a call goes by the summary, if there is one */
++    bool collecting;  /* no call is compared yet */
++    bool unreached;   /* in an arm that no execution enters */
++    bool specialized; /* a loop took its own route */
++    bool telling;     /* a call goes by the summary, if there is one */
++    /* Of the call that goes by its summary now, as they were before it. */
++    ArgumentInteger given[SUMMARY_ORIGINS];
++    size_t given_count;
+     SummaryDraft *draft; /* of the definition that is checked, or NULL */
+     FunctionSummary *functions;
+     size_t function_count;
+@@ -256,9 +285,11 @@ void nl_summaries_destroy(NLSummaries *all)
+ 
+ static void note_effect(Check *check, NLPlaceId place, EffectKind kind)
+ {
+-    if (check->context->summaries)
+-        effect_note(&check->context->summaries->log, check->context, place,
+-                    kind);
++    EffectLog *const log =
++        check->context->summaries ? &check->context->summaries->log : NULL;
++    if (log)
++        effect_note(log, check->context, place, kind,
++                    log->told ? log->told : &stored_unknown);
+ }
+ 
+ /* What a summary has no name for, so that the function has no summary. */
+@@ -350,6 +381,91 @@ static bool path_from(const LentPlace *lent, NLPlaceId root,
+     return true;
+ }
+ 
++/* ---- What a definition writes on every way ---- */
++
++/* The number of this place among those that the definition writes, or zero. */
++static size_t written_slot(const FunctionSummary *s, size_t name,
++                           const EffectPath *path)
++{
++    for (size_t i = 0; s && name && i < s->written_count; ++i)
++        if (s->written[i].name == name &&
++            effect_same_path(&s->written[i].path, path))
++            return i + 1;
++    return 0;
++}
++
++/* This world has written the place. */
++static uint64_t place_written(NLSemanticContext *c, FunctionSummary *s,
++                              size_t name, const EffectPath *path)
++{
++    for (size_t i = 0; i < path->depth; ++i)
++        if (path->steps[i] >= EFFECT_ELEMENT)
++            return 0;
++    if (!s || !name)
++        return 0;
++    size_t slot = written_slot(s, name, path);
++    if (!slot && s->written_count < WRITTEN_PLACES) {
++        s->written[s->written_count++] = (WrittenPlace){name, *path};
++        slot = s->written_count;
++    }
++    const uint64_t bit = slot ? UINT64_C(1) << (slot - 1) : 0;
++    c->written |= bit;
++    return bit;
++}
++
++/* Whether the place was written where one way ended, or no pointer leads to it
++ * there. */
++static bool end_writes(const FunctionSummary *s, WrittenEnd end, size_t slot)
++{
++    if (end.written >> (slot - 1) & 1)
++        return true;
++    for (size_t name = s->written[slot - 1].name; name;
++         name = s->names[name - 1].parent)
++        if (name <= 64 && end.absent >> (name - 1) & 1)
++            return true;
++    return false;
++}
++
++/* A part of the world that two or more ways come to. */
++static void written_join(NLSemanticContext *c, const FunctionSummary *s,
++                         const NLSemanticContext *const *from, size_t count)
++{
++    WrittenEnd all = {UINT64_MAX, UINT64_MAX};
++    for (size_t i = 0; i < count; ++i) {
++        const WrittenEnd end = {from[i]->written, from[i]->absent};
++        for (size_t k = 0; s && k < WRITTEN_PLACES; ++k)
++            if (k >= s->written_count || !end_writes(s, end, k + 1))
++                all.written &= ~(UINT64_C(1) << k);
++        all.absent &= end.absent;
++    }
++    c->written |= s ? all.written : 0;
++    c->absent |= s ? all.absent : 0;
++}
++
++static void written_end(const NLSemanticContext *c, FunctionSummary *s)
++{
++    const WrittenEnd end = {c->written, c->absent};
++    for (size_t i = 0; s && i < s->end_count; ++i)
++        if (s->ends[i].written == end.written &&
++            s->ends[i].absent == end.absent)
++            return;
++    if (s && s->end_count < WRITTEN_ENDS)
++        s->ends[s->end_count++] = end;
++    else if (s)
++        s->ends_open = true;
++}
++
++/* All ends are known. */
++static void written_always(FunctionSummary *s)
++{
++    for (size_t i = 0; i < s->effects.count; ++i) {
++        SummaryEffect *const e = &s->effects.effects[i];
++        e->always = e->slot && s->end_count && !s->ends_open;
++        for (size_t k = 0; e->always && k < s->end_count; ++k)
++            e->always = end_writes(s, s->ends[k], e->slot);
++    }
++}
++
+ static void effect_add(EffectSet *set, const SummaryEffect *effect,
+                        EffectLog *log)
+ {
+@@ -357,8 +473,12 @@ static void effect_add(EffectSet *set, const SummaryEffect *effect,
+         if (set->effects[i].parameter == effect->parameter &&
+             set->effects[i].name == effect->name &&
+             set->effects[i].kind == effect->kind &&
+-            effect_same_path(&set->effects[i].path, &effect->path))
++            effect_same_path(&set->effects[i].path, &effect->path)) {
++            stored_add(&set->effects[i].stored, &effect->stored);
++            if (set->effects[i].slot != effect->slot)
++                set->effects[i].slot = 0;
+             return;
++        }
+     if (grow(&set->effects, &set->count, sizeof(*effect), &log->failed))
+         set->effects[set->count - 1] = *effect;
+ }
+@@ -366,15 +486,21 @@ static void effect_add(EffectSet *set, const SummaryEffect *effect,
+ /* Adds what was noted after `since` to what is known of the lent places. The
+  * first `places` ones existed then. */
+ static void effects_add(EffectSet *set, EffectLog *log, size_t since,
+-                        const Lent *lent, size_t places)
++                        const Lent *lent, size_t places,
++                        const FunctionSummary *s)
+ {
+     set->unknown |= lent->failed || log->unknown > since;
+     for (const Effect *e = log->newest; e && e->last > since; e = e->older) {
+         bool found = e->root > places && !e->name, lends = false;
+         /* What a ref to read names can only change through another one. */
+         for (size_t i = 0; i < lent->count; ++i) {
+-            SummaryEffect effect = {.parameter = lent->places[i].parameter,
+-                                    .kind = e->kind};
++            SummaryEffect effect = {
++                .parameter = lent->places[i].parameter,
++                .kind = e->kind,
++                .stored = e->stored,
++                .slot = lent->places[i].path.depth || lent->places[i].span
++                            ? 0
++                            : written_slot(s, e->name, &e->path)};
+             lends |= lent->places[i].root == e->root;
+             if (lent->places[i].writable &&
+                 path_from(&lent->places[i], e->root, &e->path, &effect.path)) {
+@@ -384,12 +510,15 @@ static void effects_add(EffectSet *set, EffectLog *log, size_t since,
+         }
+         /* A pointer leads there, and no ref that the call receives. */
+         if (!found && !lends && e->name) {
+-            effect_add(set,
+-                       &(SummaryEffect){.parameter = SIZE_MAX,
+-                                        .name = e->name,
+-                                        .path = e->path,
+-                                        .kind = e->kind},
+-                       log);
++            effect_add(
++                set,
++                &(SummaryEffect){.parameter = SIZE_MAX,
++                                 .name = e->name,
++                                 .path = e->path,
++                                 .kind = e->kind,
++                                 .stored = e->stored,
++                                 .slot = written_slot(s, e->name, &e->path)},
++                log);
+             found = true;
+         }
+         set->unknown |= !found;
+@@ -404,7 +533,8 @@ static void effects_note(EffectLog *log, const EffectSet *set, const Lent *lent)
+     for (size_t i = 0; i < set->count; ++i) {
+         if (set->effects[i].name)
+             effect_note_path(log, 0, set->effects[i].name,
+-                             &set->effects[i].path, set->effects[i].kind);
++                             &set->effects[i].path, set->effects[i].kind,
++                             &stored_unknown);
+         for (size_t j = 0; !set->effects[i].name && j < lent->count; ++j) {
+             const LentPlace *const at = &lent->places[j];
+             const EffectPath *const more = &set->effects[i].path;
+@@ -419,7 +549,7 @@ static void effects_note(EffectLog *log, const EffectSet *set, const Lent *lent)
+                    more->depth * sizeof(*more->steps));
+             path.depth += more->depth;
+             effect_note_path(log, at->root, at->name, &path,
+-                             set->effects[i].kind);
++                             set->effects[i].kind, &stored_unknown);
+         }
+     }
+ }
+@@ -437,7 +567,7 @@ static void effects_from_stand_in(const Check *check, NLTypeId parameter,
+     EffectSet set = {0};
+     Lent from = lent_places(c, &parameter, &stand_in, 1);
+     Lent to = lent_places(c, &parameter, &given, 1);
+-    effects_add(&set, log, since, &from, 0);
++    effects_add(&set, log, since, &from, 0, NULL);
+     effects_note(log, &set, &to);
+     free(set.effects);
+     free(from.places);
+@@ -475,7 +605,7 @@ static void call_effects_end(const Check *caller, CallEffects *call,
+ {
+     if (caller->context->summaries)
+         effects_add(out, &caller->context->summaries->log, call->since,
+-                    &call->lent, call->places);
++                    &call->lent, call->places, NULL);
+     free(call->lent.places);
+ }
+ 
+@@ -721,13 +851,6 @@ static void summary_restart(const NLSemanticContext *c, size_t function)
+     *s = (FunctionSummary){0};
+ }
+ 
+-/* An integer of an argument, or the length of a heap array in it. */
+-typedef struct {
+-    NLValueId value; /* zero if this package does not tell it */
+-    size_t parameter;
+-    EffectPath path;
+-} ArgumentInteger;
+-
+ /* What is known of this variant, or zero. */
+ static NLValueId known_payload(const NLSemanticValueView *sum, size_t variant)
+ {
+@@ -811,9 +934,58 @@ static size_t package_integers(const NLSemanticContext *c, NLTypeId type,
+     return count;
+ }
+ 
+-static size_t argument_integers(const NLSemanticContext *c,
+-                                const NLFunctionEntry *f,
+-                                const NLValueId *values, ArgumentInteger *out)
++static FunctionSummary *premises_of(const NLSemanticContext *c)
++{
++    return c->summaries && c->summaries->collecting && c->summaries->draft
++               ? summary_of(c->summaries, c->summaries->draft->function)
++               : NULL;
++}
++
++/* Where a pointer leads. One that the definition received does not say so
++ * itself, but the root has its name once the pointer was followed. */
++static NLReferenceFacts pointer_target(const NLSemanticContext *c, NLValueId id,
++                                       NLDomainId domain)
++{
++    const NLSemanticValueView *const v = &c->values[id - 1];
++    NLReferenceFacts ref = v->reference;
++    const size_t name = premises_of(c) && !ref.place && !v->reference_count &&
++                                c->types[v->type - 1].view.kind == NL_TYPE_PTR
++                            ? ref.named
++                            : 0;
++    for (size_t i = 0; name && !ref.place && i < c->place_count; ++i) {
++        const NLSemanticPlaceView *const p = &c->places[i];
++        if (p->named == name && p->live && !p->parent_aggregate &&
++            !p->parent_sum && p->type == c->types[v->type - 1].view.target &&
++            (!domain || p->governing_domain == domain)) {
++            ref.place = i + 1;
++            ref.incarnation = p->incarnation;
++            ref.provenance = NL_PROVENANCE_VALID;
++            ref.readable = ref.writable = true;
++        }
++    }
++    return ref;
++}
++
++/* What a ref or a pointer leads to, if that is one known place. */
++static NLPlaceId argument_target(const NLSemanticContext *c, NLValueId value)
++{
++    if (!value)
++        return 0;
++    const NLReferenceFacts ref = pointer_target(c, value, 0);
++    const NLPlaceId place =
++        c->values[value - 1].reference_count ? 0 : ref.place;
++    return place && c->places[place - 1].live &&
++                   c->places[place - 1].incarnation == ref.incarnation
++               ? place
++               : 0;
++}
++
++/* Those of the arguments themselves come first. `root` is what one of the
++ * pointers leads to, where its value does not say so. */
++static size_t integers_given(const NLSemanticContext *c,
++                             const NLFunctionEntry *f, const NLValueId *values,
++                             size_t parameter, NLPlaceId root,
++                             ArgumentInteger *out)
+ {
+     size_t count = 0;
+     for (size_t i = 0; i < f->count; ++i) {
+@@ -821,11 +993,91 @@ static size_t argument_integers(const NLSemanticContext *c,
+         count =
+             package_integers(c, f->parameters[i], values[i], &at, out, count);
+     }
++    for (size_t i = 0; i < f->count; ++i) {
++        const NLSemanticTypeView t = c->types[f->parameters[i] - 1].view;
++        if (t.kind != NL_TYPE_PTR && t.kind != NL_TYPE_REF)
++            continue;
++        const NLPlaceId place =
++            i == parameter ? root : argument_target(c, values[i]);
++        ArgumentInteger at = {.parameter = i, .target = true};
++        count = package_integers(c, t.target,
++                                 place ? c->places[place - 1].current_value : 0,
++                                 &at, out, count);
++    }
+     return count;
+ }
+ 
++static size_t argument_integers(const NLSemanticContext *c,
++                                const NLFunctionEntry *f,
++                                const NLValueId *values, ArgumentInteger *out)
++{
++    return integers_given(c, f, values, SIZE_MAX, 0, out);
++}
++
++/* What the entry of a definition found behind a pointer that it received. */
++static void target_marked(const NLSemanticContext *c, size_t parameter,
++                          NLPlaceId root)
++{
++    const SummaryDraft *const draft = c->summaries->draft;
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    const size_t count =
++        integers_given(c, &c->functions[draft->function - 1], draft->values,
++                       parameter, root, origins);
++    for (size_t i = 0; i < count; ++i)
++        if (origins[i].target && origins[i].parameter == parameter &&
++            origins[i].value)
++            c->values[origins[i].value - 1].scalar_bounds.from = UINT32_C(1)
++                                                                 << i;
++}
++
+ #include "entry_premise_internal.h"
+ 
++static void worlds_written(NLSemanticContext *c,
++                           const NLSemanticContext *const *from, size_t count)
++{
++    if (premises_of(c))
++        written_join(c, premises_of(c), from, count);
++}
++
++/* The ways through a body are of the callee. So the world has only what was
++ * written before the call, and what the summary tells. */
++static void call_written(Check *check, NLCheckedNodeId id, uint64_t written,
++                         uint64_t absent)
++{
++    NLSemanticContext *const c = check->context;
++    EffectLog *const log = c->summaries ? &c->summaries->log : NULL;
++    const NLCheckedNodeView *const n = id ? view(check, id) : NULL;
++    if (!log || !n || !n->function || !c->functions[n->function - 1].body)
++        return;
++    const bool foreign = n->kind == NL_CHECKED_FOREIGN_CALL,
++               told = log->told_function && n->function == log->told_function;
++    c->written = written | (told ? log->told_written : 0);
++    c->absent = absent;
++    if (!foreign)
++        log->told_function = 0;
++}
++
++static uint64_t place_named_written(NLSemanticContext *c, NLPlaceId place)
++{
++    NLPlaceId root;
++    EffectPath path;
++    return effect_locate(c, place, &root, &path)
++               ? place_written(c, premises_of(c), c->places[root - 1].named,
++                               &path)
++               : 0;
++}
++
++/* A Change that leaves this value there. */
++static void note_stored(Check *check, NLPlaceId place, NLValueId value)
++{
++    const NLSemanticContext *const c = check->context;
++    if (!c->summaries)
++        return;
++    const Stored stored = stored_of(c, value);
++    effect_note(&c->summaries->log, c, place, EFFECT_CHANGE, &stored);
++    (void)place_named_written(check->context, place);
++}
++
+ static void summary_begin(Check *definition, size_t function,
+                           const NLValueId *values, size_t places,
+                           NLSourceSpan span, SummaryDraft *draft)
+@@ -835,7 +1087,7 @@ static void summary_begin(Check *definition, size_t function,
+         return;
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     draft->lent = lent_places(c, f->parameters, values, f->count);
+-    draft->since = c->summaries->log.clock;
++    draft->since = c->summaries->log.began = c->summaries->log.clock;
+     draft->places = places;
+     draft->function = function;
+     draft->values = values;
+@@ -845,8 +1097,12 @@ static void summary_begin(Check *definition, size_t function,
+     ArgumentInteger origins[SUMMARY_ORIGINS];
+     const size_t count = argument_integers(c, f, values, origins);
+     for (size_t i = 0; i < count; ++i) {
+-        NLValueId id = symbolic_part(definition, values[origins[i].parameter],
+-                                     &origins[i].path, span);
++        NLValueId id = values[origins[i].parameter];
++        if (origins[i].target) {
++            const NLPlaceId place = argument_target(c, id);
++            id = place ? c->places[place - 1].current_value : 0;
++        }
++        id = symbolic_part(definition, id, &origins[i].path, span);
+         if (id && nl_heap_array_type(c, c->values[id - 1].type))
+             id = c->values[id - 1].length_value;
+         if (id)
+@@ -1048,6 +1304,8 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+         note_unnamed_effect(check);
+         return;
+     }
++    if (!breaks)
++        written_end(c, premises_of(c));
+     const NLCheckedNodeView *const n = view(check, expression);
+     const NLCheckedResult given =
+         n->result_count == 1 ? n->results[0] : (NLCheckedResult){0};
+@@ -1100,7 +1358,7 @@ static void summary_add(Check *definition, size_t function,
+         return;
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     effects_add(&s->effects, &all->log, draft->since, &draft->lent,
+-                draft->places);
++                draft->places, s);
+     if (definition->terminated &&
+         !nl_control_exits_count(definition->artifact->exits))
+         return;
+@@ -1209,7 +1467,11 @@ static void origins_write(FILE *out, const NLSemanticContext *c,
+             continue;
+         fprintf(out, "%s{\"parameter\":\"%s\",", next,
+                 f->body->parameter_names[o->parameter]);
+-        place_write(out, c, f->parameters[o->parameter], &o->path);
++        const NLTypeId type = f->parameters[o->parameter];
++        if (o->target)
++            fputs("\"behind\":true,", out);
++        place_write(out, c, o->target ? c->types[type - 1].view.target : type,
++                    &o->path);
+         fputc('}', out);
+         next = ",";
+     }
+@@ -1324,6 +1586,7 @@ static void summary_complete(const NLSemanticContext *c, size_t function)
+     if (!s->unused && s->effects.unknown)
+         s->unused = "an effect has no name";
+     s->collected = true;
++    written_always(s);
+     premises_end(c, s);
+     /* An audit opens the bodies all the same, and compares. */
+     s->shown = !c->summaries->lines && s->unused && premises_suffice(c, f, s);
+@@ -1350,6 +1613,10 @@ typedef struct {
+     const char *carries; /* why not, or NULL */
+     bool *touched, *lived;
+     bool opens; /* they do not all hold */
++    ArgumentInteger origins[SUMMARY_ORIGINS];
++    size_t origin_count;
++    struct LinkChoices *links; /* what each can hold after the call */
++    size_t link_count;
+     size_t places, since;
+     size_t confirmed;
+     SummaryReasons wrong; /* the check of the body says something else */
+@@ -1515,10 +1782,14 @@ static void summary_call_begin(Check *check, NLCheckedNodeId id,
+     }
+     for (size_t i = 0; i < c->place_count; ++i)
+         call->before[i] = c->places[i].current_value;
++    call->origin_count = argument_integers(c, f, call->values, call->origins);
+     FunctionSummary *const s = summary_of(all, function);
+     if (!s)
+         return;
+     call_premises(check, f, s, call, span);
++    if (!call->opens)
++        links_expect(c, s, call->values, &call->lent, &call->links,
++                     &call->link_count);
+     const char *const unused = s->unused      ? s->unused
+                                : s->collected ? NULL
+                                               : summary_unused(c, f);
+@@ -1769,8 +2040,8 @@ static void compare_origins(const Check *check, const NLFunctionEntry *f,
+                             uint32_t from)
+ {
+     const NLSemanticContext *const c = check->context;
+-    ArgumentInteger origins[SUMMARY_ORIGINS];
+-    const size_t count = argument_integers(c, f, call->values, origins);
++    const ArgumentInteger *const origins = call->origins;
++    const size_t count = call->origin_count;
+     if (!id || !from)
+         return;
+     const NLIntegerRange now = known_range(c, id);
+@@ -2042,6 +2313,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+                        all->asked[caller - 1].at);
+     reason_write(all->lines, "not_compared", call->skipped);
+     fprintf(all->lines, ",\"confirmed\":%zu", call->confirmed);
++    links_write(c, call->links, call->link_count, passed);
+     if (call->premises) {
+         rewind(call->premises);
+         for (int b; (b = fgetc(call->premises)) != EOF;)
+@@ -2058,6 +2330,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+         reasons_write(all->lines, "open", &call->open);
+     fputs("}\n", all->lines);
+ done:
++    free(call->links);
+     free(call->lent.places);
+     free(call->before);
+ }
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 2cadcba6..1a93a175 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -20,7 +20,9 @@ typedef struct {
+ 
+ /* A member that is added to these views has to be compared below. The reading
+  * of the unit (ordinary_only, with_bodies, specialized, unentered, promises,
+- * definition_trace, summaries, told) is the same in all its worlds. */
++ * definition_trace, summaries, told) is the same in all its worlds. What was
++ * written on every way (written, absent) is not taken from the world that a
++ * call leaves, but from its summary. */
+ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticPlaceView) == 152 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+@@ -31,7 +33,7 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticOccurrenceView) == 32 &&
+                                        sizeof(NLRawInterval) == 24 &&
+                                        sizeof(NLRawRegionEntry) == 208 &&
+-                                       sizeof(NLSemanticContext) == 256),
++                                       sizeof(NLSemanticContext) == 272),
+                "compare the new member of a semantic view");
+ 
+ /* What a definition calls an object of its entry decides nothing here. But the
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 47492f82..7fe28fc8 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1257,6 +1257,12 @@ typedef enum {
+ 
+ /* Tells an audit of the summaries what an operation does (section 13.5b). */
+ static void note_effect(Check *, NLPlaceId, EffectKind);
++static void note_stored(Check *, NLPlaceId, NLValueId);
++static void arm_without_link(NLSemanticContext *, NLValueId, size_t variant);
++/* function_summary_internal.h: what a definition writes on every way. */
++static void call_written(Check *, NLCheckedNodeId, uint64_t, uint64_t);
++static void worlds_written(NLSemanticContext *,
++                           const NLSemanticContext *const *, size_t);
+ /* entry_premise_internal.h: what a definition takes for granted. */
+ static void premise_root(const NLSemanticContext *, NLPlaceId, NLDomainId,
+                          size_t door);
+@@ -1265,6 +1271,8 @@ static void premise_alone(const NLSemanticContext *, NLDomainId, NLPlaceId but,
+ static void premise_quiet(const NLSemanticContext *, NLDomainId);
+ static void premise_link(NLSemanticContext *, NLValueId, NLDomainId, bool,
+                          NLPlaceId);
++static NLPlaceId named_link_root(const NLSemanticContext *, NLValueId,
++                                 NLDomainId);
+ static void premise_backs(const NLSemanticContext *, NLValueId,
+                           NLBackingRegionId);
+ static void premise_size(NLSemanticContext *, NLValueId, size_t, size_t);
+@@ -3714,8 +3722,10 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+                      "dependency");
+                 return false;
+             }
+-            note_effect(check, place,
+-                        heap_exchange ? EFFECT_EXCHANGE : EFFECT_CHANGE);
++            if (heap_exchange)
++                note_effect(check, place, EFFECT_EXCHANGE);
++            else
++                note_stored(check, place, second);
+             if (old.parent_aggregate != 0) {
+                 const NLPlaceId root = old.parent_aggregate;
+                 const NLSemanticPlaceView before = c->places[root - 1];
+@@ -4632,8 +4642,7 @@ static bool affine_sum_relay_signature(const NLSemanticContext *c,
+ 
+ static NLFunctionBody *told_body(const NLSemanticContext *, size_t);
+ static bool told_effects(Check *, size_t, const NLValueId *, NLSourceSpan);
+-static void told_ranges(Check *, size_t, const NLValueId *, NLValueId,
+-                        NLSourceSpan);
++static void told_ranges(Check *, size_t, NLValueId, NLSourceSpan);
+ 
+ /* The expression that enters the program always opens the body. */
+ static NLFunctionEntry called_function(const Check *check, size_t function_id)
+@@ -7736,7 +7745,7 @@ static NLCheckedNodeId foreign_call(Check *check, const NLSyntaxView *s)
+         if (!result)
+             return 0;
+         if (told)
+-            told_ranges(check, function, values, result, s->span);
++            told_ranges(check, function, result, s->span);
+         node.result_count = 1;
+         node.results[0] = (NLCheckedResult){type, result};
+     }
+@@ -8195,8 +8204,13 @@ done:
+ static NLCheckedNodeId path_call(Check *check, const NLSyntaxView *node,
+                                  NLTypeId expected_parameter)
+ {
+-    if (!open_paths(check))
+-        return call(check, node, expected_parameter);
++    const uint64_t written = check->context->written,
++                   absent = check->context->absent;
++    if (!open_paths(check)) {
++        const NLCheckedNodeId id = call(check, node, expected_parameter);
++        call_written(check, id, written, absent);
++        return id;
++    }
+     PathSites *const sites = check->paths->sites;
+     const PathCall active = {.site = node, .outer = sites->call};
+     sites->call = &active;
+@@ -8206,6 +8220,7 @@ static NLCheckedNodeId path_call(Check *check, const NLSyntaxView *node,
+             ? closed_call(check, node, expected_parameter)
+             : call(check, node, expected_parameter);
+     sites->call = active.outer;
++    call_written(check, id, written, absent);
+     return id;
+ }
+ 
+@@ -9287,12 +9302,14 @@ static NLCheckedNodeId source_return(Check *check, const NLSyntaxView *syntax)
+                                   check->function_scope_floor),
+               syntax->span))
+         return 0;
+-    if (!end_bindings(check, check->function_binding_floor, syntax->span) ||
+-        !end_operands(check, NULL, value.results, value.result_count,
++    if (!end_bindings(check, check->function_binding_floor, syntax->span))
++        return 0;
++    /* What an arm only assumed to be there is no operand. */
++    forget_assumed(check->context, check->function_place_floor);
++    if (!end_operands(check, NULL, value.results, value.result_count,
+                       syntax->span))
+         return 0;
+     leave_borrowed_arms(check, NULL);
+-    forget_assumed(check->context, check->function_place_floor);
+     NLCheckStatus status =
+         nl_sem_function_exit(check->context, check->function_scope_floor,
+                              check->function_place_floor);
+@@ -10537,6 +10554,15 @@ static bool lent_data(const NLSemanticContext *c, NLTypeId type, size_t depth)
+ }
+ 
+ static bool paths_may_differ(NLCheckStatus, const NLCheckDiagnostic *);
++/* One edge of a join. */
++typedef struct {
++    const NLSemanticContext *world;
++    NLValueId value;
++} CopyIncoming;
++static NLValueId join_copy_packages(Check *, const CopyIncoming *, size_t,
++                                    NLSourceSpan);
++static NLValueId join_link_result(Check *, const CopyIncoming *, size_t,
++                                  NLSourceSpan);
+ #include "function_summary_internal.h"
+ #include "told_call_internal.h"
+ #include "weakened_entry_internal.h"
+@@ -12244,11 +12270,6 @@ static bool closed_copy_arm_frame(const NLSemanticContext *,
+ static bool matched_package(const NLSemanticContext *, NLValueId, NLValueId,
+                             NLValueId, bool *, size_t);
+ 
+-typedef struct {
+-    const NLSemanticContext *world;
+-    NLValueId value;
+-} CopyIncoming;
+-
+ /* Room for one entry of each edge that meets in a join. The artifact owns it,
+  * at the latest until its end. */
+ static void *join_room(Check *check, size_t edges, size_t size,
+@@ -12389,8 +12410,6 @@ static bool incoming_payload(const CopyIncoming *incoming, size_t count,
+ 
+ static NLReferenceFacts join_link_target(const NLSemanticContext *,
+                                          const CopyIncoming *, size_t);
+-static NLValueId join_copy_packages(Check *, const CopyIncoming *, size_t,
+-                                    NLSourceSpan);
+ 
+ /* Import the link origins of a choice. The state that a loop carries keeps
+  * its own rule. */
+@@ -12667,7 +12686,10 @@ static NLReferenceFacts join_link_target(const NLSemanticContext *c,
+     if (!first.place || first.place > c->place_count)
+         return (NLReferenceFacts){0};
+     const NLSemanticPlaceView root = c->places[first.place - 1];
+-    return root.independent_root && root.governing_domain &&
++    /* A variable lives as long as the block around the edges. */
++    return root.independent_root &&
++                   (root.governing_domain ||
++                    (root.live && root.implicit_local)) &&
+                    root.incarnation == first.incarnation
+                ? first
+                : (NLReferenceFacts){0};
+@@ -14792,6 +14814,7 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+         branch.artifact = NULL;
+         if (!host(&branch, nl_sem_clone(c, &branch.context), syntax->span))
+             goto failure;
++        worlds_written(branch.context, (const NLSemanticContext *[]){c}, 1);
+         branch.artifact = malloc(sizeof(*branch.artifact));
+         if (branch.artifact == NULL) {
+             (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, syntax->span);
+@@ -15051,6 +15074,8 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+         evidence[1 - pick] = evidence[pick];
+         results[1 - pick] = results[pick];
+     }
++    if (!returning)
++        worlds_written(c, post, 2);
+     const bool product = !returning && counts[0] == 1 &&
+                          (nl_ordinary_copy_product_type(c, types[0]) ||
+                           nl_fixed_array_type(c, types[0]));
+@@ -18717,7 +18742,8 @@ static bool loop_from_entry(Check *check, LoopControl *loop,
+     return true;
+ }
+ 
+-static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
++static NLCheckedNodeId source_loop_ways(Check *check,
++                                        const NLSyntaxView *syntax)
+ {
+     LoopRoutes *const routes = check->loop_routes;
+     if (!check->context->ordinary_only && (!routes || !routes->ordinary_only)) {
+@@ -19450,6 +19476,18 @@ cleanup:
+     return check->status == NL_CHECK_OK ? id : 0;
+ }
+ 
++/* Nobody knows here which ways leave the loop, so what its body writes is not
++ * written on every way. */
++static NLCheckedNodeId source_loop(Check *check, const NLSyntaxView *syntax)
++{
++    const uint64_t written = check->context->written,
++                   absent = check->context->absent;
++    const NLCheckedNodeId id = source_loop_ways(check, syntax);
++    check->context->written = written;
++    check->context->absent = absent;
++    return id;
++}
++
+ static bool forget_owner_package(NLSemanticContext *c, NLValueId payload)
+ {
+     size_t roles[3];
+@@ -19483,6 +19521,7 @@ static bool function_arm(Check *check, const NLSyntaxView *arm, NLValueId input,
+             (void)host(check, NL_CHECK_INTERNAL_ERROR, arm->span);
+             return false;
+         }
++        arm_without_link(c, sum, variant);
+         /* The owner of another case is not there in this arm. Without its root
+          * and Domain, the arm ends like one that has ended that owner. Any
+          * other owner stays whole with the package, and no name reaches it. */
+@@ -20596,6 +20635,7 @@ static bool join_arm_edges(Check *check, NLCheckedNodeId id,
+         result[0] = result[actual];
+         edges = 1;
+     }
++    worlds_written(c, post, edges);
+     changed |= target != 0 || selected;
+     const EdgesParted parted = {c->value_count, c->last_value_fact};
+     if (!join_copy_changes(check, post, edges, shared_values, NULL, updates,
+@@ -21837,6 +21877,7 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+             branch.integer_guard_path = &entered;
+         if (!host(&branch, nl_sem_clone(c, &branch.context), a->span))
+             goto failure;
++        worlds_written(branch.context, (const NLSemanticContext *[]){c}, 1);
+         branch.artifact = malloc(sizeof(*branch.artifact));
+         if (branch.artifact == NULL) {
+             (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, a->span);
+@@ -22099,6 +22140,7 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+     }
+     if (normal > 1 && !known_owner_arm) {
+         if (node_unit_join) {
++            /* No arm wrote what the caller has. */
+             end_temporary(check, input);
+             view(check, id)->normal_arms = normal;
+             view(check, id)->normal_frame_unchanged = true;
+@@ -23186,13 +23228,16 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+          * can inspect and update that root's fields. Every real invocation
+          * comes back through this operation with its actual pointer, loan,
+          * allocation and current state. No backing is issued here. */
++        NLPlaceId target = named_link_root(c, pv, domain);
++        const bool again = target != 0;
+         const NLValueId package =
+-            unknown_product_member(check, pt.target, syntax->span, 0);
+-        NLPlaceId target;
+-        if (!package || !host(check,
+-                              nl_sem_new_place(c, pt.target, domain, true,
+-                                               package, &target),
+-                              syntax->span))
++            again ? 0
++                  : unknown_product_member(check, pt.target, syntax->span, 0);
++        if (!again &&
++            (!package || !host(check,
++                               nl_sem_new_place(c, pt.target, domain, true,
++                                                package, &target),
++                               syntax->span)))
+             return 0;
+         facts =
+             (NLReferenceFacts){.place = target,
+@@ -23200,7 +23245,10 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+                                .provenance = NL_PROVENANCE_VALID,
+                                .readable = true,
+                                .writable = write};
+-        premise_link(c, pv, domain, write, target);
++        if (!again)
++            premise_link(c, pv, domain, write, target);
++        else if (write)
++            premise_root(c, target, domain, DOOR_WRITE);
+     }
+     if (!joined_link &&
+         ((c->places[facts.place - 1].governing_domain != domain &&
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 4dcd7991..573ed6da 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -281,6 +281,12 @@ struct NLSemanticContext {
+     /* Borrowed, or NULL: an audit compares what each definition tells of its
+      * calls with what the check of each call finds. */
+     struct NLSummaries *summaries;
++    /* Of a definition whose summary is made (#2596): the places that it has
++     * written on every way to here, and the sums of its entry that hold no
++     * pointer on this one. One bit is for the slot or the name of the same
++     * number. A copy of the world has none of them, so a world that nobody
++     * thought of says too little, and never too much. */
++    uint64_t written, absent;
+     /* Borrowed, or NULL: gets the summaries that proved every definition. */
+     struct NLSummaries **told;
+ };
+diff --git a/src/stored_link_internal.h b/src/stored_link_internal.h
+new file mode 100644
+index 00000000..b9a634cd
+--- /dev/null
++++ b/src/stored_link_internal.h
+@@ -0,0 +1,392 @@
++#ifndef NEWLANG_STORED_LINK_INTERNAL_H
++#define NEWLANG_STORED_LINK_INTERNAL_H
++
++#include "call_premise_internal.h"
++
++/* An integer that is a Copy of one of these has what holds of all of them,
++ * as at a join of arms that give them. */
++static void told_origins(const NLSemanticContext *c, NLSemanticValueView *v,
++                         const ArgumentInteger *origins, size_t count,
++                         uint32_t from)
++{
++    if (!from)
++        return;
++    NLSemanticValueView joined = {0};
++    for (size_t i = 0; i < SUMMARY_ORIGINS; ++i) {
++        if (!(from >> i & 1))
++            continue;
++        if (i >= count || !origins[i].value)
++            return;
++        const NLSemanticValueView *const o = &c->values[origins[i].value - 1];
++        if (o->type != v->type)
++            return;
++        if (!joined.type)
++            joined = *o;
++        else
++            joined.scalar_bounds = nl_integer_join_bounds(
++                nl_integer_kind(c->types[v->type - 1].view.kind), joined, *o);
++    }
++    v->scalar_bounds = joined.scalar_bounds;
++}
++
++/* ---- What a place can hold after the call ----
++ *
++ * The place holds what it held before, or one of the values that the summary
++ * names. So whoever follows the link shows what is needed of every one. All of
++ * them are found before the first effect is taken: a name is of a value at the
++ * entry, and two links can be exchanged. */
++enum {
++    LINK_CHOICES = 8
++};
++typedef struct {
++    NLPlaceId place;
++    NLValueId value;
++    NLScalarBounds number; /* where no value is given */
++} LinkAfter;
++
++/* The one field that a path leads to, or zero. */
++static NLPlaceId field_along(const NLSemanticContext *c, NLPlaceId place,
++                             const EffectPath *path)
++{
++    for (size_t i = 0; place && i < path->depth; ++i) {
++        const NLSemanticPlaceView at = c->places[place - 1];
++        place = path->steps[i] < at.fixed_field_count
++                    ? at.fixed_fields[path->steps[i]]
++                    : 0;
++    }
++    return place;
++}
++
++/* Whether no other effect changes this link, a part of it, or what is around
++ * it. */
++static bool effect_alone(const EffectSet *all, const SummaryEffect *effect)
++{
++    for (const SummaryEffect *e = all->effects; e < all->effects + all->count;
++         ++e)
++        if (e != effect && e->parameter == effect->parameter &&
++            e->name == effect->name &&
++            (path_begins(&e->path, &effect->path) ||
++             path_begins(&effect->path, &e->path)))
++            return false;
++    return true;
++}
++
++/* One more value that the place can hold. Zero ends the search: nothing is
++ * known of it. */
++static bool link_choice(CopyIncoming *choices, size_t *count,
++                        const NLSemanticContext *c, NLValueId value)
++{
++    if (!value || *count == LINK_CHOICES)
++        return false;
++    choices[(*count)++] = (CopyIncoming){c, value};
++    return true;
++}
++
++static NLValueId link_after(Check *check, const FunctionSummary *s,
++                            const NLValueId *values, const Stored *stored,
++                            bool always, NLPlaceId place, NLSourceSpan span)
++{
++    NLSemanticContext *const c = check->context;
++    const NLTypeId type = c->places[place - 1].type;
++    const bool pointer = nl_root_pointer_type(c, type);
++    size_t some, none, count = 0;
++    CopyIncoming choices[LINK_CHOICES];
++    if (stored->other ||
++        (!link_variants(c, type, &some, &none) &&
++         (!pointer || stored->some || stored->none)) ||
++        (!always &&
++         !link_choice(choices, &count, c, c->places[place - 1].current_value)))
++        return 0;
++    bool known = true;
++    NLValueId made[LINK_CHOICES];
++    size_t made_count = 0;
++    for (size_t i = 0; known && i < s->name_count && i < 64; ++i) {
++        const bool whole = stored->values >> i & 1,
++                   held = stored->some >> i & 1;
++        if ((!whole && !held) || name_absent(c, s, values, i + 1))
++            continue;
++        bool gone = false;
++        NLValueId value = named_value(c, s, values, i + 1, &gone);
++        known = value &&
++                c->values[value - 1].type ==
++                    (whole ? type : c->types[type - 1].variant_types[some - 1]);
++        if (known && held) {
++            NLSemanticValueView link = c->values[value - 1];
++            const NLValueId payload = new_value(check, link, span);
++            link = (NLSemanticValueView){
++                .type = type, .variant = some, .sum_payload = payload};
++            value = payload ? new_value(check, link, span) : 0;
++            if (!value)
++                return 0;
++            c->values[payload - 1].carrier = NL_CARRIER_SUM;
++            c->values[payload - 1].sum_owner = value;
++            known = made_count < LINK_CHOICES;
++            if (known)
++                made[made_count++] = value;
++            else
++                nl_sem_end_value(c, value);
++        }
++        known = known && link_choice(choices, &count, c, value);
++    }
++    if (known && stored->none) {
++        const NLValueId value = new_value(
++            check, (NLSemanticValueView){.type = type, .variant = none}, span);
++        if (!value)
++            return 0;
++        known = link_choice(choices, &count, c, value);
++        if (known && made_count < LINK_CHOICES)
++            made[made_count++] = value;
++        else
++            nl_sem_end_value(c, value);
++    }
++    /* One value keeps its name, which a join would not. */
++    NLValueId after = 0;
++    if (known && count == 1)
++        (void)host(check, nl_sem_copy_value(c, choices[0].value, &after), span);
++    else if (known && count)
++        after = pointer ? join_copy_packages(check, choices, count, span)
++                        : join_link_result(check, choices, count, span);
++    for (size_t i = 0; i < made_count; ++i)
++        nl_sem_end_value(c, made[i]);
++    return after;
++}
++
++/* The link that an effect changes, or zero where nothing is known of what it
++ * leaves. */
++static NLPlaceId effect_link(const NLSemanticContext *c,
++                             const FunctionSummary *s, const NLValueId *values,
++                             const Lent *lent, const SummaryEffect *e)
++{
++    if (e->stored.other || e->kind != EFFECT_CHANGE ||
++        (!e->path.depth && !e->stored.number) ||
++        !effect_alone(&s->effects, e) ||
++        (e->name && name_absent(c, s, values, e->name)))
++        return 0;
++    NLPlaceId root = e->name ? named_root(c, s, values, e->name) : 0;
++    for (size_t i = 0; !e->name && i < lent->count; ++i)
++        if (lent->places[i].parameter == e->parameter) {
++            if (root || lent->places[i].span)
++                return 0;
++            root = lent->places[i].place;
++        }
++    const NLPlaceId place = field_along(c, root, &e->path);
++    return place && c->places[place - 1].current_value ? place : 0;
++}
++
++/* The integer that the callee stored, as the caller knows it. */
++static bool number_stored(const NLSemanticContext *c, const Stored *stored,
++                          NLSemanticValueView *out)
++{
++    const NLIntegerType *const type =
++        nl_integer_kind(c->types[out->type - 1].view.kind);
++    if (!type)
++        return false;
++    const ArgumentInteger *const origins = c->summaries->given;
++    const size_t count = c->summaries->given_count;
++    told_origins(c, out, origins, count, stored->from);
++    NLIntegerRange range = stored->range, given = {0};
++    bool all = stored->from != 0, any = false;
++    for (size_t i = 0; all && i < SUMMARY_ORIGINS; ++i) {
++        if (!(stored->from >> i & 1))
++            continue;
++        all = i < count && origins[i].value;
++        if (!all)
++            break;
++        const Stored one = stored_number(c, origins[i].value);
++        all = one.number && one.type == out->type;
++        given = any ? nl_integer_range_hull(given, one.range) : one.range;
++        any = true;
++    }
++    if (all && given.lower > range.lower)
++        range.lower = given.lower;
++    if (all && given.upper < range.upper)
++        range.upper = given.upper;
++    if (range.lower > range.upper)
++        return false;
++    out->scalar_bounds.present = true;
++    out->scalar_bounds.lower = range.lower;
++    out->scalar_bounds.upper = range.upper;
++    return true;
++}
++
++/* Whether the place is known to be written after this call. */
++static bool effect_always(const NLSemanticContext *c, const FunctionSummary *s,
++                          const NLValueId *values, const SummaryEffect *e)
++{
++    return e->always && name_present(c, s, values, e->name);
++}
++
++/* Finds the links that the call can change and that stay known. False only if
++ * the check failed. */
++static bool links_after(Check *check, const FunctionSummary *s,
++                        const NLValueId *values, const Lent *lent,
++                        LinkAfter **out, size_t *count, NLSourceSpan span)
++{
++    NLSemanticContext *const c = check->context;
++    for (size_t i = 0; i < s->effects.count; ++i) {
++        const SummaryEffect *const e = &s->effects.effects[i];
++        LinkAfter link = {.place = effect_link(c, s, values, lent, e)};
++        if (!link.place)
++            continue;
++        bool known = e->stored.number;
++        if (known) {
++            const NLSemanticValueView before =
++                c->values[c->places[link.place - 1].current_value - 1];
++            NLSemanticValueView after = {.type = before.type};
++            known = number_stored(c, &e->stored, &after);
++            link.number =
++                effect_always(c, s, values, e)
++                    ? after.scalar_bounds
++                    : nl_integer_join_bounds(
++                          nl_integer_kind(c->types[before.type - 1].view.kind),
++                          before, after);
++        } else {
++            link.value =
++                link_after(check, s, values, &e->stored,
++                           effect_always(c, s, values, e), link.place, span);
++            known = link.value;
++        }
++        if (check->status != NL_CHECK_OK)
++            return false;
++        if (known && !grow(out, count, sizeof(link), &c->summaries->failed))
++            return false;
++        if (known)
++            (*out)[*count - 1] = link;
++    }
++    return true;
++}
++
++/* What the effect of a call leaves, by the names of the entry of the caller. */
++static Stored stored_carried(Check *check, const FunctionSummary *s,
++                             const NLValueId *values, const Stored *stored)
++{
++    NLSemanticContext *const c = check->context;
++    if (stored->number && !stored->other) {
++        NLSemanticValueView number = {.type = stored->type};
++        Stored known = stored_unknown;
++        if (number_stored(c, stored, &number)) {
++            known = *stored;
++            known.range = (NLIntegerRange){number.scalar_bounds.lower,
++                                           number.scalar_bounds.upper};
++            known.from = number.scalar_bounds.from;
++        }
++        return known;
++    }
++    FunctionSummary *const mine = premises_of(c);
++    Stored out = {.none = stored->none, .other = stored->other || !mine};
++    for (size_t i = 0; !out.other && i < s->name_count && i < 64; ++i) {
++        const bool whole = stored->values >> i & 1,
++                   held = stored->some >> i & 1;
++        if ((!whole && !held) || name_absent(c, s, values, i + 1))
++            continue;
++        const Carried from = carried_name(c, mine, s, values, i + 1);
++        Stored one = from.value ? stored_of(c, from.value)
++                     : from.name && from.name <= 64
++                         ? (Stored){.values = UINT64_C(1) << (from.name - 1)}
++                         : stored_unknown;
++        if (held) {
++            one.some = one.values;
++            one.values = 0;
++        }
++        stored_add(&out, &one);
++    }
++    return out;
++}
++
++/* ---- An audit compares them with what the walk of the body leaves ---- */
++
++/* Every pointer that a link can hold. */
++typedef struct LinkChoices {
++    NLPlaceId place;
++    NLReferenceFacts to[LINK_CHOICES * 4];
++    size_t count;
++    bool none, unknown;
++} LinkChoices;
++
++static void choices_add(const NLSemanticContext *c, LinkChoices *all,
++                        NLValueId id)
++{
++    const NLSemanticValueView *v = id ? &c->values[id - 1] : NULL;
++    size_t some, none;
++    if (v && link_variants(c, v->type, &some, &none)) {
++        all->none |= v->variant == none ||
++                     (!v->variant && !nl_sem_absent_variant(v, none));
++        if (v->variant == none ||
++            (!v->variant && nl_sem_absent_variant(v, some)))
++            return;
++        id = known_payload(v, some);
++        v = id ? &c->values[id - 1] : NULL;
++    }
++    for (size_t i = 0; v && i < nl_sem_ref_count(*v); ++i) {
++        const NLReferenceFacts ref = nl_sem_ref_fact(*v, i);
++        if (!ref.place || all->count == sizeof(all->to) / sizeof(*all->to))
++            all->unknown = true;
++        else
++            all->to[all->count++] = ref;
++    }
++    all->unknown |= !v;
++}
++
++static void links_expect(const NLSemanticContext *c, const FunctionSummary *s,
++                         const NLValueId *values, const Lent *lent,
++                         LinkChoices **out, size_t *count)
++{
++    for (size_t i = 0; i < s->effects.count; ++i) {
++        const SummaryEffect *const e = &s->effects.effects[i];
++        LinkChoices link = {.place = effect_link(c, s, values, lent, e)};
++        if (!link.place || e->stored.number)
++            continue;
++        if (!effect_always(c, s, values, e))
++            choices_add(c, &link, c->places[link.place - 1].current_value);
++        for (size_t k = 0; k < s->name_count && k < 64; ++k) {
++            bool gone = false;
++            if (((e->stored.values | e->stored.some) >> k & 1) &&
++                !name_absent(c, s, values, k + 1))
++                choices_add(c, &link, named_value(c, s, values, k + 1, &gone));
++        }
++        link.none |= e->stored.none;
++        if (!link.unknown &&
++            grow(out, count, sizeof(link), &c->summaries->failed))
++            (*out)[*count - 1] = link;
++    }
++}
++
++/* How many of the links hold something that was not expected. */
++static size_t links_denied(const NLSemanticContext *c, const LinkChoices *links,
++                           size_t count)
++{
++    size_t denied = 0;
++    for (size_t i = 0; i < count; ++i) {
++        const LinkChoices *const link = &links[i];
++        LinkChoices now = {0};
++        if (!c->places[link->place - 1].current_value)
++            continue;
++        choices_add(c, &now, c->places[link->place - 1].current_value);
++        bool held = !now.none || link->none;
++        for (size_t k = 0; held && k < now.count; ++k) {
++            held = false;
++            for (size_t j = 0; !held && j < link->count; ++j)
++                held = now.to[k].place == link->to[j].place &&
++                       now.to[k].incarnation == link->to[j].incarnation &&
++                       now.to[k].readable <= link->to[j].readable &&
++                       now.to[k].writable <= link->to[j].writable;
++        }
++        denied += !held;
++    }
++    return denied;
++}
++
++static void links_write(const NLSemanticContext *c, const LinkChoices *links,
++                        size_t count, bool passed)
++{
++    if (!passed || !count)
++        return;
++    const size_t denied = links_denied(c, links, count);
++    fprintf(c->summaries->lines, ",\"links\":%zu", count);
++    if (denied) {
++        fprintf(c->summaries->lines, ",\"links_wrong\":%zu", denied);
++        summary_count(&c->summaries->wrong, "a link that the summary leaves");
++    }
++}
++
++#endif
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index f0f99743..af75df02 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -273,6 +273,30 @@ static bool apply_summary_effect(Check *check, const LentPlace *lent,
+     return true;
+ }
+ 
++/* Takes an effect, and tells the callers of the caller what it leaves. */
++static bool link_effect_apply(Check *check, const FunctionSummary *s,
++                              const NLValueId *values, const LentPlace *at,
++                              const SummaryEffect *effect, NLSourceSpan span)
++{
++    NLSemanticContext *const c = check->context;
++    EffectLog *const log = &c->summaries->log;
++    Stored stored = stored_unknown;
++    if (effect->kind == EFFECT_CHANGE && !at->span && premises_of(c) &&
++        field_along(c, at->place, &effect->path))
++        stored = stored_carried(check, s, values, &effect->stored);
++    log->told = &stored;
++    const bool ok = apply_summary_effect(check, at, effect, span);
++    log->told = NULL;
++    const NLPlaceId place = effect_always(c, s, values, effect) && !at->span
++                                ? field_along(c, at->place, &effect->path)
++                                : 0;
++    if (place)
++        log->told_written |= place_named_written(c, place);
++    if (ok)
++        refresh_sum_bindings(check, at->place);
++    return ok;
++}
++
+ /* What the callee changes of a root that one of its pointers leads to. */
+ static bool told_root_effect(Check *check, const FunctionSummary *s,
+                              const NLValueId *values,
+@@ -282,12 +306,8 @@ static bool told_root_effect(Check *check, const FunctionSummary *s,
+     if (name_absent(c, s, values, effect->name))
+         return true;
+     const LentPlace at = {.place = named_root(c, s, values, effect->name)};
+-    if (at.place) {
+-        if (!effect_apply(check, at.place, &at, &effect->path, 0, span))
+-            return false;
+-        refresh_sum_bindings(check, at.place);
+-        return true;
+-    }
++    if (at.place)
++        return link_effect_apply(check, s, values, &at, effect, span);
+     if (c->premises_given)
+         return true;
+     /* The caller received the pointer, and it is not known where it leads. Its
+@@ -301,7 +321,12 @@ static bool told_root_effect(Check *check, const FunctionSummary *s,
+              "the caller does not know what the call changes");
+         return false;
+     }
+-    effect_note_path(&c->summaries->log, 0, name, &effect->path, effect->kind);
++    const Stored stored = stored_carried(check, s, values, &effect->stored);
++    effect_note_path(&c->summaries->log, 0, name, &effect->path, effect->kind,
++                     &stored);
++    if (effect->always && name_carried_whole(c, mine, s, values, effect->name))
++        c->summaries->log.told_written |=
++            place_written(c, mine, name, &effect->path);
+     return true;
+ }
+ 
+@@ -316,62 +341,53 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+     /* The premises were shown before the call began. */
+     const char *const refused =
+         s->shown ? NULL : summary_refuses(check, f, s, &lent, span);
+-    bool ok = !refused;
++    c->summaries->given_count =
++        argument_integers(c, f, values, c->summaries->given);
++    c->summaries->log.told_function = function;
++    c->summaries->log.told_written = 0;
++    LinkAfter *links = NULL;
++    size_t link_count = 0;
++    bool ok = !refused &&
++              links_after(check, s, values, &lent, &links, &link_count, span);
+     if (refused)
+         fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span, "SUMMARY-PREMISE",
+              refused);
+     for (size_t i = 0; ok && i < s->effects.count; ++i)
+         for (size_t j = 0; ok && j < lent.count; ++j)
+             if (lent.places[j].parameter == s->effects.effects[i].parameter) {
+-                ok = apply_summary_effect(check, &lent.places[j],
+-                                          &s->effects.effects[i], span);
+-                if (ok)
+-                    refresh_sum_bindings(check, lent.places[j].place);
++                ok = link_effect_apply(check, s, values, &lent.places[j],
++                                       &s->effects.effects[i], span);
+             }
+     free(lent.places);
+     for (size_t i = 0; ok && i < s->effects.count; ++i)
+         if (s->effects.effects[i].name)
+             ok = told_root_effect(check, s, values, &s->effects.effects[i],
+                                   span);
+-    return ok;
+-}
+-
+-/* An integer that is a Copy of one of these has what holds of all of them,
+- * as at a join of arms that give them. */
+-static void told_origins(const NLSemanticContext *c, NLValueId id,
+-                         const ArgumentInteger *origins, size_t count,
+-                         uint32_t from)
+-{
+-    if (!id || !from)
+-        return;
+-    NLSemanticValueView *const v = &c->values[id - 1];
+-    NLSemanticValueView joined = {0};
+-    for (size_t i = 0; i < SUMMARY_ORIGINS; ++i) {
+-        if (!(from >> i & 1))
++    for (size_t i = 0; ok && i < link_count; ++i) {
++        if (!links[i].value) {
++            c->values[c->places[links[i].place - 1].current_value - 1]
++                .scalar_bounds = links[i].number;
+             continue;
+-        if (i >= count || !origins[i].value)
+-            return;
+-        const NLSemanticValueView *const o = &c->values[origins[i].value - 1];
+-        if (o->type != v->type)
+-            return;
+-        if (!joined.type)
+-            joined = *o;
+-        else
+-            joined.scalar_bounds = nl_integer_join_bounds(
+-                nl_integer_kind(c->types[v->type - 1].view.kind), joined, *o);
++        }
++        ok = host(check,
++                  nl_fixed_change(check->context, links[i].place,
++                                  links[i].value, true),
++                  span);
++        if (ok)
++            refresh_sum_bindings(check, outermost_place(c, links[i].place));
+     }
+-    v->scalar_bounds = joined.scalar_bounds;
++    free(links);
++    return ok;
+ }
+ 
+ /* The ranges of the numbers in a result. Which variant a sum has is not used.
+  */
+-static void told_ranges(Check *check, size_t function, const NLValueId *values,
+-                        NLValueId result, NLSourceSpan span)
++static void told_ranges(Check *check, size_t function, NLValueId result,
++                        NLSourceSpan span)
+ {
+     const NLSemanticContext *const c = check->context;
+-    ArgumentInteger origins[SUMMARY_ORIGINS];
+-    const size_t count =
+-        argument_integers(c, &c->functions[function - 1], values, origins);
++    const ArgumentInteger *const origins = c->summaries->given;
++    const size_t count = c->summaries->given_count;
+     const Relations *const known =
+         &summary_of(c->summaries, function)->relations;
+     for (size_t i = 0; i < known->count; ++i) {
+@@ -382,8 +398,10 @@ static void told_ranges(Check *check, size_t function, const NLValueId *values,
+         if (!id)
+             continue;
+         NLSemanticValueView *const v = &c->values[id - 1];
+-        told_origins(c, id, origins, count, r->from);
+-        told_origins(c, v->length_value, origins, count, r->length_from);
++        told_origins(c, v, origins, count, r->from);
++        if (v->length_value)
++            told_origins(c, &c->values[v->length_value - 1], origins, count,
++                         r->length_from);
+         if (!r->ranged)
+             continue;
+         if (nl_integer_kind(c->types[v->type - 1].view.kind)) {
+diff --git a/src/weakened_entry_internal.h b/src/weakened_entry_internal.h
+index 77489380..949de6e6 100644
+--- a/src/weakened_entry_internal.h
++++ b/src/weakened_entry_internal.h
+@@ -165,16 +165,42 @@ static bool same_relations(const Relations *a, const Relations *b)
+     return same;
+ }
+ 
+-static bool same_effects(const EffectSet *a, const EffectSet *b)
++/* Whether both say the same of what an effect leaves. Each has its own names.
++ */
++static bool same_stored(const FunctionSummary *told, const FunctionSummary *s,
++                        const Stored *a, const Stored *b)
+ {
++    Stored same = {.none = b->none, .other = b->other};
++    for (size_t i = 0; i < s->name_count && i < 64; ++i) {
++        if (!((b->values | b->some) >> i & 1))
++            continue;
++        const size_t name = name_in(told, s, i + 1);
++        if (!name || name > 64)
++            return false;
++        same.values |= (b->values >> i & 1) << (name - 1);
++        same.some |= (b->some >> i & 1) << (name - 1);
++    }
++    return a->values == same.values && a->some == same.some &&
++           a->none == same.none && a->other == same.other &&
++           a->number == b->number && a->from == b->from &&
++           a->range.lower == b->range.lower && a->range.upper == b->range.upper;
++}
++
++static bool same_effects(const FunctionSummary *told, const FunctionSummary *s)
++{
++    const EffectSet *const a = &told->effects, *const b = &s->effects;
+     bool same = a->count == b->count && a->unknown == b->unknown;
+     for (size_t i = 0; same && i < a->count; ++i) {
+         bool found = false;
+         for (size_t j = 0; !found && j < b->count; ++j)
+-            found = a->effects[i].parameter == b->effects[j].parameter &&
+-                    a->effects[i].name == b->effects[j].name &&
+-                    a->effects[i].kind == b->effects[j].kind &&
+-                    effect_same_path(&a->effects[i].path, &b->effects[j].path);
++            found =
++                a->effects[i].parameter == b->effects[j].parameter &&
++                a->effects[i].name == b->effects[j].name &&
++                a->effects[i].kind == b->effects[j].kind &&
++                a->effects[i].always == b->effects[j].always &&
++                effect_same_path(&a->effects[i].path, &b->effects[j].path) &&
++                same_stored(told, s, &a->effects[i].stored,
++                            &b->effects[j].stored);
+         same = found;
+     }
+     return same;
+@@ -198,8 +224,7 @@ static const char *asks_more(const FunctionSummary *told,
+             return "it takes more for granted than its premises tell";
+     }
+     return !same_relations(&told->relations, &s->relations) ||
+-                   !same_effects(&told->effects, &s->effects) ||
+-                   told->returns != s->returns
++                   !same_effects(told, s) || told->returns != s->returns
+                ? "its summary relies on more than its premises tell"
+                : NULL;
+ }
