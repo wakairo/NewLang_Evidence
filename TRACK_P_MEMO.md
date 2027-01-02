@@ -100,6 +100,15 @@
   - 管理者権限だと `p694_named_output` が落ちる（環境の差）。試験の途中で作業場所のヘッダを変えると `p2175` が落ちる。
 - 道具： [`cycle34_summary/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle34_summary) （READMEが入口）。
 
+## 第36回の本線 #2596 の2（持ち主の語B〜D、要約だけからのC、#2710、2027-01-03 JST）
+
+- **mainに入った**：語B〜Dと、要約だけからのC（順4、[PR 2714](https://github.com/wakairo/NewLang_Compiler/pull/2714)、main `daaf8415` ）。F・T可、独立R合格（負例24本の誤受理0）。その前に、土台と語A（PR 2708）、 `match` の腕の早い `return` の誤受理 #2710 の直し（PR 2709 の中）も入った。
+- **数**（本体なしの版で断る正しい例）：Tの353本のうち105本、うち101本は行7-2の1つの作り物の関数。リポジトリの65本のうち35本。
+- **次の回の最初の候補**：持ち主の直和を受け取る関数の語（35→24）。Evidence の branch `claude/project-thread-ie821s` の `cycle36_owner_words/word_sum/` 、枝 `owner-sums-next` （親はmainに入った `def61e80` ）。全件の試験661本は合格、F・Tの審査はまだ。限りはREADMEに書いた（本体なしの版で、検査は通るがCの入口を作れない形が残る）。
+- **残る弱い所**：守り60、63〜66は、試した形では、外しても誤受理になる例が見つかっていない。「無い」と示したのではない。60は負例が未試行、65は止めている所が未特定。表は同じ所の `doors/` 。
+- **その次**：linkの入った根を作る関数、腕ごとの世代の違い（1つの腕で持ち主を作り直し、別の腕が早く `return` する形）。
+- **教訓**：全件の試験が終わる前にPRを出さない。基準と候補の両方が誤る物は、正解つきの表で別に数える。
+
 ## 第36回の前の本線 #2596 の2（持ち主と `LifetimeDomain` の要約、設計の第2版と、先に済ませた3つ、2027-01-02 JST）
 
 - **語Aの候補ができた**（2027-01-02 22時 JST）。先頭 `3b49c96b`、親 `ac5638ac`（F・T可の `1e629612` を `3ce007f3` の上に載せ直した物）。Evidence `claude/project-thread-ie821s` の `cycle36_owner_words/word_a/`（README、bundle、本体なしの版のpatch、道具）。投稿は #2596 issuecomment-8307153570。審査（F・T）とCの裁定（本体なしで60本、線63に3本足りない）を待つ。次は、行8-2を重ねた版で本数を数え、語Bへ。
