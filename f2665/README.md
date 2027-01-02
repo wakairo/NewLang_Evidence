@@ -46,3 +46,8 @@
 | `runtab36.py N chase\|alias newlangc…` | 正しい本を、作ったCまで動かす | | 止まる物0本 |
 
 `show 番号` で1本を表示する。`VAR=REF` は `q` を `ref<write,N>` で受ける。`VAR=SUM` は型が書けない（`SUM-CONTAINMENT-CYCLE`）ので使わない。
+
+## 持ち主の先行着手（#2596、P本線の `02ab526a`）
+
+- `reborn2_36.py 種 本数 newlangc…`｜`show 種`：受け取った場所を終えて作り直す関数の乱数。Domain を2つ受け取り、終える、作る、使う Domain を混ぜる。`ONE=1` で Domain を1つにする（腕の合流とくり返しが通る形）。
+- `sumown36.py [-v] newlangc…`：2つの変種がどちらも持ち主を運ぶ直和の、手で作った47本（悪29本）。くり返し、入れ直し、早い return、前の ptr。
