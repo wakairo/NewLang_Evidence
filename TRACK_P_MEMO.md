@@ -44,7 +44,7 @@
 
 ## 第35回の本線 #2687・#2688・#2689・#2693（くり返しで取り替える、2027-01-02 JST）
 
-[PR 2692](https://github.com/wakairo/NewLang_Compiler/pull/2692) の `80588cf0`。FもTも「採れる」と判定し、CI待ち（15時 JST の時点）。道具は Evidence の branch `claude/project-thread-ie821s` の `cycle35_fields/`。報告は #2688 issuecomment-8298779672、#2689 issuecomment-8298779896。
+[PR 2692](https://github.com/wakairo/NewLang_Compiler/pull/2692) の `80588cf0` が main に入った（第35回の最後のmainは `5c39e197`）。独立Rの題2は、正しい10本が全部通り、誤り8本を全部断った。道具は Evidence の branch `claude/project-thread-ie821s` の `cycle35_fields/`。報告は #2688 issuecomment-8298779672、#2689 issuecomment-8298779896。
 
 - **`HeapArray` のくり返し**：専用の道は無い。番号を持たない値なので、数や struct と同じ道で運ぶ（`nl_control_value_slot`）。長さは、入口と全部の `continue` で言える範囲だけが残り、閉じる所の `package_includes` が確かめ直す。`Option` と直和の中は断る。
 - **所有者の隣の数**：取り替えた積のCopyの欄は、入口と全部の `continue` で合わせる（`join_owner_copy_fields`）。番号が入口と同じでも、欄が違えば別の値（`same_members`）。
