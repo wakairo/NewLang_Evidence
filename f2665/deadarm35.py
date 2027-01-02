@@ -25,6 +25,7 @@ if __name__=='__main__':
         k=set()
         for x in L:
             if x.get('carried_lacks') or x.get('carried_changed'): k.add('漏れの印')
+            if x.get('carried_unreached'): k.add('動かない腕の印')
             if 'inside' in x and not x['not_carried'] and not x['passed']: k.add(x['refused'])
             if 'call' in x and x.get('passed') is False and not x.get('by_premises','?'): k.add('段1 '+x['refused'])
         return k
