@@ -1,0 +1,299 @@
+diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
+index e89c2f1c..b729ba9f 100644
+--- a/src/entry_premise_internal.h
++++ b/src/entry_premise_internal.h
+@@ -324,6 +324,8 @@ static bool name_changed(const NLSemanticContext *c, size_t name)
+ {
+     const Effect *e = c->summaries->log.newest;
+     const size_t since = c->summaries->draft->since;
++    if (c->summaries->log.unknown > since)
++        return true;
+     while (e && e->last > since && e->name != name)
+         e = e->older;
+     return e && e->last > since;
+@@ -337,6 +339,8 @@ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+     if (!s)
+         return;
+     const size_t name = c->values[pointer - 1].reference.named;
++    world_end(c); /* a new place is no change */
++    c->told_fact = c->last_value_fact;
+     c->places[root - 1].named = name;
+     premise_root(c, root, domain, DOOR_LINK);
+     if (write)
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index a57ccfba..716b25ca 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -262,12 +262,17 @@ static void note_effect(Check *check, NLPlaceId place, EffectKind kind)
+ }
+ 
+ /* What a summary has no name for, so that the function has no summary. */
++static void effects_unnamed(EffectLog *log)
++{
++    log->unknown = ++log->clock;
++}
++
+ static void note_unnamed_effect(Check *check)
+ {
+     EffectLog *const log =
+         check->context->summaries ? &check->context->summaries->log : NULL;
+     if (log)
+-        log->unknown = ++log->clock;
++        effects_unnamed(log);
+ }
+ 
+ /* ---- The storage that a call lends ---- */
+@@ -400,7 +405,7 @@ static void effects_add(EffectSet *set, EffectLog *log, size_t since,
+ static void effects_note(EffectLog *log, const EffectSet *set, const Lent *lent)
+ {
+     if (set->unknown || lent->failed)
+-        log->unknown = ++log->clock;
++        effects_unnamed(log);
+     for (size_t i = 0; i < set->count; ++i) {
+         if (set->effects[i].name)
+             effect_note_path(log, 0, set->effects[i].name,
+@@ -412,7 +417,7 @@ static void effects_note(EffectLog *log, const EffectSet *set, const Lent *lent)
+                 continue;
+             EffectPath path = at->path;
+             if (path.depth + more->depth > EFFECT_DEPTH) {
+-                log->unknown = ++log->clock;
++                effects_unnamed(log);
+                 continue;
+             }
+             memcpy(path.steps + path.depth, more->steps,
+@@ -830,12 +835,13 @@ static void summary_begin(Check *definition, size_t function,
+                           const NLValueId *values, size_t places,
+                           NLSourceSpan span, SummaryDraft *draft)
+ {
+-    const NLSemanticContext *const c = definition->context;
++    NLSemanticContext *const c = definition->context;
+     if (!c->summaries || !c->summaries->collecting)
+         return;
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     draft->lent = lent_places(c, f->parameters, values, f->count);
+     draft->since = c->summaries->log.clock;
++    c->told_fact = c->last_value_fact;
+     draft->places = places;
+     draft->function = function;
+     draft->values = values;
+@@ -1032,6 +1038,59 @@ static void relations_also(Relations *known, const Relations *more,
+     }
+ }
+ 
++/* Whether the log has this Change of a part of the root, or the End of it. */
++static bool effect_logged(const EffectLog *log, size_t since, NLPlaceId root,
++                          size_t name, const EffectPath *path, bool ended)
++{
++    for (const Effect *e = log->newest; e && e->last > since; e = e->older) {
++        const size_t shared =
++            e->path.depth < path->depth ? e->path.depth : path->depth;
++        if ((e->root == root || (name && e->name == name)) &&
++            (e->kind == EFFECT_END) == ended &&
++            !memcmp(e->path.steps, path->steps, shared * sizeof(*path->steps)))
++            return true;
++    }
++    return false;
++}
++
++/* The operations say themselves what they do, and one can forget it. Then the
++ * callers would believe that nothing was done. So where a world ends, which is
++ * the last time that anyone sees it, everything that it can have changed for a
++ * caller is looked up in the log. What is not there has no name. */
++static void world_end(const NLSemanticContext *c)
++{
++    const SummaryDraft *const draft = c->summaries ? c->summaries->draft : NULL;
++    if (!draft)
++        return;
++    EffectLog *const log = &c->summaries->log;
++    for (size_t i = 0; i < c->place_count; ++i) {
++        const NLSemanticPlaceView *const p = &c->places[i];
++        NLPlaceId root;
++        EffectPath path;
++        if (log->unknown > draft->since)
++            return;
++        if (p->live ? p->fixed_field_count || p->current_fact <= c->told_fact
++                    : !p->named)
++            continue;
++        if (!effect_locate(c, i + 1, &root, &path)) {
++            effects_unnamed(log);
++            return;
++        }
++        const NLSemanticPlaceView *const top = &c->places[root - 1];
++        bool lent = false, writable = false;
++        for (size_t k = 0; k < draft->lent.count; ++k)
++            if (draft->lent.places[k].root == root) {
++                lent = true;
++                writable |= draft->lent.places[k].writable;
++            }
++        if (lent ? !writable : !top->named)
++            continue;
++        if (!effect_logged(log, draft->since, root, top->named, &path,
++                           !p->live))
++            effects_unnamed(log);
++    }
++}
++
+ /* Every Return and the end of the body tell what they give back. The order of
+  * two numbers can be known at an exit and not at the join behind it. */
+ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+@@ -1048,6 +1107,7 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+         note_unnamed_effect(check);
+         return;
+     }
++    world_end(c);
+     const NLCheckedNodeView *const n = view(check, expression);
+     const NLCheckedResult given =
+         n->result_count == 1 ? n->results[0] : (NLCheckedResult){0};
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 2cadcba6..a06bc9f2 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -20,7 +20,8 @@ typedef struct {
+ 
+ /* A member that is added to these views has to be compared below. The reading
+  * of the unit (ordinary_only, with_bodies, specialized, unentered, promises,
+- * definition_trace, summaries, told) is the same in all its worlds. */
++ * definition_trace, summaries, told) is the same in all its worlds, and
++ * told_fact is right for the world that has it. */
+ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticPlaceView) == 152 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+@@ -31,7 +32,7 @@ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+                                        sizeof(NLSemanticOccurrenceView) == 32 &&
+                                        sizeof(NLRawInterval) == 24 &&
+                                        sizeof(NLRawRegionEntry) == 208 &&
+-                                       sizeof(NLSemanticContext) == 256),
++                                       sizeof(NLSemanticContext) == 264),
+                "compare the new member of a semantic view");
+ 
+ /* What a definition calls an object of its entry decides nothing here. But the
+diff --git a/src/semantic.c b/src/semantic.c
+index 1c7f8f86..d9ce096d 100644
+--- a/src/semantic.c
++++ b/src/semantic.c
+@@ -212,6 +212,7 @@ NLCheckStatus nl_sem_clone(const NLSemanticContext *source,
+     *copy = (NLSemanticContext){
+         .last_incarnation = source->last_incarnation,
+         .last_value_fact = source->last_value_fact,
++        .told_fact = source->told_fact,
+         .definition_owner_values = source->definition_owner_values,
+         .unreached_return = source->unreached_return,
+         .external_arguments = source->external_arguments,
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 0fc41282..fda77c20 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1279,6 +1279,7 @@ static bool premise_own(const NLSemanticContext *, const char *);
+ static bool premises_unreached(const NLSemanticContext *, bool);
+ static bool premises_need_body(const NLSemanticContext *, size_t function);
+ static void note_unnamed_effect(Check *);
++static void world_end(const NLSemanticContext *);
+ 
+ /* Ordinary observation leaves the current occurrence intact. Change and
+  * End checks also protect the dependent capabilities of its descendants. */
+@@ -13643,6 +13644,8 @@ static size_t normal_edge_frames(const Check *check,
+ {
+     const NLSemanticContext *c = check->context;
+     size_t edge = 0;
++    for (size_t i = 0; i < count; ++i)
++        world_end(post[i]);
+     while (edge < count && (closed_copy_arm_frame(c, post[edge], input, NULL) ||
+                             (check->in_function_body &&
+                              ordinary_copy_arm_post(
+@@ -15452,10 +15455,13 @@ static bool check_function_return_effect(const Check *check,
+         if ((j < c->domain_count && c->domains[j].live) !=
+             (j < post->domain_count && post->domains[j].live))
+             return false;
+-    for (size_t j = 0; j < c->region_count || j < post->region_count; ++j)
+-        if ((j < c->region_count && c->regions[j].view.live) !=
+-            (j < post->region_count && post->regions[j].view.live))
++    /* What one way out wrote to the bytes of the caller, the other did not. */
++    for (size_t j = 0; j < c->region_count || j < post->region_count; ++j) {
++        const bool live = j < c->region_count && c->regions[j].view.live;
++        if (live != (j < post->region_count && post->regions[j].view.live) ||
++            (live && !same_region(&c->regions[j], &post->regions[j])))
+             return false;
++    }
+     for (size_t j = 0; j < check->function_scope_floor; ++j)
+         if (!same_scope(c->scopes[j], post->scopes[j]))
+             return false;
+@@ -16249,6 +16255,7 @@ static NLCheckedNodeId source_control(Check *check, const NLSyntaxView *syntax)
+     }
+     if (!continuing && loop->returns)
+         summary_exit(check, first, false, true);
++    world_end(check->context);
+     const NLSemanticContext *entry = nl_control_state_context(loop->entry);
+     if (continuing)
+         for (size_t i = 0; i < loop->bindings; ++i)
+@@ -17430,6 +17437,7 @@ static bool linear_world_origin(const NLSemanticContext *c,
+     SAME(function_count);
+     SAME(last_incarnation);
+     SAME(last_value_fact);
++    SAME(told_fact);
+     SAME(regions);
+     SAME(region_count);
+     SAME(raw_interval_count);
+@@ -21225,6 +21233,9 @@ static bool set_match_sum(Check *check, NLPlaceId place, NLValueId next,
+ {
+     NLSemanticContext *c = check->context;
+     const NLValueId old = c->places[place - 1].current_value;
++    /* The fact is new, and the place is not changed here. What was changed
++     * before is in the log. */
++    world_end(c);
+     NLValueFactId fact;
+     if (!host(check, nl_sem_fresh_fact(c, &fact), span))
+         return false;
+@@ -21237,6 +21248,7 @@ static bool set_match_sum(Check *check, NLPlaceId place, NLValueId next,
+     if (!host(check, nl_sum_attach(c, place), span) ||
+         !host(check, nl_sum_payload_changed(c, place), span))
+         return false;
++    c->told_fact = c->last_value_fact;
+     refresh_sum_bindings(check, place);
+     return true;
+ }
+diff --git a/src/semantic_internal.h b/src/semantic_internal.h
+index 4dcd7991..3ce4efc6 100644
+--- a/src/semantic_internal.h
++++ b/src/semantic_internal.h
+@@ -256,6 +256,7 @@ struct NLSemanticContext {
+     size_t function_count;
+     NLIncarnationId last_incarnation;
+     NLValueFactId last_value_fact;
++    NLValueFactId told_fact; /* the log tells every change up to here */
+     NLRawRegionEntry *regions;
+     size_t region_count, raw_interval_count;
+     /* The first values of an isolated definition are its formals. An owner
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index f0f99743..fd245aab 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -279,8 +279,6 @@ static bool told_root_effect(Check *check, const FunctionSummary *s,
+                              const SummaryEffect *effect, NLSourceSpan span)
+ {
+     NLSemanticContext *const c = check->context;
+-    if (name_absent(c, s, values, effect->name))
+-        return true;
+     const LentPlace at = {.place = named_root(c, s, values, effect->name)};
+     if (at.place) {
+         if (!effect_apply(check, at.place, &at, &effect->path, 0, span))
+@@ -329,10 +327,16 @@ static bool told_effects(Check *check, size_t function, const NLValueId *values,
+                     refresh_sum_bindings(check, lent.places[j].place);
+             }
+     free(lent.places);
+-    for (size_t i = 0; ok && i < s->effects.count; ++i)
+-        if (s->effects.effects[i].name)
+-            ok = told_root_effect(check, s, values, &s->effects.effects[i],
+-                                  span);
++    for (size_t i = 0; ok && i < s->effects.count; ++i) {
++        const SummaryEffect *const e = &s->effects.effects[i];
++        const size_t before = c->summaries->log.clock;
++        if (!e->name || name_absent(c, s, values, e->name))
++            continue;
++        ok = told_root_effect(check, s, values, e, span);
++        /* No place shows that a root is changed which is not here. */
++        if (c->summaries->log.clock == before && !c->premises_given)
++            effects_unnamed(&c->summaries->log);
++    }
+     return ok;
+ }
+ 
