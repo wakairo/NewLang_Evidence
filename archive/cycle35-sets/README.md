@@ -59,3 +59,4 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - 段3は、要約を先に使う版（`-DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always`）でも流す。ふつうの版は、要約で通らない時に本体を開くので、要約の誤りが隠れる。
 - `stage3-guards.txt`：段3の守りを1つずつ外した時、`follow.py`、`after.py`、`breach.py` の答えが変わるか。
 - `close/`：締めの表と、それを作った台本。
+- `r2686.py COMPILER`：独立Rの第35回の62本（#2686、commit `bb76304a` から読む。写しは置かない）。誤りの28本は全部断り、正しい34本のうち29本を受理する。通らない5本には印を付けた。**仕様が書いていない形4本**（P01-b、P02-b、P03-b、P04-b）と、**約束した形の未達1本**（P02-a）。読みは #2596 issuecomment-8302083116。1秒未満。受理に変わると `MET` と出る。
