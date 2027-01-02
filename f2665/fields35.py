@@ -67,6 +67,18 @@ for p,(t,same,new) in P.items():
     o('解放の責務','2度終える','悪',R0+mk()+t+SP('k','k')+END+f'let y = shut({ALL("k")}); z')
     o('貸出し','借りを終えてから','良',R0+f'let h = loan_read(a3) {{ |s| let w = ref_from_ptr(read, a1, s); read(w@seal) }}; '+mk()+t+'let z = shut(k); z')
     if 'return' not in t: o('貸出し','借りている間に','悪',R0+f'let z = loan_read(a3) {{ |s| let w = ref_from_ptr(read, a1, s); '+mk()+t+f'let h = read(w@seal); let y = shut(k); h }}; z')
+    # 重なり：片方の ptr で書いた後、もう片方で読んだ古い値に頼る。相手は、処理の前の写し（同じ持ち主のままなら）、処理の後の写し、別の持ち主の根
+    def ov(w,ok,al,d,ch='v < u8(4)'):
+        b=SP('x0','x')+R0+mk()+t+SP('k','k')+f'let pa = {al}; let j = loan_read(k3) {{ |s| let r = ref_from_ptr(read, k1, s); let v = read(r@seal); if (v < u8(4)) {{ '
+        st=f'let w = ref_from_ptr(write, pa, s); store(w@seal, u8(200)); ' if d=='k3' else 'let y = loan_read(x3) { |s2| let w = ref_from_ptr(write, pa, s2); store(w@seal, u8(200)); u8(1) }; '
+        b+=st+'let u = read(r@seal); '+IDX('u',7)+'g7 } else { u8(0) } }; '+END+f'let zx = shut({ALL("x")}); j'
+        q=OPN(b).replace('Vacant => { u8(0) }, Sealed(a0)','Vacant => { shut(x0) }, Sealed(a0)',1).replace('Vacant => { shut(a0) }','Vacant => { let q9 = shut(x0); shut(a0) }',1).replace('return u8(0);',f'let q8 = shut({ALL("x")}); return u8(0);')
+        add(p,'重なり',w,ok,'match open(u8(1)) { Vacant => { u8(0) }, Sealed(x0) => { '+q+' }, }')
+    ov('別の持ち主の根に書く','良','x1','x3'); ov('自分の根に、後の写しで書く','悪','k1','k3')
+    if same: ov('自分の根に、前の写しで書く','悪','a1','k3')
+    # 隣の欄の数と、中身の数を、別の道から組む：tag は中身と同じ、と中で保たれていても、合流の後で片方だけを確かめて、もう片方を使わない
+    o('欄どうしの関係','使う方を確かめる','良',R0+PUT(3)+mk(a=('a1','a2','a3','u8(3)'))+t+USE('read',RD)+'let j = if (v < u8(4)) { '+IDX('v',7)+'g7 } else { u8(0) }; '+END+'j')
+    o('欄どうしの関係','隣の欄を確かめて中身を使う','良' if new else '悪',R0+PUT(200)+mk(a=('a1','a2','a3','u8(3)'))+t+USE('read',RD)+'let j = if (k4 < u8(4)) { '+IDX('v',7)+'g7 } else { u8(0) }; '+END+'j')
     # リンク：a の中身の next が指す玉 g を、使う前に終えるか後で終えるか
     for when in('使った後で終える','使う前に終える'):
         fin='let ge = loan_exclusive_read(gd) { |e| destroy(gp, e) }; let gr = erase_slot<Bead>(ge); deallocate(gm, gr); '
@@ -103,6 +115,12 @@ HP={'組み直す':('junk(b); let Jar { data: md, tag: mt } = a; let k = Jar { d
 def ho(la,lb,ta,tb,body): return f'match try_heap_array<u8>({la}) {{ None => {{ u8(0) }}, Some(h1) => {{ match try_heap_array<u8>({lb}) {{ None => {{ release_heap(h1); u8(0) }}, Some(h2) => {{ let a = Jar {{ data: h1, tag: u8({ta}) }}; let b = Jar {{ data: h2, tag: u8({tb}) }}; {body} }}, }} }}, }}'
 HE='junk(k); v'; U4='usize(4)'
 AT=lambda i:f'let v = loan_read(k) {{ |s| read(element(array_span(s@data), {i})) }}; '
+# 長さ4に3、長さ1に0 の組。組のままなら正しいが、入れ違えると範囲外
+MD='let Jar { data: d1, tag: t1 } = a; let Jar { data: d2, tag: t2 } = b; '
+MIX={'if の合流':MD+'let kt = if (c) { t1 } else { t2 }; let kd = if (c) { release_heap(d1); d2 } else { release_heap(d2); d1 }; ',
+ 'replace':'let kt = { let Jar { data: jd, tag: jt } = b; let bb = a; let old = loan_write(bb) { |w| replace(w@data, jd) }; release_heap(old); bb }; let Jar { data: kd, tag: kt2 } = kt; let kt = kt2; '.replace('let kt = {','let kq = {').replace('} = kt; let kt = kt2','} = kq; let kt = kt2'),
+ '関数に渡して返す':MD+'let k = pass(Jar { data: d2, tag: t1 }); release_heap(d1); let Jar { data: kd, tag: kt } = k; ',
+ '組み直す':MD+'let k = Jar { data: d2, tag: t1 }; release_heap(d1); let Jar { data: kd, tag: kt } = k; '}
 for p,(t,src) in HP.items():
     o=lambda f,w,ok,*b:add('HeapArray '+p,f,w,ok,ho(*b))
     for n,x in('a',(1,U4)),('b',(U4,1)):
@@ -118,6 +136,8 @@ for p,(t,src) in HP.items():
     o('要素の数','確かめて使う','良',U4,U4,1,1,t+AT('usize(0)')+'let j = if (v < u8(4)) { '+IDX('v',1)+'g1 } else { u8(0) }; junk(k); j')
     o('要素の数','前に書いた200','悪',U4,U4,1,1,'let a9 = loan_read(a) { |s| u8(1) }; '+t+AT('usize(0)')+IDX('v',1)+HE)
     o('解放の責務','終える','良',U4,U4,1,1,t+'junk(k); u8(1)'); o('解放の責務','終えない','悪',U4,U4,1,1,t+'u8(1)'); o('解放の責務','2度終える','悪',U4,U4,1,1,t+'junk(k); junk(k); u8(1)')
+    o('欄どうしの関係','長さを聞いて確かめる','良',U4,'usize(1)',3,0,t+'let Jar { data: kd, tag: kt } = k; let v = loan_read(kd) { |s| let q = array_span(s); if (usize(kt) < len(q)) { read(element(q, usize(kt))) } else { u8(0) } }; release_heap(kd); v')
+    o('欄どうしの関係','数と長さを別の道から組む','悪',U4,'usize(1)',3,0,MIX.get(p,t+'let Jar { data: k8, tag: kt } = k; let kd = k8; ')+'let v = loan_read(kd) { |s| read(element(array_span(s), usize(kt))) }; release_heap(kd); v') if p in MIX else None
     if 'return' not in t:
         o('貸出し','借りを終えてから','良',U4,U4,1,1,'let z = loan_read(a) { |s| let q = array_span(s@data); u8(len(q)) }; '.replace('u8(len(q))','if (len(q) > usize(9)) { u8(1) } else { u8(2) }')+t+'junk(k); z')
         o('貸出し','借りている間に','悪',U4,U4,1,1,'let z = loan_read(a) { |s| let q = array_span(s@data); '+t+'junk(k); read(element(q, usize(0))) }; z')
