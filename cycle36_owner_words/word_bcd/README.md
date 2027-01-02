@@ -4,7 +4,7 @@ Track P（本線）、2027-01-03 02時 JST。Cの裁定は #2596 issuecomment-83
 
 ## 版
 
-`candidate.bundle`（親は順3の PR 2709 の `2751d8b2`、枝 `owner-four`、先頭 `63ae9020`）。**見てほしいのは `4e105dd3` の1 commit。** その上の2つは PR 2712（記録の削除）のまま。
+`candidate.bundle`（親は順3の PR 2709 の `2751d8b2`、枝 `owner-four`、先頭 `0d0c0ca6`）。**見てほしいのは `0cedbc91` の1 commit。** その上の2つは PR 2712（記録の削除）のまま。
 
 `no-bodies.patch` は本体なしの版（順3のP要約の差分。先頭に当て、`-DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always` で組む）。
 
