@@ -46,3 +46,5 @@
 `spoilt2.py PREMISE_DIR`：Bの `a9ac511c1` の決めた形を読んでから作った、壊れた19種類と、主張を弱くした3種類（#2677）。「全範囲」と言えば嘘。始めの状態（大域変数）と、同じ名前の別の変数で4つ。
 
 `armreturn.py NEWLANGC...`：腕から早く `return` する関数と、その結果を使う呼ぶ側（#2710、3,568本）。正解は表の作りから決まる。`looplink.py NEW [OLD..] [--random SEED COUNT]`：くり返しが運ぶlinkの乱数。`ways.py NEWLANGC... [--random SEED COUNT]`：出口を全部混ぜた関数の乱数。全部の入力をPythonの模型で流した答えと比べる（#2713）。3つとも、古い版の答えを正解にしない。
+
+`makers.py NEWLANGC... [--loops] [--random SEED COUNT] [--run N]`：持ち主を作る、作り直す、終える、選ぶ関数（早い `return` つき）と、古い `ptr` やlinkを使う呼ぶ側の乱数（語B〜D）。ヒープの模型で、`c` の5通り × 確保の失敗8通りを流した答えが正解。
