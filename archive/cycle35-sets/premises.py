@@ -1,6 +1,6 @@
 """premises.py NEWLANGC NEVER DIR|LIST... [--every K] [--right]: does the audit name everything that a definition takes for granted (#2596, stage 1)?
 Two questions, one for each kind of program.
-1 lists   of the calls that calls.py sorts as `summary`: does the definition have a list (`assumed`), was every call asked (`by_premises`), and does every premise hold? What does not hold is told with its reason.
+1 lists   of the calls that calls.py sorts as `summary`: does the definition have a list (`assumed`), was every call asked (`by_premises`), and does every premise hold? What does not hold is told with its reason. A call whose premises all hold can still rest on a promise of a person (an assert, unchecked, C) further down: `relies_on` is followed to the end and those are counted apart.
 2 misses  a refused program whose diagnosis lies INSIDE the body of a function that is called, though the audit checked that definition by itself and took it: the call broke something that the definition took for granted. Every call that the refusal came through (`passed` is false) must then say that a premise does not hold. One that says that all hold is a MISS, unless the conditions that the summary had before (an effect that meets a use, two names of one place) already open the body. Semantic diagnoses are told apart from those of precision and limits, which only say that a proof was not found.
 Reads the sources for functions and calls itself (calls.py)."""
 import sys,os,re,json,bisect,pathlib,collections
@@ -16,14 +16,22 @@ def one(f):
     r=subprocess.run([K.NEW,'--audit-summaries',f],capture_output=True,text=True,timeout=300); J=[json.loads(x) for x in r.stdout.split('\n') if x[:1]=='{']; fn={l['function']:l for l in J if 'function' in l and 'SUMMARY-WRONG' not in l}; W={l['weakened']:l for l in J if 'weakened' in l}; C=collections.defaultdict(list)
     for l in J:
         if 'call' in l and l.get('place'): C[l['place']].append(l)
+    def vows(x,seen):   # the promises of people that x rests on, to the last function that it relies on
+        if x in seen: return set()
+        seen.add(x); l=fn.get(x,{}); v=set()
+        for a in l.get('assumed') or []:
+            for k,n in(('asserted:','an assert'),('promised: an unchecked','unchecked'),('promised: what a function of C','C'),('no name:','no name')):
+                if a.startswith(k): v.add(n)
+        for y in l.get('relies_on') or []: v|=vows(y,seen) if y in fn else {'a function without a line'}
+        return v
     if p.returncode==0:
         for w in K.one(f)[2]:
             if w[2] in('UNKNOWN','symptom'): N['calls.py cannot say: '+w[3]]+=1; ex.append(('unknown',f,w))
             if w[2]!='summary': N['not by a summary']+=1; continue
             g=C.get(w[0],[]); q=[l for l in g if 'by_premises' in l]; no=sorted({x for l in q if l['by_premises'] for x in [l['by_premises']]})
-            k='NO LIST' if 'assumed' not in fn.get(w[1],{}) else 'NOT ASKED' if not q or len(q)<len(g) else 'held' if not no else 'not held: '+no[0]
+            k='NO LIST' if 'assumed' not in fn.get(w[1],{}) else 'NOT ASKED' if not q or len(q)<len(g) else ('held, and no promise below it' if not (v:=vows(w[1],set())) else 'held, resting on '+' + '.join(sorted(v))) if not no else 'not held: '+no[0]
             N['summary, '+k]+=1
-            if k!='held': ex.append((k,f,w[0],w[1],[l.get('premises_not_held') for l in q][:1]))
+            if k[:4]!='held': ex.append((k,f,w[0],w[1],[l.get('premises_not_held') for l in q][:1]))
         return N,ex
     if not m: N['refused, no place']+=1; return N,ex
     D=funcs(t); i=bisect.bisect_right([(a,b) for a,b,_ in D],(int(m[1]),int(m[2])))-1; F=D[i][2] if i>=0 else ''; kind='semantic' if m[3]=='semantic' else 'precision'
