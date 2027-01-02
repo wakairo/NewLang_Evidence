@@ -1,0 +1,235 @@
+--- a/src/c17_copy_call_internal.h	2027-01-02 11:15:06.670164064 +0000
++++ b/src/c17_copy_call_internal.h	2027-01-02 11:24:08.717500751 +0000
+@@ -2100,7 +2100,8 @@
+                    !owner || body->body_owner != owner ||
+                    body->source != owner->source) ||
+         !decl->body || !decl->body->syntax ||
+-        nl_syntax_tree_source(decl->body->syntax) != decl->body->source ||
++        (!decl->body->kept_syntax &&
++         nl_syntax_tree_source(decl->body->syntax) != decl->body->source) ||
+         decl->kind != NL_CHECKED_REGISTERED_CALL ||
+         decl->count != call->argument_count ||
+         decl->count != decl->body->count ||
+--- a/src/c17_export_internal.h	2027-01-02 11:58:49.046685814 +0000
++++ b/src/c17_export_internal.h	2027-01-02 11:24:08.718082407 +0000
+@@ -160,7 +160,11 @@
+         NLCheckStatus status = nl_sem_clone(c, &call->alone);
+         if (status == NL_CHECK_OK) {
+             call->alone->summaries = told;
++            if (telling)
++                nl_bodies_hide(c, call->function);
+             status = export_call_check(call, call->alone, &ignored);
++            if (status != NL_CHECK_OK)
++                nl_bodies_hide(c, 0);
+         }
+         if (status == NL_CHECK_OK)
+             status = nl_sem_extend_types(c, call->alone);
+@@ -169,8 +173,10 @@
+             return COPY_CALL_RESOURCE;
+         if (status == NL_CHECK_OK)
+             break;
+-        if (!telling)
++        if (NL_SUMMARY_ENTRIES == ENTRIES_ALWAYS || !telling) {
++            fprintf(stderr, "ENTRY %s %s\n", c->functions[call->function-1].name, ignored.diagnostic.code ? ignored.diagnostic.code : "-");
+             return COPY_CALL_UNSUPPORTED;
++        }
+         export_call_release(call);
+         *call = (ExportCall){.declaration = call->declaration,
+                              .function = call->function};
+@@ -179,6 +185,7 @@
+     const CopyCallAdmission admission =
+         plan ? copy_call_enter(plan, call->entry, external) : COPY_CALL_READY;
+     nl_h_custody_hold(call->entry);
++    nl_bodies_hide(c, 0);
+     return admission;
+ }
+ 
+--- a/src/h_result_state_internal.h	2027-01-02 11:15:06.672824887 +0000
++++ b/src/h_result_state_internal.h	2027-01-02 11:24:08.716478380 +0000
+@@ -163,7 +163,8 @@
+ static bool result_plan(HResultBytes *s, NLFrozenParts *parts,
+                         NLFunctionBody *body)
+ {
+-    if (!s->plans)
++    /* What is hidden is no part of this world. */
++    if (!s->plans || body->kept_syntax)
+         return true;
+     for (size_t i = 0; i < s->plans->count; ++i)
+         if (s->plans->items[i].body == body)
+--- a/src/main.c	2027-01-02 11:58:49.046952697 +0000
++++ b/src/main.c	2027-01-02 12:05:40.345035182 +0000
+@@ -419,8 +419,13 @@
+             calls[count++] = call;
+     }
+     /* The ordinary way says what a unit without an entry lacks. */
+-    if (admission == COPY_CALL_READY && !count)
++    if (admission == COPY_CALL_READY && !count) {
++        if (check_only) { /* every definition passed: there is no more to check */
++            free(calls);
++            return 0;
++        }
+         admission = COPY_CALL_UNSUPPORTED;
++    }
+     if (admission == COPY_CALL_READY && !*later)
+         admission = export_walks_again(context, told, calls, count, later);
+     for (size_t i = 0; i < count && admission == COPY_CALL_READY; ++i)
+@@ -430,6 +435,8 @@
+         admission = export_told(&plan, context, told, &rest, &rest_count);
+     if (admission == COPY_CALL_READY && !check_only)
+         admission = copy_call_complete(&plan, context);
++    if (admission == COPY_CALL_UNSUPPORTED && count)
++        fprintf(stderr, "ENTRY - plan of the C %d\n", check_only);
+     int result = -1;
+     if (admission == COPY_CALL_RESOURCE)
+         result =
+@@ -607,7 +614,13 @@
+                               &reading->later);
+         if (result >= 0)
+             goto cleanup;
+-        result = 1;
++        reading->later = false;
++        result = report_error("SUMMARY-ENTRY", "the summaries do not do for the entry or its C", path, 6);
++        goto cleanup;
++    }
++    if (!reading->summaries) {
++        result = report_error("SUMMARY-UNTOLD", "no summaries for the entry", path, 6);
++        goto cleanup;
+     }
+     if (library || check_only) {
+         bool exports = library != NULL;
+@@ -840,7 +853,7 @@
+                                     assume_contracts, &reading);
+         diagnostics = NULL;
+         kept_refusal = NULL;
+-        if (result != CHECK_REFUSED ||
++        if (true || result != CHECK_REFUSED ||
+             (!reading.defined && !reading.summaries) ||
+             reading.status == NL_CHECK_OUT_OF_MEMORY || reading.with_bodies ||
+             (audited && !reading.summaries) || !close_stage(&stage, NULL) ||
+--- a/src/semantic_check.c	2027-01-02 12:25:44.035869597 +0000
++++ b/src/semantic_check.c	2027-01-02 12:33:14.203496003 +0000
+@@ -4351,6 +4351,8 @@
+ }
+ 
+ static NLFunctionBody *told_body(const NLSemanticContext *, size_t);
++static bool only_told(const NLSemanticContext *);
++static const char *told_lacks(const NLSemanticContext *, size_t);
+ static bool told_effects(Check *, size_t, const NLValueId *, NLSourceSpan);
+ static void told_ranges(Check *, size_t, const NLValueId *, const EffectPath *,
+                         NLValueId, NLSourceSpan);
+@@ -4373,6 +4375,15 @@
+ {
+     NLSemanticContext *const c = check->context;
+     NLFunctionEntry function = called_function(check, function_id);
++    if (check->in_function_body && only_told(c) &&
++        function.kind == NL_CHECKED_REGISTERED_CALL && function.body &&
++        !function.body->foreign && !function.summary &&
++        !told_body(c, function_id)) {
++        /* The build that compares opens no body (#2596). */
++        fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, syntax->span,
++             "SUMMARY-NONE", told_lacks(c, function_id));
++        return 0;
++    }
+     /* Ordinary calls and core replace share lexical-first resolution.
+      * A local binding can hide either callee. */
+     if ((function.kind == NL_CHECKED_REGISTERED_CALL ||
+@@ -9201,7 +9212,7 @@
+ {
+     if (fn->count != 1 || !fn->parameters ||
+         fn->parameters[0] != nl_semantic_core_type(c, NL_TYPE_U8) ||
+-        fn->result != fn->parameters[0] || !fn->body)
++        fn->result != fn->parameters[0] || !fn->body || fn->body->kept_syntax)
+         return false;
+     const NLSyntaxView *root =
+         nl_syntax_node_view(nl_syntax_tree_root(fn->body->syntax));
+@@ -22223,6 +22234,27 @@
+     SEARCH_BOTH /* the wide one after the plain one is refused */
+ } Search;
+ 
++void nl_bodies_hide(const NLSemanticContext *c, size_t but)
++{
++    enum { NOWHERE = 64 };
++    for (size_t i = 0; i < c->function_count; ++i) {
++        NLFunctionBody *const body = (NLFunctionBody *)c->functions[i].body;
++        if (!body || body->foreign)
++            continue;
++        if (but && i + 1 != but && !body->kept_syntax) {
++            body->kept_source = body->source;
++            body->kept_syntax = body->syntax;
++            body->source = (NLSource *)NOWHERE;
++            body->syntax = (NLSyntaxTree *)NOWHERE;
++        } else if ((!but || i + 1 == but) && body->kept_syntax) {
++            body->source = body->kept_source;
++            body->syntax = body->kept_syntax;
++            body->kept_source = NULL;
++            body->kept_syntax = NULL;
++        }
++    }
++}
++
+ /* Tries one definition, with a summary or with the body for each call of it. A
+  * trial that is refused or not kept leaves nothing behind. */
+ static bool try_definition(Check *check, size_t function, bool telling,
+@@ -22239,9 +22271,12 @@
+     all->telling = telling;
+     if (bodies_follow(check->context))
+         trial->proofs.limit = trial->proofs.used + TOLD_WORK;
++    if (telling)
++        nl_bodies_hide(check->context, function);
+     const bool passes = search == SEARCH_BOTH
+                             ? check_definition(trial, NULL, function)
+                             : check_definition_searching(trial, function);
++    nl_bodies_hide(check->context, 0);
+     if (trial->context->definition_trace) {
+         const char *const mode = search == SEARCH_WIDE    ? "wide"
+                                  : search == SEARCH_PLAIN ? "plain"
+@@ -22391,6 +22426,17 @@
+     s->shown = false;
+ }
+ 
++static bool only_told(const NLSemanticContext *c)
++{
++    return c->summaries && c->summaries->telling;
++}
++
++static const char *told_lacks(const NLSemanticContext *c, size_t function)
++{
++    const char *const what = never_told(c->summaries, function);
++    return what ? what : "no body of a call";
++}
++
+ /* Collects the summary of every definition, before the check that decides in an
+  * audit. Each is made in the way that decides elsewhere, so that the summaries
+  * that are compared are the ones that calls go by. What needs the wide search
+--- a/src/semantic_internal.h	2027-01-02 11:58:49.046323809 +0000
++++ b/src/semantic_internal.h	2027-01-02 12:05:40.346706460 +0000
+@@ -184,6 +184,8 @@
+     char *parameter_names[NL_SEMANTIC_MAX_PARAMETERS];
+     size_t count;
+     char *foreign; /* its name in C, or NULL (section 31.2) */
++    NLSource *kept_source; /* while the body is hidden */
++    NLSyntaxTree *kept_syntax;
+     uint64_t
+         custody_cases; /* independently checked variants of the owning formal */
+ } NLFunctionBody;      /* immutable plan; only ownership count is mutable */
+@@ -278,6 +280,9 @@
+ };
+ typedef struct NLSummaries NLSummaries;
+ NLSummaries *nl_summaries_create(bool audited);
++/* While one definition is checked, no other body can be had: to look at the
++ * source or the syntax of one ends the process. Zero gives all back. */
++void nl_bodies_hide(const NLSemanticContext *, size_t but);
+ void nl_summaries_destroy(NLSummaries *);
+ /* The calls in this function go by the summaries of their functions, or by the
+  * bodies. False for the bodies, also where the definition needed them. */
+--- a/src/usize_addition.c	2027-01-02 11:15:06.684824888 +0000
++++ b/src/usize_addition.c	2027-01-02 11:24:08.717778310 +0000
+@@ -1063,6 +1063,8 @@
+     if (!main)
+         return false;
+     const NLFunctionBody *body = c->functions[main - 1].body;
++    if (body->kept_syntax)
++        return false; /* hidden */
+     const NLSource *source = body->source;
+     const NLSyntaxView *root =
+         nl_syntax_node_view(nl_syntax_tree_root(body->syntax));
