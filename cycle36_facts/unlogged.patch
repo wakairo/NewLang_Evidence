@@ -1,0 +1,129 @@
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 34933287..5e949ff3 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -239,6 +239,7 @@ typedef struct {
+     const NLPlaceId *fixed_fields;
+     NLBackingRange placement; /* live root only; not part of its value */
+     size_t named; /* the audit: the name of a pointer to it, or zero */
++    size_t born;
+ } NLSemanticPlaceView;
+ #pragma GCC diagnostic pop
+ typedef struct {
+diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
+index e89c2f1c..5b2bfbaf 100644
+--- a/src/entry_premise_internal.h
++++ b/src/entry_premise_internal.h
+@@ -338,6 +338,7 @@ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+         return;
+     const size_t name = c->values[pointer - 1].reference.named;
+     c->places[root - 1].named = name;
++    c->places[root - 1].born = c->last_value_fact;
+     premise_root(c, root, domain, DOOR_LINK);
+     if (write)
+         premise_root(c, root, domain, DOOR_WRITE);
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index a57ccfba..b45321d2 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -824,6 +824,8 @@ static size_t argument_integers(const NLSemanticContext *c,
+     return count;
+ }
+ 
++static void x_birth(const NLSemanticContext *c, NLPlaceId root);
++static bool x_live[8192]; static size_t x_places, x_born[8192]; static size_t x_fact;
+ #include "entry_premise_internal.h"
+ 
+ static void summary_begin(Check *definition, size_t function,
+@@ -836,6 +838,7 @@ static void summary_begin(Check *definition, size_t function,
+     const NLFunctionEntry *const f = &c->functions[function - 1];
+     draft->lent = lent_places(c, f->parameters, values, f->count);
+     draft->since = c->summaries->log.clock;
++    x_places = c->place_count; for (size_t i = 0; i < x_places; ++i) x_live[i] = c->places[i].live; x_fact = c->last_value_fact;
+     draft->places = places;
+     draft->function = function;
+     draft->values = values;
+@@ -1032,6 +1035,42 @@ static void relations_also(Relations *known, const Relations *more,
+     }
+ }
+ 
++static void x_birth(const NLSemanticContext *c, NLPlaceId root) { x_born[root - 1] = c->last_value_fact; }
++static void unlogged(const NLSemanticContext *c, const SummaryDraft *draft)
++{
++    const EffectLog *const log = &c->summaries->log;
++    if (log->unknown > draft->since) { fprintf(stderr, "XUNKNOWN\n"); return; }
++    for (size_t i = 0; i < c->place_count; ++i) {
++        const NLSemanticPlaceView *const p = &c->places[i];
++        NLPlaceId root; EffectPath path;
++        if (i < x_places && x_live[i] && !p->live && p->named) {
++            bool ended = false;
++            for (const Effect *e = log->newest; e && e->last > draft->since && !ended; e = e->older)
++                ended = e->kind == EFFECT_END || e->kind == EFFECT_CHANGE;
++            fprintf(stderr, ended ? "XLOGGED\n" : "XUNLOGGED end %zu\n", i + 1);
++        }
++        if (!p->live || p->fixed_field_count || !effect_locate(c, i + 1, &root, &path)) continue;
++        bool lent = false, writable = false;
++        for (size_t k = 0; k < draft->lent.count; ++k)
++            if (draft->lent.places[k].root == root) { lent = true; writable |= draft->lent.places[k].writable; }
++        if ((lent && !writable) || (!lent && !c->places[root - 1].named)) continue;
++        NLValueFactId from = x_fact;
++        if (i >= x_places) { if (!c->places[root - 1].named) continue; from = c->places[root - 1].born; }
++        if (p->current_fact <= from) { fprintf(stderr, "XSAME\n"); continue; }
++        bool found = false;
++        for (const Effect *e = log->newest; e && e->last > draft->since && !found; e = e->older) {
++            if (e->root != root && !(c->places[root - 1].named && e->name == c->places[root - 1].named)) continue;
++            const size_t d = e->path.depth < path.depth ? e->path.depth : path.depth;
++            found = !memcmp(e->path.steps, path.steps, d * sizeof(size_t));
++        }
++        fprintf(stderr, found ? "XLOGGED\n" : "XUNLOGGED place %zu type %zu fact %zu from %zu named %zu\n", i + 1, (size_t)p->type, (size_t)p->current_fact, (size_t)from, c->places[root - 1].named);
++    }
++}
++
++static void world_end(const Check *check, const NLSemanticContext *c)
++{
++    if (c->summaries && !check->caller && c->summaries->draft) unlogged(c, c->summaries->draft);
++}
+ /* Every Return and the end of the body tell what they give back. The order of
+  * two numbers can be known at an exit and not at the join behind it. */
+ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+@@ -1048,6 +1087,7 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+         note_unnamed_effect(check);
+         return;
+     }
++    unlogged(c, draft);
+     const NLCheckedNodeView *const n = view(check, expression);
+     const NLCheckedResult given =
+         n->result_count == 1 ? n->results[0] : (NLCheckedResult){0};
+diff --git a/src/same_continuation.c b/src/same_continuation.c
+index 2cadcba6..585f49a3 100644
+--- a/src/same_continuation.c
++++ b/src/same_continuation.c
+@@ -22,7 +22,7 @@ typedef struct {
+  * of the unit (ordinary_only, with_bodies, specialized, unentered, promises,
+  * definition_trace, summaries, told) is the same in all its worlds. */
+ _Static_assert(sizeof(size_t) != 8 || (sizeof(NLSemanticValueView) == 336 &&
+-                                       sizeof(NLSemanticPlaceView) == 152 &&
++                                       sizeof(NLSemanticPlaceView) == 160 &&
+                                        sizeof(NLBindingEntry) == 48 &&
+                                        sizeof(NLReferenceFacts) == 48 &&
+                                        sizeof(NLScalarBounds) == 24 &&
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 0fc41282..0abec35b 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -1257,6 +1257,7 @@ typedef enum {
+ 
+ /* Tells an audit of the summaries what an operation does (section 13.5b). */
+ static void note_effect(Check *, NLPlaceId, EffectKind);
++static void world_end(const Check *, const NLSemanticContext *);
+ /* entry_premise_internal.h: what a definition takes for granted. */
+ static void premise_root(const NLSemanticContext *, NLPlaceId, NLDomainId,
+                          size_t door);
+@@ -13642,6 +13643,7 @@ static size_t normal_edge_frames(const Check *check,
+                                  NLPlaceId *first)
+ {
+     const NLSemanticContext *c = check->context;
++    for (size_t i = 0; i < count; ++i) world_end(check, post[i]);
+     size_t edge = 0;
+     while (edge < count && (closed_copy_arm_frame(c, post[edge], input, NULL) ||
+                             (check->in_function_body &&
