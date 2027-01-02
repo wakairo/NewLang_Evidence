@@ -33,3 +33,10 @@ NEWLANG_PREMISE_WITHOUT=7 python3 tests/p2596/premises.py BUILD/newlangc   # 落
 ```
 
 番号は `PREMISES.md` にあります。普通に組むと、切る口はありません。
+
+## 第35回の終わりに（main `5c39e197`）
+
+- 段3はmainに入った（PR 2695）。次の仕事は `LINK_WORD.md` 。
+- `old-route/`：古い専用のCの道に頼る物を数える道具。**第36回で道を消す時に使う。**
+- `loan-in-callee/`：変数を指す `ptr` を、関数の中で借り直す形の小さい例（#2596 issuecomment-8302048028）。
+- `tools/`：`lost.py 旧 新 集合…`（失った受理）、`mut3.py`（段3の守りを1つずつ外す）、`san.py`（sanitizer つきのコンパイラで流す）、`r27d.py`。版と集合の場所は、どれも中に直に書いてある。
