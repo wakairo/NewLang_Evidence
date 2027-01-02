@@ -46,3 +46,5 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `*-755ffe8b.txt`：第35回の開始のmainの結果。
 - `apart.py NEW WHOLE.tsv SETS CORPUS [--given] [--called] [--list]`：`--check` は通るのにCが出ない物を、`whole.py run` の結果から拾い、Cの生成が言う事と入口の有無で分けます。`--called` は、全部の関数を1回ずつ呼ぶ入口を足して、もう一度Cを頼みます。入口を自動で作れない5本は、手で足した `apart5/` です。
 - `memruns.py NEWLANGC ASSURANCE.py SEED PROGRAMS EDITS`：保証の記録（#2677）のための乱数。`assert` の値が、参照、span、配列、`HeapArray` の中身を通って来ます。正解は、両方の版をCにして動かし、どの `assert` で止まったかで決めます。
+- `changes35.py`（`pairs35/`）：#2677 のための独立の208組。Bの新しい版（`4abe879a`）を判定するまで公開しませんでした。`--b`、`--judge`、`--check` は `../cycle34-sets/changes.py` と同じです。
+- `zends.py NEW OLD SEED COUNT`：`exclusive ref<read,LifetimeDomain>` を受け取って根を終える関数（#2557）の乱数。同じ処理を、呼出しと、その場に書いた形の2通りで作り、その場に書いた方の古い版の答えを正解にします。
