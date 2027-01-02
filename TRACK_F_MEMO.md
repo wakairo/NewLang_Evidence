@@ -4,6 +4,16 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第36回の先行着手（#2596、2027-01-02 JST、途中）
+
+- 範囲と線は C の #2596 issuecomment-8302554167。mainへは第36回の開始の指示まで入れない。行8-2と持ち主の軸の例は `cand35.py`、`cand36.py`、`own36.py`、`ownrand36.py`、`ownhole36.py`（`f2665/`）。
+- **mainの誤受理（#2697、PR 2695の段3で入った。Fの見落とし）**：1つの関数の中で、替えた後に同じ `ptr` をもう一度たどると、要約が書込みや前提を言い落とす。直しの PR 2699 `84e94279` は[可](https://github.com/wakairo/NewLang_Compiler/pull/2699#issuecomment-8304340079)、mainに入った。道具は `chase36.py`（乱数）、`chasetab36.py`（`LOOPS=1` も）、`aliastab36.py`、`runtab36.py`。**段3を広げる版には必ず流す。**
+- **P本線 `02ab526a`**：[安全の線は可](https://github.com/wakairo/NewLang_Compiler/issues/2596#issuecomment-8304536789)。2つの変種が持ち主を運ぶ直和をくり返しで替えると内部エラーが残る（Pに依頼）。道具 `reborn2_36.py`（`ONE=1` も）、`sumown36.py`。PR 2699 の後のmainに載せた版は流し直す。設計の第2版は欄24に書き足しを頼んだ。
+- **保証の記録 `4a515df2`（#2677）**：[不可](https://github.com/wakairo/NewLang_Compiler/issues/2677#issuecomment-8304585442)。作る関数へ渡す数だけを替えた時を見落とす。道具 `f2677/meaning36.py`、直しの案 `meaning36.patch`。次の版を見直す。
+- 次：行8-2の候補（P要約）、Bの直した版、P本線の載せ直し。
+- **教訓**：段や語を広げる版の審査は、「どこで替えるか × 何を替えるか × どの道でまた着くか × 先の状態（読むだけ、終わっている、別のDomain）」の表から始める。乱数4万本で3本の誤りが、表では1,015本出た。
+- **教訓**：「値を入れる関数」のような拾い方は、それを呼ぶ側（数を渡すだけの関数）が替わる例で試す。
+
 ## 第35回（方針 #2136 issuecomment-8297713164、2027-01-02 JST、途中）
 
 - 基点は main `755ffe8b`。段1と段2は PR 2690 でmainに入った（`4d43f5f0`。審査した版と `src` は同じ）。独立Rの #2664、#2679、#2686 は見ない。
