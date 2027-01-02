@@ -34,3 +34,5 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `old_run.py NEW`：119通りを流します。結果は `old_run.tsv`。`old_vals.py` は、正しい64通りに値の `assert` を足して、sanitizerつきで動かします。
 - `every_slot.py`：4つの枠の `None` と `Some` の16通り、2つの配列、4つの番号の128回の読みを、全部違う値で確かめる1本を作ります。
 - `coord.py NEW COUNT`：`uintptr` の計算と関数と `assert` を一緒に使う乱数。答えを先に計算し、範囲を出る物は断ることを見ます。
+
+`deadarm.py NEW [OLD]`（段3の前に足した軸）：来ない腕の中の1つの誤りと、同じ誤りを来る腕に置いた対の146本。誤りは10種類、腕の選び方は8通り。来る腕の誤りは必ず断る。来ない腕の方は、断ってもよいので、2つの版で比べます。受理した物はsanitizerつきで動かします。約5秒。リンクを持つノードの形はFの `f2665/deadarm35.nl`（Evidence `48e8c89ef`）を使います。main `755ffe8b` では、来る腕の67本を全部断り、来ない腕は67本のうち16本を受理します。
