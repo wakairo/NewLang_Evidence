@@ -19,9 +19,14 @@ if __name__=='__main__':
     prep()
     for n in I:
         if n>=len(M): continue
-        nm,f,a,b=M[n]; p=W+'/src/'+f; s=open(p).read()
-        if s.count(a)!=1: print(n,nm,'!! 数',s.count(a),flush=True); continue
-        open(p,'w').write(s.replace(a,b))
+        nm=M[n][0]; E=M[n][1] if isinstance(M[n][1],list) else [M[n][1:]]; old={}; bad=None
+        for f,a,b in E:
+            p=W+'/src/'+f; s=open(p).read(); old.setdefault(p,s)
+            if s.count(a)!=1: bad=(a[:60],s.count(a))
+            open(p,'w').write(s.replace(a,b))
+        if bad:
+            for p,s in old.items(): open(p,'w').write(s)
+            print(n,nm,'!! 数',bad,flush=True); continue
         try:
             q=subprocess.run(['ninja','-C',B,'newlangc'],capture_output=True,text=True)
             if q.returncode: print(n,nm,'!! 組めない',[l for l in q.stdout.split('\n') if 'error' in l][:2],flush=True); continue
@@ -36,4 +41,5 @@ if __name__=='__main__':
                 if c: out.append(f'{w.split(":")[0]} '+str({k:(v,ex.get(k)) for k,v in c.items()}))
             t=subprocess.run(['python3','-B','tests/p2596/shown.py','gcc-14','none',B+'/newlangc'],cwd=W,capture_output=True,text=True)
             print(n,nm,'| P試験',t.returncode,t.stderr.strip().split('\n')[-1][:90],'|',' ; '.join(out) or '差なし',flush=True)
-        finally: open(p,'w').write(s)
+        finally:
+            for p,s in old.items(): open(p,'w').write(s)
