@@ -1,0 +1,1 @@
+p=$1; a=$(timeout 60 /tmp/b/newlangc --check $p >/dev/null 2>&1; echo $?); o=$(timeout 60 /tmp/ba/old --check $p >/dev/null 2>&1; echo $?); n=$(timeout 60 /tmp/ba/newlangc --check $p >/dev/null 2>&1; echo $?); echo "$a $o $n $p"

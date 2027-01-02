@@ -1,0 +1,690 @@
+From f7d4f8bf4d90a9d270cbeef40a1198633a3d365c Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Sat, 2 Jan 2027 14:23:10 +0000
+Subject: [PATCH] Check a definition once more for the way in which the
+ arguments of a call meet (#2596)
+
+A call whose arguments name the same storage, or lend a sum with a known variant that an effect would meet, goes by a summary for just that. Only the ways that some call has are looked at. A pointer that is made to what an argument lends is an effect with a name.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_014VLHC5ZQX6Zjszqatk4oit
+---
+ CMakeLists.txt                  |   3 +
+ src/effect_log_internal.h       |   3 +-
+ src/function_summary_internal.h |  74 ++++++++-
+ src/recursion_check_internal.h  |  12 --
+ src/semantic_check.c            | 276 +++++++++++++++++++++++++++++++-
+ src/told_call_internal.h        |  14 ++
+ tests/p2596/meeting-cases.json  |  26 +++
+ tests/p2596/meeting.py          |  33 ++++
+ tests/p2596/premise-cases.json  |  14 +-
+ 9 files changed, 427 insertions(+), 28 deletions(-)
+ create mode 100644 tests/p2596/meeting-cases.json
+ create mode 100644 tests/p2596/meeting.py
+
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index d9910ad6..370d2302 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1572,6 +1572,9 @@ exec '${Python3_EXECUTABLE}' '${CMAKE_CURRENT_SOURCE_DIR}/tests/p2443/before_gua
+     add_test(NAME p2596_audit.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/audit.py"
+         "$<TARGET_FILE:newlangc>")
++    add_test(NAME p2596_meeting.integration
++        COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/meeting.py"
++        "$<TARGET_FILE:newlangc>")
+     add_test(NAME p2596_premises.integration
+         COMMAND "${Python3_EXECUTABLE}" -B "${CMAKE_CURRENT_SOURCE_DIR}/tests/p2596/premises.py"
+         "$<TARGET_FILE:newlangc>")
+diff --git a/src/effect_log_internal.h b/src/effect_log_internal.h
+index 05c8e886..34c8afb0 100644
+--- a/src/effect_log_internal.h
++++ b/src/effect_log_internal.h
+@@ -22,7 +22,8 @@ enum {
+ typedef enum {
+     EFFECT_CHANGE,   /* of a sum it is a Reset as well */
+     EFFECT_EXCHANGE, /* of a heap array: the old one can be released at once */
+-    EFFECT_END
++    EFFECT_END,
++    EFFECT_POINTER /* changes nothing. A pointer to it was made */
+ } EffectKind;
+ typedef struct {
+     size_t steps[EFFECT_DEPTH]; /* a field, or one of the above */
+diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
+index 727b871d..694e69e1 100644
+--- a/src/function_summary_internal.h
++++ b/src/function_summary_internal.h
+@@ -172,7 +172,36 @@ typedef struct {
+     bool breaks_out;
+ } SummaryDraft;
+ 
++/* Where one parameter lies inside what another one names. */
++enum {
++    CYCLE_PART_DEPTH = 8,
++    CYCLE_PARTS = 16,   /* of one parameter */
++    CYCLE_WORLDS = 1024 /* of one function */
++};
++#define CYCLE_ELEMENT SIZE_MAX /* some element of an Array */
++typedef struct {
++    size_t holder; /* the other parameter, from one; zero for its own place */
++    size_t steps[CYCLE_PART_DEPTH]; /* the index of a field, or an element */
++    size_t depth;
++} CyclePart;
++
++/* What the definition does where its parameters name the same storage in this
++ * way. */
++typedef struct {
++    size_t function;
++    CyclePart parts[NL_SEMANTIC_MAX_PARAMETERS];
++    /* Or where what this one lends has this variant, both from one. */
++    size_t lender, variant;
++    bool wanted;             /* by a call, and not looked at yet */
++    FunctionSummary summary; /* without a body where no call can have it */
++} SummaryWay;
++
+ struct NLSummaries {
++    SummaryWay *ways;
++    size_t wanted;
++    size_t lender, variant; /* of the way that is checked */
++    size_t way_count;
++    bool met; /* the call goes by a way, so its arguments were looked at */
+     /* Where a definition is checked again with no more than these premises. */
+     const FunctionSummary *weakened;
+     EffectLog log;
+@@ -274,6 +303,9 @@ void nl_summaries_destroy(NLSummaries *all)
+     effect_log_free(&all->log);
+     for (size_t i = 0; i < all->function_count; ++i)
+         summary_forget(&all->functions[i]);
++    for (size_t i = 0; i < all->way_count; ++i)
++        summary_forget(&all->ways[i].summary);
++    free(all->ways);
+     free(all->functions);
+     free(all->asked);
+     if (all->lines)
+@@ -283,9 +315,11 @@ void nl_summaries_destroy(NLSummaries *all)
+ 
+ static void note_effect(Check *check, NLPlaceId place, EffectKind kind)
+ {
+-    if (check->context->summaries)
+-        effect_note(&check->context->summaries->log, check->context, place,
+-                    kind);
++    NLSummaries *const all = check->context->summaries;
++    /* With a variant that is given, the arms of the others are never entered.
++     * An audit compares what a body does in any other such arm. */
++    if (all && !(all->lender && all->unreached))
++        effect_note(&all->log, check->context, place, kind);
+ }
+ 
+ /* What a summary has no name for, so that the function has no summary. */
+@@ -403,7 +437,7 @@ static void effects_add(EffectSet *set, EffectLog *log, size_t since,
+             SummaryEffect effect = {.parameter = lent->places[i].parameter,
+                                     .kind = e->kind};
+             lends |= lent->places[i].root == e->root;
+-            if (lent->places[i].writable &&
++            if ((lent->places[i].writable || e->kind == EFFECT_POINTER) &&
+                 path_from(&lent->places[i], e->root, &e->path, &effect.path)) {
+                 effect_add(set, &effect, log);
+                 found = true;
+@@ -1210,7 +1244,8 @@ static void effect_write(FILE *out, const NLSemanticContext *c,
+ {
+     static const char *const kinds[] = {[EFFECT_CHANGE] = "Change",
+                                         [EFFECT_EXCHANGE] = "Exchange",
+-                                        [EFFECT_END] = "End"};
++                                        [EFFECT_END] = "End",
++                                        [EFFECT_POINTER] = "Pointer"};
+     const NLTypeId lender = foreign_carrier(c, f->parameters[e->parameter]);
+     const NLSemanticTypeView t = c->types[lender - 1].view;
+     fprintf(out, "{\"kind\":\"%s\",\"parameter\":\"%s\",", kinds[e->kind],
+@@ -1443,6 +1478,26 @@ static NLPlaceId exchange_place(const NLSemanticContext *c,
+     return heap_field_place(c, *owner) && nl_fixed_live(c, place) ? place : 0;
+ }
+ 
++/* Whether a pointer can lead to a part of what an argument lends. */
++static bool pointer_allowed(const NLSemanticContext *c, const LentPlace *lent,
++                            const EffectPath *path)
++{
++    NLPlaceId place = lent->place;
++    if (lent->span)
++        return false;
++    for (size_t depth = 0; depth < path->depth; ++depth) {
++        const NLSemanticPlaceView *const p = &c->places[place - 1];
++        if (path->steps[depth] >= p->fixed_field_count)
++            return false;
++        place = p->fixed_fields[path->steps[depth]];
++    }
++    const NLSemanticPlaceView at = c->places[place - 1];
++    return !nl_fixed_array_type(c, at.type) && !array_child_root(c, place) &&
++           !c->places[outermost_place(c, place) - 1].stand_in &&
++           !nl_local_pointer_slot(c, at) &&
++           !c->values[lent->value - 1].reference.assumed;
++}
++
+ /* Whether the caller, and every body that is open around it, can take this
+  * effect on a place. */
+ static bool effect_allowed(Check *probe, NLPlaceId place, const LentPlace *lent,
+@@ -1481,6 +1536,8 @@ static bool summary_effect_allowed(Check *probe, const LentPlace *lent,
+                                    const SummaryEffect *effect,
+                                    NLSourceSpan span)
+ {
++    if (effect->kind == EFFECT_POINTER)
++        return pointer_allowed(probe->context, lent, &effect->path);
+     if (effect->kind != EFFECT_EXCHANGE)
+         return effect_allowed(probe, lent->place, lent, &effect->path, 0, span);
+     const NLSemanticContext *const c = probe->context;
+@@ -1496,7 +1553,8 @@ static const char *summary_refuses(const Check *check, const NLFunctionEntry *f,
+ {
+     if (lent->failed)
+         return "an argument names no single place";
+-    if (!arguments_apart(check->context, f, lent))
++    if (!check->context->summaries->met &&
++        !arguments_apart(check->context, f, lent))
+         return "two arguments can name the same storage";
+     /* The questions below tell their answer as a diagnostic. */
+     Check probe = *check;
+@@ -1511,7 +1569,9 @@ static const char *summary_refuses(const Check *check, const NLFunctionEntry *f,
+             if (lent->places[j].parameter == s->effects.effects[i].parameter &&
+                 !summary_effect_allowed(&probe, &lent->places[j],
+                                         &s->effects.effects[i], span))
+-                refused = "an effect meets what the caller still uses";
++                refused = s->effects.effects[i].kind == EFFECT_POINTER
++                              ? "no pointer can lead to an argument"
++                              : "an effect meets what the caller still uses";
+     check->context->summaries->failed |= probe.status == NL_CHECK_OUT_OF_MEMORY;
+     return refused;
+ }
+diff --git a/src/recursion_check_internal.h b/src/recursion_check_internal.h
+index 1209621f..2f250e02 100644
+--- a/src/recursion_check_internal.h
++++ b/src/recursion_check_internal.h
+@@ -80,18 +80,6 @@ static bool cycle_signature(const NLSemanticContext *c,
+     return cycle_data(c, function->result);
+ }
+ 
+-/* Where one parameter lies inside what another one names. */
+-enum {
+-    CYCLE_PART_DEPTH = 8,
+-    CYCLE_PARTS = 16,   /* of one parameter */
+-    CYCLE_WORLDS = 1024 /* of one function */
+-};
+-#define CYCLE_ELEMENT SIZE_MAX /* some element of an Array */
+-typedef struct {
+-    size_t holder; /* the other parameter, from one; zero for its own place */
+-    size_t steps[CYCLE_PART_DEPTH]; /* the index of a field, or an element */
+-    size_t depth;
+-} CyclePart;
+ typedef struct {
+     CyclePart parts[CYCLE_PARTS];
+     size_t count;
+diff --git a/src/semantic_check.c b/src/semantic_check.c
+index 767531fd..e9b346dd 100644
+--- a/src/semantic_check.c
++++ b/src/semantic_check.c
+@@ -3217,7 +3217,7 @@ static bool primitive(Check *check, NLCheckedNodeId call,
+             return false;
+         }
+         /* What a caller lends decides whether there can be a pointer to it. */
+-        note_unnamed_effect(check);
++        note_effect(check, ref.reference.place, EFFECT_POINTER);
+         const NLTypeId type =
+             compound(check, NL_TYPE_PTR, t.target, NL_ACCESS_READ, false, span);
+         if (type == 0) {
+@@ -10234,6 +10234,124 @@ static bool run_body(Check *caller, NLCheckedNodeId call_id,
+     return ok;
+ }
+ 
++/* Whether the first place lies in the second one as the part tells. */
++static bool place_lies(const NLSemanticContext *c, const LentPlace *in,
++                       const LentPlace *out, const CyclePart *p)
++{
++    const size_t first = out->span;
++    EffectPath rest;
++    if (!lent_meet(c, in, out) || in->root != out->root ||
++        !path_rest(&in->path, &out->path, &rest) ||
++        rest.depth != p->depth + first ||
++        (first && rest.steps[0] != EFFECT_ELEMENT))
++        return false;
++    for (size_t k = 0; k < p->depth; ++k)
++        if (rest.steps[k + first] !=
++            (p->steps[k] == CYCLE_ELEMENT ? EFFECT_ELEMENT : p->steps[k]))
++            return false;
++    return true;
++}
++
++static bool way_same(const SummaryWay *a, const SummaryWay *b)
++{
++    return a->function == b->function && a->lender == b->lender &&
++           a->variant == b->variant &&
++           !memcmp(a->parts, b->parts, sizeof(a->parts));
++}
++
++/* Whether the arguments meet in this way, and in no other. */
++static bool way_holds(const NLSemanticContext *c, const NLFunctionEntry *f,
++                      const SummaryWay *way, const Lent *lent)
++{
++    size_t places[NL_SEMANTIC_MAX_PARAMETERS] = {0};
++    for (size_t i = 0; i < lent->count; ++i)
++        ++places[lent->places[i].parameter];
++    for (size_t i = 0; i < f->count; ++i)
++        /* Which place the holder names has to be known. */
++        if (way->parts[i].holder &&
++            (!places[i] || places[way->parts[i].holder - 1] != 1))
++            return false;
++    for (size_t i = 0; i < lent->count; ++i)
++        for (size_t j = 0; j < lent->count; ++j) {
++            const LentPlace *const a = &lent->places[i], *b = &lent->places[j];
++            const CyclePart *const x = &way->parts[a->parameter],
++                                   *y = &way->parts[b->parameter];
++            if (x->holder == b->parameter + 1) {
++                if (!place_lies(c, a, b, x))
++                    return false;
++            } else if (y->holder != a->parameter + 1 &&
++                       (!x->holder || x->holder != y->holder) &&
++                       needs_apart(c, f, a->parameter, b->parameter) &&
++                       lent_meet(c, a, b)) {
++                return false;
++            }
++        }
++    return true;
++}
++
++static size_t way_worlds(const NLSemanticContext *, const NLFunctionEntry *);
++static bool way_world(const NLSemanticContext *, const NLFunctionEntry *,
++                      size_t world, SummaryWay *);
++
++/* The way in which the arguments of this call meet, or NULL where the plain
++ * summary will do or nothing else does. A way that was not looked at yet is
++ * asked for, and the check of the caller begins again with it. */
++static SummaryWay *way_of(Check *check, size_t function,
++                          const NLFunctionEntry *f,
++                          const NLCheckedNodeId *arguments, NLSourceSpan span)
++{
++    const NLSemanticContext *const c = check->context;
++    NLSummaries *const all = c->summaries;
++    const FunctionSummary *const s = summary_of(all, function);
++    SummaryWay *found = NULL;
++    SummaryWay way = {.function = function};
++    SummaryCall call = {0};
++    if (s->shown || !call_arguments(check, f, arguments, &call) ||
++        call.lent.failed || !summary_refuses(check, f, s, &call.lent, span))
++        goto done;
++    bool known = false;
++    if (!arguments_apart(c, f, &call.lent)) {
++        const size_t worlds = way_worlds(c, f);
++        for (size_t world = 1; !known && world < worlds; ++world)
++            known = way_world(c, f, world, &way) &&
++                    way_holds(c, f, &way, &call.lent);
++    } else {
++        for (size_t i = 0; !known && i < call.lent.count; ++i) {
++            const LentPlace *const at = &call.lent.places[i];
++            const NLSemanticPlaceView place = c->places[at->place - 1];
++            bool one = nl_ordinary_copy_sum_type(c, place.type) && !at->span;
++            for (size_t k = 0; k < call.lent.count; ++k)
++                one &= k == i || call.lent.places[k].parameter != at->parameter;
++            if (!one || !place.current_value)
++                continue;
++            way.lender = at->parameter + 1;
++            way.variant = c->values[place.current_value - 1].variant;
++            known = way.variant != 0;
++        }
++    }
++    for (size_t i = 0; known && i < all->way_count; ++i)
++        if (way_same(&all->ways[i], &way)) {
++            known = false;
++            if (all->ways[i].summary.body)
++                found = &all->ways[i];
++        }
++    if (known) {
++        SummaryWay *const more =
++            realloc(all->ways, (all->way_count + 1) * sizeof(*more));
++        if (more) {
++            way.wanted = true;
++            all->ways = more;
++            all->ways[all->way_count++] = way;
++            ++all->wanted;
++        } else {
++            all->failed = true;
++        }
++    }
++done:
++    free(call.lent.places);
++    return found;
++}
++
+ /* A summary or the body decides. An audit compares the two. */
+ static bool call_body(Check *check, NLCheckedNodeId call,
+                       const NLFunctionEntry *function,
+@@ -10244,6 +10362,24 @@ static bool call_body(Check *check, NLCheckedNodeId call,
+         function->body &&
+         function->body == told_body(c, view(check, call)->function);
+     SummaryCall audit = {0};
++    if (told && !c->summaries->met) {
++        const size_t id = view(check, call)->function;
++        SummaryWay *const way =
++            way_of(check, id, function, arguments, view(check, call)->span);
++        if (way) {
++            FunctionSummary *const s = summary_of(c->summaries, id);
++            const FunctionSummary plain = *s;
++            NLFunctionEntry other = *function;
++            *s = way->summary;
++            other.body = way->summary.body;
++            c->summaries->met = true;
++            const bool passes =
++                walk_body(check, call, &other, arguments, false);
++            c->summaries->met = false;
++            *summary_of(c->summaries, id) = plain;
++            return passes;
++        }
++    }
+     if (told && summary_of(c->summaries, view(check, call)->function)->shown &&
+         !premises_shown(check, call, function, arguments))
+         return false;
+@@ -21165,6 +21301,23 @@ static bool check_definition_path(Check *registration, size_t function_id,
+                         : new_value(&definition,
+                                     (NLSemanticValueView){.type = t.target},
+                                     span);
++            if (referent && c->summaries && c->summaries->lender == i + 1) {
++                const size_t variant = c->summaries->variant;
++                const NLTypeId held =
++                    c->types[t.target - 1].variant_types[variant - 1];
++                const NLValueId payload =
++                    held ? unknown_product_member(&definition, held, span, 0)
++                         : 0;
++                if (held && !payload)
++                    goto failure;
++                NLSemanticValueView *const sum = &c->values[referent - 1];
++                sum->variant = variant;
++                sum->sum_payload = payload;
++                if (payload) {
++                    c->values[payload - 1].carrier = NL_CARRIER_SUM;
++                    c->values[payload - 1].sum_owner = referent;
++                }
++            }
+             NLPlaceId place;
+             if (referent == 0 ||
+                 !host(&definition,
+@@ -21654,7 +21807,128 @@ static bool check_cycle_definition(Check *registration, size_t function_id)
+     return passed;
+ }
+ 
++/* How many ways there are in which the parameters can name the same storage. */
++static size_t way_worlds(const NLSemanticContext *c, const NLFunctionEntry *f)
++{
++    size_t worlds = 1;
++    for (size_t i = 0; i < f->count; ++i) {
++        CycleParts parts = {0};
++        for (size_t j = 0; j < f->count; ++j)
++            if (i != j)
++                (void)cycle_holds(c, f, i, j, &parts);
++        worlds *= parts.count + 1;
++        if (worlds > CYCLE_WORLDS)
++            return 1;
++    }
++    return worlds;
++}
++
++static bool way_world(const NLSemanticContext *c, const NLFunctionEntry *f,
++                      size_t world, SummaryWay *way)
++{
++    memset(way->parts, 0, sizeof(way->parts));
++    for (size_t i = 0; i < f->count; ++i) {
++        CycleParts parts = {0};
++        for (size_t j = 0; j < f->count; ++j)
++            if (i != j)
++                (void)cycle_holds(c, f, i, j, &parts);
++        const size_t k = world % (parts.count + 1);
++        world /= parts.count + 1;
++        if (k) {
++            way->parts[i].holder = parts.parts[k - 1].holder;
++            way->parts[i].depth = parts.parts[k - 1].depth;
++            memcpy(way->parts[i].steps, parts.parts[k - 1].steps,
++                   parts.parts[k - 1].depth * sizeof(size_t));
++        }
++    }
++    return !cycle_repeats(c, f, way->parts);
++}
++
++static bool ways_made(Check *);
++
++/* Checks a definition once more, with its parameters in a way that some call
++ * has. A way that it refuses is no failure: the calls that have it are refused.
++ */
++static void check_way(Check *registration, size_t at)
++{
++    const NLSemanticContext *const c = registration->context;
++    NLSummaries *const all = c->summaries;
++    SummaryWay way = all->ways[at];
++    all->ways[at].wanted = false;
++    const size_t id = way.function;
++    const NLFunctionEntry *const entry = &c->functions[id - 1];
++    if (entry->summary || entry->body->foreign || summary_of(all, id)->unused)
++        return;
++    const FunctionSummary plain = *summary_of(all, id);
++    const Check before = *registration;
++    NLUnenteredArms *const known = c->unentered;
++    NLUnenteredArms found = {0};
++    *summary_of(all, id) = (FunctionSummary){0};
++    registration->context->unentered = known ? &found : NULL;
++    bool passed;
++    do {
++        all->lender = way.lender;
++        all->variant = way.variant;
++        *registration = before;
++        summary_restart(c, id);
++        passed = check_definition_paths(registration, id, 0,
++                                        way.lender ? NULL : way.parts);
++        all->lender = all->variant = 0;
++    } while (!passed && ways_made(registration));
++    registration->context->unentered = known;
++    if (passed)
++        summary_complete(c, id);
++    *registration = before;
++    FunctionSummary told = *summary_of(all, id);
++    *summary_of(all, id) = plain;
++    if (!passed || told.unused || !told.body) {
++        summary_forget(&told);
++        told = (FunctionSummary){0};
++    }
++    for (size_t i = 0; i < all->way_count; ++i)
++        if (way_same(&all->ways[i], &way))
++            all->ways[i].summary = told;
++}
++
++/* Whether the last check asked for a way that is known now. */
++static bool ways_made(Check *registration)
++{
++    NLSummaries *const all = registration->context->summaries;
++    if (!all || !all->wanted)
++        return false;
++    for (size_t i = 0; i < all->way_count; ++i)
++        if (all->ways[i].wanted) {
++            --all->wanted;
++            check_way(registration, i);
++        }
++    return true;
++}
++
++static void ways_drop(NLSummaries *all, size_t function)
++{
++    for (size_t i = all ? all->way_count : 0; i-- > 0;)
++        if (all->ways[i].function == function) {
++            all->wanted -= all->ways[i].wanted;
++            summary_forget(&all->ways[i].summary);
++            all->ways[i] = all->ways[--all->way_count];
++        }
++}
++
++static bool check_definition_once(Check *, size_t);
++
+ static bool check_definition_searching(Check *registration, size_t function_id)
++{
++    const Check before = *registration;
++    ways_drop(registration->context->summaries, function_id);
++    while (!check_definition_once(registration, function_id)) {
++        if (!ways_made(registration))
++            return false;
++        *registration = before;
++    }
++    return true;
++}
++
++static bool check_definition_once(Check *registration, size_t function_id)
+ {
+     const NLFunctionEntry *entry =
+         &registration->context->functions[function_id - 1];
+diff --git a/src/told_call_internal.h b/src/told_call_internal.h
+index 43487482..3e6059c4 100644
+--- a/src/told_call_internal.h
++++ b/src/told_call_internal.h
+@@ -163,6 +163,7 @@ static bool summary_body(const NLSemanticContext *c, const NLFunctionEntry *f,
+     for (size_t i = 0; i < s->effects.count; ++i)
+         if (s->effects.effects[i].kind != EFFECT_CHANGE &&
+             s->effects.effects[i].kind != EFFECT_EXCHANGE &&
++            s->effects.effects[i].kind != EFFECT_POINTER &&
+             !word_ends(s, s->effects.effects[i].name))
+             return true;
+     char names[NL_SEMANTIC_MAX_PARAMETERS][24];
+@@ -267,6 +268,19 @@ static bool effect_apply(Check *check, NLPlaceId place, const LentPlace *lent,
+ static bool apply_summary_effect(Check *check, const LentPlace *lent,
+                                  const SummaryEffect *effect, NLSourceSpan span)
+ {
++    if (effect->kind == EFFECT_POINTER) {
++        if (!pointer_allowed(check->context, lent, &effect->path)) {
++            fail(check, NL_CHECK_ANALYSIS_PRECISION_LIMIT, span,
++                 "SUMMARY-PREMISE", "no pointer can lead to the argument");
++            return false;
++        }
++        NLPlaceId place = lent->place;
++        for (size_t i = 0; i < effect->path.depth; ++i)
++            place = check->context->places[place - 1]
++                        .fixed_fields[effect->path.steps[i]];
++        note_effect(check, place, EFFECT_POINTER);
++        return true;
++    }
+     if (effect->kind != EFFECT_EXCHANGE)
+         return effect_apply(check, lent->place, lent, &effect->path, 0, span);
+ 
+diff --git a/tests/p2596/meeting-cases.json b/tests/p2596/meeting-cases.json
+new file mode 100644
+index 00000000..9bcb0d72
+--- /dev/null
++++ b/tests/p2596/meeting-cases.json
+@@ -0,0 +1,26 @@
++[
++{"name": "c_idx2", "good": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { f(element(s, i)) } else { u8(0) } }; let v = loan_read(t) { |w| read(element(array_span(w), usize(0))) }; if (v <= u8(2)) { v + u8(253) } else { u8(0) } }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { f(element(s, i)) } else { u8(0) } }; let v = loan_read(t) { |w| read(element(array_span(w), usize(0))) }; v + u8(254) }\n"},
++{"name": "c_idx", "good": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { f(element(s, i)) } else { u8(0) } }; o + u8(254) }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); if (i < len(s)) { f(element(s, i)) } else { u8(0) } }; o + u8(255) }\n"},
++{"name": "c_if", "good": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let x = u8(3); let y = u8(4); let o = loan_write(x) { |w| loan_write(y) { |z| let r = if (c) { w } else { z }; f(r) } }; if (x <= u8(3)) { x + u8(252) } else { u8(0) } }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let x = u8(3); let y = u8(4); let o = loan_write(x) { |w| loan_write(y) { |z| let r = if (c) { w } else { z }; f(r) } }; x + u8(254) }\n"},
++{"name": "c_ifo", "good": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let x = u8(3); let y = u8(4); let o = loan_write(x) { |w| loan_write(y) { |z| let r = if (c) { w } else { z }; f(r) } }; o + u8(254) }\n", "bad": "struct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>) -> u8 { store(a, u8(1)); read(a) }\n\nexport(c) fn go(i: usize, c: bool) -> u8 { let x = u8(3); let y = u8(4); let o = loan_write(x) { |w| loan_write(y) { |z| let r = if (c) { w } else { z }; f(r) } }; o + u8(255) }\n"},
++{"name": "pt_field", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nfn g(z: ref<read,Z>) -> u8 { f(z@s) }\nexport(c) fn go(a: u8) -> u8 { let v = Z { s: S { a: u8(3), b: a }, k: a }; loan_read(v) { |w| g(w) } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nfn g(z: ref<read,Z>) -> u8 { f(z@s) }\nexport(c) fn go(a: u8) -> u8 { let z = Z { s: S { a: u8(3), b: a }, k: a }; let t = Array<Z,1>{z}; loan_read(t) { |w| g(element(array_span(w), usize(0))) } }\n"},
++{"name": "pt_nest", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nfn g(z: ref<read,S>) -> u8 { f(z) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: a }; loan_read(v) { |w| g(w) } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nfn g(z: ref<read,S>) -> u8 { f(z) }\nexport(c) fn go(a: u8) -> u8 { let t = Array<S,2>{S { a: u8(3), b: a }, S { a: u8(3), b: a }}; loan_read(t) { |w| g(element(array_span(w), usize(1))) } }\n"},
++{"name": "pt_read", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: a }; loan_read(v) { |w| f(w) } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nexport(c) fn go(a: u8) -> u8 { let t = Array<S,2>{S { a: u8(3), b: a }, S { a: u8(3), b: a }}; loan_read(t) { |w| f(element(array_span(w), usize(1))) } }\n"},
++{"name": "pt_ret", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> ptr<S> { ptr_from_ref(s) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: u8(5) }; let q = loan_read(v) { |w| f(w) }; v@a }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> ptr<S> { ptr_from_ref(s) }\nexport(c) fn go(a: u8) -> u8 { let t = Array<S,1>{S { a: u8(3), b: a }}; let q = loan_read(t) { |w| f(element(array_span(w), usize(0))) }; u8(0) }\n"},
++{"name": "pt_span", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: a }; loan_read(v) { |w| f(w) } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<read,S>) -> u8 { let p = ptr_from_ref(s); read(s@a) }\nfn g(z: span<read,S>) -> u8 { if (usize(0) < len(z)) { f(element(z, usize(0))) } else { u8(0) } }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: a }; loan_read(v) { |w| f(w) } }\n"},
++{"name": "pt_wr", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<write,S>) -> u8 { let p = ptr_from_ref(s@b); store(s@a, u8(9)); u8(1) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w) }; v@a }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nstruct Z { s: S, k: u8 }\nfn f(s: ref<write,S>) -> u8 { let p = ptr_from_ref(s@b); store(s@a, u8(9)); u8(1) }\nexport(c) fn go(a: u8) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w) }; v@a + u8(250) }\n"},
++{"name": "w_ab", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); loan_write(v) { |w| loan_read(u) { |r| f(w, w, r) } } + u8(0) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); let o = loan_write(v) { |w| loan_read(u) { |r| f(w, w, r) } }; v + u8(200) }\n"},
++{"name": "w_ad", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); let o = loan_write(v) { |w| loan_write(u) { |r| f(w, r, w) } }; o + u8(254) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); let o = loan_write(v) { |w| loan_write(u) { |r| f(w, r, w) } }; o + u8(255) }\n"},
++{"name": "w_bd", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); let o = loan_write(v) { |w| loan_write(u) { |r| f(r, w, w) } }; o + u8(155) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); let o = loan_write(v) { |w| loan_write(u) { |r| f(r, w, w) } }; o + u8(156) }\n"},
++{"name": "w_body", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); let z = read(a); z + u8(200) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let u = u8(5); loan_write(v) { |w| loan_write(u) { |r| f(w, r) } } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); let z = read(a); z + u8(200) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); loan_write(v) { |w| f(w, w) } }\n"},
++{"name": "w_el", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); f(element(s, usize(0)), element(s, usize(1))) }; o + u8(254) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); f(element(s, usize(1)), element(s, usize(1))) }; o + u8(254) }\n"},
++{"name": "w_elq", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); f(element(s, usize(1)), element(s, usize(1))) }; o + u8(155) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nexport(c) fn go(a: usize, c: usize) -> u8 { let t = Array<u8,2>{u8(1), u8(2)}; let o = loan_write(t) { |w| let s = array_span(w); if (a < len(s) && c < len(s)) { f(element(s, a), element(s, c)) } else { u8(0) } }; o + u8(254) }\n"},
++{"name": "w_field", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w, w@b) }; o }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| let k = read(w@a); f(w, w@a) }; let z = v; if (z@b == u8(5)) { z@a + u8(56) } else { u8(0) } }\n"},
++{"name": "w_fielda", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(s@a, u8(9)); store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w, w@a) }; o + u8(55) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(s@a, u8(9)); store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w, w@a) }; o + u8(56) }\n"},
++{"name": "w_fieldb", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(s@a, u8(9)); store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w, w@b) }; o + u8(246) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(s: ref<write,S>, x: ref<write,u8>) -> u8 { store(s@a, u8(9)); store(x, u8(200)); read(s@a) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = S { a: u8(3), b: u8(5) }; let o = loan_write(v) { |w| f(w, w@a) }; o + u8(246) }\n"},
++{"name": "w_nest2", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| k(w, w) }; o + u8(155) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| k(w, w) }; o + u8(254) }\n"},
++{"name": "w_nest", "good": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| g(w) }; o + u8(155) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nstruct S { a: u8, b: u8 }\nfn f(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(100)); read(a) }\nfn g(p: ref<write,u8>) -> u8 { f(p, p) }\nfn k(p: ref<write,u8>, q: ref<write,u8>) -> u8 { f(p, q) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(3); let o = loan_write(v) { |w| g(w) }; o + u8(156) }\n"},
++{"name": "three_last_two", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(7)); read(c) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(99); let u = u8(3); let o = loan_write(v) { |w| loan_write(u) { |x| f(w, x, x) } }; o + u8(248) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(7)); read(c) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(99); let u = u8(3); let o = loan_write(v) { |w| loan_write(u) { |x| f(w, x, x) } }; o + u8(249) }\n"},
++{"name": "four_two_pairs", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(8)); store(c, u8(7)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(1); let u = u8(3); loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } } + u8(248) }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nfn f(a: ref<write,u8>, b: ref<write,u8>, c: ref<write,u8>, d: ref<read,u8>) -> u8 { store(a, u8(9)); store(b, u8(8)); store(c, u8(7)); read(d) }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = u8(1); let u = u8(3); loan_write(v) { |w| loan_write(u) { |x| f(w, w, x, x) } } + u8(249) }\n"},
++{"name": "variant", "good": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::Two(a); loan_write(v) { |w| match w { Two(r) => { f(w); read(r) }, No => { u8(0) }, } } }\n", "bad": "unchecked extern(c) fn h() -> u8;\nunchecked extern(c) fn hb() -> bool;\nsum Sh { Two(u8), No }\nfn f(w: ref<write,Sh>) -> unit { match w { Two(q) => { unit }, No => { store(w, Sh::Two(u8(0))) }, } }\nexport(c) fn go(a: u8, c: bool) -> u8 { let v = Sh::No; loan_write(v) { |w| match w { Two(r) => { store(w, Sh::No); f(w); read(r) }, No => { u8(0) }, } } }\n"}
++]
+diff --git a/tests/p2596/meeting.py b/tests/p2596/meeting.py
+new file mode 100644
+index 00000000..a0c28435
+--- /dev/null
++++ b/tests/p2596/meeting.py
+@@ -0,0 +1,33 @@
++"""A call whose arguments name the same storage goes by a summary for just that (#2596).
++
++usage: meeting.py NEWLANGC
++
++meeting-cases.json has pairs of programs. In the good one the last number just fits. The bad one is off by one, breaks
++the body only where its parameters meet, or relies on what the call changes through the other name. Each call is told by
++the summary: the audit opens no body because two arguments can name the same storage, or because of what the body does to
++a variant that the argument does not have."""
++import json
++import subprocess
++import sys
++import tempfile
++from pathlib import Path
++
++newlangc = sys.argv[1]
++CASES = json.loads((Path(__file__).parent / "meeting-cases.json").read_text(encoding="utf-8"))
++
++
++def run(mode, text):
++    with tempfile.NamedTemporaryFile("w", suffix=".nl", encoding="utf-8") as f:
++        f.write(text)
++        f.flush()
++        return subprocess.run([newlangc, mode, f.name], capture_output=True, text=True, timeout=60)
++
++
++for case in CASES:
++    good, bad = run("--check", case["good"]), run("--check", case["bad"])
++    assert good.returncode == 0, (case["name"], good.stderr)
++    assert bad.returncode == 3, (case["name"], bad.returncode, bad.stderr)
++    # A pointer that is handed back has no word yet.
++    opened = {json.loads(line).get("opened") for line in run("--audit-summaries", case["good"]).stdout.splitlines()}
++    assert opened <= {None, "an entry, and C comes from its body", "returns a ptr"}, (case["name"], opened)
++print(len(CASES), "pairs")
+diff --git a/tests/p2596/premise-cases.json b/tests/p2596/premise-cases.json
+index b34926f1..2b0d8376 100644
+--- a/tests/p2596/premise-cases.json
++++ b/tests/p2596/premise-cases.json
+@@ -4,11 +4,11 @@
+ {"name": "A2 指す先が同じ世代: 新しい ptr", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn peek(p: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@seal) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let ex = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let nr = loan_read(dd) { |s| initialize(ex, Node { seal: u8(3), next: Option<ptr<Node>>::None }, s) }; let v = loan_read(dd) { |s| peek(nr, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(nr, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "A2 指す先が同じ世代: 作り直した後に古い ptr", "accepted": false, "opened": [["peek", "the target is not live"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn peek(p: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@seal) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let ex = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let nr = loan_read(dd) { |s| initialize(ex, Node { seal: u8(3), next: Option<ptr<Node>>::None }, s) }; let v = loan_read(dd) { |s| peek(ar, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(nr, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "A3 指す先は全体の根で、確保した場所にある: 局所変数への ptr", "accepted": false, "opened": [["tap", "no Domain is known to govern the target"]], "text": "struct Cup { x: u8 }\nfn tap(p: ptr<Cup>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@x) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let c1 = Cup { x: u8(1) }; let dd = lifetime_domain(); let p = loan_read(c1) { |r| ptr_from_ref(r) }; let v = loan_read(dd) { |s| tap(p, s) }; finalize_domain(dd); v }\nfn main() -> unit { unit }\n"},
+-{"name": "A3 指す先は全体の根で、確保した場所にある: 欄への ptr を読む", "accepted": true, "opened": [["go", "an effect has no name"]], "text": "struct Cup { x: u8 }\nstruct Tray { a: Cup, b: Cup }\nfn tap(p: ptr<Cup>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@x) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Tray>() { None => { finalize_domain(dd); u8(0) }, Some(g) => { let OneBacking { allocation: ao, raw: aw } = g; let ap = into_slot<Tray>(aw); let ar = loan_read(dd) { |s| initialize(ap, Tray { a: Cup { x: u8(1) }, b: Cup { x: u8(2) } }, s) }; let p = loan_read(dd) { |s| let r = ref_from_ptr(read, ar, s); ptr_from_ref(r@a) }; let v = loan_read(dd) { |s| tap(p, s) }; let e = loan_exclusive_read(dd) { |x| destroy(ar, x) }; let w = erase_slot<Tray>(e); deallocate(ao, w); finalize_domain(dd); v }, } }\nfn main() -> unit { unit }\n"},
++{"name": "A3 指す先は全体の根で、確保した場所にある: 欄への ptr を読む", "accepted": true, "opened": [], "text": "struct Cup { x: u8 }\nstruct Tray { a: Cup, b: Cup }\nfn tap(p: ptr<Cup>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@x) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Tray>() { None => { finalize_domain(dd); u8(0) }, Some(g) => { let OneBacking { allocation: ao, raw: aw } = g; let ap = into_slot<Tray>(aw); let ar = loan_read(dd) { |s| initialize(ap, Tray { a: Cup { x: u8(1) }, b: Cup { x: u8(2) } }, s) }; let p = loan_read(dd) { |s| let r = ref_from_ptr(read, ar, s); ptr_from_ref(r@a) }; let v = loan_read(dd) { |s| tap(p, s) }; let e = loan_exclusive_read(dd) { |x| destroy(ar, x) }; let w = erase_slot<Tray>(e); deallocate(ao, w); finalize_domain(dd); v }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "A4 終える ptr は、確保した場所の全体の根を指す: 全体", "accepted": true, "opened": [], "text": "struct Cup { x: u8 }\nfn endcup(p: ptr<Cup>, a: Allocation, d: LifetimeDomain) -> unit { let e = loan_exclusive_read(d) { |x| destroy(p, x) }; let w = erase_slot<Cup>(e); deallocate(a, w); finalize_domain(d) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Cup>() { None => { finalize_domain(dd); u8(0) }, Some(g) => { let OneBacking { allocation: ao, raw: aw } = g; let ap = into_slot<Cup>(aw); let ar = loan_read(dd) { |s| initialize(ap, Cup { x: u8(1) }, s) }; endcup(ar, ao, dd); u8(1) }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "A4 終える ptr は、確保した場所の全体の根を指す: 欄への ptr", "accepted": false, "opened": [["endcup", "the target is only a part"]], "text": "struct Cup { x: u8 }\nstruct Tray { a: Cup, b: Cup }\nfn endcup(p: ptr<Cup>, a: Allocation, d: LifetimeDomain) -> unit { let e = loan_exclusive_read(d) { |x| destroy(p, x) }; let w = erase_slot<Cup>(e); deallocate(a, w); finalize_domain(d) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Tray>() { None => { finalize_domain(dd); u8(0) }, Some(g) => { let OneBacking { allocation: ao, raw: aw } = g; let ap = into_slot<Tray>(aw); let ar = loan_read(dd) { |s| initialize(ap, Tray { a: Cup { x: u8(1) }, b: Cup { x: u8(2) } }, s) }; let p = loan_read(dd) { |s| let r = ref_from_ptr(read, ar, s); ptr_from_ref(r@a) }; endcup(p, ao, dd); u8(1) }, } }\nfn main() -> unit { unit }\n"},
+-{"name": "A5 借りた所が、ptr を作ってよい所（配列の要素ではない）: 局所変数", "accepted": true, "opened": [["go", "an effect has no name"], ["keep", "an effect has no name"]], "text": "fn keep(r: ref<write,u8>) -> u8 { let p = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = u8(1); loan_write(x) { |w| keep(w) } }\nfn main() -> unit { unit }\n"},
+-{"name": "A5 借りた所が、ptr を作ってよい所（配列の要素ではない）: 配列の要素", "accepted": false, "opened": [["keep", "an effect has no name"]], "text": "fn keep(r: ref<write,u8>) -> u8 { let p = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_write(x) { |w| keep(element(array_span(w), usize(0))) } }\nfn main() -> unit { unit }\n"},
++{"name": "A5 借りた所が、ptr を作ってよい所（配列の要素ではない）: 局所変数", "accepted": true, "opened": [], "text": "fn keep(r: ref<write,u8>) -> u8 { let p = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = u8(1); loan_write(x) { |w| keep(w) } }\nfn main() -> unit { unit }\n"},
++{"name": "A5 借りた所が、ptr を作ってよい所（配列の要素ではない）: 配列の要素", "accepted": false, "opened": [["keep", "no pointer can lead to an argument"]], "text": "fn keep(r: ref<write,u8>) -> u8 { let p = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_write(x) { |w| keep(element(array_span(w), usize(0))) } }\nfn main() -> unit { unit }\n"},
+ {"name": "B1 引数どうしが重ならない: ref", "accepted": true, "opened": [], "text": "fn both(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(250)); let o = read(a); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = u8(0); let y = u8(0); loan_write(x) { |a| loan_write(y) { |b| both(a, b) } } }\nfn main() -> unit { unit }\n"},
+ {"name": "B1 引数どうしが重ならない: ref 同じ物", "accepted": false, "opened": [["both", "two arguments can name the same storage"]], "text": "fn both(a: ref<write,u8>, b: ref<write,u8>) -> u8 { store(a, u8(1)); store(b, u8(250)); let o = read(a); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = u8(0); loan_write(x) { |a| both(a, a) } }\nfn main() -> unit { unit }\n"},
+ {"name": "B1 引数どうしが重ならない: 読む ref と書く ref", "accepted": true, "opened": [], "text": "fn late(a: ref<read,u8>, b: ref<write,u8>) -> u8 { let n = read(a); if (n < u8(4)) { store(b, u8(250)); let o = read(a); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } } else { u8(0) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let x = u8(0); let y = u8(0); loan_read(x) { |a| loan_write(y) { |b| late(a, b) } } }\nfn main() -> unit { unit }\n"},
+@@ -75,11 +75,11 @@
+ {"name": "M: 中身のptr、変更なし", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn get(q: ptr<ptr<N>>, s: ref<read,LifetimeDomain>) -> ptr<N> { let r = ref_from_ptr(read, q, s); read(r) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::Some(p)) }; let lo = p; let dead = loan_read(lo) { |r| ptr_from_ref(r) }; let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); match r@o { None => { dead }, Some(x) => { ptr_from_ref(x) }, } }; let t = loan_read(d) { |s| get(q, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 中身のptr、親を別のSomeに替えた後", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn get(q: ptr<ptr<N>>, s: ref<read,LifetimeDomain>) -> ptr<N> { let r = ref_from_ptr(read, q, s); read(r) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::Some(p)) }; let lo = p; let dead = loan_read(lo) { |r| ptr_from_ref(r) }; let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); match r@o { None => { dead }, Some(x) => { ptr_from_ref(x) }, } }; loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::Some(p)) }; let t = loan_read(d) { |s| get(q, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 中身のptr、Noneに替えた後", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn get(q: ptr<ptr<N>>, s: ref<read,LifetimeDomain>) -> ptr<N> { let r = ref_from_ptr(read, q, s); read(r) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::Some(p)) }; let lo = p; let dead = loan_read(lo) { |r| ptr_from_ref(r) }; let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); match r@o { None => { dead }, Some(x) => { ptr_from_ref(x) }, } }; loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::None) }; let t = loan_read(d) { |s| get(q, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+-{"name": "M: 欄のptr、ほかの欄を替えた後", "accepted": true, "opened": [["main", "an effect has no name"]], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn get(q: ptr<u8>, s: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, q, s); read(r) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); ptr_from_ref(r@v) }; loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::None) }; let t = loan_read(d) { |s| get(q, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
++{"name": "M: 欄のptr、ほかの欄を替えた後", "accepted": true, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn get(q: ptr<u8>, s: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, q, s); read(r) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); ptr_from_ref(r@v) }; loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::None) }; let t = loan_read(d) { |s| get(q, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 中身のptr、関数を通さず替えた後に読む", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\n\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::Some(p)) }; let lo = p; let dead = loan_read(lo) { |r| ptr_from_ref(r) }; let q = loan_read(d) { |s| let r = ref_from_ptr(read, p, s); match r@o { None => { dead }, Some(x) => { ptr_from_ref(x) }, } }; loan_read(d) { |s| let r = ref_from_ptr(write, p, s); store(r@o, Option<ptr<N>>::None) }; let t = loan_read(d) { |s| let r = ref_from_ptr(read, q, s); read(r) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 同じDomainを2つのrefで渡し、古い値に頼る", "accepted": false, "opened": [["w", "another name that is changed leads to the same root"]], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn w(p: ptr<N>, q: ptr<N>, a: ref<read,LifetimeDomain>, b: ref<read,LifetimeDomain>) -> u8 { let x = ref_from_ptr(write, p, a); let y = ref_from_ptr(write, q, b); store(y@v, u8(1)); store(x@v, u8(200));  read(y@v) + u8(250) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let t = loan_read(d) { |s| w(p, p, s, s) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 局所のptrを関数で借りる", "accepted": false, "opened": [["peek", "takes a ptr"]], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn peek(p: ptr<u8>) -> u8 { loan_read_ptr(p) { |r| read(r) } }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let z = u8(4); let zp = loan_read(z) { |r| ptr_from_ref(r) }; let t = peek(zp);\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+-{"name": "M: 局所のptrを関数を通さず借りる", "accepted": true, "opened": [["main", "an effect has no name"]], "text": "struct N { o: Option<ptr<N>>, v: u8 }\n\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let z = u8(4); let zp = loan_read(z) { |r| ptr_from_ref(r) }; let t = loan_read_ptr(zp) { |r| read(r) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
++{"name": "M: 局所のptrを関数を通さず借りる", "accepted": true, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\n\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let z = u8(4); let zp = loan_read(z) { |r| ptr_from_ref(r) }; let t = loan_read_ptr(zp) { |r| read(r) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 数の条件を呼ぶ側だけが知る", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn inc(a: u8) -> u8 { a + u8(1) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let t = inc(u8(3));\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: 添字を呼ぶ側だけが知る", "accepted": false, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn at(s: span<read,u8>, i: usize) -> u8 { read(element(s, i)) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let y = Array<u8,2>{u8(1),u8(2)}; let t = loan_read(y) { |r| at(array_span(r), usize(1)) };\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+ {"name": "M: assertで数を引き受ける関数", "accepted": true, "opened": [], "text": "struct N { o: Option<ptr<N>>, v: u8 }\nfn inc(a: u8) -> u8 { assert(a < u8(9)); a + u8(1) }\nfn main() -> unit { match try_allocate_one<N>() { None => { unit }, Some(g) => {\n let OneBacking { allocation, raw } = g; let e = into_slot<N>(raw); let d = lifetime_domain();\n let p = loan_read(d) { |s| initialize(e, N { o: Option<ptr<N>>::None, v: u8(1) }, s) };\n let t = inc(u8(3));\n let e2 = loan_exclusive_read(d) { |z| destroy(p, z) }; let w = erase_slot<N>(e2); finalize_domain(d); deallocate(allocation, w); unit }, } }\n"},
+@@ -88,7 +88,7 @@
+ {"name": "LENT 貸した所が根の中: 根の欄", "accepted": false, "opened": [["mix", "an argument lends a part of something"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn mix(p: ptr<Node>, d: ref<read,LifetimeDomain>, r: ref<write,u8>) -> u8 { let a = ref_from_ptr(write, p, d); store(a@seal, u8(1)); store(r, u8(250)); let o = read(a@seal); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| let w = ref_from_ptr(write, ar, s); mix(ar, s, w@seal) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "LENT 貸した2つが同じ: 別", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn two(p: ptr<Node>, d: ref<read,LifetimeDomain>, a: ref<write,u8>, b: ref<write,u8>) -> u8 { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); store(a, u8(1)); store(b, u8(250)); let o = read(a); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = u8(0); let y = u8(0); let v = loan_read(dd) { |s| loan_write(x) { |a| loan_write(y) { |b| two(ar, s, a, b) } } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "LENT 貸した2つが同じ: 同じ", "accepted": false, "opened": [["two", "two arguments can name the same storage"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn two(p: ptr<Node>, d: ref<read,LifetimeDomain>, a: ref<write,u8>, b: ref<write,u8>) -> u8 { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); store(a, u8(1)); store(b, u8(250)); let o = read(a); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = u8(0); let v = loan_read(dd) { |s| loan_write(x) { |a| two(ar, s, a, a) } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+-{"name": "PART 貸した物が、何かの部分: 局所", "accepted": true, "opened": [["go", "an effect has no name"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn keep(p: ptr<Node>, d: ref<read,LifetimeDomain>, r: ref<write,u8>) -> u8 { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); let q = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = u8(1); let v = loan_read(dd) { |s| loan_write(x) { |r| keep(ar, s, r) } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
++{"name": "PART 貸した物が、何かの部分: 局所", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn keep(p: ptr<Node>, d: ref<read,LifetimeDomain>, r: ref<write,u8>) -> u8 { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); let q = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = u8(1); let v = loan_read(dd) { |s| loan_write(x) { |r| keep(ar, s, r) } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "PART 貸した物が、何かの部分: 配列の要素", "accepted": false, "opened": [["keep", "an argument lends a part of something"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn keep(p: ptr<Node>, d: ref<read,LifetimeDomain>, r: ref<write,u8>) -> u8 { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); let q = ptr_from_ref(r); read(r) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; let v = loan_read(dd) { |s| loan_write(x) { |r| keep(ar, s, element(array_span(r), usize(0))) } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "USED 呼ぶ側が使っている中身を書く: 使わない", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nsum Sh { Two(u8), No }\nfn clr(p: ptr<Node>, d: ref<read,LifetimeDomain>, w: ref<write,Sh>) -> unit { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); store(w, Sh::No) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = Sh::Two(u8(2)); let v = loan_read(dd) { |s| loan_write(x) { |w| clr(ar, s, w); u8(1) } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "USED 呼ぶ側が使っている中身を書く: 使っている", "accepted": false, "opened": [["clr", "the caller still uses what an argument lends"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nsum Sh { Two(u8), No }\nfn clr(p: ptr<Node>, d: ref<read,LifetimeDomain>, w: ref<write,Sh>) -> unit { let n = ref_from_ptr(write, p, d); store(n@seal, u8(1)); store(w, Sh::No) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let x = Sh::Two(u8(2)); let v = loan_read(dd) { |s| loan_write(x) { |w| match w { Two(r) => { clr(ar, s, w); read(r) }, No => { u8(0) }, } } }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
+@@ -129,7 +129,7 @@
+ {"name": "ends: ref なし linkの先が、もう終わっている", "accepted": false, "opened": [["close", "the target is not live"]], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O) -> u8 { let O { at, mem, life } = o; let n = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { u8(0) }, Some(y) => { let t = ref_from_ptr(read, y, s); read(t@v) }, } }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); n }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); let d = lifetime_domain();\n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(d) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life };  let v = u8(0);\n let ex = loan_exclusive_read(d) { |z| destroy(x, z) }; finalize_domain(d); deallocate(xm, erase_slot<Node>(ex)); close(o)\n}, } }, } }\n"},
+ {"name": "ends: ref なし linkの先へ、自分のDomainで書く", "accepted": false, "opened": [["close", "another Domain governs the target"]], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O) -> u8 { let O { at, mem, life } = o; loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { unit }, Some(y) => { let t = ref_from_ptr(write, y, s); store(t@v, u8(200)) }, } }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); u8(0) }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); let d = lifetime_domain();\n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(d) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life }; let q = close(o); let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };\n let ex = loan_exclusive_read(d) { |z| destroy(x, z) }; finalize_domain(d); deallocate(xm, erase_slot<Node>(ex)); v + u8(250)\n}, } }, } }\n"},
+ {"name": "ends: ref なし linkの先が、同じDomainで生きている", "accepted": false, "opened": [["close", "the Domain governs another live root"]], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O) -> u8 { let O { at, mem, life } = o; let n = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); match read(r@next) { None => { u8(0) }, Some(y) => { let t = ref_from_ptr(read, y, s); read(t@v) }, } }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); n }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); \n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(life) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life }; let q = close(o); let v = loan_read(life) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };\n let ex = loan_exclusive_read(life) { |z| destroy(x, z) }; deallocate(xm, erase_slot<Node>(ex)); v + u8(0)\n}, } }, } }\n"},
+-{"name": "the loop replaces the owner: a pointer that can write", "accepted": true, "opened": [["done", "no Domain is known to govern the target"], ["go", "an effect has no name"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; let z = loan_read(d) { |s| let r = ref_from_ptr(read, y, s); ptr_from_ref(r) }; let t = turns(T { y: y, a: allocation, d: d }, n, c); done(t); u8(1) }, } }\nfn main() -> unit { unit }\n"},
++{"name": "the loop replaces the owner: a pointer that can write", "accepted": true, "opened": [["done", "no Domain is known to govern the target"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; let z = loan_read(d) { |s| let r = ref_from_ptr(read, y, s); ptr_from_ref(r) }; let t = turns(T { y: y, a: allocation, d: d }, n, c); done(t); u8(1) }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "the loop replaces the owner: a pointer that only reads", "accepted": false, "opened": [["done", "no Domain is known to govern the target"], ["turns", "the pointer gives no right to do that"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; let z = loan_read(d) { |s| let r = ref_from_ptr(read, y, s); ptr_from_ref(r) }; let t = turns(T { y: z, a: allocation, d: d }, n, c); done(t); u8(1) }, } }\nfn main() -> unit { unit }\n"},
+ {"name": "the loop replaces the owner: the Domain governs another root", "accepted": false, "opened": [["done", "no Domain is known to govern the target"], ["done", "the Domain governs another live root"], ["turns", "the Domain governs another live root"]], "text": "struct N { v: u8, k: u8 }\nstruct T { y: ptr<N>, a: Allocation, d: LifetimeDomain }\nsum M { Got(T), No }\nfn done(o: T) -> unit { let T { y, a, d } = o; let e = loan_exclusive_read(d) { |x| destroy(y, x) }; let w = erase_slot<N>(e); deallocate(a, w); finalize_domain(d) }\nfn make() -> M { match try_allocate_one<N>() { None => { M::No }, Some(g) => { let OneBacking { allocation, raw } = g; let d = lifetime_domain(); let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; M::Got(T { y: y, a: allocation, d: d }) }, } }\nfn turns(o0: T, n: usize, c: bool) -> T { loop (o = o0, i = usize(0)) { if (i < n) { if (c) { match make() { Got(m) => { done(o); continue(m, i + usize(1)); }, No => { break o; }, } } else { let T { y, a, d } = o; loan_read(d) { |s| let w = ref_from_ptr(write, y, s); store(w@v, u8(4)) }; continue(T { y: y, a: a, d: d }, i + usize(1)); } } else { break o; } } }\nexport(c) fn go(n: usize, c: bool) -> u8 { let d = lifetime_domain(); match try_allocate_one<N>() { None => { finalize_domain(d); u8(0) }, Some(g) => { let OneBacking { allocation, raw } = g; let p = into_slot<N>(raw); let y = loan_read(d) { |s| initialize(p, N { v: u8(1), k: u8(2) }, s) }; match try_allocate_one<N>() { None => { done(T { y: y, a: allocation, d: d }); u8(0) }, Some(g9) => { let OneBacking { allocation: b9, raw: w9 } = g9; let p9 = into_slot<N>(w9); let y9 = loan_read(d) { |s| initialize(p9, N { v: u8(1), k: u8(2) }, s) }; let t = turns(T { y: y, a: allocation, d: d }, n, c); done(t); u8(1) }, } }, } }\nfn main() -> unit { unit }\n"}
+ ]
+-- 
+2.43.0
+
