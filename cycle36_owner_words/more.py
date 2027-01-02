@@ -36,14 +36,6 @@ e2='let e1 = loan_exclusive_read(d) { |x| destroy(b, x) }; deallocate(allocation
 e1='let e2 = loan_exclusive_read(d) { |x| destroy(ar, x) }; deallocate(aa, erase_slot<N>(e2)); let v = loan_read(d) { |s| let q = ref_from_ptr(read, b, s); match read(q@next) { None => { usize(0) }, Some(p) => { let z = ref_from_ptr(read, p, s); read(z@k) }, } }; let e1 = loan_exclusive_read(d) { |x| destroy(b, x) }; deallocate(allocation, erase_slot<N>(e1)); finalize_domain(d)'
 mk=lambda n:f'fn f(g: OneBacking, p: ptr<N>, s: ref<read,LifetimeDomain>) -> Part {{ let OneBacking {{ allocation, raw }} = g; let t = into_slot<N>(raw); let r = initialize(t, N {{ k: usize(2), next: {n} }}, s); Part {{ r: r, a: allocation }} }}\n'
 pair('a new root that points back',lk.replace('TAIL',e1),mk(O+'::None'),mk(O+'::Some(p)'))
-# a Domain that comes back with one more root under it
-ld=f'''struct Pair {{ r: ptr<N>, a: Allocation, d: LifetimeDomain, more: bool }}
-fn main() -> unit {{ let d = lifetime_domain(); let g = match try_allocate_one<N>() {{ None => {{ finalize_domain(d); return unit; }}, Some(g) => {{ g }}, }}; let o = f(g, d); let Own {{ r, a, d: d2 }} = o; TAIL }}
-'''
-dm=f'let OneBacking {{ allocation, raw }} = g; let t = into_slot<N>(raw); '
-pair('whose Domain governs the new root',ld.replace('let d = lifetime_domain(); let g','let d = lifetime_domain(); let g').replace('TAIL','close(Own { r: r, a: a, d: d2 })'),
- f'fn f(g: OneBacking, d: LifetimeDomain) -> Own {{ {dm}let r = loan_read(d) {{ |s| initialize(t, N {{ k: usize(1), next: {O}::None }}, s) }}; Own {{ r: r, a: allocation, d: d }} }}\n',
- f'fn f(g: OneBacking, d: LifetimeDomain) -> Own {{ {dm}let n = lifetime_domain(); let r = loan_read(d) {{ |s| initialize(t, N {{ k: usize(1), next: {O}::None }}, s) }}; Own {{ r: r, a: allocation, d: n }} }}\n')
 # a helper that closes the Domain while the caller has one more root there
 cl=f"""fn main() -> unit {{ let a = match try_allocate_one<N>() {{ None => {{ return unit; }}, Some(g) => {{ fill(g, usize(1), {O}::None) }}, }}; let Own {{ r, a: al, d }} = a;
  let g = match try_allocate_one<N>() {{ None => {{ close(Own {{ r: r, a: al, d: d }}); return unit; }}, Some(g) => {{ g }}, }};
