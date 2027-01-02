@@ -44,3 +44,5 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `unroll.py NEW`：上の誤りと長さの例を、くり返しを使わず5周分書き下した物に直して流します。mainが `HEAP-ARRAY-LOOP-PARAMETER` で全部断る間も、誤りが「ねらった理由で」誤りであることを確かめられます。
 - `swaps.py NEW`：1つの欄だけが違う2人を、持ち主を作る・合わせる処理に通し、入れ替えて使う1,036本（正しい590本、誤り446本）。`--ids` が、試していない欄と処理を言います。
 - `*-755ffe8b.txt`：第35回の開始のmainの結果。
+- `apart.py NEW WHOLE.tsv SETS CORPUS [--given] [--called] [--list]`：`--check` は通るのにCが出ない物を、`whole.py run` の結果から拾い、Cの生成が言う事と入口の有無で分けます。`--called` は、全部の関数を1回ずつ呼ぶ入口を足して、もう一度Cを頼みます。入口を自動で作れない5本は、手で足した `apart5/` です。
+- `memruns.py NEWLANGC ASSURANCE.py SEED PROGRAMS EDITS`：保証の記録（#2677）のための乱数。`assert` の値が、参照、span、配列、`HeapArray` の中身を通って来ます。正解は、両方の版をCにして動かし、どの `assert` で止まったかで決めます。
