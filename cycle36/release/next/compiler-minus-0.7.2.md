@@ -2,7 +2,7 @@
 
 `compiler-minus-0.7` と `compiler-minus-0.7.1` が、メモリの範囲外を読むプログラムを受理することがある不具合を直した版です。**前の版を使っている方は更新し、全部のソースを検査し直してください。** 言語の版は Minus 0.7 のままです。
 
-- コミット：`daaf84154eab11cf0d1f1ac926fc4187e0cd3263`。[仕様](https://github.com/wakairo/NewLang_Compiler/blob/daaf84154eab11cf0d1f1ac926fc4187e0cd3263/docs/reference/NewLang_v0_spec.md) · [errata](https://github.com/wakairo/NewLang_Compiler/blob/daaf84154eab11cf0d1f1ac926fc4187e0cd3263/docs/reference/NewLang_Minus_0_7_Errata.md)
+- コミット：`ddb91f13e3eb73a507c6184c17af4f51e3277359`。[仕様](https://github.com/wakairo/NewLang_Compiler/blob/ddb91f13e3eb73a507c6184c17af4f51e3277359/docs/reference/NewLang_v0_spec.md) · [errata](https://github.com/wakairo/NewLang_Compiler/blob/ddb91f13e3eb73a507c6184c17af4f51e3277359/docs/reference/NewLang_Minus_0_7_Errata.md)
 
 ## 安全の修正
 
@@ -11,7 +11,7 @@
 - `bool` の値で分かれた中で、数えるくり返しを使う関数。 [#2713](https://github.com/wakairo/NewLang_Compiler/issues/2713)
 - 持ち主の入った直和を返す関数の結果を `match` し、腕の中から早く `return` する関数。 [#2710](https://github.com/wakairo/NewLang_Compiler/issues/2710)
 
-`ptr` を渡す呼出しを長く続けると、コンパイラがスタック不足で落ちる不具合も直しました。 [#2696](https://github.com/wakairo/NewLang_Compiler/issues/2696)
+`ptr` を渡す呼出しを長く続けると、コンパイラがスタック不足で落ちる不具合も直しました。 [#2696](https://github.com/wakairo/NewLang_Compiler/issues/2696) 組み立てが、Debianなどの gcc 14 で止まる事もありません。
 
 ## 検証
 
