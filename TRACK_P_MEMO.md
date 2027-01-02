@@ -61,6 +61,13 @@
   - 管理者権限だと `p694_named_output` が落ちる（環境の差）。試験の途中で作業場所のヘッダを変えると `p2175` が落ちる。
 - 道具： [`cycle34_summary/`](https://github.com/wakairo/NewLang_Evidence/tree/claude/project-thread-e26tky/cycle34_summary) （READMEが入口）。
 
+## 第36回の前の本線 #2596 の2（持ち主と `LifetimeDomain` の要約、設計だけ、2027-01-02 JST）
+
+- 設計と道具は Evidence branch `claude/project-thread-ie821s` の `cycle36_owner_words/`（`OWNER_WORDS.md` が入口）。投稿は #2596 issuecomment-8302790499。mainへは第36回の開始まで入れない。
+- 案：要約に出口の一覧を書き、呼ぶ側は「条件の分からない `if` の腕」として今ある操作でなぞる。
+- 次：FとMの見落としの確かめ、Cの答え2つ（特別扱い3つを先に消すか、直和の内部エラーを2の中で直すか）、1番がF・T可になってから実装。
+- 落とし穴：終えて作り直した根は、前の根の場所の番号を引き継ぐ。「受け取った根か」は世代も比べる（`P8-RELATIVE-DOMAIN` の原因）。
+
 ## 第35回の本線 #2687・#2688・#2689・#2693（くり返しで取り替える、2027-01-02 JST）
 
 [PR 2692](https://github.com/wakairo/NewLang_Compiler/pull/2692) の `80588cf0` が main に入った（第35回の最後のmainは `5c39e197`）。独立Rの題2は、正しい10本が全部通り、誤り8本を全部断った。道具は Evidence の branch `claude/project-thread-ie821s` の `cycle35_fields/`。報告は #2688 issuecomment-8298779672、#2689 issuecomment-8298779896。
