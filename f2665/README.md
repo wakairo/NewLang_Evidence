@@ -109,3 +109,5 @@
 - `tagown36.py [-nN] コンパイラ…｜show 番号`：持ち主の直和を返す関数。変種ごとの番号、根、中身 × 出口の形4つ × 使い方9つ。33,264本。
 - `heapword36.py コンパイラ…｜show 番号`：持ち主と `HeapArray` を一緒に受け取る関数が、配列の中身や長さの変化を言い落とさないか。252本。
 - **要約からCを作る道は、普段の版（`ENTRIES=needed`）では短い例だと通らない。** Cを動かす表は `-DNEWLANG_SUMMARY_ENTRIES=always` の版で流す。
+
+- `given36.py carry|chase 形 間隔 コンパイラ…`：`carry35.py`（#2693）と `chasetab36.py`（#2697）の例を、「関数が返した物をその場で使う」形に書き替えて流す。形は `mk`、`id`、`mkid`、`two`、`made`、`num`／`id`、`nx`、`both`、`opt`、`call`、`num`、`all`。`VAR=SUM` とは組めない。`given36_2693.nl` は #2693 の例そのものの書き替え。
