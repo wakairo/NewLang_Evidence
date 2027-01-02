@@ -4,6 +4,23 @@ Track F は、Track C が指定した固定の候補を、実装の担当と独�
 
 [C の裁定](https://github.com/wakairo/NewLang_Compiler/issues/2136) · [Development Process](https://github.com/wakairo/NewLang_Compiler/blob/main/docs/NewLang_Project_Development_Process.md)
 
+## 第35回（方針 #2136 issuecomment-8297713164、2027-01-02 JST、途中）
+
+- 基点は main `755ffe8b`。段1と段2は PR 2690 でmainに入った（`4d43f5f0`。審査した版と `src` は同じ）。独立Rの #2664、#2679、#2686 は見ない。
+- **要約の前提（#2596）**：段0b、段1、段2の直した版は全部可。段2の再帰の関数も32,000本で漏れ0。道具は `f2665/stage35.py`（集合 `heap`、`nest`、`fin`、`rec`、`own`、`end`、`loop`、`shared`）。**段3の線**：新しく通る物は、1本ずつ「書換えが本体の検査で通る」か「動かして正しい、対の誤りが断られる」を付ける。付かなければ本体を開く。道具は `line35.py`、`deadarm35.py`、`deadrun35.py`。段3の版は未着。
+- **持ち主の中の情報の一覧（#2687）**：[処理 × 欄の表](https://github.com/wakairo/NewLang_Compiler/issues/2687#issuecomment-8297956319)、道具 `fields35.py`、`twoheap35.py`。残り2行：初期化ずみのbyteの合流、`HeapArray` の `swap`（仕様ではplaceに使えず、`replace` だけ）。
+- **終える権利の仮引数（#2557、`d332cef1`）**：[可](https://github.com/wakairo/NewLang_Compiler/issues/2557#issuecomment-8298678273)。`ending35.py`（関数の形と置き換えた形の比べ）、`endhand35.py`。`take` を関数に分ける形は `P3-ROOT-PAYLOAD-UNSUPPORTED` で断る（次の候補）。
+- **保証の記録（#2677）**：Evidence `4abe879a` に穴1つ（入口への約束の文だけが変わる時）。直した `d594f51ec` は[可](https://github.com/wakairo/NewLang_Compiler/issues/2677#issuecomment-8299444252)。道具 `f2677/reach35.py`。約束の文は「1回の呼出しごとに成り立つ事だけ」を書く決まり（C）。
+- **mainの誤受理（#2693、PR 2683で入った）**：自分のDomainを持つ積が、くり返しの `continue` を1度通った後に外へ出ると、隣の数が入口の値のままだと信じる。[渡り道27種の表](https://github.com/wakairo/NewLang_Compiler/issues/2687#issuecomment-8299110672)、道具 `carry35.py`。0.7と0.7.1は影響なし。直しは PR 2692 の中。
+- **守りの棚卸し**：[26個の結果](https://github.com/wakairo/NewLang_Compiler/issues/2687#issuecomment-8299444038)。`guards.py`（`f100a747`）を入れれば23個に試験が気付く。L14は呼ぶ所の照合が見る。L7、L8は分からない。道具 `guards35.py`、`guardtest35.py`。
+- **本線 PR 2692 `2dfec788`（`HeapArray` のくり返し）**：[可](https://github.com/wakairo/NewLang_Compiler/issues/2692#issuecomment-8299721362)。長さの範囲の守りに試験が無いので、足すよう求めた（`lenshift35.py`）。道具は `heaploop35.py`、`delay35.py`、`outer35.py`、`nestkey35.py`、`mutheap35.py`。
+- 次：段3の審査、一覧の残り2行、`guards.py` と `tests/p2688` に足した例が本当に落ちるか、の確かめ。
+- **教訓1**：「処理 × 欄」の表に「どこで読むか」（同じ腕、次の周、出口の後、関数の外）の軸が無く、#2693 を見落とした。軸を足す。
+- **教訓2**：守りを外す調べ方は、守りが**無い**所を見つけない。表と両方要る。
+- **教訓3**：くり返しの仮定を壊す例は、何周も遅れて外れる形（送り列）で作る。入替えと乱数だけでは、長さの守りを外しても気付かなかった。
+- **教訓4**：新しい例は、良い方が通るかを先に見る。全部が同じ理由で断られたら、試験になっていない。
+- **教訓5**：「失う受理」が出たら、変える値を大きい数に替えてmainで動かす。mainが誤りで通していた物かが分かる。
+
 ## 第34回（#2678、2027-01-01 21:33 JST〜、途中）
 
 - 基点は main `5b1a13b0`。独立Rの #2679 と #2664 は見ない。
