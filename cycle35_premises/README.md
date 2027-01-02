@@ -9,6 +9,7 @@
 | `stage1.mbox` | 段1：監査が、定義の前提を記録し、呼出しごとに聞く。main `755ffe8b` に当たる。普段の検査は変わらない |
 | `stage2.mbox` | 段2：呼び先の前提を、呼ぶ側の前提へ運ぶ。`stage1.mbox` の上に当たる。普段の検査は変わらない |
 | `STAGE2.md` | 段2の決まり、自分で確かめる所、増えた出力、切る番号25〜34 |
+| `ordinary.mbox` | 段0b：`Array<Option<u8>,4>` の専用の道を外す。`unit` を返さない `main` は、実行するプログラムのCを断る。`stage2.mbox` の上に当たる |
 | `PREMISES.md` | 前提の一覧の行、記録する所の番号、FのL1〜L22の対応 |
 | `only-summaries.patch` | 本体を開けない版（調べる時だけ）。`stage1.mbox` の上に当たる |
 | `premise_lists.py` | Tの `calls.py` が「要約だけで決まる」と言う呼出しの全部に、前提の一覧があるかを数える。人の約束は、`relies_on` を最後までたどって分ける |
