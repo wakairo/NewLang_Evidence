@@ -5,8 +5,9 @@
 ## 第36回の型と診断（古い専用のCの道、#2701、#2696、2027-01-03 JST）
 
 - **mainに入った物**： 古い専用のCの道を消す変更と、 #2701 の最初の直し（ [PR 2705](https://github.com/wakairo/NewLang_Compiler/pull/2705) 、 [PR 2708](https://github.com/wakairo/NewLang_Compiler/pull/2708) にまとめて `c28f1939` ）。
-- **順3の [PR 2709](https://github.com/wakairo/NewLang_Compiler/pull/2709) に組み込んだ物**： 受理した `ref` と `ptr` の出る所の全部にCを出す直し、案内のくり返しの直し、深い呼出しの見張り。 F・Tとも可。[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2701#issuecomment-8309598457) 。
-- **記録4,766個を消すPR**： [PR 2712](https://github.com/wakairo/NewLang_Compiler/pull/2712) 。順3の後に入れる。
+- **同じくmainに入った物**： 受理した `ref` と `ptr` の出る所の全部にCを出す直し（ [PR 2709](https://github.com/wakairo/NewLang_Compiler/pull/2709) の中、[まとめ](https://github.com/wakairo/NewLang_Compiler/issues/2701#issuecomment-8309598457) ）。記録4,766個の削除と、誤受理 #2713 の直し（ [PR 2712](https://github.com/wakairo/NewLang_Compiler/pull/2712) ）。
+- **誤受理 [#2713](https://github.com/wakairo/NewLang_Compiler/issues/2713#issuecomment-8312122036)（0.7 と 0.7.1 にも有る）**： くり返しの関係の証明が、 `bool` の引数を「長さ0の範囲」と読み、偽の関係からくり返しの出口を全部「来ない」とした。 `linear_span` は、範囲と `HeapArray` 以外を断る。**数を取り出す関数は、知らない型で0を返さず断る。** 前の版と比べる表では見つからない。正解と比べる表（ `tests/p2713/run.py` ）が要る。失う正しい物が1種類残る（種78、 `if (b)` の中で2ずつ進むくり返し）。
+- **0.7.2 の候補**： NewLang_Evidence の branch `claude/project-thread-rlupfl` の `p2713_release/` 。公開はオーナーが決める。
 - **深い呼出しで落ちた原因**（ [#2696](https://github.com/wakairo/NewLang_Compiler/issues/2696#issuecomment-8310122701) ）： 1回だけ要る4,096個の配列を、コンパイラが、開いている呼出しの枠の全部に入れていた。Clangの Release が一番多く使う。大きな配列を持つ補助の関数には `NL_OFF_THE_STACK` を付ける。 `-Rpass-analysis=stack-frame-layout` で、どの変数が大きいかが分かる。
 - **CIで落ちて分かった、pushの前に見る物**： (1) Clangで組む。(2) `ctest` の外で名指しされた試験（workflowと `ci/minimum/` ）。(3) 遅いCIでの90秒の上限。(4) 知らないファイルが入っていないか。(5) mainを取り込んだ後か。mainは「枝が最新である事」を求める。
 
