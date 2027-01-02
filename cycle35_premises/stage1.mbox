@@ -1,4 +1,4 @@
-From 96a575e31c17ffe14fc81e8a1865a8eeb72b8b50 Mon Sep 17 00:00:00 2001
+From 1882b0cb2dc280d03ee49b91195950d180c1a9ff Mon Sep 17 00:00:00 2001
 From: Claude <noreply@anthropic.com>
 Date: Sat, 2 Jan 2027 00:58:13 +0000
 Subject: [PATCH] Record what a definition takes for granted, and ask it at
@@ -11,24 +11,24 @@ Claude-Session: https://claude.ai/code/session_014VLHC56W1MbK5msRVJXRC1
 ---
  CMakeLists.txt                  |   7 +-
  include/newlang/semantic.h      |   2 +
- src/call_premise_internal.h     | 395 +++++++++++++++++++++++++
- src/entry_premise_internal.h    | 506 ++++++++++++++++++++++++++++++++
+ src/call_premise_internal.h     | 395 ++++++++++++++++++++++++
+ src/entry_premise_internal.h    | 526 ++++++++++++++++++++++++++++++++
  src/function_summary_internal.h |  75 ++++-
  src/main.c                      |  14 +-
  src/premise_door_internal.h     |  51 ++++
  src/raw_storage.c               |   4 +
  src/same_continuation.c         |  16 +-
- src/semantic_check.c            | 183 +++++++++++-
+ src/semantic_check.c            | 183 ++++++++++-
  src/semantic_internal.h         |   5 +-
  src/told_call_internal.h        |   1 +
  src/weakened_entry_internal.h   | 205 +++++++++++++
- tests/p2596/premise-cases.json  | 109 +++++++
+ tests/p2596/premise-cases.json  | 112 +++++++
  tests/p2596/premises.py         | 128 ++++++++
  tests/support/semantic_check.h  |   2 +-
  tests/unit/control_test.c       |   7 +-
  tests/unit/ref_join_test.c      |  21 +-
  tests/unit/semantic_test.c      |   6 +-
- 19 files changed, 1687 insertions(+), 50 deletions(-)
+ 19 files changed, 1710 insertions(+), 50 deletions(-)
  create mode 100644 src/call_premise_internal.h
  create mode 100644 src/entry_premise_internal.h
  create mode 100644 src/premise_door_internal.h
@@ -490,10 +490,10 @@ index 00000000..a8575ecf
 +#endif
 diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
 new file mode 100644
-index 00000000..01c762e0
+index 00000000..388b16c1
 --- /dev/null
 +++ b/src/entry_premise_internal.h
-@@ -0,0 +1,506 @@
+@@ -0,0 +1,526 @@
 +#ifndef NEWLANG_ENTRY_PREMISE_INTERNAL_H
 +#define NEWLANG_ENTRY_PREMISE_INTERNAL_H
 +
@@ -745,6 +745,24 @@ index 00000000..01c762e0
 +
 +/* ---- The doors ---- */
 +
++/* Each time that a pointer is followed whose target nobody knows, it leads to
++ * a new root. They are all one, so after a change no more is known of them. */
++static void premise_again(const NLSemanticContext *c, const FunctionSummary *s,
++                          NLPlaceId place)
++{
++    const size_t name = c->places[place - 1].named;
++    bool again = false, changed = false;
++    for (size_t i = 0; name && !again && i < c->place_count; ++i)
++        again = i + 1 != place && c->places[i].named == name;
++    for (size_t i = 0; again && !changed && i < s->premise_count; ++i) {
++        const Premise *const p = &s->premises[i];
++        changed =
++            p->kind == PREMISE_LIVE && p->a == name && (p->write || p->ends);
++    }
++    if (changed)
++        premise_unnamed(c, DOOR_LOOSE, "a pointer is followed twice");
++}
++
 +static void premise_root(const NLSemanticContext *c, NLPlaceId place,
 +                         NLDomainId domain, size_t d)
 +{
@@ -756,6 +774,8 @@ index 00000000..01c762e0
 +                              .b = name_of_domain(s, domain),
 +                              .write = d == DOOR_WRITE || d == DOOR_LOOP_OWNER,
 +                              .ends = d == DOOR_END});
++    if (s)
++        premise_again(c, s, place);
 +}
 +
 +static void premise_alone(const NLSemanticContext *c, NLDomainId domain,
@@ -2033,10 +2053,10 @@ index 00000000..950c5b49
 +#endif
 diff --git a/tests/p2596/premise-cases.json b/tests/p2596/premise-cases.json
 new file mode 100644
-index 00000000..207878d5
+index 00000000..48b28e72
 --- /dev/null
 +++ b/tests/p2596/premise-cases.json
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,112 @@
 +[
 +{"name": "A1 指す先が生きている: ptr", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn peek(p: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@seal) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| peek(ar, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
 +{"name": "A1 指す先が生きている: ptr 終えた後", "accepted": false, "opened": [["peek", "the target is not live"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn peek(p: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, p, d); read(r@seal) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let v = loan_read(dd) { |s| peek(ar, s) }; let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
@@ -2135,6 +2155,9 @@ index 00000000..207878d5
 +{"name": "WHOLE 書く ptr が、根の全体: 欄を書く", "accepted": false, "opened": [["put", "the target is only a part"]], "text": "struct Cup { x: u8 }\nstruct Tray { a: Cup, b: Cup }\nfn put(p: ptr<Cup>, d: ref<read,LifetimeDomain>) -> unit { let w = ref_from_ptr(write, p, d); store(w@x, u8(9)) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Tray>() { None => { finalize_domain(dd); u8(0) }, Some(g) => { let OneBacking { allocation: ao, raw: aw } = g; let ap = into_slot<Tray>(aw); let ar = loan_read(dd) { |s| initialize(ap, Tray { a: Cup { x: u8(1) }, b: Cup { x: u8(2) } }, s) }; let p = loan_read(dd) { |s| let r = ref_from_ptr(write, ar, s); ptr_from_ref(r@a) }; let v = loan_read(dd) { |s| put(p, s); u8(1) }; let e = loan_exclusive_read(dd) { |x| destroy(ar, x) }; let w = erase_slot<Tray>(e); deallocate(ao, w); finalize_domain(dd); v }, } }\nfn main() -> unit { unit }\n"},
 +{"name": "DOMAINS 別のDomainだから別の根: 同じ根、同じDomain", "accepted": false, "opened": [["dom", "another name that is changed leads to the same root"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn dom(p: ptr<Node>, q: ptr<Node>, a: ref<read,LifetimeDomain>, b: ref<read,LifetimeDomain>) -> u8 { let x = ref_from_ptr(write, p, a); store(x@seal, u8(1)); let y = ref_from_ptr(write, q, b); store(y@seal, u8(250)); let o = read(x@seal); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| dom(ar, ar, s, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
 +{"name": "DOMAINS 別のDomainだから別の根: 別の根、同じDomain", "accepted": true, "opened": [["dom", "two names are one Domain"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn dom(p: ptr<Node>, q: ptr<Node>, a: ref<read,LifetimeDomain>, b: ref<read,LifetimeDomain>) -> u8 { let x = ref_from_ptr(write, p, a); store(x@seal, u8(1)); let y = ref_from_ptr(write, q, b); store(y@seal, u8(250)); let o = read(x@seal); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| dom(ar, gr, s, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
++{"name": "LOOSE 同じ ptr を2回たどる: 書いた後に古い ref で読む", "accepted": false, "opened": [["twice", "there is no name for it"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn twice(q: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let a = ref_from_ptr(write, q, d); store(a@seal, u8(1)); let b = ref_from_ptr(write, q, d); store(b@seal, u8(250)); let o = read(a@seal); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| twice(ar, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
++{"name": "LOOSE 同じ ptr を2回たどる: どちらも読むだけ", "accepted": true, "opened": [], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn twice(q: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let a = ref_from_ptr(read, q, d); let b = ref_from_ptr(read, q, d); let o = read(b@seal); read(a@seal) }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| twice(ar, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
++{"name": "LOOSE 同じ link を2回たどる: 書いた後に古い ref で読む。この呼出しにlinkは無い", "accepted": true, "opened": [["twice", "there is no name for it"]], "text": "struct Node { seal: u8, next: Option<ptr<Node>> }\nstruct Half { root: ptr<Node>, room: Allocation }\nfn twice(q: ptr<Node>, d: ref<read,LifetimeDomain>) -> u8 { let r = ref_from_ptr(read, q, d); let l = read(r@next); match l { None => { u8(1) }, Some(k) => { let a = ref_from_ptr(write, k, d); store(a@seal, u8(1)); let r2 = ref_from_ptr(read, q, d); let l2 = read(r2@next); match l2 { None => { u8(1) }, Some(k2) => { let b = ref_from_ptr(write, k2, d); store(b@seal, u8(250)); let o = read(a@seal); let t = Array<u8,4> { u8(1), u8(2), u8(3), u8(4) }; loan_read(t) { |q| read(element(array_span(q), usize(o))) } }, } }, } }\nexport(c) fn go(c: bool, d: bool) -> u8 { let dd = lifetime_domain(); match try_allocate_one<Node>() { None => { finalize_domain(dd); u8(0) }, Some(gg) => { let OneBacking { allocation: go, raw: gw } = gg; let gp = into_slot<Node>(gw); let gr = loan_read(dd) { |s| initialize(gp, Node { seal: u8(1), next: Option<ptr<Node>>::None }, s) };  match try_allocate_one<Node>() { None => { let ez = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wz = erase_slot<Node>(ez); deallocate(go, wz); finalize_domain(dd); u8(0) }, Some(ag) => { let OneBacking { allocation: ao, raw: aw } = ag; let ap = into_slot<Node>(aw); let ar = loan_read(dd) { |s| initialize(ap, Node { seal: u8(2), next: Option<ptr<Node>>::None }, s) };  let v = loan_read(dd) { |s| twice(ar, s) }; let eya = loan_exclusive_read(dd) { |e| destroy(ar, e) }; let wya = erase_slot<Node>(eya); deallocate(ao, wya); let eyg = loan_exclusive_read(dd) { |e| destroy(gr, e) }; let wyg = erase_slot<Node>(eyg); deallocate(go, wyg); finalize_domain(dd); v }, } }, } }\nfn main() -> unit { unit }\n"},
 +{"name": "ends: 中のlinkの先へ書いて終える", "accepted": false, "opened": [], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O, d: ref<read,LifetimeDomain>) -> u8 { let O { at, mem, life } = o; let nx = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r@next) }; match nx { None => { unit }, Some(q) => { let t = ref_from_ptr(write, q, d); store(t@v, u8(200)) }, }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); u8(0) }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); let d = lifetime_domain();\n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(d) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life }; let q = loan_read(d) { |s| close(o, s) }; let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };\n let ex = loan_exclusive_read(d) { |z| destroy(x, z) }; finalize_domain(d); deallocate(xm, erase_slot<Node>(ex)); v + u8(250)\n}, } }, } }\n"},
 +{"name": "ends: 中のlinkの先へ書いて終える（値は別に使わない）", "accepted": true, "opened": [], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O, d: ref<read,LifetimeDomain>) -> u8 { let O { at, mem, life } = o; let nx = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r@next) }; match nx { None => { unit }, Some(q) => { let t = ref_from_ptr(write, q, d); store(t@v, u8(200)) }, }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); u8(0) }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); let d = lifetime_domain();\n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(d) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life }; let q = loan_read(d) { |s| close(o, s) }; let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };\n let ex = loan_exclusive_read(d) { |z| destroy(x, z) }; finalize_domain(d); deallocate(xm, erase_slot<Node>(ex)); v + u8(0)\n}, } }, } }\n"},
 +{"name": "ends: 中のlinkの先を読んで終える", "accepted": true, "opened": [], "text": "struct Node { next: Option<ptr<Node>>, v: u8 }\nstruct O { at: ptr<Node>, mem: Allocation, life: LifetimeDomain }\nfn close(o: O, d: ref<read,LifetimeDomain>) -> u8 { let O { at, mem, life } = o; let nx = loan_read(life) { |s| let r = ref_from_ptr(read, at, s); read(r@next) }; match nx { None => { unit }, Some(q) => { let t = ref_from_ptr(write, q, d); let z = read(t@v); unit }, }; let e = loan_exclusive_read(life) { |z| destroy(at, z) }; finalize_domain(life); deallocate(mem, erase_slot<Node>(e)); u8(0) }\nexport(c) fn go() -> u8 { match try_allocate_one<Node>() { None => { u8(0) }, Some(g) => { match try_allocate_one<Node>() { None => { let OneBacking { allocation, raw } = g; deallocate(allocation, raw); u8(0) }, Some(h) => {\n let life = lifetime_domain(); let d = lifetime_domain();\n let OneBacking { allocation: am, raw: aw } = g; let OneBacking { allocation: xm, raw: xw } = h; let xs = into_slot<Node>(xw); let as = into_slot<Node>(aw);\n let x = loan_read(d) { |s| initialize(xs, Node { next: Option<ptr<Node>>::None, v: u8(3) }, s) };\n let at = loan_read(life) { |s| initialize(as, Node { next: Option<ptr<Node>>::Some(x), v: u8(1) }, s) };\n let o = O { at: at, mem: am, life: life }; let q = loan_read(d) { |s| close(o, s) }; let v = loan_read(d) { |s| let r = ref_from_ptr(read, x, s); read(r@v) };\n let ex = loan_exclusive_read(d) { |z| destroy(x, z) }; finalize_domain(d); deallocate(xm, erase_slot<Node>(ex)); v + u8(250)\n}, } }, } }\n"},
