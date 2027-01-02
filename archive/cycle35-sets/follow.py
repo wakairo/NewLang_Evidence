@@ -5,6 +5,7 @@ a call, nodes that end or are made again in the middle, calls under the wrong Do
 unlink and call each other, up to three deep. After a call the caller uses what it knows: an addition that fits only
 when the value is at most K. A model runs both values of the bool: a use of an ended node, of a node of the other
 Domain, or a sum that does not fit, makes the program wrong. Accepted programs run under ASan, and their sum is compared.
+OWN=1 adds owners chosen by the bool (kept, or made again) and owners carried by a loop that calls one of the functions.
 WITHOUT=names leaves out kinds of steps."""
 import collections,os,random,re,subprocess,sys,tempfile
 from concurrent.futures import ThreadPoolExecutor
@@ -66,7 +67,7 @@ def make(seed):
     r=random.Random(f'follow {seed}'); two=r.random()<.35; Ws=[W(False),W(True)]; L=[]; acc=[]; k=[0]
     dom={'x':'d1','y':'d1','z':'d2' if two else 'd1'}; val={n:(r.randrange(9),r.randrange(9)) for n in 'xyz'}
     names={n:(n,n) for n in 'xyz'}       # a name in the program: the node it means, for each bool
-    cur={n:n for n in 'xyz'}; ended=set()
+    cur={n:n for n in 'xyz'}; ended=set(); maybe=set()
     for w in Ws:
         for n in 'xyz': w.n[n]={'a':val[n][0],'b':val[n][1],'next':None}; w.dom[n]=dom[n]; w.live.add(n)
     def each(f):
@@ -96,8 +97,30 @@ def make(seed):
         same=[p for p in names if dom[names[p][0][0]]==dom[names[ps[0]][0][0]]]
         if np==2 and r.random()<.9 and ps[1] not in same: ps[1]=r.choice(same)
         v=[r.randrange(12)]*nv; return f,ps,d,v,g,f'{f}({", ".join([*ps,*[f"usize({x})" for x in v],s])})',(lambda w:m(w,d,*[nd(p,w) for p in ps],*v))
+    memo={n:'m'+n for n in 'xyz'}
     for _ in range(r.randint(2,4) if EASY else r.randint(3,8)):
         q=r.random()
+        if 'OWN' in os.environ and r.random()<.3:
+            b=r.choice('xyz'); p=cur[b]; d=dom[b]
+            if p is None: continue
+            h=new('h'); e=new('e'); n=new('p'); m2=new('mm'); n0=new('nn')
+            if r.random()<.5:                       # chosen: kept, or made again
+                nv=(r.randrange(9),r.randrange(9)); t1=f'Hold {{ at: {p}, mem: {memo[b]} }}'
+                t2=f'let {e} = loan_exclusive_read({d}) {{ |t| destroy({p}, t) }}; let {n0} = loan_read({d}) {{ |s| initialize({e}, Node {{ a: usize({nv[0]}), b: usize({nv[1]}), next: Option<ptr<Node>>::None }}, s) }}; Hold {{ at: {n0}, mem: {memo[b]} }}'
+                L.append(f'let {h} = if (c) {{ {t2} }} else {{ {t1} }};'); old=names[p]; nn=b+n0
+                def mk(w):
+                    if w.c: w.live.discard(old[1]); w.n[nn]={'a':nv[0],'b':nv[1],'next':None}; w.dom[nn]=d; w.live.add(nn)
+                each(mk); dom[nn]=d; ended.add(old[1]); names[n]=(old[0],nn); 
+                if old[0]==old[1]: ended.add(old[0]); maybe.add(old[0])
+            else:                                    # carried by a loop that calls one of the functions for it
+                f,ps,dd,v,g,t,m=call(); 
+                if dd!=d: continue
+                a1=new('q'); t=t.replace('('+ps[0],'('+a1,1); o1=new('oo'); y=names[p]; ps0=ps[1:]
+                L.append(f'let {h} = loop (i = usize(0), k = Hold {{ at: {p}, mem: {memo[b]} }}) {{ if (i >= usize(2)) {{ break k; }} else {{ unit }}; let Hold {{ at: {a1}, mem: {n0} }} = k; let {o1} = loan_read({d}) {{ |s| {t} }}; continue(i + usize(1), Hold {{ at: {a1}, mem: {n0} }}); }};')
+                def go(w):
+                    for _ in 'ab': F[f][4](w,d,y[w.c],*[nd(x,w) for x in ps0],*v)
+                each(go); names[n]=y
+            L.append(f'let Hold {{ at: {n}, mem: {m2} }} = {h};'); cur[b]=n; memo[b]=m2; continue
         if q<.52:
             f,ps,d,v,g,t,m=call(); n=new('v'); L.append(f'let {n} = loan_read({d}) {{ |s| {t} }};'); o=each(m)
             if g: acc.append((n,o)); r.random()<(.25 if EASY else .7) and use(n,o)
@@ -115,14 +138,14 @@ def make(seed):
             n=new('p'); L.append(f'let {n} = if (c) {{ {a} }} else {{ {b} }};'); names[n]=(names[b][0],names[a][1])
         elif q<.90 and 'end' not in OUT:        # a node ends, or is made again in its place
             b=r.choice('xyz')
-            if cur[b] in ended or cur[b] is None: continue
+            if cur[b] is None: continue
             p=cur[b]; again=r.random()<.5; e=new('e'); d=dom[b]; L.append(f'let {e} = loan_exclusive_read({d}) {{ |t| destroy({p}, t) }};')
-            each(lambda w:w.live.discard(p)); ended.add(p)
+            gone=names[p]; each(lambda w:w.live.discard(gone[w.c])); ended.update(gone)
             if again:
                 n=b+new('_')[1:]; nv=(r.randrange(9),r.randrange(9)); L.append(f'let {n} = loan_read({d}) {{ |s| initialize({e}, Node {{ a: usize({nv[0]}), b: usize({nv[1]}), next: Option<ptr<Node>>::None }}, s) }};')
                 def mk(w): w.n[n]={'a':nv[0],'b':nv[1],'next':None}; w.dom[n]=d; w.live.add(n)
                 each(mk); names[n]=(n,n); cur[b]=n
-            else: L.append(f'deallocate(m{b}, erase_slot<Node>({e}));'); cur[b]=None
+            else: L.append(f'deallocate({memo[b]}, erase_slot<Node>({e}));'); cur[b]=None
         elif 'link' not in OUT:                 # the caller reads the link itself and gives it on
             b=pick(); d=dom[names[b][0][0]]; n=new('l'); u=new('v'); fn=r.choice(['get','far','getb'])
             L.append(f'let {n} = loan_read({d}) {{ |s| let r = ref_from_ptr(read, {b}, s); read(r@next) }};')
@@ -131,7 +154,7 @@ def make(seed):
                 w.use(nd(b,w),d); g=w.n[nd(b,w)]['next']; return 1 if g is None else F[fn][4](w,d,g)
             o=each(go); acc.append((u,o)); r.random()<(.25 if EASY else 1) and use(u,o)
     bad=next((w.bad for w in Ws if w.bad),None)
-    end=lambda p,b:f'let f{p} = loan_exclusive_read({dom[b]}) {{ |t| destroy({p}, t) }}; deallocate(m{b}, erase_slot<Node>(f{p}));'
+    end=lambda p,b:f'let f{p} = loan_exclusive_read({dom[b]}) {{ |t| destroy({p}, t) }}; deallocate({memo[b]}, erase_slot<Node>(f{p}));'
     fin='finalize_domain(d1); finalize_domain(d2);'
     T=['let d1 = lifetime_domain(); let d2 = lifetime_domain();']
     for i,b in enumerate('xyz'):
@@ -144,7 +167,7 @@ def make(seed):
         more={g for f in used for g in re.findall(r'\b(\w+)\(',F[f][3]) if g in F}|used
         if more==used: break
         used=more
-    t='struct Node { a: usize, b: usize, next: Option<ptr<Node>> }\n'+'\n'.join(text(f) for f in ORDER if f in used)+'\nexport(c) fn go(c: bool) -> usize {\n  '+'\n  '.join(T)+'\n}\n'
+    t='struct Node { a: usize, b: usize, next: Option<ptr<Node>> }\nstruct Hold { at: ptr<Node>, mem: Allocation }\n'+'\n'.join(text(f) for f in ORDER if f in used)+'\nexport(c) fn go(c: bool) -> usize {\n  '+'\n  '.join(T)+'\n}\n'
     return bad,t,None if bad else [sum(o[i]%100 for _,o in acc[:12]) for i in (0,1)]
 def ask(comp,f):
     q=subprocess.run([comp,'--check',f],capture_output=True,text=True,timeout=60); m=re.search(r'\[([A-Z0-9-]+)\]:',q.stderr); return 'ok' if q.returncode==0 else m[1] if m else str(q.returncode)

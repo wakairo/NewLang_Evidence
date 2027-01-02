@@ -54,3 +54,6 @@ python3 calls.py NEWLANGC NEVER DIR|LIST... [--every K] [--right] [--save FILE.t
 - `carried.py OUTDIR COMPILER...`: 912本。くり返しが持ち主と一緒に運ぶ数を、替えた後も入口の数だと思い込むか。`carried_types.py` は `bool`、`u32`、`i32`、入れ子の積で同じ事を見る。main `4d43f5f0` は `ptr` の持ち主で16本を誤って受理する（`carried-results.txt`）。
 - `pr2692/`: PR 2692 の判定で見つけた例。`entry-number.nl` は正しいがmainが偶然通す物、`main-accepts-wrong.nl` と `main-divides-by-zero.nl` はmainの誤受理。
 - `outerdom.py OUTDIR COMPILER...`: 135本。`LifetimeDomain` を外に残した持ち主を、くり返しで組み直す、替える、入れ替える。`ptr` の写しを取る所と使う所を軸にする（`outerdom-results.txt`）。
+- `follow.py SEED COUNT NEW [OLD]`（段3）：`ptr` をたどるだけの関数を呼ぶ乱数。3つのnode、2つのDomain、link、`ptr` の写し、`if` で選んだ `ptr`、呼出しをまたぐ `ref`、途中で終わるnode。正解は模型。`EASY=1` は要約だけで決まる物を増やし、`OWN=1` は選んだ持ち主とくり返しを足す。
+- `after.py SEED COUNT NEW OLD [MORE]`（段3）：何も知らない仮引数を持つ定義が、呼んだ後に何を知るか。知り過ぎると、Domainを早く閉じる誤りが通る。古い版の答えと比べ、受理した物はASanで動かす。
+- 段3は、要約を先に使う版（`-DNEWLANG_SUMMARY_RETURN=never -DNEWLANG_SUMMARY_ENTRIES=always`）でも流す。ふつうの版は、要約で通らない時に本体を開くので、要約の誤りが隠れる。
