@@ -25,6 +25,21 @@ index ccfaaf15..b205da00 100644
  tests/p497/false_authority.nl	3	P3-WRITE-REF-REQUIRED
  tests/p497/guard_false.nl	0	-
  tests/p497/guard_true.nl	0	-
+diff --git a/include/newlang/semantic.h b/include/newlang/semantic.h
+index 29447d41..1c2e3dbc 100644
+--- a/include/newlang/semantic.h
++++ b/include/newlang/semantic.h
+@@ -220,7 +220,9 @@ typedef struct {
+                            is its nominal implicit governing identity */
+     bool stand_in;       /* what a ref parameter names while its body cannot
+                           * tell which element the caller lent */
+-    uint8_t reserved[3];
++    bool met;            /* the pointer `named` leads here, on each way to this
++                          * point; the name alone only records that one did */
++    uint8_t reserved[2];
+     NLDomainId governing_domain; /* zero: implicit compiler-managed local */
+     NLIncarnationId incarnation;
+     NLValueFactId current_fact;
 diff --git a/src/c17_copy_call_internal.h b/src/c17_copy_call_internal.h
 index d0216baa..56aa3615 100644
 --- a/src/c17_copy_call_internal.h
@@ -608,7 +623,7 @@ index 05c8e886..939c9588 100644
          log->unknown = ++log->clock;
  }
 diff --git a/src/entry_premise_internal.h b/src/entry_premise_internal.h
-index e89c2f1c..baf623c1 100644
+index e89c2f1c..b78af77a 100644
 --- a/src/entry_premise_internal.h
 +++ b/src/entry_premise_internal.h
 @@ -20,13 +20,6 @@
@@ -625,7 +640,15 @@ index e89c2f1c..baf623c1 100644
  /* The arms of a match on a known variant are all checked. What only another arm
   * than the one that runs asks for is kept, and told apart. Returns what was. */
  static bool premises_unreached(const NLSemanticContext *c, bool unreached)
-@@ -187,6 +180,105 @@ static size_t name_of_value(const NLSemanticContext *c, NLValueId value)
+@@ -141,6 +134,7 @@ static void name_parts(NLSemanticContext *c, FunctionSummary *s, Named n,
+         v.reference.provenance == NL_PROVENANCE_VALID) {
+         NLSemanticPlaceView *const root = &c->places[v.reference.place - 1];
+         root->named = name;
++        root->met = true;
+         name_parts(c, s,
+                    (Named){.how = NAMED_TARGET,
+                            .parent = name,
+@@ -187,6 +181,105 @@ static size_t name_of_value(const NLSemanticContext *c, NLValueId value)
      return value ? c->values[value - 1].entry_name : 0;
  }
  
@@ -731,7 +754,7 @@ index e89c2f1c..baf623c1 100644
  /* A parameter whose parts all have a name, a fact that is unknown, or a rule
   * of its own at a call. Every other type is refused here, so that a new one
   * cannot pass unseen. */
-@@ -318,15 +410,58 @@ static void premise_quiet(const NLSemanticContext *c, NLDomainId domain)
+@@ -318,15 +411,58 @@ static void premise_quiet(const NLSemanticContext *c, NLDomainId domain)
                                   .a = name_of_domain(c, domain)});
  }
  
@@ -796,7 +819,11 @@ index e89c2f1c..baf623c1 100644
  }
  
  /* `pointer` leads to this new root, which only the caller knows. */
-@@ -341,14 +476,17 @@ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+@@ -338,17 +474,21 @@ static void premise_link(NLSemanticContext *c, NLValueId pointer,
+         return;
+     const size_t name = c->values[pointer - 1].reference.named;
+     c->places[root - 1].named = name;
++    c->places[root - 1].met = name != 0;
      premise_root(c, root, domain, DOOR_LINK);
      if (write)
          premise_root(c, root, domain, DOOR_WRITE);
@@ -817,7 +844,7 @@ index e89c2f1c..baf623c1 100644
  
  static void premise_backs(const NLSemanticContext *c, NLValueId allocation,
 diff --git a/src/function_summary_internal.h b/src/function_summary_internal.h
-index 71c15442..73a7beda 100644
+index 71c15442..d2ac698e 100644
 --- a/src/function_summary_internal.h
 +++ b/src/function_summary_internal.h
 @@ -78,6 +78,19 @@ typedef struct {
@@ -1099,7 +1126,7 @@ index 71c15442..73a7beda 100644
  /* What is known of this variant, or zero. */
  static NLValueId known_payload(const NLSemanticValueView *sum, size_t variant)
  {
-@@ -810,9 +933,59 @@ static size_t package_integers(const NLSemanticContext *c, NLTypeId type,
+@@ -810,9 +933,60 @@ static size_t package_integers(const NLSemanticContext *c, NLTypeId type,
      return count;
  }
  
@@ -1114,7 +1141,8 @@ index 71c15442..73a7beda 100644
 +}
 +
 +/* Where a pointer leads. One that the definition received does not say so
-+ * itself, but the root has its name once the pointer was followed. */
++ * itself, but the root has its name once the pointer was followed. The name
++ * alone is a record of what happened, and does not say that it is so here. */
 +static NLReferenceFacts pointer_target(const NLSemanticContext *c, NLValueId id,
 +                                       NLDomainId domain)
 +{
@@ -1126,7 +1154,7 @@ index 71c15442..73a7beda 100644
 +                            : 0;
 +    for (size_t i = 0; name && !ref.place && i < c->place_count; ++i) {
 +        const NLSemanticPlaceView *const p = &c->places[i];
-+        if (p->named == name && p->live && !p->parent_aggregate &&
++        if (p->met && p->named == name && p->live && !p->parent_aggregate &&
 +            !p->parent_sum && p->type == c->types[v->type - 1].view.target &&
 +            (!domain || p->governing_domain == domain)) {
 +            ref.place = i + 1;
@@ -1162,7 +1190,7 @@ index 71c15442..73a7beda 100644
  {
      size_t count = 0;
      for (size_t i = 0; i < f->count; ++i) {
-@@ -820,11 +993,91 @@ static size_t argument_integers(const NLSemanticContext *c,
+@@ -820,11 +994,91 @@ static size_t argument_integers(const NLSemanticContext *c,
          count =
              package_integers(c, f->parameters[i], values[i], &at, out, count);
      }
@@ -1254,7 +1282,7 @@ index 71c15442..73a7beda 100644
  static void summary_begin(Check *definition, size_t function,
                            const NLValueId *values, size_t places,
                            NLSourceSpan span, SummaryDraft *draft)
-@@ -834,7 +1087,7 @@ static void summary_begin(Check *definition, size_t function,
+@@ -834,7 +1088,7 @@ static void summary_begin(Check *definition, size_t function,
          return;
      const NLFunctionEntry *const f = &c->functions[function - 1];
      draft->lent = lent_places(c, f->parameters, values, f->count);
@@ -1263,7 +1291,7 @@ index 71c15442..73a7beda 100644
      draft->places = places;
      draft->function = function;
      draft->values = values;
-@@ -844,8 +1097,12 @@ static void summary_begin(Check *definition, size_t function,
+@@ -844,8 +1098,12 @@ static void summary_begin(Check *definition, size_t function,
      ArgumentInteger origins[SUMMARY_ORIGINS];
      const size_t count = argument_integers(c, f, values, origins);
      for (size_t i = 0; i < count; ++i) {
@@ -1278,7 +1306,7 @@ index 71c15442..73a7beda 100644
          if (id && nl_heap_array_type(c, c->values[id - 1].type))
              id = c->values[id - 1].length_value;
          if (id)
-@@ -1047,6 +1304,8 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
+@@ -1047,6 +1305,8 @@ static void summary_exit(Check *check, NLCheckedNodeId expression, bool ends,
          note_unnamed_effect(check);
          return;
      }
@@ -1287,7 +1315,7 @@ index 71c15442..73a7beda 100644
      const NLCheckedNodeView *const n = view(check, expression);
      const NLCheckedResult given =
          n->result_count == 1 ? n->results[0] : (NLCheckedResult){0};
-@@ -1099,7 +1358,7 @@ static void summary_add(Check *definition, size_t function,
+@@ -1099,7 +1359,7 @@ static void summary_add(Check *definition, size_t function,
          return;
      const NLFunctionEntry *const f = &c->functions[function - 1];
      effects_add(&s->effects, &all->log, draft->since, &draft->lent,
@@ -1296,7 +1324,7 @@ index 71c15442..73a7beda 100644
      if (definition->terminated &&
          !nl_control_exits_count(definition->artifact->exits))
          return;
-@@ -1208,7 +1467,11 @@ static void origins_write(FILE *out, const NLSemanticContext *c,
+@@ -1208,7 +1468,11 @@ static void origins_write(FILE *out, const NLSemanticContext *c,
              continue;
          fprintf(out, "%s{\"parameter\":\"%s\",", next,
                  f->body->parameter_names[o->parameter]);
@@ -1309,7 +1337,7 @@ index 71c15442..73a7beda 100644
          fputc('}', out);
          next = ",";
      }
-@@ -1323,6 +1586,7 @@ static void summary_complete(const NLSemanticContext *c, size_t function)
+@@ -1323,6 +1587,7 @@ static void summary_complete(const NLSemanticContext *c, size_t function)
      if (!s->unused && s->effects.unknown)
          s->unused = "an effect has no name";
      s->collected = true;
@@ -1317,7 +1345,7 @@ index 71c15442..73a7beda 100644
      premises_end(c, s);
      /* An audit opens the bodies all the same, and compares. */
      s->shown = !c->summaries->lines && s->unused && premises_suffice(c, f, s);
-@@ -1349,6 +1613,10 @@ typedef struct {
+@@ -1349,6 +1614,10 @@ typedef struct {
      const char *carries; /* why not, or NULL */
      bool *touched, *lived;
      bool opens; /* they do not all hold */
@@ -1328,7 +1356,7 @@ index 71c15442..73a7beda 100644
      size_t places, since;
      size_t confirmed;
      SummaryReasons wrong; /* the check of the body says something else */
-@@ -1514,10 +1782,14 @@ static void summary_call_begin(Check *check, NLCheckedNodeId id,
+@@ -1514,10 +1783,14 @@ static void summary_call_begin(Check *check, NLCheckedNodeId id,
      }
      for (size_t i = 0; i < c->place_count; ++i)
          call->before[i] = c->places[i].current_value;
@@ -1343,7 +1371,7 @@ index 71c15442..73a7beda 100644
      const char *const unused = s->unused      ? s->unused
                                 : s->collected ? NULL
                                                : summary_unused(c, f);
-@@ -1768,8 +2040,8 @@ static void compare_origins(const Check *check, const NLFunctionEntry *f,
+@@ -1768,8 +2041,8 @@ static void compare_origins(const Check *check, const NLFunctionEntry *f,
                              uint32_t from)
  {
      const NLSemanticContext *const c = check->context;
@@ -1354,7 +1382,7 @@ index 71c15442..73a7beda 100644
      if (!id || !from)
          return;
      const NLIntegerRange now = known_range(c, id);
-@@ -2041,6 +2313,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+@@ -2041,6 +2314,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
                         all->asked[caller - 1].at);
      reason_write(all->lines, "not_compared", call->skipped);
      fprintf(all->lines, ",\"confirmed\":%zu", call->confirmed);
@@ -1362,7 +1390,7 @@ index 71c15442..73a7beda 100644
      if (call->premises) {
          rewind(call->premises);
          for (int b; (b = fgetc(call->premises)) != EOF;)
-@@ -2057,6 +2330,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
+@@ -2057,6 +2331,7 @@ static void summary_call_end(Check *check, NLCheckedNodeId id, bool passed,
          reasons_write(all->lines, "open", &call->open);
      fputs("}\n", all->lines);
  done:
@@ -1371,7 +1399,7 @@ index 71c15442..73a7beda 100644
      free(call->before);
  }
 diff --git a/src/same_continuation.c b/src/same_continuation.c
-index 877e99f9..a442bb1c 100644
+index 877e99f9..4ac0ea46 100644
 --- a/src/same_continuation.c
 +++ b/src/same_continuation.c
 @@ -20,7 +20,9 @@ typedef struct {
@@ -1394,8 +1422,17 @@ index 877e99f9..a442bb1c 100644
                 "compare the new member of a semantic view");
  
  /* What a definition calls an object of its entry decides nothing here. But the
+@@ -285,7 +287,7 @@ static bool same_place(Pairing *p, NLPlaceId id)
+     if (!same_id(p->entry->type_count, a->type, b->type) ||
+         a->live != b->live || a->independent_root != b->independent_root ||
+         a->unreached != b->unreached || !named(p, a->named, b->named) ||
+-        a->implicit_local != b->implicit_local ||
++        !named(p, a->met, b->met) || a->implicit_local != b->implicit_local ||
+         !same_id(p->entry->domain_count, a->governing_domain,
+                  b->governing_domain) ||
+         a->incarnation != b->incarnation ||
 diff --git a/src/semantic_check.c b/src/semantic_check.c
-index f9ecaf18..7a319d97 100644
+index f9ecaf18..f284887b 100644
 --- a/src/semantic_check.c
 +++ b/src/semantic_check.c
 @@ -1200,6 +1200,12 @@ typedef enum {
@@ -1526,7 +1563,30 @@ index f9ecaf18..7a319d97 100644
      return id;
  }
  
-@@ -9659,6 +9683,17 @@ static bool lent_data(const NLSemanticContext *c, NLTypeId type, size_t depth)
+@@ -9064,6 +9088,14 @@ static bool body_result(Check *check, NLTypeId declared, NLCheckedNodeId body,
+     return true;
+ }
+ 
++/* A way out of a body can have met no root where another way met one. So after
++ * the body no pointer is known to lead to a root that the body met. */
++static void forget_met_roots(NLSemanticContext *c, size_t floor)
++{
++    for (size_t i = floor; i < c->place_count; ++i)
++        c->places[i].met = false;
++}
++
+ /* Both registered plans and trusted host-known body fixtures use the same
+  * source control/result/exit path. Call-site publication remains transactional.
+  */
+@@ -9116,6 +9148,7 @@ static bool function_block_impl(Check *check, const NLSyntaxView *syntax,
+         return false;
+     }
+ joined:
++    forget_met_roots(check->context, places);
+     if (check->paths)
+         check->paths->impossible = impossible;
+     for (size_t i = check->function_scope_floor;
+@@ -9659,6 +9692,17 @@ static bool lent_data(const NLSemanticContext *c, NLTypeId type, size_t depth)
  }
  
  static bool paths_may_differ(NLCheckStatus, const NLCheckDiagnostic *);
@@ -1544,7 +1604,7 @@ index f9ecaf18..7a319d97 100644
  #include "function_summary_internal.h"
  #include "told_call_internal.h"
  #include "weakened_entry_internal.h"
-@@ -11101,11 +11136,6 @@ static bool closed_copy_arm_frame(const NLSemanticContext *,
+@@ -11101,11 +11145,6 @@ static bool closed_copy_arm_frame(const NLSemanticContext *,
  static bool matched_package(const NLSemanticContext *, NLValueId, NLValueId,
                              NLValueId, bool *, size_t);
  
@@ -1556,7 +1616,7 @@ index f9ecaf18..7a319d97 100644
  /* Room for one entry of each edge that meets in a join. The artifact owns it,
   * at the latest until its end. */
  static void *join_room(Check *check, size_t edges, size_t size,
-@@ -11244,11 +11274,6 @@ static bool incoming_payload(const CopyIncoming *incoming, size_t count,
+@@ -11244,11 +11283,6 @@ static bool incoming_payload(const CopyIncoming *incoming, size_t count,
      return *supplied != 0;
  }
  
@@ -1568,7 +1628,7 @@ index f9ecaf18..7a319d97 100644
  /* Import the link origins of a choice. The state that a loop carries keeps
   * its own rule. */
  static NLValueId join_link_result(Check *check, const CopyIncoming *incoming,
-@@ -11524,7 +11549,10 @@ static NLReferenceFacts join_link_target(const NLSemanticContext *c,
+@@ -11524,7 +11558,10 @@ static NLReferenceFacts join_link_target(const NLSemanticContext *c,
      if (!first.place || first.place > c->place_count)
          return (NLReferenceFacts){0};
      const NLSemanticPlaceView root = c->places[first.place - 1];
@@ -1580,7 +1640,7 @@ index f9ecaf18..7a319d97 100644
                     root.incarnation == first.incarnation
                 ? first
                 : (NLReferenceFacts){0};
-@@ -13452,6 +13480,7 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+@@ -13452,6 +13489,7 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
          branch.artifact = NULL;
          if (!host(&branch, nl_sem_clone(c, &branch.context), syntax->span))
              goto failure;
@@ -1588,7 +1648,7 @@ index f9ecaf18..7a319d97 100644
          branch.artifact = malloc(sizeof(*branch.artifact));
          if (branch.artifact == NULL) {
              (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, syntax->span);
-@@ -13669,6 +13698,8 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
+@@ -13669,6 +13707,8 @@ static NLCheckedNodeId source_if_edges(Check *check, const NLSyntaxView *syntax,
          evidence[1 - pick] = evidence[pick];
          results[1 - pick] = results[pick];
      }
@@ -1597,7 +1657,7 @@ index f9ecaf18..7a319d97 100644
      const bool product = !returning && counts[0] == 1 &&
                           (nl_ordinary_copy_product_type(c, types[0]) ||
                            nl_fixed_array_type(c, types[0]));
-@@ -15908,7 +15939,8 @@ static bool loop_from_entry(Check *check, LoopControl *loop,
+@@ -15908,7 +15948,8 @@ static bool loop_from_entry(Check *check, LoopControl *loop,
      return true;
  }
  
@@ -1607,7 +1667,7 @@ index f9ecaf18..7a319d97 100644
  {
      const size_t count = syntax->data.loop.count;
      if (count > NL_CONTROL_MAX_SLOTS) {
-@@ -16595,6 +16627,18 @@ cleanup:
+@@ -16595,6 +16636,18 @@ cleanup:
      return check->status == NL_CHECK_OK ? id : 0;
  }
  
@@ -1626,7 +1686,7 @@ index f9ecaf18..7a319d97 100644
  static bool forget_owner_package(NLSemanticContext *c, NLValueId payload)
  {
      size_t roles[3];
-@@ -16628,6 +16672,7 @@ static bool function_arm(Check *check, const NLSyntaxView *arm, NLValueId input,
+@@ -16628,6 +16681,7 @@ static bool function_arm(Check *check, const NLSyntaxView *arm, NLValueId input,
              (void)host(check, NL_CHECK_INTERNAL_ERROR, arm->span);
              return false;
          }
@@ -1634,7 +1694,7 @@ index f9ecaf18..7a319d97 100644
          /* The owner of another case is not there in this arm. Without its root
           * and Domain, the arm ends like one that has ended that owner. Any
           * other owner stays whole with the package, and no name reaches it. */
-@@ -17268,6 +17313,7 @@ static bool join_arm_edges(Check *check, NLCheckedNodeId id,
+@@ -17268,6 +17322,7 @@ static bool join_arm_edges(Check *check, NLCheckedNodeId id,
          result[0] = result[actual];
          edges = 1;
      }
@@ -1642,7 +1702,7 @@ index f9ecaf18..7a319d97 100644
      changed |= target != 0 || selected;
      const EdgesParted parted = {c->value_count, c->last_value_fact};
      if (!join_copy_changes(check, post, edges, shared_values, NULL, updates,
-@@ -18279,6 +18325,7 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
+@@ -18279,6 +18334,7 @@ static NLCheckedNodeId checked_match(Check *check, const NLSyntaxView *syntax,
              branch.integer_guard_path = &entered;
          if (!host(&branch, nl_sem_clone(c, &branch.context), a->span))
              goto failure;
@@ -1650,7 +1710,7 @@ index f9ecaf18..7a319d97 100644
          branch.artifact = malloc(sizeof(*branch.artifact));
          if (branch.artifact == NULL) {
              (void)host(&branch, NL_CHECK_OUT_OF_MEMORY, a->span);
-@@ -19590,13 +19637,16 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+@@ -19590,13 +19646,16 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
           * can inspect and update that root's fields. Every real invocation
           * comes back through this operation with its actual pointer, loan,
           * allocation and current state. No backing is issued here. */
@@ -1673,7 +1733,7 @@ index f9ecaf18..7a319d97 100644
              return 0;
          facts =
              (NLReferenceFacts){.place = target,
-@@ -19604,7 +19654,10 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
+@@ -19604,7 +19663,10 @@ checked_allocated_ref(Check *check, const NLSyntaxView *syntax, bool *assumed)
                                 .provenance = NL_PROVENANCE_VALID,
                                 .readable = true,
                                 .writable = write};
@@ -1685,7 +1745,7 @@ index f9ecaf18..7a319d97 100644
      }
      if (!joined_link &&
          ((c->places[facts.place - 1].governing_domain != domain &&
-@@ -20312,7 +20365,13 @@ static bool another_path(Check *check, const Check *joined, size_t *worlds)
+@@ -20312,7 +20374,13 @@ static bool another_path(Check *check, const Check *joined, size_t *worlds)
              paths->failure = check->diagnostic;
          paths->failed = true;
      } else if (!paths->limited) {
@@ -2585,10 +2645,10 @@ index cb15a249..ef4d45b2 100644
  p497-3	3	P3-TYPE-MISMATCH	c3	
 diff --git a/tests/p2596/links.py b/tests/p2596/links.py
 new file mode 100644
-index 00000000..7b06003c
+index 00000000..244bdae1
 --- /dev/null
 +++ b/tests/p2596/links.py
-@@ -0,0 +1,321 @@
+@@ -0,0 +1,345 @@
 +"""What a link can hold after a call that changes it: what it held, or what the function stored (#2596).
 +
 +usage: links.py CC SANITIZER NEWLANGC...
@@ -2881,6 +2941,30 @@ index 00000000..7b06003c
 +        pick, "loan_write(b) { |r| store(r, u8(9)) }; let n = loan_read_ptr(t) { |r| read(r) }; "
 +        "let list = Array<u8,5> { u8(0), u8(1), u8(2), u8(3), u8(4) }; "
 +        "loan_read(list) { |z| read(element(array_span(z), usize(n))) }"), "SPAN-ELEMENT-BOUNDS")
++
++# A way out of a body does not know a root that the body met only after it. So the link of that root can be as before.
++HELD = f"let w = ref_from_ptr(write, q, d); store(w@next, {LINK}::Some(p)); unit"
++ASKS = "p: ptr<Node>, q: ptr<Node>, c: bool, o: Option<u8>, " + READ
++for name, left in (("an arm", "if (c) { return unit; } else { unit }; "), ("the other arm", "if (c) { unit } else { return unit; }; "),
++                   ("a match", "match o { None => { return unit; }, Some(k) => { unit }, }; "),
++                   ("an arm in an arm", "if (c) { match o { None => { return unit; }, Some(k) => { unit }, }; unit } else { unit }; ")):
++    for call, more in (("leave", ""), ("leaves", f"fn leaves({ASKS}) -> unit {{ leave(p, q, c, o, d) }}\n")):
++        REFUSED[f"a body is left in {name}, {call}"] = (
++            ALL + f"fn leave({ASKS}) -> unit {{ {left}{HELD} }}\n{more}fn f({ASKS}) -> usize {{ {call}(p, q, c, o, d); "
++            "let n = { let r = ref_from_ptr(read, q, d); read(r@next) }; match n { None => { usize(0) }, Some(t) => { "
++            "let m = { let r = ref_from_ptr(read, p, d); read(r@a) }; let r = ref_from_ptr(read, t, d); "
++            "if (read(r@a) == m) { usize(0) } else { usize(0) - usize(1) } }, } }\n", "USIZE-SUBTRACTION-UNDERFLOW")
++# A number behind a link is written only where there is a link.
++MEND = (f"fn mend(p: ptr<Node>, {READ}) -> unit {{ let n = {{ let r = ref_from_ptr(read, p, d); read(r@next) }}; "
++        "match n { None => { unit }, Some(t) => { let w = ref_from_ptr(write, t, d); store(w@a, usize(3)) }, } }\n")
++for way, c in (("always", "true"), ("an arm", "true"), ("an arm", "false")):
++    text = program(WAYS[way][0], f"let m = {under(f'put(x, z, v, {c}, s)')}; let n = {under('mend(x, s)')}; "
++                   f"let k = {under('let r = ref_from_ptr(read, z, s); read(r@a)')}; let j = k - usize(3);", "").replace(
++                       "fn put(", MEND + "fn put(")
++    if way == "always":
++        ACCEPTED["a number behind a link that is there"] = text
++    else:
++        REFUSED[f"a number behind a link that may be there, {c}"] = (text, "USIZE-SUBTRACTION-")
 +
 +# A call by a summary makes few values, so a long list of calls is within the limit of them.
 +ACCEPTED["a long list of calls"] = program(WAYS["one in each arm"][0], "".join(

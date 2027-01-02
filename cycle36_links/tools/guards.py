@@ -86,6 +86,8 @@ M=[m for m in M if m[0] not in('no existing root: named_value','the value before
 ('told: stored of an exchange',P,'    if (mine && !told.absent && effect->kind == EFFECT_CHANGE)','    if (mine && !told.absent)'),
 ('one by one',P,'        if (all->effects[i].name)\n','        if (all->effects[i].name &&\n            (told[i] = told_effect(check, s, values, &(Lent){0}, &all->effects[i], span), true))\n'),
 ('the link may not be changed',P,'        ok = element_change_allowed(check, field, at->value, span);','        ok = true;'),
+('the roots of a body stay met',S,'        c->places[i].met = false;','        (void)c;'),
+('a name is enough to find a root',F,'if (p->met && p->named','if (p->named'),
 ('the change of a link is not noted',P,'            note_effect(check, field, EFFECT_CHANGE);\n',''),
 ]
 if os.environ.get('PAIR'): M=[('none: always pruned',L,'               c->values[id - 1].variant != some;','               false;'),('none: join of states',"effect_log_internal.h",'all->none ? all->none_absent & more->none_absent','all->none ? all->none_absent | more->none_absent'),('none: never pruned',L,'    bool none = stored->none, gone = false;','    bool none = stored->none, gone = false; return none;'),('both meet',C,'if (!why && premise_meets(','if (false && premise_meets('),('both domains',C,'if (!why && domains_meet(','if (false && domains_meet('),('no root effect name',P,'effect_note_path(&c->summaries->log, 0, name, &effect->path, effect->kind,\n                     &stored);','(void)effect_note_path;'),('refresh 1',P,'    if (ok)\n        refresh_sum_bindings(check, at->place);','')]
