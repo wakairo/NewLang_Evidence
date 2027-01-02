@@ -64,3 +64,9 @@
 - `runtext36.py newlangc 表 間隔 [基準]`：表の正しい本を、作ったCまでASanで動かす（基準が断る本だけも選べる）。`runelem36.py` は `elem36` 用（入口の仮引数が違う）。
 - `noc36_return.nl`、`noc36_rewrap.nl`：検査は通るのにCを作れない最小の例（main `7d3e04ad`、段3の前から）。どちらも、持ち主を運ぶ変種が来ないと分かる直和。
 - `swapalloc36.py newlangc…`：2つの `OneBacking` の組を取り違えて終える関数。呼べば `P4-ALLOCATION-MISMATCH`、呼ばなければ定義は通る（main `7d3e04ad`、`3ce007f3`、`1e629612` とも同じ）。
+
+### 呼んだ後のlink（行8-2）の候補の審査（2027-01-02、`links.patch`、main `7d3e04ad` の上）
+- `promise36.py [-nN] 基準 候補…`｜`show 番号`｜`固定`：人の約束（`unchecked ref_from_ptr`）で借りた `ref` を関数へ渡す17,280本。約束の先の中身を証明に使う1,320本（印2）と、動きが範囲を出る2,160本が悪。sha256 `3192e166a1923cb9e0de41edd238d0c9f637bc524c3cd881dc9ab1f37028029b`。写し元の守り（`argument_target` の `assumed`）を外すと63本が通る。仮引数に使わない `ptr` やDomainがあると気付かないので、その軸を足した。
+- `twolink36.py`（同じ使い方）：2つの候補があるlinkや `ptr` の先と、もう1つの引数が同じ根になる104,040本、悪23,090本。sha256 `05f82e36939d7c64f34cd83cd931788de517a8a78d38466e71052d18b7a914fd`。
+- `joinlocal36.py 基準 候補…`：腕やくり返しの合流の後で、局所変数を指すlinkをたどる26,510本、悪11,002本（終わった局所変数へ着く物を含む）。候補で新しく通る3,962本は全部正しい。`runjoin36.py 基準 候補 間隔` は、新しく通る本をASanで動かす。
+- `manylink36.py newlangc…`：linkを置く呼出しを並べた時の上限とメモリ。候補は、mainより少ない本数で4,096個の表が一杯になり、重くなる。
